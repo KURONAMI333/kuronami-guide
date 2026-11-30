@@ -69,6 +69,12 @@ public final class GuideDataReader {
                     : declaredBook.contains(":") ? declaredBook : namespace + ":" + declaredBook;
             Features features = bookFeatures.getOrDefault(bookId, Features.DEFAULT)
                     .overlay(JsonHelp.obj(json, "features"));
+            String chapterValue = null;
+            if (JsonHelp.exists(json, "points")) {
+                JsonObject pts = json.get("points").isJsonObject() ? json.getAsJsonObject("points") : new JsonObject();
+                String pool = JsonHelp.str(pts, "pool");
+                chapterValue = pool == null || pool.isEmpty() ? name : pool;
+            }
             Map<String, Item> items = new LinkedHashMap<>();
             JsonElement itemArray = json.get("items");
             JsonObject itemObject = itemArray != null && itemArray.isJsonObject() ? itemArray.getAsJsonObject()
@@ -76,7 +82,7 @@ public final class GuideDataReader {
             if (itemObject != null) {
                 for (Map.Entry<String, JsonElement> n : itemObject.entrySet()) {
                     if (n.getValue().isJsonObject()) {
-                        Item item = item(n.getKey(), id, namespace, n.getValue().getAsJsonObject(), features);
+                        Item item = item(n.getKey(), id, namespace, n.getValue().getAsJsonObject(), features, chapterValue);
                         items.put(item.id(), item);
                         itemModels.put(item.key(), item);
                     }
@@ -153,11 +159,11 @@ public final class GuideDataReader {
     }
 
     private static Item item(String id, String chapterId, String namespace,
-                             JsonObject o, Features features) {
+                             JsonObject o, Features features, String chapterValue) {
         String key = chapterId + "/" + id;
         Condition visible = Condition.of(o.get("visible"));
         Condition open = JsonHelp.exists(o, "opens") ? Condition.of(o.get("opens"))
-                : requires(o.get("requires"), namespace, chapterId);
+                : requires(o.get("requires"), namespace, chapterId, chapterValue);
         Lifetime lifetime = Lifetime.of(o.get("lifetime"));
         if (lifetime == null) {
             lifetime = Lifetime.fromRepeat(o.get("repeat"));
@@ -199,28 +205,53 @@ public final class GuideDataReader {
                 features.overlay(JsonHelp.obj(o, "features")), JsonHelp.boolOr(o, "shared", true));
     }
 
-    private static Condition requires(JsonElement e, String namespace, String chapterId) {
+    /**
+     * Reads the v1 {@code requires} short form as stage 0's open condition.
+     * {@code nodes}/{@code mode}/{@code min} become item_stage leaves, {@code points} becomes a value
+     * condition on the chapter's point value, and every entry of {@code mods} becomes mod_loaded.
+     * Dropping {@code points} or {@code mods} would open the gate earlier than written, so both are kept.
+     * {@code spent_points} has no v2 leaf yet and stays in the raw JSON only.
+     */
+    private static Condition requires(JsonElement e, String namespace, String chapterId, String chapterValue) {
         JsonObject req = e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
+        if (req == null) {
+            return null;
+        }
+        List<Condition> parts = new ArrayList<>();
         JsonArray nodes = JsonHelp.arr(req, "nodes");
-        if (nodes == null || nodes.isEmpty()) {
-            return null;
-        }
-        List<Condition> children = new ArrayList<>();
-        for (JsonElement n : nodes) {
-            if (!n.isJsonPrimitive()) {
-                continue;
+        if (nodes != null) {
+            List<Condition> children = new ArrayList<>();
+            for (JsonElement n : nodes) {
+                if (!n.isJsonPrimitive()) {
+                    continue;
+                }
+                String ref = n.getAsString();
+                String target = ref.contains(":") ? ref : ref.contains("/") ? namespace + ":" + ref : chapterId + "/" + ref;
+                children.add(Condition.itemStage(target, 1, null));
             }
-            String ref = n.getAsString();
-            String target = ref.contains(":") ? ref : ref.contains("/") ? namespace + ":" + ref : chapterId + "/" + ref;
-            children.add(Condition.itemStage(target, 1, null));
+            if (!children.isEmpty()) {
+                String mode = JsonHelp.strOr(req, "mode", "all");
+                Integer threshold = JsonHelp.integer(req, "min");
+                parts.add(mode.startsWith("any") || mode.equals("one")
+                        ? Condition.any(children, threshold) : Condition.all(children, threshold));
+            }
         }
-        if (children.isEmpty()) {
+        Integer points = JsonHelp.integer(req, "points");
+        if (points != null && points > 0 && chapterValue != null) {
+            parts.add(Condition.value(chapterValue, points, null));
+        }
+        JsonArray mods = JsonHelp.arr(req, "mods");
+        if (mods != null) {
+            for (JsonElement m : mods) {
+                if (m.isJsonPrimitive()) {
+                    parts.add(Condition.modLoaded(m.getAsString()));
+                }
+            }
+        }
+        if (parts.isEmpty()) {
             return null;
         }
-        String mode = JsonHelp.strOr(req, "mode", "all");
-        Integer threshold = JsonHelp.integer(req, "min");
-        return mode.startsWith("any") || mode.equals("one")
-                ? Condition.any(children, threshold) : Condition.all(children, threshold);
+        return parts.size() == 1 ? parts.get(0) : Condition.all(parts, null);
     }
 
     private static List<JsonObject> objects(JsonObject o, String key) {

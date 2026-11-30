@@ -128,6 +128,29 @@ class GuideDataReaderTest {
     }
 
     @Test
+    void v1RequiresKeepsPointsAndModsSoTheGateIsNotLooser() {
+        GuideData data = readChapter(BOOK, """
+                {"book": "kuronami_fi:main", "points": {"pool": "skill"},
+                 "items": {"press": {"requires": {"nodes": ["a"], "points": 3, "mods": ["create"]}}}}
+                """);
+        Condition opens = data.item("kuronami_fi:p1/press").stages().get(0).opens();
+        assertEquals(Condition.Op.ALL, opens.op());
+        assertEquals(3, opens.children().size());
+        assertEquals("kuronami_fi:p1/a", opens.children().get(0).children().get(0).leaf().item());
+        Condition.Leaf points = opens.children().get(1).leaf();
+        assertEquals("value", points.type());
+        assertEquals("skill", points.value());
+        assertEquals(3, points.min());
+        assertEquals("create", opens.children().get(2).leaf().mod());
+
+        GuideData onlyMods = read(BOOK, """
+                {"requires": {"mods": ["create"]}}
+                """);
+        Condition modGate = onlyMods.item("kuronami_fi:p1/press").stages().get(0).opens();
+        assertEquals("mod_loaded", modGate.leaf().type());
+    }
+
+    @Test
     void v1RepeatBecomesStageZeroLifetimeAndV2LifetimeWins() {
         GuideData repeated = read(BOOK, """
                 {"repeat": {"cooldown": 30, "max": 3}}

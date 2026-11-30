@@ -86,6 +86,16 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
     }
 
+    public static Condition value(String value, Integer min, Integer max) {
+        Leaf leaf = new Leaf("value", null, value, null, min, max, new JsonObject());
+        return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
+    }
+
+    public static Condition modLoaded(String mod) {
+        Leaf leaf = new Leaf("mod_loaded", null, null, mod, null, null, new JsonObject());
+        return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
+    }
+
     public List<Condition> flatten() {
         List<Condition> out = new ArrayList<>();
         collect(out);
