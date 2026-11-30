@@ -51,13 +51,17 @@ public final class GuideBundleMapper {
         List<GuideDataValidator.Problem> problems = new ArrayList<>();
         Set<String> mappedPoints = new LinkedHashSet<>();
         int order = 0;
+        boolean settingsCopied = false;
         for (Book book : data.books().values()) {
             JsonObject group = new JsonObject();
             group.addProperty("id", book.id());
             group.addProperty("order", order++);
             groups.add(group);
-            if (settings.size() == 0 && book.settings().size() > 0) {
+            if (!settingsCopied) {
                 settings = book.settings().deepCopy();
+                settings.addProperty("default_autoclaim_rewards",
+                        book.features().autoClaim() ? "enabled" : "disabled");
+                settingsCopied = true;
             }
         }
         for (Chapter chapter : data.chapters().values()) {

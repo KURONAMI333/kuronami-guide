@@ -1,9 +1,11 @@
 package com.kuronami.guide.bridge;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.data.GuideDataValidator;
+import com.kuronami.questtree.data.FileSettings;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
@@ -30,6 +32,13 @@ class GuideBundleMapperTest {
     private static GuideBundleMapper.Result map(String chapter) {
         GuideData data = GuideDataReader.read("test",
                 Map.of("books/main.json", BOOK),
+                Map.of("chapters/p1.json", chapter));
+        return GuideBundleMapper.map(data, new JsonObject());
+    }
+
+    private static GuideBundleMapper.Result mapWithBook(String book, String chapter) {
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", book),
                 Map.of("chapters/p1.json", chapter));
         return GuideBundleMapper.map(data, new JsonObject());
     }
@@ -209,6 +218,28 @@ class GuideBundleMapperTest {
         PlayerProgress p = new PlayerProgress();
         assertEquals(ProgressRules.State.OPEN, rules.state(p, model.nodes.get("kuronami_fi:basics/first")));
         assertEquals(ProgressRules.State.LOCKED, rules.state(p, model.nodes.get("kuronami_fi:machines/gated")));
+    }
+
+    @Test
+    void bookAutoClaimBecomesTheV1FileSetting() {
+        String chapter = "{\"items\": {\"a\": {\"tasks\": [{\"type\": \"checkmark\"}]}}}";
+        GuideBundleMapper.Result enabled = mapWithBook("{\"features\": {}}", chapter);
+        assertEquals("enabled", enabled.bundle().getAsJsonObject("settings")
+                .get("default_autoclaim_rewards").getAsString());
+        assertTrue(FileSettings.of(enabled.bundle().getAsJsonObject("settings")).auto(new JsonObject()));
+
+        GuideBundleMapper.Result disabled = mapWithBook("{\"features\": {\"auto_claim\": false}}", chapter);
+        assertEquals("disabled", disabled.bundle().getAsJsonObject("settings")
+                .get("default_autoclaim_rewards").getAsString());
+        assertFalse(FileSettings.of(disabled.bundle().getAsJsonObject("settings")).auto(new JsonObject()));
+    }
+
+    @Test
+    void testPackMetadataHasTheWrapperMinecraftReads() throws IOException {
+        JsonObject meta = JsonParser.parseString(fixture("/fixtures/kuronami_guide_testpack/pack.mcmeta"))
+                .getAsJsonObject();
+        assertTrue(meta.has("pack"));
+        assertEquals(48, meta.getAsJsonObject("pack").get("pack_format").getAsInt());
     }
 
     private static String fixture(String path) throws IOException {

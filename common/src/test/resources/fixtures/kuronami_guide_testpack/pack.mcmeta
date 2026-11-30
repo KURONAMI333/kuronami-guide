@@ -1,4 +1,6 @@
 {
-  "pack_format": 48,
-  "description": "Kuronami's Guide v2 test book (development only, not shipped in the JAR)"
+  "pack": {
+    "pack_format": 48,
+    "description": "Kuronami's Guide v2 test book (development only, not shipped in the JAR)"
+  }
 }
