@@ -243,7 +243,7 @@ final class PlayerCommands {
                 change.accept(p, pr);
                 // shared skills changed for every member: recompute their attribute modifiers from the new state
                 Rewards.refreshTeamAttributes(p);
-                ProgressStore.get(p.server).setDirty();
+                GuideProgressStore.get(p.server).setDirty();
                 ProgressService.recheck(p, pr);
                 ProgressService.markDirty(p);
                 ProgressService.flushTeam(p);
@@ -335,7 +335,7 @@ final class PlayerCommands {
                 continue;
             }
             pr.setBookLocked(locked);
-            ProgressStore.get(p.server).setDirty();
+            GuideProgressStore.get(p.server).setDirty();
             ProgressService.markDirty(p);
             ProgressService.flushTeam(p);
         }
@@ -526,7 +526,7 @@ final class PlayerCommands {
                 pr = ProgressService.progress(online);
             } else if (profile.getId() != null) {
                 // for an offline player the record is still theirs alone; the team fold happens at login as usual
-                pr = ProgressStore.get(server).view(server, profile.getId());
+                pr = GuideProgressStore.get(server).view(server, profile.getId());
             } else {
                 continue;
             }
@@ -534,7 +534,7 @@ final class PlayerCommands {
             if (!blocked && online != null) {
                 Rewards.payPending(online, pr);
             }
-            ProgressStore.get(server).setDirty();
+            GuideProgressStore.get(server).setDirty();
             if (online != null) {
                 ProgressService.markDirty(online);
                 ProgressService.flush(online);

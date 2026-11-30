@@ -239,7 +239,7 @@ public final class Rewards {
             }
         }
         if (changed) {
-            ProgressStore.get(player.server).setDirty();
+            GuideProgressStore.get(player.server).setDirty();
         }
     }
 

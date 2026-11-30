@@ -139,7 +139,7 @@ final class MigrationCommands {
             } else {
                 report.note("no ftbteams folder: every FTB Quests team is treated as one player");
             }
-            ProgressStore store = ProgressStore.get(server);
+            GuideProgressStore store = GuideProgressStore.get(server);
             TeamStoreData copy = store.copyData();
             FtbqMigration.run(new FtbqMigration.Input(ns, model, book, teams, membership,
                     player -> TeamResolver.teamId(server, player)), copy, report);
@@ -187,7 +187,7 @@ final class MigrationCommands {
                     report.unresolved("player", e.getKey());
                 }
             });
-            ProgressStore store = ProgressStore.get(server);
+            GuideProgressStore store = GuideProgressStore.get(server);
             TeamStoreData copy = store.copyData();
             PuffishMigration.run(new PuffishMigration.Input(ns, model, byPlayer,
                     player -> TeamResolver.teamId(server, player)), copy, report);
@@ -201,7 +201,7 @@ final class MigrationCommands {
 
     // ------------------------------------------------------------------ shared
 
-    private static int finish(CommandSourceStack src, ProgressStore store, TeamStoreData merged, MigrationReport report,
+    private static int finish(CommandSourceStack src, GuideProgressStore store, TeamStoreData merged, MigrationReport report,
                               String title, String source, String hash, Mode mode) throws IOException {
         boolean apply = mode != Mode.DRY_RUN;
         String before = merged.migrations.get(source);

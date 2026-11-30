@@ -1,0 +1,48 @@
+package com.kuronami.questtree.server;
+
+import com.google.gson.JsonObject;
+import com.kuronami.guide.data.Condition;
+import com.kuronami.guide.state.GameConditions;
+import com.kuronami.guide.state.GuideState;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * Server implementation of the condition port (STAGE1C2_DESIGN §7-5). A v2 leaf the pure rules do not know carries its
+ * original JSON, which is exactly a v1 condition, so the existing five built-ins (item, advancement, score, stage and
+ * party size) answer it. Unknown kinds still fail closed in {@link QuestConditions}.
+ */
+public final class ServerGameConditions implements GameConditions {
+
+    private final Supplier<MinecraftServer> server;
+
+    public ServerGameConditions(Supplier<MinecraftServer> server) {
+        this.server = server;
+    }
+
+    @Override
+    public boolean evaluate(Condition.Leaf leaf, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        if (leaf == null || leaf.type() == null || leaf.raw() == null || actor == null || actor.playerId() == null) {
+            return false;
+        }
+        MinecraftServer game = server.get();
+        if (game == null) {
+            return false;
+        }
+        try {
+            UUID id = UUID.fromString(actor.playerId());
+            ServerPlayer player = game.getPlayerList().getPlayer(id);
+            if (player == null) {
+                return false;
+            }
+            JsonObject condition = leaf.raw();
+            return ProgressService.gameCondition(player, condition);
+        } catch (IllegalArgumentException ignored) {
+            // a non-player actor (a machine stand-in in a test) has no game-side answer
+            return false;
+        }
+    }
+}

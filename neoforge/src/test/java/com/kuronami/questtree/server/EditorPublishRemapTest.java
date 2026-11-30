@@ -21,20 +21,20 @@ class EditorPublishRemapTest {
     private static final UUID TEAM = UUID.fromString("00000000-0000-0000-0000-0000000000fd");
     private static final UUID MEMBER = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
-    private static ProgressStore store() {
+    private static GuideProgressStore store() {
         TeamStoreData data = new TeamStoreData();
         TeamProgress team = data.team(TEAM);
         data.owners.put(MEMBER, TEAM);
         team.shared.claimedRewards.add("t:basics/a#1");
         team.part(MEMBER).pendingRewards.put("t:basics/a#0#1", 1);
-        ProgressStore store = new ProgressStore();
+        GuideProgressStore store = new GuideProgressStore();
         store.replaceData(data);
         return store;
     }
 
     @Test
     void aPublishMovesTheSavedClaimBeforeTheBookIsSent() {
-        ProgressStore store = store();
+        GuideProgressStore store = store();
 
         assertTrue(EditorService.applyRewardRemap(store, Map.of("t:basics/a", Map.of(1, 0))),
                 "a claim moved, so the progress has to be sent again");

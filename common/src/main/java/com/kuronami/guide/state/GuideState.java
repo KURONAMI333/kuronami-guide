@@ -220,6 +220,17 @@ public final class GuideState {
         pointProgress(actor, name, scope).exchanges++;
     }
 
+    /** Absolute write used when a v1 working record is projected into this state (see GuideProgressMirror). */
+    public void setPointProgress(Actor actor, String name, Scope scope, double xp, int level,
+                                 int spent, int bonus, int exchanges) {
+        PointProgress p = pointProgress(actor, name, scope);
+        p.experience = xp;
+        p.level = level;
+        p.spent = Math.max(0, spent);
+        p.bonus = Math.max(0, bonus);
+        p.exchanges = Math.max(0, exchanges);
+    }
+
     public void clearPoints(Actor actor, String name, Scope scope) {
         bucket(scope, actor.id(scope)).points.remove(name);
     }
@@ -303,8 +314,21 @@ public final class GuideState {
         p.completions++;
     }
 
+    /** Absolute write for a mirror that already knows the whole record; unlike markStageDone it does not count again. */
+    public void setStageTime(Actor actor, String itemKey, Scope scope, int index, StepTime at) {
+        progress(actor, itemKey, scope).stageTimes.put(index, at);
+    }
+
+    public void setCompletions(Actor actor, String itemKey, Scope scope, int completions) {
+        progress(actor, itemKey, scope).completions = Math.max(0, completions);
+    }
+
     public int repeats(Actor actor, String itemKey, Scope scope) {
         return progress(actor, itemKey, scope).repeats;
+    }
+
+    public void setRepeats(Actor actor, String itemKey, Scope scope, int repeats) {
+        progress(actor, itemKey, scope).repeats = Math.max(0, repeats);
     }
 
     public void incrementRepeats(Actor actor, String itemKey, Scope scope) {
@@ -486,6 +510,13 @@ public final class GuideState {
         return Collections.unmodifiableMap(owners);
     }
 
+    /** Records the team a player is keyed by without folding buckets, for a mirror that already resolved teams. */
+    public void setOwner(String playerId, String teamId) {
+        if (playerId != null && teamId != null) {
+            owners.put(playerId, teamId);
+        }
+    }
+
     public boolean changedTeam(String playerId, String currentTeamId) {
         return changedTeam(playerId, currentTeamId, Set.of());
     }
@@ -514,13 +545,9 @@ public final class GuideState {
             copyBucket(Scope.TEAM, old, Scope.PLAYER, playerId, settledClaimed);
         } else if (old.equals(playerId)) {
             mergeBucket(Scope.PLAYER, playerId, Scope.TEAM, currentTeamId);
-            Bucket solo = buckets.get(bucketKey(Scope.PLAYER, playerId));
-            boolean given = solo != null && solo.flags.bookGiven;
-            boolean blocked = solo != null && solo.flags.rewardsBlocked;
-            buckets.remove(bucketKey(Scope.PLAYER, playerId));
-            Bucket own = bucket(Scope.PLAYER, playerId);
-            own.flags.bookGiven = given;
-            own.flags.rewardsBlocked = blocked;
+            // v1 folds shared values into the team but keeps the joining member's own part, including their reward
+            // marks (TeamProgress.mergeJoiner -> part(player).copyFrom, PlayerProgress.view reads claims from part).
+            // Dropping the solo bucket here would lose those marks, so it stays keyed by the player.
         } else {
             mergeBucket(Scope.TEAM, old, Scope.TEAM, currentTeamId);
         }

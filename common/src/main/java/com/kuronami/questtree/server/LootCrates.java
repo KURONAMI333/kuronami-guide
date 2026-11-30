@@ -68,7 +68,7 @@ public final class LootCrates {
         if (!shown.isEmpty()) {
             Services.PLATFORM.sendToPlayer(player, new CrateLootPayload(shown, tableId));
         }
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         return true;
     }
 
@@ -132,7 +132,7 @@ public final class LootCrates {
             } else {
                 progress.pity.put(tableId, result.misses());
             }
-            ProgressStore.get(player.server).setDirty();
+            GuideProgressStore.get(player.server).setDirty();
         }
         List<JsonObject> out = new ArrayList<>();
         for (int pick : picks) {

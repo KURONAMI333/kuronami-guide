@@ -3,6 +3,8 @@ package com.kuronami.questtree.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.state.GuideState;
+import com.kuronami.guide.state.GuideStateProjection;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestConditionType;
 import com.kuronami.questtree.api.QuestTreeApi;
@@ -148,7 +150,7 @@ public final class ProgressService {
         // after a data reload (2026-10-21 review)
         rules();
         // the store resolves the player's current team (solo = their UUID) and folds a join/leave in on the way
-        ProgressStore store = ProgressStore.get(player.server);
+        GuideProgressStore store = GuideProgressStore.get(player.server);
         // an empty model is an unreadable or empty pack; only a loaded one may move personal progress to shared
         store.migratePersonalNodes(PlayerProgress.personalNodesSnapshot(), ProgressData.model().nodes.isEmpty());
         // an old save has no paid-skill record: fill it before any revoke, respec or re-application reads it
@@ -232,7 +234,7 @@ public final class ProgressService {
             player.drop(book, false);
         }
         p.setBookGiven(true);
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
     }
 
@@ -260,7 +262,7 @@ public final class ProgressService {
                 // "erase_on_death" (Pufferfish's Skills): the whole chapter starts over, skills and points included
                 if (ProgressModel.boolOf(c.points, "erase_on_death")) {
                     PlayerCommands.eraseOnDeath(player, p, c);
-                    ProgressStore.get(player.server).setDirty();
+                    GuideProgressStore.get(player.server).setDirty();
                     markDirty(player);
                     continue;
                 }
@@ -268,7 +270,7 @@ public final class ProgressService {
                 String key = ProgressRules.key(c);
                 if (ProgressModel.boolOf(c.points, "reset_on_death") && p.xp.getOrDefault(key, 0.0) > 0) {
                     p.xp.put(key, 0.0);
-                    ProgressStore.get(player.server).setDirty();
+                    GuideProgressStore.get(player.server).setDirty();
                     markDirty(player);
                 }
             }
@@ -603,9 +605,17 @@ public final class ProgressService {
      * public {@code QuestTreeApi.conditionsMet}, all come through here.
      */
     public static boolean conditionsMet(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, JsonObject holder,
-                                        boolean task) {
+                                         boolean task) {
         return QuestConditions.allMet(holder, new Conditions(player, p),
                 condition -> addonCondition(player, n, condition, task));
+    }
+
+    /**
+     * The game-side answer for a condition the v2 rules hand back (§7-5). It reuses the same five built-ins as v1;
+     * pack stages come from the game rather than this transient progress view, so no saved record is needed here.
+     */
+    public static boolean gameCondition(ServerPlayer player, JsonObject condition) {
+        return QuestConditions.met(condition, new Conditions(player, new PlayerProgress()));
     }
 
     private static boolean addonCondition(ServerPlayer player, ProgressModel.Node n, JsonObject condition, boolean task) {
@@ -833,7 +843,7 @@ public final class ProgressService {
                 if (c != null && !TeamResolver.isOwner(player.server, player.getUUID())) {
                     refuseSharedAction(player);
                 } else if (c != null && PlayerCommands.respec(player, p, c, true)) {
-                    ProgressStore.get(player.server).setDirty();
+                    GuideProgressStore.get(player.server).setDirty();
                     markDirty(player);
                     changed = true;
                 }
@@ -879,7 +889,7 @@ public final class ProgressService {
         }
         player.giveExperienceLevels(-ProgressRules.exchangeCost(p, c));
         ProgressRules.applyExchange(p, c);
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
     }
 
@@ -1004,7 +1014,7 @@ public final class ProgressService {
                 if (ObservationWrite.writes(before, run, conditions)) {
                     // quiet write: a look that lasts a while would otherwise send a packet every tick
                     p.setTask(n.key, i, run);
-                    ProgressStore.get(player.server).setDirty();
+                    GuideProgressStore.get(player.server).setDirty();
                     markExperienceDirty(player);
                     if (ObservationWrite.announces(before, run, target, conditions)) {
                         QuestTreeApi.fire(QuestTreeApi.QuestEvent.Kind.TASK, player, n, i);
@@ -1090,7 +1100,7 @@ public final class ProgressService {
         // a locked book stops progress, not the calendar: a daily/weekly round still ends while the book is locked,
         // and waiting for the first scan after an unlock would keep a finished round alive for that long (2026-10-27)
         if (r.sweepResets(p, r.model(), ProgressRules.worldDay(level.getDayTime()))) {
-            ProgressStore.get(player.server).setDirty();
+            GuideProgressStore.get(player.server).setDirty();
             // a day or a week came, so a repeatable quest starts over: the client has to hear about it without
             // waiting for the player's next kill or pickup (2026-10-25)
             markDirty(player);
@@ -1214,7 +1224,7 @@ public final class ProgressService {
         if (TaskWrite.records(p, n, i, value, target)) {
             QuestTreeApi.fire(QuestTreeApi.QuestEvent.Kind.TASK, player, n, i);
         }
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
     }
 
@@ -1225,7 +1235,7 @@ public final class ProgressService {
      * member's inventory, and {@link #onJoin} rechecks the owner at their next login anyway (2026-10-23 review).
      */
     public static void screenChanged(MinecraftServer server, UUID owner) {
-        ProgressStore.get(server).setDirty();
+        GuideProgressStore.get(server).setDirty();
         SCREEN_PENDING.add(owner);
     }
 
@@ -1244,7 +1254,7 @@ public final class ProgressService {
             if (!ScreenCompletion.shouldCompleteNow(actor != null)) {
                 continue;
             }
-            PlayerProgress p = ProgressStore.get(server).view(server, owner);
+            PlayerProgress p = GuideProgressStore.get(server).view(server, owner);
             recheck(actor, p);
             markDirty(actor);
             flush(actor);
@@ -1282,7 +1292,7 @@ public final class ProgressService {
             }
         }
         if (guard > 1) {
-            ProgressStore.get(player.server).setDirty();
+            GuideProgressStore.get(player.server).setDirty();
         }
     }
 
@@ -1342,7 +1352,7 @@ public final class ProgressService {
                     com.kuronami.questtree.progress.RewardLedger.QUEST_RANK, true, blocked,
                     () -> Rewards.give(player, p, n, rw, -1,
                             com.kuronami.questtree.progress.RewardLedger.pendingKey(n.key, com.kuronami.questtree.progress.RewardLedger.QUEST_RANK, rewardIndex)))) {
-                ProgressStore.get(player.server).setDirty();
+                GuideProgressStore.get(player.server).setDirty();
             }
         }
     }
@@ -1379,7 +1389,7 @@ public final class ProgressService {
                 event(player, p, "reward", n.key, String.valueOf(rewardIndex));
             }
         }
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         finishClaim(player, p, n);
     }
 
@@ -1408,7 +1418,7 @@ public final class ProgressService {
             return;
         }
         event(player, p, "reward", n.key, String.valueOf(index));
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         finishClaim(player, p, n);
     }
 
@@ -1428,7 +1438,7 @@ public final class ProgressService {
         event(player, p, "claim", n.key);
         rules().repeatAfterClaim(p, n, System.currentTimeMillis(),
                 ProgressRules.worldDay(player.serverLevel().getDayTime()));
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
     }
 
     // ------------------------------------------------------------------ sending
@@ -1445,7 +1455,7 @@ public final class ProgressService {
     static void event(ServerPlayer player, PlayerProgress p, String kind, String node, String detail) {
         MinecraftServer server = player.server;
         UUID teamId = TeamResolver.teamId(server, player.getUUID());
-        TeamProgress team = ProgressStore.get(server).team(teamId);
+        TeamProgress team = GuideProgressStore.get(server).team(teamId);
         long now = System.currentTimeMillis();
         Set<UUID> members = new LinkedHashSet<>(TeamResolver.members(server, teamId));
         members.add(player.getUUID());
@@ -1463,7 +1473,7 @@ public final class ProgressService {
                 DIRTY.put(id, true);
             }
         }
-        ProgressStore.get(server).setDirty();
+        GuideProgressStore.get(server).setDirty();
         ProgressModel.Node eventNode = rules().model().nodes.get(node);
         if (eventNode != null) {
             switch (kind) {
@@ -1501,7 +1511,7 @@ public final class ProgressService {
         }
         p.setEmergencyReadyAt(now + ProgressData.emergencyCooldownMs());
         p.setEmergencyWaitNotice(false);
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
         flush(player);
     }
@@ -1535,6 +1545,19 @@ public final class ProgressService {
         }
     }
 
+    /**
+     * The client still reads the v1 progress JSON, but its values now come from GuideState through the temporary
+     * projection (§5 B). Only the few fields the pure state does not model yet are carried over from the v1 view.
+     */
+    private static JsonObject projectedProgress(ServerPlayer player) {
+        GuideProgressStore store = GuideProgressStore.get(player.server);
+        store.sync();
+        GuideState.Actor actor = store.actor(player.server, player.getUUID());
+        GuideState.Time now = new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
+        JsonObject extras = ProgressJson.write(progress(player));
+        return GuideStateProjection.project(store.state(), ProgressData.guideRules(), actor, now, extras);
+    }
+
     /** Sends the player's progress if anything changed since the last send. */
     public static void flush(ServerPlayer player) {
         int tick = player.server.getTickCount();
@@ -1549,7 +1572,7 @@ public final class ProgressService {
         // measure before taking anything off the queues: an oversize payload must not swallow the queued events,
         // which include the completion toast and its sound and cannot be rebuilt later (2026-10-23 review)
         ProgressPayloadFit.Result fit = ProgressPayloadFit.fit(
-                ProgressJson.write(progress(player)), ProgressPayload.MAX);
+                projectedProgress(player), ProgressPayload.MAX);
         byte[] data = fit.data();
         if (fit.droppedRecent() > 0 && !fit.tooLarge(ProgressPayload.MAX)
                 && RECENT_TRIM_LOGGED.add(player.getUUID())) {
@@ -1899,7 +1922,7 @@ public final class ProgressService {
         }
         recheck(player, p);
         Rewards.refreshTeamAttributes(player);
-        ProgressStore.get(player.server).setDirty();
+        GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
         flushTeam(player);
         return true;
@@ -1916,7 +1939,7 @@ public final class ProgressService {
         if (cached != null) {
             return cached;
         }
-        PlayerProgress p = ProgressStore.get(player.server).viewReadOnly(player.server, player.getUUID());
+        PlayerProgress p = GuideProgressStore.get(player.server).viewReadOnly(player.server, player.getUUID());
         java.util.Set<String> stages = new java.util.HashSet<>(p.stages);
         stages.addAll(p.teamStages);
         if ("stage".equals(mode) && !stages.contains(key) && hasStage(player, key)) {

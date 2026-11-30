@@ -253,7 +253,7 @@ public final class PartyActions {
 
     /** The player is no longer in the team: they take a copy of its progress now, also when offline. */
     private static void detach(MinecraftServer server, UUID player, UUID oldId, Set<UUID> oldMembers) {
-        ProgressStore.get(server).settleLeave(player);
+        GuideProgressStore.get(server).settleLeave(player);
         ProgressService.teamChanged(server, player, oldId, player, oldMembers);
     }
 }

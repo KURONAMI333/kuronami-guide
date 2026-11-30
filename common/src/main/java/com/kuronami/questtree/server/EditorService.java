@@ -216,7 +216,7 @@ public final class EditorService {
     /** End of a server tick: publish one rebuild for every edit made in the last {@link #PUBLISH_INTERVAL_TICKS}. */
     public static void onServerTick(MinecraftServer server) {
         // /reload can move a reward index outside an editor publish: apply what moved before anything is sent.
-        applyRewardRemap(ProgressStore.get(server), ProgressData.takeRewardRemap());
+        applyRewardRemap(GuideProgressStore.get(server), ProgressData.takeRewardRemap());
         if (!dirty || server.getTickCount() < publishAt) {
             return;
         }
@@ -236,7 +236,7 @@ public final class EditorService {
         // The publish may have moved reward indices (a reorder, insert or delete). Apply that before the new book is
         // sent, and resend the progress with it: the client reads a claim's reward through the new index, so a client
         // still holding the old progress could take the same reward twice in the tick between (2026-10-22 review).
-        boolean moved = applyRewardRemap(ProgressStore.get(server), ProgressData.takeRewardRemap());
+        boolean moved = applyRewardRemap(GuideProgressStore.get(server), ProgressData.takeRewardRemap());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ProgressData.sync(player);
             if (moved) {
@@ -282,7 +282,7 @@ public final class EditorService {
      * Moves the saved claim records for a reward remap, and tells the caller whether anything moved so that it can
      * resend the progress the new indices belong to.
      */
-    static boolean applyRewardRemap(ProgressStore store,
+    static boolean applyRewardRemap(GuideProgressStore store,
                                     java.util.Map<String, java.util.Map<Integer, Integer>> remap) {
         return store.remapRewardIndices(remap);
     }

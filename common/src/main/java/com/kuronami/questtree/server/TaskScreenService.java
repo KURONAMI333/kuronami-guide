@@ -28,7 +28,7 @@ import java.util.UUID;
  * What the task screens do on the server (2026-10-22, FTB Quests parity): open the picker for someone allowed to
  * edit the screen, bind a task, and turn inserted items, fluid and FE into progress for the screen's owner.
  * <p>
- * A screen stores the placing player, not the team: {@link ProgressStore#view} resolves the owner's current team, so
+ * A screen stores the placing player, not the team: {@link GuideProgressStore#view} resolves the owner's current team, so
  * a screen keeps working after the owner joins or leaves a party.
  */
 public final class TaskScreenService {
@@ -239,7 +239,7 @@ public final class TaskScreenService {
         if (n == null || index < 0 || index >= n.tasks.size()) {
             return 0;
         }
-        PlayerProgress p = ProgressStore.get(server).view(server, owner);
+        PlayerProgress p = GuideProgressStore.get(server).view(server, owner);
         return Math.min(p.task(node, index), ProgressRules.target(n.tasks.get(index)));
     }
 
@@ -257,7 +257,7 @@ public final class TaskScreenService {
         if (server == null || rules == null) {
             return false;
         }
-        PlayerProgress owner = ProgressStore.get(server).view(server, core.owner());
+        PlayerProgress owner = GuideProgressStore.get(server).view(server, core.owner());
         if (owner.bookLocked()) {
             return false;
         }
@@ -267,13 +267,13 @@ public final class TaskScreenService {
 
     private static long remaining(MinecraftServer server, TaskScreenBlockEntity core, ProgressModel.Node n, JsonObject task) {
         long target = ProgressRules.target(task);
-        PlayerProgress p = ProgressStore.get(server).view(server, core.owner());
+        PlayerProgress p = GuideProgressStore.get(server).view(server, core.owner());
         return Math.max(0, target - p.task(n.key, core.taskIndex()));
     }
 
     private static void write(MinecraftServer server, TaskScreenBlockEntity core, ProgressModel.Node n,
                               JsonObject task, long amount) {
-        PlayerProgress p = ProgressStore.get(server).view(server, core.owner());
+        PlayerProgress p = GuideProgressStore.get(server).view(server, core.owner());
         long before = p.task(n.key, core.taskIndex());
         long next = Math.min(ProgressRules.target(task), before + amount);
         p.setTask(n.key, core.taskIndex(), next);

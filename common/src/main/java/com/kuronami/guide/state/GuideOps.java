@@ -313,34 +313,53 @@ public final class GuideOps {
     /** Completes the item's current stage. Returns rewards that need a game-side handler. */
     public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
                                           String itemKey, Random random) {
+        return completeStage(state, actor, now, itemKey, random, false);
+    }
+
+    /**
+     * {@code force} is the admin's explicit override (forceProgress and friends): it completes again even when the
+     * same-tick repeat guard would stop a player's ordinary completion.
+     */
+    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                          String itemKey, Random random, boolean force) {
         Item item = data.item(itemKey);
         if (item == null) {
             return List.of();
         }
         int done = rules.doneStages(item, state, actor, now);
         if (done >= item.stages().size()) {
-            return List.of();
+            if (!force || item.stages().isEmpty()) {
+                return List.of();
+            }
+            // an admin forcing a finished item repeats its last stage, not a newly opened one
+            done = item.stages().size() - 1;
         }
-        return completeStage(state, actor, now, item, done, random);
+        return completeStage(state, actor, now, item, done, random, force);
     }
 
     /** Completes a named stage, so a caller that has already checked the gate can act on it directly. */
     public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
                                           String itemKey, int index, Random random) {
+        return completeStage(state, actor, now, itemKey, index, random, false);
+    }
+
+    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                          String itemKey, int index, Random random, boolean force) {
         Item item = data.item(itemKey);
         if (item == null || index < 0 || index >= item.stages().size()) {
             return List.of();
         }
-        return completeStage(state, actor, now, item, index, random);
+        return completeStage(state, actor, now, item, index, random, force);
     }
 
     private List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                           Item item, int index, Random random) {
+                                           Item item, int index, Random random, boolean force) {
         Stage stage = item.stages().get(index);
         GuideState.Scope scope = rules.itemScope(item);
         GuideState.StepTime previous = state.stageTime(actor, item.key(), scope, index);
-        // a quest without a cooldown or work to do again would otherwise complete again in the same tick forever
-        if (previous != null && !rules.stageExpired(item, stage, state, actor, now)) {
+        // a quest without a cooldown or work to do again would otherwise complete again in the same tick forever.
+        // Only a player's own event goes through this guard; an admin forcing completion does not.
+        if (!force && previous != null && !rules.stageExpired(item, stage, state, actor, now)) {
             return List.of();
         }
 

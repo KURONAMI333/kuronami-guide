@@ -197,7 +197,7 @@ public final class SkillExperience {
                     p = ProgressService.progress(player);
                 }
                 int levels = rules.addExperience(p, c, total);
-                ProgressStore.get(player.server).setDirty();
+                GuideProgressStore.get(player.server).setDirty();
                 ProgressService.markExperienceDirty(player);
                 if (levels > 0) {
                     ProgressService.event(player, p, "level", c.id + "/");

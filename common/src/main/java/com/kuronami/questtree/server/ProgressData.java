@@ -9,6 +9,7 @@ import com.kuronami.guide.bridge.GuideBundleMapper;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.data.GuideDataValidator;
+import com.kuronami.guide.state.GuideRules;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.network.SyncPayload;
 import com.kuronami.questtree.platform.Services;
@@ -55,6 +56,19 @@ public final class ProgressData {
     private static final Map<String, byte[]> COMPRESSED = new java.util.concurrent.ConcurrentHashMap<>();
     private static int generation;
     private static int chapterCount;
+    /** The v2 records and rules of the last reload (STAGE1C2_DESIGN §7-1). They live here so the same reload that
+     *  installs the v1 bundle also installs the state layer, avoiding an order mismatch between the two. */
+    private static GuideData guide = new GuideData(Map.of(), Map.of(), Map.of(), Map.of());
+    private static GuideRules guideRules = new GuideRules(guide, Set.of(),
+            new ServerGameConditions(GuideProgressStore::current));
+
+    public static GuideData guide() {
+        return guide;
+    }
+
+    public static GuideRules guideRules() {
+        return guideRules;
+    }
     /** Pack-wide settings from {@code progression/settings.json}; empty when the pack has none. */
     public static JsonObject settings() {
         return base.has("settings") && base.get("settings").isJsonObject()
@@ -248,6 +262,45 @@ public final class ProgressData {
         JsonObject bundle = mapped.bundle();
         applyPatches(bundle.getAsJsonObject("chapters"), patches);
         installPack(bundle, Map.of(), unreadable, List.copyOf(readProblems), byLocale);
+        // The state layer follows the same reload. mod_loaded conditions reach the rules as the ids actually present,
+        // and unknown v1 condition kinds go through the game-side port (§7-5).
+        Set<String> mods = new LinkedHashSet<>();
+        for (var chapter : guide.chapters().values()) {
+            collectMods(chapter.raw(), mods);
+        }
+        for (var item : guide.items().values()) {
+            collectMods(item.raw(), mods);
+        }
+        ProgressData.guide = guide;
+        guideRules = new GuideRules(guide, mods, new ServerGameConditions(GuideProgressStore::current));
+    }
+
+    private static void collectMods(JsonElement el, Set<String> mods) {
+        if (el == null) {
+            return;
+        }
+        if (el.isJsonArray()) {
+            for (JsonElement one : el.getAsJsonArray()) {
+                collectMods(one, mods);
+            }
+            return;
+        }
+        if (!el.isJsonObject()) {
+            return;
+        }
+        JsonObject o = el.getAsJsonObject();
+        JsonElement type = o.get("type");
+        if (type != null && type.isJsonPrimitive() && "mod_loaded".equals(type.getAsString())) {
+            JsonElement mod = o.get("mod");
+            if (mod != null && mod.isJsonPrimitive() && Services.PLATFORM.isModLoaded(mod.getAsString())) {
+                mods.add(mod.getAsString());
+            }
+        }
+        for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+            if (e.getValue().isJsonObject() || e.getValue().isJsonArray()) {
+                collectMods(e.getValue(), mods);
+            }
+        }
     }
 
     /** The v1 bundle shape, kept as a helper for tests that install a pack without a resource manager. */
