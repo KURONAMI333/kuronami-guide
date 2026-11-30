@@ -10,6 +10,7 @@ import com.kuronami.guide.state.GuideOps;
 import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.guide.state.GuideStateProjection;
+import com.kuronami.guide.state.GuideTaskIndex;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestConditionType;
 import com.kuronami.questtree.api.QuestTreeApi;
@@ -428,25 +429,14 @@ public final class ProgressService {
             // FTB Quests' locked book stops progress, not just opening: TeamData.isLocked() gates bump/claim/submit
             return;
         }
-        ProgressRules r = rules();
         // Only kill tasks can move. The old loop walked every node before finding that out, and rechecked even for a
         // kill no task names (2026-10-22 release review).
         boolean changed = false;
         // which tasks may move is read before anything is bumped: one kill must not finish two sequential steps
-        List<TaskRef> hits = new ArrayList<>();
-        for (TaskRef ref : tasksOfType(r, "kill")) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
-                    && entityMatches(player, t, killed)) {
-                hits.add(ref);
-            }
-        }
-        for (TaskRef hit : hits) {
-            ProgressModel.Node n = hit.node();
-            int i = hit.index();
-            bump(player, p, n, i, p.task(n.key, i) + 1);
+        List<GuideTaskIndex.Ref> hits = guideRefs(player, "kill", (ref, t) ->
+                conditionsMet(player, p, guideNode(ref), t, true) && entityMatches(player, t, killed));
+        for (GuideTaskIndex.Ref hit : hits) {
+            guideBump(player, hit, guideValue(player, hit) + 1);
             changed = true;
         }
         SkillExperience.onKill(player, p, killed);
@@ -464,31 +454,19 @@ public final class ProgressService {
         if (p.bookLocked()) {
             return;
         }
-        ProgressRules r = rules();
-        List<TaskRef> refs = tasksOfType(r, "break");
+        List<GuideTaskIndex.Ref> refs = guideRefs(player, "break", (ref, t) ->
+                conditionsMet(player, p, guideNode(ref), t, true) && blockMatches(blockSpec(t), state));
         if (refs.isEmpty()) {
             return;
         }
-        List<TaskRef> hits = new ArrayList<>();
-        for (TaskRef ref : refs) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
-                    && blockMatches(blockSpec(t), state)) {
-                hits.add(ref);
-            }
-        }
-        for (TaskRef ref : hits) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            long target = ProgressRules.target(n.tasks.get(i));
-            long had = p.task(n.key, i);
+        for (GuideTaskIndex.Ref ref : refs) {
+            long target = GuideRules.target(ref.task());
+            long had = guideValue(player, ref);
             if (had < target) {
-                bump(player, p, n, i, BlockTaskRules.next(had, target));
+                guideBump(player, ref, BlockTaskRules.next(had, target));
             }
         }
-        if (!hits.isEmpty()) {
+        if (!refs.isEmpty()) {
             recheck(player, p);
         }
     }
@@ -505,49 +483,24 @@ public final class ProgressService {
         if (p.bookLocked()) {
             return;
         }
-        ProgressRules r = rules();
-        List<TaskRef> placeRefs = tasksOfType(r, "place_block");
-        List<TaskRef> buildRefs = tasksOfType(r, "build");
-        if (placeRefs.isEmpty() && buildRefs.isEmpty()) {
-            return;
-        }
-        List<TaskRef> hits = new ArrayList<>();
-        for (TaskRef ref : placeRefs) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
-                    && blockMatches(blockSpec(t), state)) {
-                hits.add(ref);
-            }
-        }
-        for (TaskRef ref : hits) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            long target = ProgressRules.target(n.tasks.get(i));
-            long had = p.task(n.key, i);
+        List<GuideTaskIndex.Ref> placeRefs = guideRefs(player, "place_block", (ref, t) ->
+                conditionsMet(player, p, guideNode(ref), t, true) && blockMatches(blockSpec(t), state));
+        List<GuideTaskIndex.Ref> buildRefs = guideRefs(player, "build", (ref, t) ->
+                conditionsMet(player, p, guideNode(ref), t, true)
+                        && BuildTaskRules.matchesAnchor(t, idOf(state.getBlock()),
+                        tag -> blockTagMatches("#" + tag, state.getBlock()))
+                        && BuildTaskRules.matches(t, blockAt(player, pos)));
+        for (GuideTaskIndex.Ref ref : placeRefs) {
+            long target = GuideRules.target(ref.task());
+            long had = guideValue(player, ref);
             if (had < target) {
-                bump(player, p, n, i, BlockTaskRules.next(had, target));
+                guideBump(player, ref, BlockTaskRules.next(had, target));
             }
         }
-        List<TaskRef> built = new ArrayList<>();
-        for (TaskRef ref : buildRefs) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
-                    && BuildTaskRules.matchesAnchor(t, idOf(state.getBlock()),
-                    tag -> blockTagMatches("#" + tag, state.getBlock()))
-                    && BuildTaskRules.matches(t, blockAt(player, pos))) {
-                built.add(ref);
-            }
+        for (GuideTaskIndex.Ref ref : buildRefs) {
+            guideBump(player, ref, 1);
         }
-        for (TaskRef ref : built) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            bump(player, p, n, i, 1);
-        }
-        if (!hits.isEmpty() || !built.isEmpty()) {
+        if (!placeRefs.isEmpty() || !buildRefs.isEmpty()) {
             recheck(player, p);
         }
     }
@@ -661,54 +614,36 @@ public final class ProgressService {
         if (progress(player).bookLocked()) {
             return;
         }
-        ProgressRules r = rules();
-        List<TaskRef> refs = new ArrayList<>(tasksOfType(r, kind));
-        refs.addAll(tasksOfType(r, "interaction"));
-        if (kind.equals("craft")) {
-            // item tasks with only_from_crafting: the inventory scan skips them, so the craft itself counts
-            refs.addAll(tasksOfType(r, "item"));
-        }
-        if (refs.isEmpty()) {
-            return;
-        }
         PlayerProgress p = progress(player);
-        List<TaskRef> hits = new ArrayList<>();
-        for (TaskRef ref : refs) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (!working(r, p, n) || !taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
-                continue;
+        java.util.function.BiPredicate<GuideTaskIndex.Ref, JsonObject> matches = (ref, t) -> {
+            if (!conditionsMet(player, p, guideNode(ref), t, true)) {
+                return false;
             }
             if (type(t).equals("item")) {
-                if (!kind.equals("craft") || !ProgressRules.craftedOnly(t)
-                        || com.kuronami.questtree.progress.ScreenRules.screenOnly(t)
-                        || !ItemRequirement.of(t).matches(stack, player.registryAccess())) {
-                    continue;
-                }
-                hits.add(ref);
-                continue;
+                return kind.equals("craft") && GuideRules.craftedOnly(t)
+                        && !com.kuronami.questtree.progress.ScreenRules.screenOnly(t)
+                        && ItemRequirement.of(t).matches(stack, player.registryAccess());
             }
             String wanted = type(t).equals("interaction") ? interactionKind(t) : type(t);
-            if (!kind.equals(wanted)) {
-                continue;
-            }
-            if (interactionMatches(player, t, kind, stack, state, entity, other, recipe)) {
-                hits.add(ref);
-            }
+            return kind.equals(wanted) && interactionMatches(player, t, kind, stack, state, entity, other, recipe);
+        };
+        List<GuideTaskIndex.Ref> hits = new ArrayList<>(guideRefs(player, kind, matches));
+        hits.addAll(guideRefs(player, "interaction", matches));
+        if (kind.equals("craft")) {
+            // item tasks with only_from_crafting: the inventory scan skips them, so the craft itself counts
+            hits.addAll(guideRefs(player, "item", matches));
         }
-        for (TaskRef ref : hits) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            long target = ProgressRules.target(n.tasks.get(i));
-            long had = p.task(n.key, i);
+        if (hits.isEmpty()) {
+            return;
+        }
+        for (GuideTaskIndex.Ref ref : hits) {
+            long target = GuideRules.target(ref.task());
+            long had = guideValue(player, ref);
             if (had < target) {
-                bump(player, p, n, i, Math.min(had + amount, target));
+                guideBump(player, ref, Math.min(had + amount, target));
             }
         }
-        if (!hits.isEmpty()) {
-            recheck(player, p);
-        }
+        recheck(player, p);
     }
 
     /**
@@ -903,22 +838,23 @@ public final class ProgressService {
                 }
             }
             case "submit" -> {
-                if (n != null && working(r, p, n) && validTask(n, a.index()) && taskOpen(player, p, n, a.index())
-                        && conditionsMet(player, p, n, n.tasks.get(a.index()), true)
-                        && !com.kuronami.questtree.progress.ScreenRules.screenOnly(n.tasks.get(a.index()))
-                        && ProgressRules.consumes(n, n.tasks.get(a.index()))) {
-                    long before = p.task(n.key, a.index());
-                    submit(player, p, n, a.index());
-                    changed = p.task(n.key, a.index()) != before;
+                GuideTaskIndex.Ref ref = guideRef(player, a.node(), a.index());
+                if (n != null && ref != null && validTask(n, a.index())
+                        && conditionsMet(player, p, n, ref.task(), true)
+                        && !com.kuronami.questtree.progress.ScreenRules.screenOnly(ref.task())
+                        && guideConsumes(ref)) {
+                    long before = guideValue(player, ref);
+                    submit(player, p, n, ref);
+                    changed = guideValue(player, ref) != before;
                 }
             }
             case "check" -> {
-                if (n != null && working(r, p, n) && validTask(n, a.index()) && taskOpen(player, p, n, a.index())
-                        && conditionsMet(player, p, n, n.tasks.get(a.index()), true)
-                        && manual(n.tasks.get(a.index()))) {
-                    JsonObject task = n.tasks.get(a.index());
-                    long max = ProgressRules.target(task);
-                    long current = p.task(n.key, a.index());
+                GuideTaskIndex.Ref ref = guideRef(player, a.node(), a.index());
+                if (n != null && ref != null && validTask(n, a.index())
+                        && conditionsMet(player, p, n, ref.task(), true) && manual(ref.task())) {
+                    JsonObject task = ref.task();
+                    long max = GuideRules.target(task);
+                    long current = guideValue(player, ref);
                     long next = com.kuronami.questtree.progress.CustomTaskResult.buttonProgress(current, max);
                     if (type(task).equals("custom")) {
                         // FTB Quests' custom task is Java code registered by an addon: a listener may set the progress
@@ -930,7 +866,7 @@ public final class ProgressService {
                         next = listened ? (result.handled() ? result.progress() : current) : next;
                     }
                     if (next != current) {
-                        bump(player, p, n, a.index(), next);
+                        guideBump(player, ref, next);
                         changed = true;
                     }
                 }
@@ -1099,39 +1035,35 @@ public final class ProgressService {
         if (p.bookLocked()) {
             return;
         }
-        ProgressRules r = rules();
-        List<TaskRef> refs = tasksOfType(r, "observation");
+        List<GuideTaskIndex.Ref> refs = guideRefs(player, "observation", (ref, t) -> true);
         if (refs.isEmpty()) {
             return;
         }
-        for (TaskRef ref : refs) {
-            ProgressModel.Node n = ref.node();
-            int i = ref.index();
-            JsonObject t = n.tasks.get(i);
-            if (!working(r, p, n)) {
+        for (GuideTaskIndex.Ref ref : refs) {
+            JsonObject t = ref.task();
+            boolean conditions = conditionsMet(player, p, guideNode(ref), t, true);
+            if (!conditions) {
                 continue;
             }
-            boolean conditions = conditionsMet(player, p, n, t, true);
-            if (!taskOpen(player, p, n, i) || !conditions) {
+            long target = GuideRules.target(t);
+            if (guideValue(player, ref) >= target) {
                 continue;
             }
-            long target = ProgressRules.target(t);
-            if (p.task(n.key, i) >= target) {
-                continue;
-            }
-            String key = n.key + "#" + i;
+            String key = ref.itemKey() + "#" + ref.stage() + "#" + ref.index();
             Map<String, Integer> seen = OBSERVED.computeIfAbsent(player.getUUID(), k -> new HashMap<>());
             int run = observing(player, t) ? Math.min(seen.getOrDefault(key, 0) + 1, (int) target) : 0;
             seen.put(key, run);
             if (persist || run >= target) {
-                long before = p.task(n.key, i);
+                long before = guideValue(player, ref);
                 if (ObservationWrite.writes(before, run, conditions)) {
                     // quiet write: a look that lasts a while would otherwise send a packet every tick
-                    p.setTask(n.key, i, run);
+                    guideOps().setTask(guideState(player), guideActor(player), ref.itemKey(), ref.stage(), ref.index(), run);
                     GuideProgressStore.get(player.server).setDirty();
                     markExperienceDirty(player);
-                    if (ObservationWrite.announces(before, run, target, conditions)) {
-                        QuestTreeApi.fire(QuestTreeApi.QuestEvent.Kind.TASK, player, n, i);
+                    ProgressModel.Node n = guideNode(ref);
+                    if (ObservationWrite.announces(before, run, target, conditions) && n != null
+                            && ref.index() < n.tasks.size()) {
+                        QuestTreeApi.fire(QuestTreeApi.QuestEvent.Kind.TASK, player, n, ref.index());
                     }
                     if (ObservationWrite.rechecks(before, run, target, conditions)) {
                         recheck(player, p);
@@ -1141,33 +1073,81 @@ public final class ProgressService {
         }
     }
 
-    /** One task of one node. */
-    private record TaskRef(ProgressModel.Node node, int index) {
-    }
-
-    private static ProgressModel taskIndexModel;
-    private static final Map<String, List<TaskRef>> TASKS_BY_TYPE = new HashMap<>();
+    private static GuideTaskIndex guideIndex;
+    private static GuideData guideIndexData;
 
     /**
-     * The tasks of one type across the loaded data, rebuilt when the data reloads. Observation is read every tick and a
-     * break on every block, so they walk this short list instead of every node of a pack (ATM10 has about 4,800).
+     * The tasks of one type that may move for this player now. The index comes from every stage of the guide data, not
+     * from the stage-0-only v1 bundle, and is rebuilt only on a data reload.
      */
-    private static List<TaskRef> tasksOfType(ProgressRules r, String type) {
-        if (taskIndexModel != r.model()) {
-            TASKS_BY_TYPE.clear();
-            taskIndexModel = r.model();
+    private static List<GuideTaskIndex.Ref> guideRefs(ServerPlayer player, String type,
+                                                       java.util.function.BiPredicate<GuideTaskIndex.Ref, JsonObject> match) {
+        GuideData data = guide();
+        if (guideIndex == null || guideIndexData != data) {
+            guideIndex = new GuideTaskIndex(data);
+            guideIndexData = data;
         }
-        return TASKS_BY_TYPE.computeIfAbsent(type, ty -> {
-            List<TaskRef> out = new ArrayList<>();
-            for (ProgressModel.Node n : r.model().nodes.values()) {
-                for (int i = 0; i < n.tasks.size(); i++) {
-                    if (type(n.tasks.get(i)).equals(ty)) {
-                        out.add(new TaskRef(n, i));
-                    }
-                }
+        List<GuideTaskIndex.Ref> base = guideIndex.current(ProgressData.guideRules(), guideState(player),
+                guideActor(player), guideNow(player), type, t -> true);
+        List<GuideTaskIndex.Ref> out = new ArrayList<>();
+        for (GuideTaskIndex.Ref ref : base) {
+            if (match.test(ref, ref.task())) {
+                out.add(ref);
             }
-            return out;
-        });
+        }
+        return out;
+    }
+
+    /** The v1 node of an item, for condition and event handlers that still take one. */
+    private static ProgressModel.Node guideNode(GuideTaskIndex.Ref ref) {
+        return rules().model().nodes.get(ref.itemKey());
+    }
+
+    /** A task of the item's current stage, for the actions that name a node and a task index. */
+    private static GuideTaskIndex.Ref guideRef(ServerPlayer player, String key, int index) {
+        Item item = guide().item(key);
+        if (item == null) {
+            return null;
+        }
+        GuideRules rules = ProgressData.guideRules();
+        GuideRules.View view = rules.view(guideState(player), guideActor(player), guideNow(player), item);
+        if (view.state() == GuideRules.State.DONE || view.state() == GuideRules.State.LOCKED
+                || view.state() == GuideRules.State.EXCLUDED || view.stageIndex() >= item.stages().size()) {
+            return null;
+        }
+        Stage stage = item.stages().get(view.stageIndex());
+        return index < 0 || index >= stage.tasks().size()
+                ? null : new GuideTaskIndex.Ref(key, view.stageIndex(), index, stage.tasks().get(index));
+    }
+
+    private static long guideValue(ServerPlayer player, GuideTaskIndex.Ref ref) {
+        Item item = guide().item(ref.itemKey());
+        return item == null ? 0
+                : ProgressData.guideRules().task(guideState(player), guideActor(player), item, ref.stage(), ref.index());
+    }
+
+    /** Writes a task count into the ref's own stage, keeping the event-once rule of {@link #bump}. */
+    private static void guideBump(ServerPlayer player, GuideTaskIndex.Ref ref, long value) {
+        Item item = guide().item(ref.itemKey());
+        if (item == null) {
+            return;
+        }
+        long target = GuideRules.target(ref.task());
+        long before = guideValue(player, ref);
+        guideOps().setTask(guideState(player), guideActor(player), ref.itemKey(), ref.stage(), ref.index(), value);
+        ProgressModel.Node n = guideNode(ref);
+        if (before < target && value >= target && n != null && ref.index() < n.tasks.size()) {
+            QuestTreeApi.fire(QuestTreeApi.QuestEvent.Kind.TASK, player, n, ref.index());
+        }
+        GuideProgressStore.get(player.server).setDirty();
+        markDirty(player);
+    }
+
+    /** Whether a ref's task takes the items (the v2 form of {@code ProgressRules.consumes}). */
+    private static boolean guideConsumes(GuideTaskIndex.Ref ref) {
+        Item item = guide().item(ref.itemKey());
+        Stage stage = item == null || ref.stage() >= item.stages().size() ? null : item.stages().get(ref.stage());
+        return ProgressData.guideRules().consumes(item, stage, ref.task());
     }
 
     /** Whether the player is looking at the task's target right now. */
@@ -1271,17 +1251,11 @@ public final class ProgressService {
         }
     }
 
-    /** Hands in items (or experience) for a task that consumes them. */
-    private static void submit(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int i) {
-        if (p.bookLocked()) {
-            return;
-        }
-        JsonObject t = n.tasks.get(i);
-        if (!conditionsMet(player, p, n, t, true)) {
-            return;
-        }
-        long target = ProgressRules.target(t);
-        long have = p.task(n.key, i);
+    /** Hands in items (or experience) for a task that consumes them, writing to the ref's own stage. */
+    private static void submit(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, GuideTaskIndex.Ref ref) {
+        JsonObject t = ref.task();
+        long target = GuideRules.target(t);
+        long have = guideValue(player, ref);
         if (have >= target) {
             return;
         }
@@ -1300,7 +1274,7 @@ public final class ProgressService {
                 }
             }
             if (taken > 0) {
-                bump(player, p, n, i, have + taken);
+                guideBump(player, ref, have + taken);
                 event(player, p, "submit", n.key);
             }
         } else if (type(t).equals("xp")) {
@@ -1313,7 +1287,7 @@ public final class ProgressService {
                 } else {
                     player.giveExperienceLevels((int) -take);
                 }
-                bump(player, p, n, i, have + take);
+                guideBump(player, ref, have + take);
                 event(player, p, "submit", n.key);
             }
         }
