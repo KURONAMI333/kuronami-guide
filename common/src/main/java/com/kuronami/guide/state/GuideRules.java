@@ -158,7 +158,8 @@ public final class GuideRules {
                         unknown++;
                     }
                 }
-                int need = c.threshold() == null ? c.children().size() : c.threshold();
+                // an ALL gate with min 0 or less means every child, as in v1's requireMin check
+                int need = c.threshold() == null || c.threshold() <= 0 ? c.children().size() : c.threshold();
                 if (met >= need) {
                     yield Truth.TRUE;
                 }
@@ -398,19 +399,41 @@ public final class GuideRules {
 
     private boolean expired(Item item, Stage stage, GuideState.StepTime at, GuideState state,
                             GuideState.Actor actor, GuideState.Scope scope, GuideState.Time now) {
+        // a stage with rewards waits for its claim click; a scheduled round waits for the sweep; the clock alone
+        // never opens another round
         Lifetime life = stage.lifetime();
-        // A scheduled daily/weekly round ends at the calendar boundary when the sweep clears it, not after a cooldown.
-        if (life == null || life.scheduled() || life.resetAfterSeconds() == null) {
+        if (!stage.rewards().isEmpty() || life == null || life.scheduled() || life.resetAfterSeconds() == null
+                || !nextRoundAllowed(item, stage, state, actor, scope, now)) {
             return false;
         }
-        int repeats = state.repeats(actor, item.key(), scope);
-        // v1 stops when repeats + 1 reaches max: the last allowed round stays done, it does not open once more
-        // (ProgressRules.repeatAfterClaim, 2026-10-22 review).
-        if (life.max() != null && repeats + 1 >= life.max()) {
-            return false;
-        }
+        long cooldown = Math.max(0, stage.lifetime().resetAfterSeconds());
         long elapsedSeconds = (now.realTimeMillis() - at.realTimeMillis()) / 1000L;
-        return elapsedSeconds > life.resetAfterSeconds();
+        return elapsedSeconds > cooldown;
+    }
+
+    /**
+     * The one decision behind both the same-tick guard and lifetime expiry. A round starts over only when the stage
+     * still has rounds left and either has a cooldown or work the player must do again (v1
+     * {@code repeatAfterClaim}, 2026-11-30 review). A stage with rewards applies this at its claim, not on a clock.
+     */
+    public boolean nextRoundAllowed(Item item, Stage stage, GuideState state, GuideState.Actor actor,
+                                    GuideState.Scope scope, GuideState.Time now) {
+        Lifetime life = stage.lifetime();
+        if (life == null) {
+            return false;
+        }
+        if (life.max() != null && state.repeats(actor, item.key(), scope) + 1 >= life.max()) {
+            return false;
+        }
+        long cooldown = Math.max(0, life.resetAfterSeconds());
+        return cooldown > 0 || hasRepeatableWork(stage);
+    }
+
+    /** An admin can stop pay-outs; a reward that asks to ignore the block still pays (v1's two keys). */
+    public boolean rewardBlocked(GuideState state, GuideState.Actor actor, JsonObject reward) {
+        return state.rewardsBlocked(actor, GuideState.Scope.PLAYER)
+                && !boolOr(reward, "ignore_reward_blocking", false)
+                && !boolOr(reward, "ignore_blocking", false);
     }
 
     public View view(GuideState state, GuideState.Actor actor, GuideState.Time now, String itemKey) {
@@ -504,12 +527,18 @@ public final class GuideRules {
         if (state.claimed(actor, item.key(), scope).contains(item.key())) {
             return false;
         }
-        List<JsonObject> rewards = item.stages().isEmpty() ? List.of() : item.stages().get(0).rewards();
-        for (int i = 0; i < rewards.size(); i++) {
-            String mark = item.key() + "#" + i;
-            GuideState.Scope markScope = rewardScope(item, rewards.get(i));
-            if (!state.rewardClaimed(actor, item.key(), markScope, mark)) {
-                return true;
+        for (Stage stage : item.stages()) {
+            for (int i = 0; i < stage.rewards().size(); i++) {
+                JsonObject reward = stage.rewards().get(i);
+                String type = str(reward, "type");
+                if ("value".equals(type) || (type != null && type.substring(type.indexOf(':') + 1).equals("points"))) {
+                    // value and points are applied at completion or owed as pending; they have no claim click
+                    continue;
+                }
+                String mark = item.key() + "#" + stage.index() + "#" + i;
+                if (!state.rewardClaimed(actor, item.key(), rewardScope(item, reward), mark)) {
+                    return true;
+                }
             }
         }
         return false;

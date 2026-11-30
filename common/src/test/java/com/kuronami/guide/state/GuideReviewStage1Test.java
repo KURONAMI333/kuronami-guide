@@ -138,7 +138,7 @@ class GuideReviewStage1Test {
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, NOW, item).state());
-        state.claimReward(ALICE, item, GuideState.Scope.PLAYER, item + "#0");
+        ops.claimReward(state, ALICE, item, 0, 0);
         assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, NOW, item).state());
     }
 
@@ -154,18 +154,20 @@ class GuideReviewStage1Test {
         GuideState state = new GuideState();
         String item = key("node");
 
+        GuideState.Time next = new GuideState.Time(NOW.gameTick() + 1, NOW.realTimeMillis(), NOW.dayTime());
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
         assertEquals(1.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
-        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, NOW, item).state());
+        assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, NOW, item).state(),
+                "a reward stage stays done until its claim starts the next round");
+        assertTrue(ops.repeatAfterClaim(state, ALICE, item, 0, next, 5));
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, next, item).state());
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
-        ops.completeStage(state, ALICE, NOW, item, LOW);
+        GuideState.Time third = new GuideState.Time(next.gameTick() + 1, next.realTimeMillis(), next.dayTime());
+        ops.completeStage(state, ALICE, third, item, LOW);
         assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertNotNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0), "the last round stays done");
-        assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, NOW, item).state());
-        ops.advanceTask(state, ALICE, item, 0, 0, 1);
-        ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0), "max stops further rounds");
+        assertFalse(ops.repeatAfterClaim(state, ALICE, item, 0, third, 5), "max stops further rounds");
     }
 
     @Test
@@ -201,10 +203,12 @@ class GuideReviewStage1Test {
         ops.completeStage(state, ALICE, NOW, item, LOW);
         assertEquals(0.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertEquals(1, state.pendingReward(ALICE, item, GuideState.Scope.PLAYER, item + "#-1#0"));
-        assertTrue(state.rewardClaimed(ALICE, item, GuideState.Scope.PLAYER, item + "#0"));
+        assertFalse(state.rewardClaimed(ALICE, item, GuideState.Scope.PLAYER, item + "#0#0"),
+                "an unpaid reward keeps its claim button");
 
         state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, false);
-        assertTrue(ops.payReward(state, ALICE, item, reward, LOW));
+        assertTrue(ops.payPendingReward(state, ALICE, item, reward, LOW, NOW, 0));
+        assertEquals(0, state.pendingReward(ALICE, item, GuideState.Scope.PLAYER, item + "#-1#0"));
         assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
     }
 
@@ -228,7 +232,7 @@ class GuideReviewStage1Test {
         assertEquals(0.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertEquals(1, state.pendingReward(ALICE, item, GuideState.Scope.PLAYER, item + "#-1#0"));
         ops.addValue(state, ALICE, "test:gate", 1);
-        assertTrue(ops.payReward(state, ALICE, item, reward, LOW));
+        assertTrue(ops.payPendingReward(state, ALICE, item, reward, LOW, NOW, 0));
         assertEquals(1.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
     }
 

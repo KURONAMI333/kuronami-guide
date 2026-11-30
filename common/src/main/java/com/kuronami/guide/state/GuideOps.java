@@ -178,6 +178,12 @@ public final class GuideOps {
      * chapter, however the request reached the server (2026-10-22 review).
      */
     public RespecPlan respecPlan(GuideState state, GuideState.Actor actor, String itemKey, String name) {
+        return respecPlan(state, actor, itemKey, name, true);
+    }
+
+    /** An admin respec does not pay the screen fee, so it must not be refused for being short of one (2026-11-30). */
+    public RespecPlan respecPlan(GuideState state, GuideState.Actor actor, String itemKey, String name,
+                                 boolean charge) {
         ValueDecl decl = rules.declaration(name);
         Item item = data.item(itemKey);
         if (decl == null || !decl.isPoints() || item == null) {
@@ -187,14 +193,14 @@ public final class GuideOps {
         if (chapter != null && !rules.chapterUnlocked(state, actor, chapter)) {
             return new RespecPlan(RespecRefusal.CHAPTER_LOCKED, "", 0, 0, Map.of());
         }
-        Map<String, Integer> refunds = pointsOnDoneStages(state, actor, item, true, name);
-        int refund = refunds.getOrDefault(name, 0);
-        if (refund <= 0) {
+        if (takenStages(state, actor, item) == 0) {
             return new RespecPlan(RespecRefusal.NOTHING_TAKEN, "", 0, 0, Map.of());
         }
+        Map<String, Integer> refunds = pointsOnDoneStages(state, actor, item, true, name);
+        int refund = refunds.getOrDefault(name, 0);
         Map<String, Integer> revoke = pointsOnDoneStages(state, actor, item, false, null);
         int ownPaid = revoke.getOrDefault(name, 0);
-        int cost = rules.respecCost(decl);
+        int cost = charge ? rules.respecCost(decl) : 0;
         if (rules.availablePoints(state, actor, decl) + refund - ownPaid - cost < 0) {
             return new RespecPlan(RespecRefusal.NOT_ENOUGH_POINTS, name, refund, cost, revoke);
         }
@@ -211,33 +217,53 @@ public final class GuideOps {
         return new RespecPlan(RespecRefusal.ALLOWED, "", refund, cost, revoke);
     }
 
+    /** Number of stages the actor holds on this item, including a free first stage. */
+    public int takenStages(GuideState state, GuideState.Actor actor, Item item) {
+        GuideState.Scope scope = rules.itemScope(item);
+        int taken = 0;
+        for (Stage stage : item.stages()) {
+            if (state.stageTime(actor, item.key(), scope, stage.index()) != null) {
+                taken++;
+            }
+        }
+        return taken;
+    }
+
     /** Applies an allowed respec: refund node costs, take back paid point rewards, charge the fee, reset the item. */
     public boolean respec(GuideState state, GuideState.Actor actor, String itemKey, String name, boolean charge) {
-        RespecPlan plan = respecPlan(state, actor, itemKey, name);
+        RespecPlan plan = respecPlan(state, actor, itemKey, name, charge);
         if (!plan.allowed()) {
             return false;
         }
         ValueDecl decl = rules.declaration(name);
         GuideState.Scope scope = GuideRules.scope(decl.owner());
-        state.addSpent(actor, decl.name(), scope, -plan.refund());
-        for (Map.Entry<String, Integer> e : plan.revoke().entrySet()) {
-            ValueDecl target = rules.declaration(e.getKey());
-            if (target != null && target.isPoints()) {
-                state.addBonus(actor, target.name(), GuideRules.scope(target.owner()), -e.getValue());
-            }
-        }
+        refundItem(state, actor, data.item(itemKey), true);
         if (charge && plan.cost() > 0) {
             state.addSpent(actor, decl.name(), scope, plan.cost());
         }
-        state.clearTaken(actor, itemKey, rules.itemScope(data.item(itemKey)));
         return true;
     }
 
-    /** An admin reset of one item: take back paid point rewards and give every stage back, with no fee. */
+    /** An admin reset of one item: give back its cost and paid point rewards, then start it over. */
     public boolean resetItem(GuideState state, GuideState.Actor actor, String itemKey) {
         Item item = data.item(itemKey);
         if (item == null) {
             return false;
+        }
+        refundItem(state, actor, item, false);
+        return true;
+    }
+
+    /** Gives back the stages' costs and point rewards. A respec and a death erase keep their one-off records. */
+    public boolean refundItem(GuideState state, GuideState.Actor actor, Item item, boolean keepPaid) {
+        if (item == null) {
+            return false;
+        }
+        for (Map.Entry<String, Integer> e : pointsOnDoneStages(state, actor, item, true, null).entrySet()) {
+            ValueDecl target = rules.declaration(e.getKey());
+            if (target != null && target.isPoints()) {
+                state.addSpent(actor, target.name(), GuideRules.scope(target.owner()), -e.getValue());
+            }
         }
         for (Map.Entry<String, Integer> e : pointsOnDoneStages(state, actor, item, false, null).entrySet()) {
             ValueDecl target = rules.declaration(e.getKey());
@@ -245,7 +271,11 @@ public final class GuideOps {
                 state.addBonus(actor, target.name(), GuideRules.scope(target.owner()), -e.getValue());
             }
         }
-        state.clearTaken(actor, itemKey, rules.itemScope(item));
+        if (keepPaid) {
+            state.clearTaken(actor, item.key(), rules.itemScope(item));
+        } else {
+            state.clearNode(actor, item.key(), rules.itemScope(item));
+        }
         return true;
     }
 
@@ -338,6 +368,37 @@ public final class GuideOps {
 
     // ---------------------------------------------------------------- stages
 
+    /**
+     * A player's completion: a v1 {@code requires.points} gate is drawn OPEN but still refuses the take. Kept here so
+     * the server and the rules test judge the same path.
+     */
+    public List<JsonObject> completePlayerStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                                String itemKey, Random random) {
+        Item item = data.item(itemKey);
+        if (item == null) {
+            return List.of();
+        }
+        int done = rules.doneStages(item, state, actor, now);
+        if (done >= item.stages().size()
+                || !rules.reachablePointsMet(item.stages().get(done).opens(), state, actor, now)) {
+            return List.of();
+        }
+        return completeStage(state, actor, now, itemKey, done, random);
+    }
+
+    /** The v2 half of the claim button: marks the node and starts its next round in one place. */
+    public boolean finishClaim(GuideState state, GuideState.Actor actor, String itemKey,
+                               GuideState.Time now, long day) {
+        Item item = data.item(itemKey);
+        if (item == null || item.stages().isEmpty()) {
+            return false;
+        }
+        state.markClaimed(actor, itemKey, rules.itemScope(item), itemKey);
+        int stage = Math.max(0, Math.min(item.stages().size() - 1,
+                rules.doneStages(item, state, actor, now)));
+        return repeatAfterClaim(state, actor, itemKey, stage, now, day);
+    }
+
     /** Completes the item's current stage. Returns rewards that need a game-side handler. */
     public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
                                           String itemKey, Random random) {
@@ -385,9 +446,9 @@ public final class GuideOps {
         Stage stage = item.stages().get(index);
         GuideState.Scope scope = rules.itemScope(item);
         GuideState.StepTime previous = state.stageTime(actor, item.key(), scope, index);
-        // a quest without a cooldown or work to do again would otherwise complete again in the same tick forever.
-        // Only a player's own event goes through this guard; an admin forcing completion does not.
-        if (!force && previous != null && !rules.stageExpired(item, stage, state, actor, now)) {
+        // no round may finish twice on one tick: a reset can clear the stage time but not the completion tick
+        if (!force && ((previous != null && !rules.stageExpired(item, stage, state, actor, now))
+                || now.gameTick() <= state.lastCompletionTick(actor, item.key(), scope, index))) {
             return List.of();
         }
 
@@ -405,12 +466,10 @@ public final class GuideOps {
             String type = str(reward, "type");
             if ("value".equals(type) || isPoints(type)) {
                 // value and points rewards are subject to the same gate and reward block as every other reward
-                if (!rules.conditionsMet(reward, state, actor, now)
-                        || state.rewardsBlocked(actor, GuideState.Scope.PLAYER)) {
-                    String key = item.key() + "#" + i;
-                    state.claimReward(actor, item.key(), rules.rewardScope(item, reward), key);
-                    state.addPendingReward(actor, item.key(),
-                            rules.rewardScope(item, reward), item.key() + "#-1#" + i, 1);
+                if (!rules.conditionsMet(reward, state, actor, now) || rules.rewardBlocked(state, actor, reward)) {
+                    // no claim mark: the reward is still owed, so the claim button must stay available
+                    state.addPendingReward(actor, item.key(), rules.rewardScope(item, reward),
+                            pendingKey(item.key(), i), 1);
                     continue;
                 }
                 payReward(state, actor, item, reward, random);
@@ -420,40 +479,85 @@ public final class GuideOps {
         }
 
         state.markStageDone(actor, item.key(), scope, index, now);
+        // a stage with rewards keeps its claim click: the repeat starts when that claim is finished, as in v1.
+        // A stage without rewards has no click, so its completion starts the next round here.
+        if (stage.rewards().isEmpty()) {
+            startNextRound(state, actor, item, stage, index, now);
+        }
+        return List.copyOf(external);
+    }
+
+    /** One pending key shape for the state and the v1-shaped view: {@code item#-1#index}. */
+    public static String pendingKey(String itemKey, int index) {
+        return itemKey + "#-1#" + index;
+    }
+
+    /** The repeat decision shared by completion without rewards and by {@link #repeatAfterClaim}. */
+    private boolean startNextRound(GuideState state, GuideState.Actor actor, Item item, Stage stage, int index,
+                                   GuideState.Time now) {
         Lifetime life = stage.lifetime();
         if (life == null) {
-            return List.copyOf(external);
+            return false;
         }
-        int max = life.max() == null ? Integer.MAX_VALUE : life.max();
-        if (state.repeats(actor, item.key(), scope) + 1 >= max) {
-            // the last allowed round stays done: v1 counted repeats + 1 against max, not repeats alone
-            return List.copyOf(external);
-        }
+        GuideState.Scope scope = rules.itemScope(item);
         if (life.scheduled()) {
-            // the round is not cleared now: only its next eligible day is recorded, like v1's daily/weekly reset
+            // v1 records the calendar boundary before its cooldown/work guard, even for a taskless daily
+            if (life.max() != null && state.repeats(actor, item.key(), scope) + 1 >= life.max()) {
+                return false;
+            }
             long day = GuideRules.worldDay(now.dayTime());
-            long boundary = GuideRules.resetBoundary(day, life.reset());
-            state.setResetAt(actor, item.key(), scope, index, boundary);
-            return List.copyOf(external);
+            state.setResetAt(actor, item.key(), scope, index, GuideRules.resetBoundary(day, life.reset()));
+            return false;
         }
-        long cooldown = Math.max(0, life.resetAfterSeconds() == null ? 0 : life.resetAfterSeconds());
-        // without a required task that must be done again (an action, not a state), a zero cooldown would complete
-        // the same stage again on every tick (ProgressRules.repeatAfterClaim, 2026-10-22 review).
-        if (cooldown <= 0 && !GuideRules.hasRepeatableWork(stage)) {
-            return List.copyOf(external);
+        if (!rules.nextRoundAllowed(item, stage, state, actor, scope, now)) {
+            return false;
         }
+        long cooldown = Math.max(0, life.resetAfterSeconds());
         state.clearStage(actor, item.key(), scope, index);
         if (cooldown > 0) {
             state.setCooldown(actor, item.key(), scope, index, now.realTimeMillis() + cooldown * 1000L);
         }
-        return List.copyOf(external);
+        return true;
     }
 
     /** Pays a held-back value/points reward once, after its gate and the reward block have been lifted. */
     public boolean payReward(GuideState state, GuideState.Actor actor, String itemKey,
                              JsonObject reward, Random random) {
+        return payReward(state, actor, itemKey, reward, random, new GuideState.Time(0, 0));
+    }
+
+    /** The single entry for a pending payment: a blocked or ungated reward is refused, never quietly settled. */
+    public boolean payReward(GuideState state, GuideState.Actor actor, String itemKey,
+                             JsonObject reward, Random random, GuideState.Time now) {
         Item item = data.item(itemKey);
-        return item != null && payReward(state, actor, item, reward, random);
+        if (item == null || !rules.conditionsMet(reward, state, actor, now)
+                || rules.rewardBlocked(state, actor, reward)) {
+            return false;
+        }
+        return payReward(state, actor, item, reward, random);
+    }
+
+    /** Pays one owed value/points reward and drops its single pending record, in one place. */
+    public boolean payPendingReward(GuideState state, GuideState.Actor actor, String itemKey, JsonObject reward,
+                                    Random random, GuideState.Time now, int index) {
+        if (!payReward(state, actor, itemKey, reward, random, now)) {
+            return false;
+        }
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.addPendingReward(actor, itemKey, rules.rewardScope(item, reward), pendingKey(itemKey, index), -1);
+        }
+        return true;
+    }
+
+    /** Pays a value/points reward to every given member, so an owner=player value is per member (v1's team flag). */
+    public boolean payRewardToMembers(GuideState state, java.util.List<GuideState.Actor> members,
+                                      String itemKey, JsonObject reward, Random random, GuideState.Time now) {
+        boolean paid = false;
+        for (GuideState.Actor member : members) {
+            paid |= payReward(state, member, itemKey, reward, random, now);
+        }
+        return paid;
     }
 
     private boolean payReward(GuideState state, GuideState.Actor actor, Item item,
@@ -517,18 +621,30 @@ public final class GuideOps {
         return name == null ? null : name;
     }
 
-    /** One mark shape for the whole state: {@code item#reward}, as in the v1 ledger's claim marks. */
+    /** One mark shape for the whole state: {@code item#stage#reward}, so later stages cannot reuse an earlier mark. */
     public void claimReward(GuideState state, GuideState.Actor actor, String itemKey, int stage, int reward) {
         Item item = data.item(itemKey);
         if (item == null) {
             return;
         }
-        state.claimReward(actor, itemKey, rules.itemScope(item), itemKey + "#" + reward);
+        state.claimReward(actor, itemKey, rules.rewardScope(item, rewardMark(item, stage, reward)),
+                rewardMark(itemKey, stage, reward));
     }
 
     public boolean rewardClaimed(GuideState state, GuideState.Actor actor, String itemKey, int stage, int reward) {
         Item item = data.item(itemKey);
-        return item != null && state.rewardClaimed(actor, itemKey, rules.itemScope(item), itemKey + "#" + reward);
+        return item != null && state.rewardClaimed(actor, itemKey,
+                rules.rewardScope(item, rewardMark(item, stage, reward)), rewardMark(itemKey, stage, reward));
+    }
+
+    private static String rewardMark(String itemKey, int stage, int reward) {
+        return itemKey + "#" + stage + "#" + reward;
+    }
+
+    private static JsonObject rewardMark(Item item, int stage, int reward) {
+        List<JsonObject> rewards = stage >= 0 && stage < item.stages().size()
+                ? item.stages().get(stage).rewards() : List.of();
+        return reward >= 0 && reward < rewards.size() ? rewards.get(reward) : null;
     }
 
     // ---------------------------------------------------------------- flags and reward records
@@ -589,29 +705,9 @@ public final class GuideOps {
         if (item == null || stage < 0 || stage >= item.stages().size()) {
             return false;
         }
-        Stage current = item.stages().get(stage);
-        Lifetime life = current.lifetime();
-        if (life == null) {
-            return false;
-        }
-        GuideState.Scope scope = rules.itemScope(item);
-        int max = life.max() == null ? Integer.MAX_VALUE : life.max();
-        if (state.repeats(actor, itemKey, scope) + 1 >= max) {
-            return false;
-        }
-        if (life.scheduled()) {
-            state.setResetAt(actor, itemKey, scope, stage, GuideRules.resetBoundary(day, life.reset()));
-            return false;
-        }
-        long cooldown = Math.max(0, life.resetAfterSeconds() == null ? 0 : life.resetAfterSeconds());
-        if (cooldown <= 0 && !GuideRules.hasRepeatableWork(current)) {
-            return false;
-        }
-        state.clearStage(actor, itemKey, scope, stage);
-        if (cooldown > 0) {
-            state.setCooldown(actor, itemKey, scope, stage, now.realTimeMillis() + cooldown * 1000L);
-        }
-        return true;
+        GuideState.Time atDay = new GuideState.Time(now.gameTick(), now.realTimeMillis(),
+                day * 24000L);
+        return startNextRound(state, actor, item, item.stages().get(stage), stage, atDay);
     }
 
     public void claimNode(GuideState state, GuideState.Actor actor, String itemKey, String id) {
@@ -633,7 +729,9 @@ public final class GuideOps {
     public void addPendingReward(GuideState state, GuideState.Actor actor, String itemKey, String key, int delta) {
         Item item = data.item(itemKey);
         if (item != null) {
-            state.addPendingReward(actor, itemKey, rules.itemScope(item), key, delta);
+            // the v2 view and the v1 ledger both file pending debts under the item's own scope
+            state.addPendingReward(actor, itemKey, item.shared() ? GuideState.Scope.TEAM : GuideState.Scope.PLAYER,
+                    key, delta);
         }
     }
 

@@ -97,6 +97,15 @@ public final class GuideState {
         private final Set<String> paidSkillRewards = new LinkedHashSet<>();
         private int repeats;
         private int completions;
+        private final Map<Integer, Long> lastCompletionTicks = new LinkedHashMap<>();
+
+        /** Empty records are never written: a read must not create a save entry for a quest nobody touched. */
+        boolean isEmpty() {
+            return stageTimes.isEmpty() && tasks.isEmpty() && resetAt.isEmpty() && cooldown.isEmpty()
+                    && claimed.isEmpty() && claimedRewards.isEmpty() && pendingRewards.isEmpty()
+                    && rewardRolls.isEmpty() && pity.isEmpty() && paidSkillRewards.isEmpty()
+                    && repeats == 0 && completions == 0 && lastCompletionTicks.isEmpty();
+        }
 
         public Map<Integer, StepTime> stageTimes() {
             return Collections.unmodifiableMap(stageTimes);
@@ -140,6 +149,11 @@ public final class GuideState {
 
         public int completions() {
             return completions;
+        }
+
+        public long lastCompletionTick(int stage) {
+            Long at = lastCompletionTicks.get(stage);
+            return at == null ? -1 : at;
         }
     }
 
@@ -199,14 +213,30 @@ public final class GuideState {
         return buckets.get(bucketKey(scope, id));
     }
 
-    private ItemProgress peekProgress(Actor actor, String itemKey, Scope scope) {
+    /** Read-only variants: a view or a payload must not create an empty record by asking for one. */
+    public ItemProgress peekProgress(Actor actor, String itemKey, Scope scope) {
         Bucket b = peek(scope, actor.id(scope));
         return b == null ? null : b.items.get(itemKey);
     }
 
-    private PointProgress peekPoints(Actor actor, String name, Scope scope) {
+    public PointProgress peekPoints(Actor actor, String name, Scope scope) {
         Bucket b = peek(scope, actor.id(scope));
         return b == null ? null : b.points.get(name);
+    }
+
+    /** The existing item records of one bucket, for views that enumerate without writing. */
+    public Map<String, ItemProgress> itemProgresses(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        if (b == null) {
+            return Map.of();
+        }
+        Map<String, ItemProgress> out = new LinkedHashMap<>();
+        b.items.forEach((key, p) -> {
+            if (!p.isEmpty()) {
+                out.put(key, p);
+            }
+        });
+        return Collections.unmodifiableMap(out);
     }
 
     private Extras peekExtras(Scope scope, String id) {
@@ -523,7 +553,14 @@ public final class GuideState {
     public void markStageDone(Actor actor, String itemKey, Scope scope, int index, Time now) {
         ItemProgress p = progress(actor, itemKey, scope);
         p.stageTimes.put(index, new StepTime(now.gameTick(), now.realTimeMillis()));
+        p.lastCompletionTicks.put(index, now.gameTick());
         p.completions++;
+    }
+
+    /** A completion in the same tick cannot start the next round, even after a reset cleared its stage time. */
+    public long lastCompletionTick(Actor actor, String itemKey, Scope scope, int stage) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? -1 : p.lastCompletionTick(stage);
     }
 
     /** Absolute write for a mirror that already knows the whole record; unlike markStageDone it does not count again. */
@@ -615,6 +652,18 @@ public final class GuideState {
     public Map<String, Integer> pendingRewards(Actor actor, String itemKey, Scope scope) {
         ItemProgress p = peekProgress(actor, itemKey, scope);
         return p == null ? Map.of() : p.pendingRewards();
+    }
+
+    /** Every owed reward key of one bucket, so the v1 ledger view reads the same records GuideOps writes. */
+    public Set<String> pendingRewardKeys(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        Set<String> out = new LinkedHashSet<>();
+        if (b != null) {
+            for (ItemProgress p : b.items.values()) {
+                out.addAll(p.pendingRewards.keySet());
+            }
+        }
+        return Collections.unmodifiableSet(out);
     }
 
     /** A table's roll is kept until its pay-out succeeds, so a retry cannot pick a second time (2026-10-21 review). */
@@ -737,16 +786,18 @@ public final class GuideState {
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
         dropMarks(p, itemKey, stage);
+        p.lastCompletionTicks.remove(stage);
     }
 
-    /** Reward marks are {@code item#index} in the whole state; older saves may still carry {@code item#stage#index}. */
+    /** Reward marks are {@code item#stage#index}; the node-wide claim mark is the item key itself. */
     private static void dropMarks(ItemProgress p, String itemKey, int stage) {
-        String prefix = stage == 0 ? itemKey + "#" : itemKey + "#" + stage + "#";
+        String prefix = itemKey + "#" + stage + "#";
         p.claimed.removeIf(r -> r.startsWith(prefix));
         p.claimedRewards.removeIf(r -> r.startsWith(prefix));
+        p.claimed.remove(itemKey);
     }
 
-    /** A respec gives every stage back, but keeps the repeat count as the old tree did. */
+    /** A respec gives every stage back, but keeps the repeat count and the one-off reward records (2026-11-30). */
     public void clearTaken(Actor actor, String itemKey, Scope scope) {
         ItemProgress p = progress(actor, itemKey, scope);
         p.resetAt.clear();
@@ -758,8 +809,14 @@ public final class GuideState {
         // pending marks go first: once they are gone the table rolls no longer count as owed
         p.pendingRewards.clear();
         p.rewardRolls.clear();
-        p.paidSkillRewards.clear();
         p.completions = 0;
+        p.lastCompletionTicks.clear();
+    }
+
+    /** An admin reset forgets the one-off records too, so the node can pay its skill rewards again. */
+    public void clearNode(Actor actor, String itemKey, Scope scope) {
+        clearTaken(actor, itemKey, scope);
+        progress(actor, itemKey, scope).paidSkillRewards.clear();
     }
 
     // ---------------------------------------------------------------- team membership
@@ -902,6 +959,8 @@ public final class GuideState {
         from.pity.forEach((k, v) -> to.pity.merge(k, v, Math::max));
         to.repeats = Math.max(to.repeats, from.repeats);
         to.completions = Math.max(to.completions, from.completions);
+        from.lastCompletionTicks.forEach((stage, tick) ->
+                to.lastCompletionTicks.merge(stage, tick, Math::max));
     }
 
     private static void mergeFlags(Flags from, Flags to) {
@@ -967,6 +1026,9 @@ public final class GuideState {
             JsonObject items = new JsonObject();
             for (Map.Entry<String, ItemProgress> i : b.getValue().items.entrySet()) {
                 ItemProgress p = i.getValue();
+                if (p.isEmpty()) {
+                    continue;
+                }
                 JsonObject item = new JsonObject();
                 JsonObject stages = new JsonObject();
                 p.stageTimes.forEach((index, t) -> {
@@ -1012,6 +1074,9 @@ public final class GuideState {
                 item.add("paid", paid);
                 item.addProperty("repeats", p.repeats);
                 item.addProperty("completions", p.completions);
+                JsonObject lastTicks = new JsonObject();
+                p.lastCompletionTicks.forEach((stage, tick) -> lastTicks.addProperty(String.valueOf(stage), tick));
+                item.add("last_ticks", lastTicks);
                 items.add(i.getKey(), item);
             }
             data.add("items", items);
@@ -1171,6 +1236,15 @@ public final class GuideState {
                     readStrings(item.get("paid"), p.paidSkillRewards);
                     p.repeats = (int) Math.max(0, longOr(item.get("repeats"), 0L));
                     p.completions = (int) Math.max(0, longOr(item.get("completions"), 0L));
+                    JsonObject lastTicks = obj(item.get("last_ticks"));
+                    if (lastTicks != null) {
+                        for (Map.Entry<String, JsonElement> t : lastTicks.entrySet()) {
+                            Integer stage = intOr(t.getKey());
+                            if (stage != null) {
+                                p.lastCompletionTicks.put(stage, longOr(t.getValue(), -1L));
+                            }
+                        }
+                    }
                     bucket.items.put(i.getKey(), p);
                 }
             }

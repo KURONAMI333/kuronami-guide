@@ -77,8 +77,8 @@ class GuidePartitionDTest {
         assertEquals(GuideRules.State.CLAIM, f.rules().view(f.state(), SOLO, NOW, PRESS).state(),
                 "stage 1's own opens condition is judged by GuideRules");
         f.ops().completeStage(f.state(), SOLO, NOW, PRESS, 1, new Random());
-        assertEquals(GuideRules.State.CLAIM, f.rules().view(f.state(), SOLO, NOW, PRESS).state(),
-                "the stage 0 value reward has not been collected yet");
+        assertEquals(GuideRules.State.DONE, f.rules().view(f.state(), SOLO, NOW, PRESS).state(),
+                "the stage 0 value reward was applied at completion");
         assertEquals(2, f.state().completions(SOLO, PRESS, scope));
     }
 

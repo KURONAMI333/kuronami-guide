@@ -124,8 +124,8 @@ class GuideStateTest {
                 restored.stageTime(ALICE, "test:p1/press", GuideState.Scope.TEAM, 0));
         assertEquals(1, restored.repeats(ALICE, "test:p1/press", GuideState.Scope.TEAM));
         assertEquals(1, restored.completions(ALICE, "test:p1/press", GuideState.Scope.TEAM));
-        assertTrue(restored.rewardClaimed(ALICE, "test:p1/press", GuideState.Scope.TEAM,
-                "test:p1/press#0"));
+        assertTrue(restored.rewardClaimed(ALICE, "test:p1/press", GuideState.Scope.PLAYER,
+                "test:p1/press#0#0"));
     }
 
     /** A broken save is skipped field by field instead of throwing or trapping the player. */

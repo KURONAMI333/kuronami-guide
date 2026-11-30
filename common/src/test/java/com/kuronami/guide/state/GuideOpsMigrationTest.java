@@ -66,7 +66,8 @@ class GuideOpsMigrationTest {
         assertEquals(1, state.repeats(ALICE, key, GuideState.Scope.TEAM));
         assertNull(state.stageTime(ALICE, key, GuideState.Scope.TEAM, 0));
         assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, NOW, key).state());
-        ops.completeStage(state, ALICE, NOW, key, LOW);
+        GuideState.Time later = new GuideState.Time(NOW.gameTick() + 1, NOW.realTimeMillis(), NOW.dayTime());
+        ops.completeStage(state, ALICE, later, key, LOW);
         assertEquals(2, state.completions(ALICE, key, GuideState.Scope.TEAM));
     }
 
