@@ -156,7 +156,7 @@ public final class ClientProgress {
             Constants.LOG.error("Could not read progress from server", ex);
             return;
         }
-        PlayerProgress old = view.progress();
+        GuideClientView old = view;
         view = next;
         Map<String, String> hints = new HashMap<>();
         for (String raw : p.hints()) {
@@ -167,7 +167,7 @@ public final class ClientProgress {
         }
         lockedHints = Map.copyOf(hints);
         if (haveProgress) {
-            ProgressFeedback.onUpdate(old, next.progress(), p.events());
+            ProgressFeedback.onUpdate(old, next, p.events());
         }
         haveProgress = true;
         QuestViewerData.refreshVisibility();
@@ -307,6 +307,11 @@ public final class ClientProgress {
 
     public static ProgressRules.State state(String key) {
         return view.state(key);
+    }
+
+    /** The server's answer for the respec button; the snapshot has no rules to decide it. */
+    public static boolean canRespec(String chapterId) {
+        return view.canRespec(chapterId);
     }
 
     /** Whether the player may see the node yet; the server sent the visible nodes. */

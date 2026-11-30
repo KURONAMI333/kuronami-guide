@@ -72,6 +72,15 @@ class GuideClientViewTest {
         assertEquals(1, view.completions("kuronami_fi:basics/first"));
     }
 
+    @Test
+    void aKeyTheServerDidNotSendStaysClosed() {
+        GuideClientView empty = GuideClientView.read(new com.google.gson.JsonObject());
+        assertEquals(ProgressRules.State.LOCKED, empty.state("test:p1/node"));
+        assertFalse(empty.taskOpen("test:p1/node", 0));
+        assertFalse(empty.visible("test:p1/node"));
+        assertFalse(empty.canRespec("test:p1"));
+    }
+
     private static void complete(GuideOps ops, GuideState state, String key) {
         int tasks = ops.rules().data().item(key).stages().get(0).tasks().size();
         for (int i = 0; i < tasks; i++) {

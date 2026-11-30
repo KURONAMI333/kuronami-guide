@@ -196,9 +196,10 @@ public final class ItemTooltips {
         BY_TAG.clear();
         Map<String, Boolean> seen = new HashMap<>();
         for (ProgressModel.Node n : rules.model().nodes.values()) {
-            State s = rules.state(p, n);
-            boolean wanted = Pins.has(n.key) ? s != State.DONE : (s == State.OPEN || s == State.PROGRESS);
-            if (!wanted || !rules.visible(p, n, seen)) {
+            State s = ClientProgress.state(n.key);
+            boolean wanted = Pins.has(n.key) ? s != State.DONE && s != State.CLAIM
+                    : (s == State.OPEN || s == State.PROGRESS);
+            if (!wanted || !ClientProgress.visible(n.key)) {
                 continue;
             }
             for (int i = 0; i < n.tasks.size(); i++) {

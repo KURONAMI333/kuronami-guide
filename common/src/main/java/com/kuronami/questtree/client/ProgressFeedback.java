@@ -23,7 +23,9 @@ final class ProgressFeedback {
     private ProgressFeedback() {
     }
 
-    static void onUpdate(PlayerProgress old, PlayerProgress now, List<String> events) {
+    static void onUpdate(GuideClientView oldView, GuideClientView nowView, List<String> events) {
+        PlayerProgress old = oldView.progress();
+        PlayerProgress now = nowView.progress();
         ClientModel m = ClientProgress.model();
         if (m == null) {
             return;
@@ -61,7 +63,7 @@ final class ProgressFeedback {
                 ExperienceToast.show(c, xp, lv, lv > lvBefore);
             }
         }
-        motions(m, old, now, events);
+        motions(m, oldView, nowView, events);
         // claim all sends one event per quest: play each sound once per update, not once per quest
         java.util.Set<String> played = new java.util.HashSet<>();
         java.util.List<ItemStack> rewardIcons = new java.util.ArrayList<>();
@@ -141,7 +143,7 @@ final class ProgressFeedback {
      * chain (lines grow, newly opened skills light up one by one with a rising note) and the stamp on choices an
      * exclusive pick closed.
      */
-    private static void motions(ClientModel m, PlayerProgress old, PlayerProgress now, List<String> events) {
+    private static void motions(ClientModel m, GuideClientView old, GuideClientView now, List<String> events) {
         var rules = ClientProgress.rules();
         if (rules == null) {
             return;
@@ -168,7 +170,7 @@ final class ProgressFeedback {
             }
             if (kind.equals("submit")) {
                 for (int i = 0; i < node.tasks.size(); i++) {
-                    if (now.task(key, i) > old.task(key, i)) {
+                    if (now.progress().task(key, i) > old.progress().task(key, i)) {
                         Motion.SUBMITTED.put(key + "#" + i, t);
                     }
                 }
@@ -185,8 +187,8 @@ final class ProgressFeedback {
                 Motion.UNLOCKED.put(key, t);
                 int i = 0;
                 for (var child : node.chapter.nodes.values()) {
-                    if (child.requires.contains(key) && rules.state(old, child) == ProgressRules.State.LOCKED
-                            && rules.state(now, child) != ProgressRules.State.LOCKED) {
+                    if (child.requires.contains(key) && old.state(child.key) == ProgressRules.State.LOCKED
+                            && now.state(child.key) != ProgressRules.State.LOCKED) {
                         long delay = Motion.LINE_GROW + Motion.CHILD_STEP * i;
                         Motion.OPENED.put(child.key, t + delay);
                         feedbackLater(QtSounds.OPEN, delay, Math.min(1.5f, 1f + 0.06f * i));
@@ -201,8 +203,8 @@ final class ProgressFeedback {
                     rivals.addAll(node.chapter.exclusiveGroups.getOrDefault(node.exclusiveGroup, List.of()));
                 }
                 for (var r : rivals) {
-                    if (r != null && r != node && rules.state(old, r) != ProgressRules.State.EXCLUDED
-                            && rules.state(now, r) == ProgressRules.State.EXCLUDED) {
+                    if (r != null && r != node && old.state(r.key) != ProgressRules.State.EXCLUDED
+                            && now.state(r.key) == ProgressRules.State.EXCLUDED) {
                         Motion.STAMPED.put(r.key, t);
                         stamped = true;
                     }

@@ -2184,8 +2184,7 @@ public class ProgressScreen extends Screen {
     /** The respec and exchange chips beside a skill chapter's points. */
     private void skillActionButtons(GuiGraphics g, ClientModel.Chapter ch, ProgressModel.Chapter mc, PlayerProgress p,
                                     int x, int y, int mouseX, int mouseY, int open) {
-        var rules = ClientProgress.rules();
-        if (rules == null) {
+        if (ClientProgress.rules() == null) {
             return;
         }
         var team = ClientTeam.view();
@@ -2195,7 +2194,7 @@ public class ProgressScreen extends Screen {
         if (x + rw > open) {
             return;
         }
-        boolean canRespec = owner && rules.canRespec(p, mc);
+        boolean canRespec = owner && ClientProgress.canRespec(ch.id);
         List<Component> respecTip = new ArrayList<>();
         respecTip.add(respec);
         if (ch.respecCost > 0) {

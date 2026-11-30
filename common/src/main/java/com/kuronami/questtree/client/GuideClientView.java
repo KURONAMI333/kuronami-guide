@@ -27,6 +27,7 @@ public final class GuideClientView {
     private final Map<String, Integer> points = new HashMap<>();
     private final Map<String, Integer> levels = new HashMap<>();
     private final Map<String, Integer> exchange = new HashMap<>();
+    private final Map<String, Boolean> canRespec = new HashMap<>();
     private final Map<String, Integer> completions = new HashMap<>();
     private final Set<String> visible = new HashSet<>();
     private final Set<String> unlocked = new HashSet<>();
@@ -65,6 +66,9 @@ public final class GuideClientView {
             int used = number(e.getValue(), 0);
             exchange.put(e.getKey(), used);
             plain.exchange.put(e.getKey(), used);
+        }
+        for (Map.Entry<String, JsonElement> e : entries(obj(json, "can_respec"))) {
+            canRespec.put(e.getKey(), PackNumbers.booleanOr(e.getValue(), false));
         }
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "completions"))) {
             completions.put(e.getKey(), number(e.getValue(), 0));
@@ -155,7 +159,7 @@ public final class GuideClientView {
     }
 
     public ProgressRules.State state(String key) {
-        return states.getOrDefault(key, ProgressRules.State.OPEN);
+        return states.getOrDefault(key, ProgressRules.State.LOCKED);
     }
 
     public double fraction(String key) {
@@ -163,7 +167,11 @@ public final class GuideClientView {
     }
 
     public boolean taskOpen(String key, int index) {
-        return taskOpen.getOrDefault(key + "#" + index, true);
+        return taskOpen.getOrDefault(key + "#" + index, false);
+    }
+
+    public boolean canRespec(String chapterId) {
+        return canRespec.getOrDefault(chapterId, false);
     }
 
     public int points(String key) {
@@ -214,7 +222,7 @@ public final class GuideClientView {
                 }
             }
         }
-        return ProgressRules.State.OPEN;
+        return ProgressRules.State.LOCKED;
     }
 
     private static String text(JsonElement e) {
