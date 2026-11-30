@@ -1,7 +1,6 @@
 package com.kuronami.questtree.client;
 
 import com.kuronami.questtree.data.ProgressModel;
-import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
 
 import java.util.ArrayList;
@@ -32,10 +31,10 @@ final class PathFinder {
     private PathFinder() {
     }
 
-    static Path find(ProgressRules rules, PlayerProgress p, String targetKey) {
+    static Path find(ProgressRules rules, GuideClientView view, String targetKey) {
         ProgressModel model = rules.model();
         ProgressModel.Node target = model.nodes.get(targetKey);
-        if (target == null || ProgressRules.doneOnce(p, targetKey) || rules.state(p, target) == ProgressRules.State.EXCLUDED) {
+        if (target == null || view.completed(targetKey) || view.state(targetKey) == ProgressRules.State.EXCLUDED) {
             return Path.NONE;
         }
         // nodes of the target's namespace only (requirements never leave it)
@@ -52,9 +51,9 @@ final class PathFinder {
             for (String r : n.requires) {
                 dependents.computeIfAbsent(r, k -> new ArrayList<>()).add(n);
             }
-            if (ProgressRules.doneOnce(p, n.key)) {
+            if (view.completed(n.key)) {
                 queue.add(new Object[]{n.key, 0L, List.of()});
-            } else if (rules.state(p, n) != ProgressRules.State.EXCLUDED && (n.root || n.requires.isEmpty() || rules.unlocked(p, n))) {
+            } else if (view.state(n.key) != ProgressRules.State.EXCLUDED && (n.root || n.requires.isEmpty() || view.unlocked(n.key))) {
                 queue.add(new Object[]{n.key, (long) Math.max(0, n.cost) + 1, List.of()});
             }
         }
@@ -73,7 +72,7 @@ final class PathFinder {
                 break;
             }
             for (ProgressModel.Node v : dependents.getOrDefault(key, List.of())) {
-                if (dist.containsKey(v.key) || rules.state(p, v) == ProgressRules.State.EXCLUDED) {
+                if (dist.containsKey(v.key) || view.state(v.key) == ProgressRules.State.EXCLUDED) {
                     continue;
                 }
                 int settled = settledReqs.merge(v.key, 1, Integer::sum);
@@ -96,7 +95,7 @@ final class PathFinder {
             return Path.NONE;
         }
         LinkedHashSet<String> out = new LinkedHashSet<>();
-        collect(targetKey, p, chosen, out, new LinkedHashSet<>());
+        collect(targetKey, view, chosen, out, new LinkedHashSet<>());
         List<String> nodes = new ArrayList<>(out);
         int cost = 0;
         int batchable = 0;
@@ -118,12 +117,12 @@ final class PathFinder {
     }
 
     /** Unfinished nodes of the chosen requirements, dependencies first. */
-    private static void collect(String key, PlayerProgress p, Map<String, List<String>> chosen, Set<String> out, Set<String> stack) {
-        if (ProgressRules.doneOnce(p, key) || out.contains(key) || !stack.add(key)) {
+    private static void collect(String key, GuideClientView view, Map<String, List<String>> chosen, Set<String> out, Set<String> stack) {
+        if (view.completed(key) || out.contains(key) || !stack.add(key)) {
             return;
         }
         for (String r : chosen.getOrDefault(key, List.of())) {
-            collect(r, p, chosen, out, stack);
+            collect(r, view, chosen, out, stack);
         }
         stack.remove(key);
         out.add(key);

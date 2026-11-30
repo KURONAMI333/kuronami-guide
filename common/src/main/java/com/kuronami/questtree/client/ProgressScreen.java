@@ -378,11 +378,11 @@ public class ProgressScreen extends Screen {
         if (selected == null || ClientProgress.rules() == null) {
             return PathFinder.Path.NONE;
         }
-        String key = CacheKey.of(selected, ClientProgress.progress(), ClientProgress.rules());
+        String key = CacheKey.of(selected, ClientProgress.view());
         if (!selected.equals(pathFor) || !key.equals(pathKey)) {
             pathFor = selected;
             pathKey = key;
-            path = PathFinder.find(ClientProgress.rules(), ClientProgress.progress(), selected);
+            path = PathFinder.find(ClientProgress.rules(), ClientProgress.view(), selected);
             pathSet = new java.util.HashSet<>(path.nodes());
         }
         return path;
@@ -697,8 +697,7 @@ public class ProgressScreen extends Screen {
                 }
                 if (!locked && s == State.CLAIM) {
                     badge++;
-                    var pn = ClientProgress.rules() == null ? null : ClientProgress.rules().model().nodes.get(n.key);
-                    if (!n.needsChoice() && (pn == null || !com.kuronami.questtree.data.ProgressModel.excludedFromClaimAll(pn))) {
+                    if (!n.needsChoice() && !n.excludeFromClaimAll) {
                         claimable.merge(c.id, 1, Integer::sum);
                     }
                 }
@@ -2009,9 +2008,8 @@ public class ProgressScreen extends Screen {
                 long start = Util.getMillis();
                 int i = 0;
                 for (ClientModel.Node node : ch.nodes.values()) {
-                    var pn = ClientProgress.rules() == null ? null : ClientProgress.rules().model().nodes.get(node.key);
                     if (ClientProgress.state(node.key) == State.CLAIM && !node.needsChoice()
-                            && (pn == null || !com.kuronami.questtree.data.ProgressModel.excludedFromClaimAll(pn))) {
+                            && !node.excludeFromClaimAll) {
                         // one tile after another, 140ms apart
                         flashes.put(node.key, start + 140L * i++);
                     }
@@ -4266,7 +4264,7 @@ public class ProgressScreen extends Screen {
         if (d.dev || d.image == null || !imageOnClient(d.image)) {
             return false;
         }
-        return d.visibleAfter == null || com.kuronami.questtree.progress.ProgressRules.doneOnce(ClientProgress.progress(), d.visibleAfter);
+        return d.visibleAfter == null || ClientProgress.state(d.visibleAfter) == State.DONE;
     }
 
     /** Whether this client can load the decoration's image: an image it cannot load is skipped rather than drawn magenta. */

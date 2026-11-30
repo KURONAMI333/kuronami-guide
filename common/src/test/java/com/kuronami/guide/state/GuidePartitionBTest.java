@@ -82,24 +82,24 @@ class GuidePartitionBTest {
         assertEquals("minecraft:apple",
                 rewards.get(0).getAsJsonObject("item").get("id").getAsString());
 
-        // the same completion is visible to the still-v1 client through the projection
-        JsonObject json = GuideStateProjection.project(state, rules, SOLO, NOW, null);
+        // the same completion is in the payload the client now reads
+        JsonObject json = GuideViewPayload.build(state, rules, SOLO, NOW, null);
         assertTrue(contains(json.getAsJsonArray("completed"), first));
-        assertEquals(1, json.getAsJsonObject("tasks").get(first + "#0").getAsLong());
+        assertEquals("DONE", json.getAsJsonObject("views").getAsJsonObject(first).get("state").getAsString());
     }
 
-    /** An item closed by a v2 condition is never sent as started, so the old screen keeps it shut. */
+    /** An item closed by a v2 condition is never sent as done, so the screen keeps it shut. */
     @Test
-    void closedItemIsProjectedAsUnstarted() throws IOException {
+    void closedItemIsSentAsLocked() throws IOException {
         GuideData data = shippedPack();
         GuideRules rules = new GuideRules(data, Set.of());
         GuideState state = new GuideState();
         String gated = "kuronami_fi:machines/gated";
         assertEquals(GuideRules.State.LOCKED, rules.view(state, SOLO, NOW, gated).state());
 
-        JsonObject json = GuideStateProjection.project(state, rules, SOLO, NOW, null);
+        JsonObject json = GuideViewPayload.build(state, rules, SOLO, NOW, null);
         assertFalse(contains(json.getAsJsonArray("completed"), gated));
-        assertFalse(json.getAsJsonObject("tasks").has(gated + "#0"));
+        assertEquals("LOCKED", json.getAsJsonObject("views").getAsJsonObject(gated).get("state").getAsString());
     }
 
     /** §7: a player event cannot complete the same stage twice in one tick, but an admin force can. */

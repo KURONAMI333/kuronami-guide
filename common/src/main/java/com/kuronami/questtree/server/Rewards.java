@@ -91,6 +91,8 @@ public final class Rewards {
                 case "points" -> { p.bonus.merge(pointsChapter(n, rw), ProgressRules.pointsAmount(rw), Integer::sum); yield true; }
                 case "tag" -> { player.addTag(ProgressService.str(rw, "tag")); yield true; }
                 case "toast" -> { ProgressService.event(player, p, "toast", n.key); yield true; }
+                // v2's goto: the server tells the client which item to open; the client keeps its own locked check
+                case "goto" -> { gotoReward(player, rw); yield true; }
                 case "scoreboard" -> { scoreboard(player, p, n, rw); yield true; }
                 // FTB Quests' custom reward: its effect is addon Java code; hand the claim to QuestEvents and do nothing else
                 case "custom" -> { QuestEvents.fire(player, n, rw, false, -1); yield true; }
@@ -121,6 +123,17 @@ public final class Rewards {
             }
             return true;
         }
+    }
+
+    /** Sends the open request for a v2 goto reward, reusing the quest giver's payload and its client-side gate. */
+    private static void gotoReward(ServerPlayer player, JsonObject rw) {
+        String target = ProgressService.str(rw, "target");
+        if (target == null || target.isEmpty()) {
+            return;
+        }
+        com.kuronami.questtree.platform.Services.PLATFORM.sendToPlayer(player,
+                new com.kuronami.questtree.network.OpenPayload(
+                        com.kuronami.questtree.giver.GiverTarget.node(target).encode()));
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean CURRENCY_WARNED =

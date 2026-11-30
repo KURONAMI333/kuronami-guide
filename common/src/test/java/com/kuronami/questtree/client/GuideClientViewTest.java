@@ -1,0 +1,100 @@
+package com.kuronami.questtree.client;
+
+import com.google.gson.JsonObject;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.GuideDataReader;
+import com.kuronami.guide.state.GuideOps;
+import com.kuronami.guide.state.GuideRules;
+import com.kuronami.guide.state.GuideState;
+import com.kuronami.guide.state.GuideViewPayload;
+import com.kuronami.questtree.progress.ProgressRules;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The client only decodes what the server decided; a v2-only open never reaches a client-side rule. */
+class GuideClientViewTest {
+
+    private static final GuideState.Actor SOLO = new GuideState.Actor("p", "p", "world");
+    private static final GuideState.Time NOW = new GuideState.Time(100, 1000);
+
+    @Test
+    void aV2OnlyOpenArrivesAsOpen() {
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"values":{"insight":{"owner":"team","start":0}}}
+                        """),
+                Map.of("chapters/c.json", """
+                        {"book":"test:main","items":{"nested":{
+                          "opens":{"all":[{"type":"value","value":"insight","min":2},
+                                          {"not":{"type":"mod_loaded","mod":"no_such_mod"}}]},
+                          "tasks":[{"type":"checkmark"}]}}}
+                        """));
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideState state = new GuideState();
+        new GuideOps(data, rules).addValue(state, SOLO, "insight", 2);
+        JsonObject sent = GuideViewPayload.build(state, rules, SOLO, NOW, null);
+
+        GuideClientView view = GuideClientView.read(sent);
+        assertEquals(ProgressRules.State.OPEN, view.state("test:c/nested"));
+        assertFalse(view.chapterLocked("test:missing"));
+        assertTrue(view.visible("test:c/nested"));
+    }
+
+    @Test
+    void theSecondStageCounterAndLockAreReadFromTheSentMaps() throws IOException {
+        GuideData data = shippedPack();
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = new GuideState();
+        String press = "kuronami_fi:machines/press";
+        complete(ops, state, "kuronami_fi:basics/first");
+        ops.addValue(state, SOLO, "insight", 1);
+        ops.setTask(state, SOLO, press, 0, 0, 1);
+        ops.completeStage(state, SOLO, NOW, press, new Random());
+        complete(ops, state, "kuronami_fi:basics/second");
+        GuideClientView opened = GuideClientView.read(GuideViewPayload.build(state, rules, SOLO, NOW, null));
+        assertEquals(ProgressRules.State.OPEN, opened.state(press));
+        assertTrue(opened.taskOpen(press, 0));
+
+        ops.setTask(state, SOLO, press, 1, 0, 1);
+        GuideClientView view = GuideClientView.read(GuideViewPayload.build(state, rules, SOLO, NOW, null));
+        assertEquals(1, view.progress().task(press, 0), "the stage-1 count is what the details sheet reads");
+        assertEquals(1, view.completions("kuronami_fi:basics/first"));
+    }
+
+    private static void complete(GuideOps ops, GuideState state, String key) {
+        int tasks = ops.rules().data().item(key).stages().get(0).tasks().size();
+        for (int i = 0; i < tasks; i++) {
+            ops.setTask(state, SOLO, key, 0, i, 1);
+        }
+        ops.completeStage(state, SOLO, NOW, key, new Random());
+    }
+
+    private static GuideData shippedPack() throws IOException {
+        String root = "/fixtures/kuronami_guide_testpack/";
+        return GuideDataReader.read("kuronami_fi",
+                Map.of("books/main.json", fixture(root + "data/kuronami_fi/kuronami_guide/books/main.json")),
+                Map.of(
+                        "chapters/basics.json", fixture(root + "data/kuronami_fi/kuronami_guide/chapters/basics.json"),
+                        "chapters/machines.json", fixture(root + "data/kuronami_fi/kuronami_guide/chapters/machines.json")));
+    }
+
+    private static String fixture(String path) throws IOException {
+        try (InputStream in = GuideClientViewTest.class.getResourceAsStream(path)) {
+            if (in == null) {
+                throw new IOException("missing test fixture " + path);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+}

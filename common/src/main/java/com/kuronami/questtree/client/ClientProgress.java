@@ -10,7 +10,6 @@ import com.kuronami.questtree.network.OpenPayload;
 import com.kuronami.questtree.network.ProgressPayload;
 import com.kuronami.questtree.network.SyncPayload;
 import com.kuronami.questtree.progress.PlayerProgress;
-import com.kuronami.questtree.progress.ProgressJson;
 import com.kuronami.questtree.progress.ProgressRules;
 import com.kuronami.questtree.client.viewer.QuestViewerData;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -39,7 +38,8 @@ public final class ClientProgress {
             GLFW.GLFW_KEY_J, "key.categories.kuronami_quest_tree");
 
     private static SyncState<ClientModel, ProgressRules> sync = SyncState.empty();
-    private static PlayerProgress progress = new PlayerProgress();
+    /** Everything the screens read, decoded from the server's progress packet. */
+    private static GuideClientView view = GuideClientView.EMPTY;
     /** False until the first progress packet after joining, so joining does not replay every change as news. */
     private static boolean haveProgress;
     /** Set by the loader module: sends a payload to the server. */
@@ -53,10 +53,7 @@ public final class ClientProgress {
     private static int receivingGeneration = -1;
     private static ByteArrayOutputStream buffer;
     private static int nextPart;
-    /** The merged stage set for {@link #barrierProg}, so a barrier check per frame allocates nothing. */
-    private static PlayerProgress barrierProg;
-    private static java.util.Set<String> barrierStages = java.util.Set.of();
-    /** Quests "claim all" would take; read every frame, so it is worked out once per progress/rules pair. */
+    /** Quests "claim all" would take; read every frame, so it is worked out once per view/model pair. */
     private static final ProgressCountCache CLAIMABLE = new ProgressCountCache();
     /** Item and block ids an unmet restriction covers, to their reason; replaced with each progress packet. */
     private static Map<String, String> lockedHints = Map.of();
@@ -147,20 +144,20 @@ public final class ClientProgress {
 
     /** Whether the team's book is closed (FTB Quests' {@code locked}). */
     public static boolean bookLocked() {
-        return progress.bookLocked();
+        return view.progress().bookLocked();
     }
 
-    /** The player's own progress, replaced whole on every update. */
+    /** The player's progress, decoded from the maps the server decided. */
     public static void onProgress(ProgressPayload p) {
-        PlayerProgress next;
+        GuideClientView next;
         try {
-            next = ProgressJson.read(JsonParser.parseString(p.json()).getAsJsonObject());
+            next = GuideClientView.read(JsonParser.parseString(p.json()).getAsJsonObject());
         } catch (RuntimeException ex) {
             Constants.LOG.error("Could not read progress from server", ex);
             return;
         }
-        PlayerProgress old = progress;
-        progress = next;
+        PlayerProgress old = view.progress();
+        view = next;
         Map<String, String> hints = new HashMap<>();
         for (String raw : p.hints()) {
             int cut = raw.indexOf('|');
@@ -169,16 +166,21 @@ public final class ClientProgress {
             }
         }
         lockedHints = Map.copyOf(hints);
-        barrierProg = null;
         if (haveProgress) {
-            ProgressFeedback.onUpdate(old, next, p.events());
+            ProgressFeedback.onUpdate(old, next.progress(), p.events());
         }
         haveProgress = true;
         QuestViewerData.refreshVisibility();
     }
 
+    /** A plain snapshot of the values the server sent, for screens that still read fields directly. */
     public static PlayerProgress progress() {
-        return progress;
+        return view.progress();
+    }
+
+    /** The decoded progress packet, for helpers that need the sent states rather than a field snapshot. */
+    public static GuideClientView view() {
+        return view;
     }
 
     /** The reason an unmet restriction puts on this item's tooltip, or null when it is allowed. */
@@ -274,96 +276,54 @@ public final class ClientProgress {
      * Whether one of a node's tasks may move now (FTB Quests' {@code require_sequential_tasks}, 2026-10-20). Unknown
      * nodes and tasks count as open, so a data mismatch never hides a task for good.
      */
+    /** Whether a task of the node's current stage may move; the server sent this per task. */
     public static boolean taskOpen(String key, int index) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        return n == null || index < 0 || index >= n.tasks.size() || sync.rules().taskOpen(progress, n, index);
+        return view.taskOpen(key, index);
     }
 
-    /**
-     * How often a repeatable quest was completed, first run included (2026-10-20): {@code repeats} counts the times
-     * it started over after a claim, and a finished quest is one more until that claim resets it. 0 for anything else.
-     */
+    /** How often the repeatable quest was completed, as counted by the server. */
     public static int completions(String key) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        if (n == null || !n.json.has("repeat")) {
-            return 0;
-        }
-        if (!ProgressRules.repeatable(n)) {
-            return 0;
-        }
-        return progress.repeats.getOrDefault(key, 0) + (progress.completed.contains(key) ? 1 : 0);
+        return view.completions(key);
     }
 
-    /** Whether a node's requirements are met; a "flexible" node can be open without it. */
+    /** Whether the server considers the node reachable. */
     public static boolean unlocked(String key) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        return n == null || sync.rules().unlocked(progress, n);
+        return view.unlocked(key);
     }
 
-    /** Pack and team stages merged once per progress object; read by every barrier check. */
-    private static java.util.Set<String> stages() {
-        if (barrierProg != progress) {
-            java.util.Set<String> merged = new java.util.HashSet<>(progress.stages);
-            merged.addAll(progress.teamStages);
-            barrierStages = java.util.Set.copyOf(merged);
-            barrierProg = progress;
-        }
-        return barrierStages;
-    }
-
-    /** The client's copy of a quest barrier: the same rule the server uses, from synced progress. */
+    /** The client's copy of a quest barrier: the same rule the server uses, from the sent sets. */
     public static boolean barrierAllows(String mode, String key) {
         if (key == null || key.isEmpty()) {
             return false;
         }
-        java.util.Set<String> stages = stages();
+        java.util.Set<String> stages = view.stages();
         if ("stage".equals(mode) && !stages.contains(key)
                 && com.kuronami.questtree.progress.PackStagesClient.has(key)) {
             stages = new java.util.HashSet<>(stages);
             stages.add(key);
         }
-        return com.kuronami.questtree.progress.BarrierRule.allows(mode, key, progress.completed, stages);
+        return com.kuronami.questtree.progress.BarrierRule.allows(mode, key, view.completed(), stages);
     }
 
     public static ProgressRules.State state(String key) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        return n == null ? ProgressRules.State.OPEN : sync.rules().state(progress, n);
+        return view.state(key);
     }
 
-    /** Whether the player may see the node yet (hidden quests); unknown nodes count as visible. */
+    /** Whether the player may see the node yet; the server sent the visible nodes. */
     public static boolean visible(String key) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        if (n == null) {
-            return true;
-        }
-        // asked several times per node per frame; the answer only changes with new progress
-        if (visibleFor != progress || visibleRules != sync.rules()) {
-            VISIBLE.clear();
-            visibleFor = progress;
-            visibleRules = sync.rules();
-        }
-        Boolean v = VISIBLE.get(key);
-        // the rules fill the map themselves as they work through a node's requirements (one memo per progress)
-        boolean shown = v != null ? v : sync.rules().visible(progress, n, VISIBLE);
-        if (shown && model() != null && model().file.hideExcludedQuests
-                && sync.rules().state(progress, n) == ProgressRules.State.EXCLUDED) {
-            // hide_excluded_quests: a quest closed by the other choice in its group leaves the map entirely
+        if (!view.visible(key)) {
             return false;
         }
-        return shown;
+        return !(model() != null && model().file.hideExcludedQuests
+                && view.state(key) == ProgressRules.State.EXCLUDED);
     }
 
-    private static final java.util.Map<String, Boolean> VISIBLE = new java.util.HashMap<>();
-    private static Object visibleFor;
-    private static Object visibleRules;
-
-    /** Chapters hidden from the list as a whole. */
+    /** Chapters hidden from the list as a whole, as decided by the server. */
     public static boolean chapterHidden(String id) {
-        ProgressModel.Chapter c = sync.rules() == null ? null : sync.rules().model().chapters.get(id);
-        return c != null && (c.alwaysHidden || !ProgressRules.chapterUnlocked(progress, c));
+        return view.chapterHidden(id);
     }
 
-    /** A chapter the pack marks {@code visibility.always_hidden}: not even a locked row is shown for it. */
+    /** A chapter the pack marks {@code visibility.always_hidden}: read from the bundle, not from progress. */
     public static boolean chapterAlwaysHidden(String id) {
         ProgressModel.Chapter c = sync.rules() == null ? null : sync.rules().model().chapters.get(id);
         return c != null && c.alwaysHidden;
@@ -371,13 +331,12 @@ public final class ClientProgress {
 
     /** A chapter the player has not unlocked yet: shown greyed in the list, not opened. */
     public static boolean chapterLocked(String id) {
-        ProgressModel.Chapter c = sync.rules() == null ? null : sync.rules().model().chapters.get(id);
-        return c != null && !c.alwaysHidden && !ProgressRules.chapterUnlocked(progress, c);
+        return view.chapterLocked(id);
     }
 
     /** Exchange purchases already made on the chapter's pool. */
     public static int exchangeUsed(ClientModel.Chapter c) {
-        return c == null ? 0 : progress.exchange.getOrDefault(ProgressRules.key(c.id, c.pool), 0);
+        return c == null ? 0 : view.exchange(ProgressRules.key(c.id, c.pool));
     }
 
     /**
@@ -437,14 +396,14 @@ public final class ClientProgress {
     }
 
     public static double fraction(String key) {
-        ProgressModel.Node n = sync.rules() == null ? null : sync.rules().model().nodes.get(key);
-        return n == null ? 0 : sync.rules().fraction(progress, n);
+        return view.fraction(key);
     }
 
-    /** Points that can be spent now in a skill chapter. */
+    /** Points that can be spent now in a skill chapter, as counted by the server. */
     public static int points(String chapterId) {
-        ProgressModel.Chapter c = sync.rules() == null ? null : sync.rules().model().chapters.get(chapterId);
-        return c == null || !c.isSkills() ? 0 : sync.rules().availablePoints(progress, c);
+        ClientModel.Chapter c = model() == null ? null : model().chapters.stream()
+                .filter(ch -> ch.id.equals(chapterId)).findFirst().orElse(null);
+        return c == null || !c.skills ? 0 : view.points(ProgressRules.key(c.id, c.pool));
     }
 
     public static void send(String action, String node, int index) {
@@ -456,10 +415,9 @@ public final class ClientProgress {
         sender.accept(new ActionPayload(action, node == null ? "" : node, index, choice));
     }
 
-    /** Whether one reward of a node was taken (per-reward claim, 2026-10-20). */
+    /** Whether one reward of a node was taken, from the server's claim marks. */
     public static boolean rewardClaimed(String node, int index) {
-        String key = node + "#" + index;
-        return progress.claimedRewards.contains(key) || progress.teamClaimedRewards.contains(key);
+        return view.progress().claimedRewards.contains(node + "#" + index);
     }
 
     /**
@@ -467,15 +425,11 @@ public final class ClientProgress {
      * choice left to make. Used by the chapter list's collect row and the buttons outside the screen.
      */
     public static int claimableCount() {
-        ProgressRules r = sync.rules();
-        if (r == null) {
-            return 0;
-        }
         ClientModel m = sync.model();
         if (m == null) {
             return 0;
         }
-        if (CLAIMABLE.valid(progress, r)) {
+        if (CLAIMABLE.valid(view, m)) {
             return CLAIMABLE.value();
         }
         int n = 0;
@@ -484,12 +438,11 @@ public final class ClientProgress {
             if ((chapter != null && chapter.skills) || node.needsChoice() || node.excludeFromClaimAll) {
                 continue;
             }
-            ProgressModel.Node serverNode = r.model().nodes.get(node.key);
-            if (serverNode != null && r.state(progress, serverNode) == ProgressRules.State.CLAIM) {
+            if (view.state(node.key) == ProgressRules.State.CLAIM) {
                 n++;
             }
         }
-        CLAIMABLE.store(progress, r, n);
+        CLAIMABLE.store(view, m, n);
         return n;
     }
 
@@ -539,9 +492,7 @@ public final class ClientProgress {
 
     public static void onLogout() {
         sync = SyncState.empty();
-        barrierProg = null;
-        barrierStages = java.util.Set.of();
-        progress = new PlayerProgress();
+        view = GuideClientView.EMPTY;
         lockedHints = Map.of();
         haveProgress = false;
         receivingGeneration = -1;
