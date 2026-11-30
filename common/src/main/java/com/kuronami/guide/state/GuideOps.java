@@ -3,6 +3,7 @@ package com.kuronami.guide.state;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.kuronami.guide.data.Amount;
+import com.kuronami.guide.data.Chapter;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.Item;
 import com.kuronami.guide.data.Lifetime;
@@ -313,10 +314,16 @@ public final class GuideOps {
 
         List<JsonObject> external = new ArrayList<>();
         for (JsonObject reward : stage.rewards()) {
-            if ("value".equals(str(reward, "type"))) {
+            String type = str(reward, "type");
+            if ("value".equals(type)) {
                 String name = str(reward, "value");
                 if (name != null) {
                     applyValueDelta(state, actor, name, roll(reward.get("amount"), random));
+                }
+            } else if (isPoints(type)) {
+                int amount = pointsAmount(reward);
+                if (amount > 0) {
+                    applyValueDelta(state, actor, pointsTarget(reward, item), amount);
                 }
             } else {
                 external.add(reward);
@@ -335,6 +342,51 @@ public final class GuideOps {
             state.clearTasks(actor, item.key(), scope);
         }
         return List.copyOf(external);
+    }
+
+    /**
+     * The v1-named {@code points} reward keeps v1's meaning (2026-11-30 decision): an omitted amount is 1, and a
+     * non-number or a non-positive one pays nothing. DATA_SPEC keeps v1's reward types, so only v2's {@code value}
+     * reward goes through the common {@link Amount}.
+     */
+    public static int pointsAmount(JsonObject reward) {
+        JsonElement amount = reward.get("amount");
+        if (amount == null) {
+            return 1;
+        }
+        if (!amount.isJsonPrimitive() || !amount.getAsJsonPrimitive().isNumber()) {
+            return 0;
+        }
+        return Math.max(0, amount.getAsInt());
+    }
+
+    private static boolean isPoints(String type) {
+        return type != null && type.substring(type.indexOf(':') + 1).equals("points");
+    }
+
+    /** A points reward pays into its chapter's point value, or the item's own chapter when none is named. */
+    private String pointsTarget(JsonObject reward, Item item) {
+        String chapter = str(reward, "chapter");
+        if (chapter != null && !chapter.isEmpty()) {
+            Chapter target = data.chapters().get(chapter);
+            if (target != null) {
+                return chapterValueName(target);
+            }
+            return chapter.substring(chapter.lastIndexOf(':') + 1);
+        }
+        Chapter own = data.chapters().get(item.chapterId());
+        return own == null ? item.id() : chapterValueName(own);
+    }
+
+    private static String chapterValueName(Chapter chapter) {
+        JsonElement points = chapter.raw().get("points");
+        if (points != null && points.isJsonObject()) {
+            JsonElement pool = points.getAsJsonObject().get("pool");
+            if (pool != null && pool.isJsonPrimitive() && !pool.getAsString().isBlank()) {
+                return pool.getAsString();
+            }
+        }
+        return chapter.name();
     }
 
     public void claimReward(GuideState state, GuideState.Actor actor, String itemKey, int stage, int reward) {
