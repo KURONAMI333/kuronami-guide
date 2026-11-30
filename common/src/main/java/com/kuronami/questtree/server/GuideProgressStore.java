@@ -98,12 +98,25 @@ public final class GuideProgressStore extends SavedData {
                         ? new GuideState.Actor(owner, state.teamOf(owner), WORLD_ID)
                         : new GuideState.Actor("", owner, WORLD_ID);
                 for (String item : remaps.keySet()) {
-                    Set<String> old = state.progress(actor, item, scope).claimedRewards();
+                    GuideState.ItemProgress progress = state.peekProgress(actor, item, scope);
+                    if (progress == null) {
+                        continue;
+                    }
+                    Set<String> old = progress.claimedRewards();
                     for (String mark : new java.util.ArrayList<>(old)) {
                         String moved = RewardIndexRemap.apply(mark, remaps);
                         if (moved != null && !moved.equals(mark)) {
                             state.claimReward(actor, item, scope, moved);
                             state.clearRewardClaim(actor, item, scope, mark);
+                            changed = true;
+                        }
+                    }
+                    for (String key : new java.util.ArrayList<>(progress.pendingRewards().keySet())) {
+                        String moved = RewardIndexRemap.apply(key, remaps);
+                        if (moved != null && !moved.equals(key)) {
+                            int owed = state.pendingReward(actor, item, scope, key);
+                            state.addPendingReward(actor, item, scope, key, -owed);
+                            state.addPendingReward(actor, item, scope, moved, owed);
                             changed = true;
                         }
                     }
@@ -260,7 +273,12 @@ public final class GuideProgressStore extends SavedData {
         } else {
             state.setBookGiven(actor, GuideState.Scope.PLAYER, from.bookGiven());
             state.setRewardsBlocked(actor, GuideState.Scope.PLAYER, from.rewardsBlocked());
-            from.pendingRewards.forEach((k, v) -> state.setExtraCount(actor, scope, k, v));
+            from.pendingRewards.forEach((k, v) -> {
+                String[] parts = split(k);
+                if (parts != null) {
+                    state.addPendingReward(actor, parts[0], scope, k, v);
+                }
+            });
             from.rewardRolls.forEach((k, v) -> state.setExtraText(actor, scope, k, v));
             from.pity.forEach((k, v) -> state.setExtraCount(actor, scope, k, v));
             state.setEmergencyReadyAt(actor, scope, from.emergencyReadyAt());
@@ -304,35 +322,28 @@ public final class GuideProgressStore extends SavedData {
 
     public static GuideProgressStore load(CompoundTag tag, HolderLookup.Provider registries) {
         GuideProgressStore store = new GuideProgressStore();
-        try {
-            JsonObject assembled = new JsonObject();
-            JsonObject buckets = new JsonObject();
-            CompoundTag saved = tag.getCompound("buckets");
-            for (String name : saved.getAllKeys()) {
-                if (!name.startsWith("bucket:")) {
-                    continue;
-                }
-                com.google.gson.JsonElement parsed = com.kuronami.questtree.progress.JsonTags.fromTag(saved.get(name));
-                if (!parsed.isJsonObject()) {
-                    throw new IllegalStateException("bucket " + name + " is not a record");
-                }
-                for (Map.Entry<String, com.google.gson.JsonElement> e : parsed.getAsJsonObject().entrySet()) {
-                    buckets.add(e.getKey(), e.getValue());
-                }
+        JsonObject assembled = new JsonObject();
+        JsonObject buckets = new JsonObject();
+        CompoundTag saved = tag.getCompound("buckets");
+        for (String name : saved.getAllKeys()) {
+            if (!name.startsWith("bucket:")) {
+                continue;
             }
-            assembled.add("buckets", buckets);
-            assembled.add("owners", com.kuronami.questtree.progress.JsonTags.fromTag(tag.get("owners")));
-            if (tag.contains("state")) {
-                // the old one-string record cannot be trusted to fit or to stay readable; keep it only as a marker
-                throw new IllegalStateException("a single-string guide progress record is no longer supported");
+            com.google.gson.JsonElement parsed = com.kuronami.questtree.progress.JsonTags.fromTag(saved.get(name));
+            if (!parsed.isJsonObject()) {
+                throw new IllegalStateException("bucket " + name + " is not a record");
             }
-            store.state = GuideState.fromJson(assembled);
-        } catch (RuntimeException ex) {
-            store.quarantine = true;
-            store.state = new GuideState();
-            Constants.LOG.error("Could not read the guide progress state; it will be kept aside and a new one started: {}",
-                    ex.toString());
+            for (Map.Entry<String, com.google.gson.JsonElement> e : parsed.getAsJsonObject().entrySet()) {
+                buckets.add(e.getKey(), e.getValue());
+            }
         }
+        assembled.add("buckets", buckets);
+        assembled.add("owners", com.kuronami.questtree.progress.JsonTags.fromTag(tag.get("owners")));
+        if (tag.contains("state")) {
+            // the old one-string record cannot be trusted to fit or to stay readable; keep it only as a marker
+            throw new IllegalStateException("a single-string guide progress record is no longer supported");
+        }
+        store.state = GuideState.fromJson(assembled);
         return store;
     }
 

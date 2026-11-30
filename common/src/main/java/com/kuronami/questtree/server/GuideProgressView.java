@@ -57,7 +57,11 @@ final class GuideProgressView {
             @Override protected Set<String> keys() {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
-                    for (GuideState.TaskKey key : state.progress(actor, item.key(), rules.itemScope(item)).tasks().keySet()) {
+                    GuideState.ItemProgress p = state.peekProgress(actor, item.key(), rules.itemScope(item));
+                    if (p == null) {
+                        continue;
+                    }
+                    for (GuideState.TaskKey key : p.tasks().keySet()) {
                         if (key.stage() == 0) {
                             out.add(item.key() + "#" + key.task());
                         }
@@ -317,7 +321,7 @@ final class GuideProgressView {
             }
         };
         p.chapterOpen = new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.TEAM); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.TEAM, key); }
             @Override protected Boolean read(ScopeRef r) { return state.chapterOpen(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, Boolean value) {
                 state.setChapterOpen(actor, r.scope, r.item, value);
@@ -339,10 +343,33 @@ final class GuideProgressView {
         p.stages = state.stages(actor, extrasScope);
         p.teamStages = state.teamStages(actor, GuideState.Scope.TEAM);
         p.teamStagesApplied = state.teamStagesApplied(actor, extrasScope);
-        p.pendingRewards = countMap(state, actor, extrasScope);
+        p.pendingRewards = new ViewMap<>() {
+            @Override protected ScopeRef ref(String key) {
+                ScopeRef base = ScopeRef.reward(key);
+                return base.item == null ? new ScopeRef(key, -1, -1, extrasScope, key) : base;
+            }
+            @Override protected Integer read(ScopeRef r) {
+                return r.item == null ? 0 : state.pendingReward(actor, r.item, r.scope, r.raw());
+            }
+            @Override protected void write(ScopeRef r, Integer value) {
+                if (r.item != null) {
+                    state.addPendingReward(actor, r.item, r.scope, r.raw(), value == null ? 0 : value);
+                }
+            }
+            @Override protected void erase(ScopeRef r) {
+                write(r, 0);
+            }
+            @Override protected Set<String> keys() {
+                Set<String> out = new LinkedHashSet<>();
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    out.addAll(state.pendingRewardKeys(actor, scope));
+                }
+                return out;
+            }
+        };
         p.rewardRolls = textMap(state, actor, extrasScope);
         p.pity = new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope, key); }
             @Override protected Integer read(ScopeRef r) { return state.extraCount(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, Integer value) {
                 state.setExtraCount(actor, r.scope, r.item, value);
@@ -435,7 +462,10 @@ final class GuideProgressView {
                 if (decl == null || !decl.isPoints()) {
                     return 0;
                 }
-                GuideState.PointProgress p = state.pointProgress(actor, r.item, r.scope);
+                GuideState.PointProgress p = state.peekPoints(actor, r.item, r.scope);
+                if (p == null) {
+                    return 0;
+                }
                 return switch (field) {
                     case 1 -> p.level();
                     case 2 -> p.spent();
@@ -478,7 +508,7 @@ final class GuideProgressView {
 
     private static Map<String, Integer> countMap(GuideState state, GuideState.Actor actor, GuideState.Scope extrasScope) {
         return new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope, key); }
             @Override protected Integer read(ScopeRef r) { return state.extraCount(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, Integer value) {
                 state.setExtraCount(actor, r.scope, r.item, value);
@@ -492,7 +522,7 @@ final class GuideProgressView {
 
     private static Map<String, String> textMap(GuideState state, GuideState.Actor actor, GuideState.Scope extrasScope) {
         return new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope, key); }
             @Override protected String read(ScopeRef r) { return state.extraText(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, String value) { state.setExtraText(actor, r.scope, r.item, value); }
             @Override protected void erase(ScopeRef r) { state.setExtraText(actor, r.scope, r.item, null); }
@@ -503,12 +533,12 @@ final class GuideProgressView {
     }
 
     /** A resolved v1 key: the item or value name plus the two indices a node/reward key may carry. */
-    private record ScopeRef(String item, int stage, int index, GuideState.Scope scope) {
+    private record ScopeRef(String item, int stage, int index, GuideState.Scope scope, String raw) {
         static ScopeRef item(String key) {
             Item found = ProgressData.guide().item(key);
             GuideState.Scope scope = found == null
                     ? GuideState.Scope.TEAM : ProgressData.guideRules().itemScope(found);
-            return new ScopeRef(key, 0, 0, scope);
+            return new ScopeRef(key, 0, 0, scope, key);
         }
 
         static ScopeRef task(String key) {
@@ -518,7 +548,7 @@ final class GuideProgressView {
             }
             ScopeRef base = item(key.substring(0, hash));
             try {
-                return new ScopeRef(base.item, 0, Integer.parseInt(key.substring(hash + 1)), base.scope);
+                return new ScopeRef(base.item, 0, Integer.parseInt(key.substring(hash + 1)), base.scope, key);
             } catch (NumberFormatException ex) {
                 return base;
             }
@@ -533,7 +563,7 @@ final class GuideProgressView {
             try {
                 int stage = parts.length >= 3 ? Integer.parseInt(parts[1]) : 0;
                 int index = Integer.parseInt(parts[parts.length - 1]);
-                return new ScopeRef(base.item, stage, index, base.scope);
+                return new ScopeRef(base.item, stage, index, base.scope, key);
             } catch (NumberFormatException ex) {
                 return base;
             }
@@ -542,7 +572,7 @@ final class GuideProgressView {
         static ScopeRef value(String name) {
             ValueDecl decl = ProgressData.guideRules().declaration(name);
             return new ScopeRef(name, 0, 0,
-                    decl == null ? GuideState.Scope.TEAM : GuideRules.scope(decl.owner()));
+                    decl == null ? GuideState.Scope.TEAM : GuideRules.scope(decl.owner()), name);
         }
     }
 

@@ -145,6 +145,16 @@ public final class EditorService {
             return;
         }
 
+        // Chapters and items that came from a v2 book are owned by those data files, not by the overlay editor.
+        // Refuse the write with a reason the editor shows, instead of saving a change the server will not load.
+        String v2 = guideOwned(chapterId, args);
+        if (v2 != null) {
+            Constants.LOG.warn("Refused an editor write to the v2 {} from {}", v2, player.getGameProfile().getName());
+            reply(player, payload, chapterId, false, "", List.of(v2 + " comes from a v2 book and cannot be edited here"),
+                    payload.chapterRevision());
+            return;
+        }
+
         ProgressionEditor.Outcome outcome;
         try {
             outcome = editor.apply(ProgressData.packChapters(), ProgressData.packTables(), ProgressData.packSources(),
@@ -339,6 +349,23 @@ public final class EditorService {
 
     private static List<String> messages(EditorOps.ControlOutcome outcome) {
         return outcome.message().isEmpty() ? List.of() : List.of(outcome.message());
+    }
+
+    /** Null when the write is a plain v1 edit; otherwise the v2 chapter or item the edit would have changed. */
+    static String guideOwned(String chapterId, JsonObject args) {
+        if (!chapterId.isEmpty() && ProgressData.guide().chapters().containsKey(chapterId)) {
+            return "chapter " + chapterId;
+        }
+        for (String key : new String[]{"id", "node", "item", "target"}) {
+            com.google.gson.JsonElement e = args.get(key);
+            if (e != null && e.isJsonPrimitive()) {
+                String id = e.getAsString();
+                if (ProgressData.guide().items().containsKey(id)) {
+                    return "item " + id;
+                }
+            }
+        }
+        return null;
     }
 
     private static void reply(ServerPlayer player, EditorOpPayload request, String chapterId, boolean ok,

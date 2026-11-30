@@ -24,6 +24,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Stage 1c-2: the new {@code kuronami_guide_state} file saves and reloads the GuideState record. */
@@ -90,6 +91,24 @@ class GuideProgressStoreTest {
     }
 
     @Test
+    void anUnreadableMainFileRecoversTheBackup() throws IOException {
+        Path file = dir.resolve("recover.dat");
+        storeWith("test:p1/a").save(file.toFile(), null);
+        java.nio.file.Files.copy(file, SavedDataFiles.backupPath(file));
+
+        CompoundTag old = new CompoundTag();
+        old.putString("state", "not json");
+        CompoundTag root = new CompoundTag();
+        root.put("data", old);
+        NbtIo.writeCompressed(root, file);
+
+        GuideProgressStore loaded = SavedDataFiles.read(file, GuideProgressStore::load, null);
+        assertNotNull(loaded, "the backup is read when the main file cannot be decoded");
+        assertEquals(5, loaded.state().task(ACTOR, "test:p1/a", GuideState.Scope.TEAM, 0, 0));
+        assertTrue(java.nio.file.Files.isRegularFile(file), "the backup was copied back over the main file");
+    }
+
+    @Test
     void anUnreadableSaveIsKeptAsideBeforeANewOneIsWritten() throws IOException {
         Path file = dir.resolve("corrupt.dat");
         CompoundTag old = new CompoundTag();
@@ -98,7 +117,9 @@ class GuideProgressStoreTest {
         root.put("data", old);
         NbtIo.writeCompressed(root, file);
 
-        GuideProgressStore loaded = SavedDataFiles.read(file, GuideProgressStore::load, null);
+        // load throws; SavedDataFiles keeps the broken bytes aside and leaves the caller to start empty
+        assertNull(SavedDataFiles.read(file, GuideProgressStore::load, null));
+        GuideProgressStore loaded = new GuideProgressStore();
         assertEquals(0, loaded.state().knownItems(ACTOR, GuideState.Scope.TEAM).size(),
                 "an unreadable record starts empty instead of being trusted");
         loaded.setDirty();

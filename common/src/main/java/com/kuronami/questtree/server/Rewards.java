@@ -248,15 +248,11 @@ public final class Rewards {
                 continue;
             }
             if (ProgressService.opsPaid(n, rw)) {
+                // GuideOps.payPendingReward pays and drops the one pending record; do not decrement it twice
                 int owed = p.pendingRewards.getOrDefault(key, 0);
                 for (int paid = 0; paid < owed; paid++) {
-                    if (!ProgressService.guidePayReward(player, n.key, rw)) {
+                    if (!ProgressService.guidePayReward(player, n.key, rw, index)) {
                         break;
-                    }
-                    if (owed - paid - 1 <= 0) {
-                        p.pendingRewards.remove(key);
-                    } else {
-                        p.pendingRewards.put(key, owed - paid - 1);
                     }
                     changed = true;
                 }
@@ -512,6 +508,18 @@ public final class Rewards {
         }
         // revocable rewards are re-applied by taking the rank again; one-off rewards keep their record
         SkillRewardPolicy.clearRevoked(p, n, taken);
+    }
+
+    /**
+     * Undoes the per-member effects of a v2 skill (attributes, tags, lock commands) after a respec or a death erase.
+     * GuideOps already returned the points, so this path never runs {@link #revokeSkill}'s point write.
+     */
+    static void revokeGuideEffects(ServerPlayer player, ProgressModel.Node n, int taken, java.util.Set<String> paid) {
+        boolean alreadyLocked = !ProgressRules.chapterUnlocked(ProgressService.progress(player), n.chapter);
+        for (ServerPlayer member : members(player)) {
+            revokeSkillOne(member, ProgressService.progress(member), n, taken, paid, alreadyLocked);
+        }
+        refreshTeamAttributes(player);
     }
 
     private static void revokeSkillOne(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int taken,

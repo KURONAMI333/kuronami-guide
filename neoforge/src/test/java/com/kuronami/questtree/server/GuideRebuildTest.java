@@ -2,6 +2,7 @@ package com.kuronami.questtree.server;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonObject;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.state.GuideRules;
@@ -14,6 +15,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The v2 records follow every bundle rebuild, so the server never judges an item the client does not have. */
@@ -41,6 +43,24 @@ class GuideRebuildTest {
         JsonArray array = new JsonArray();
         array.add(task);
         return array;
+    }
+
+    @Test
+    void anEditorWriteToAV2ChapterOrItemIsNamedAsRefused() {
+        GuideData data = GuideDataReader.read("t",
+                Map.of("books/main.json", "{}"),
+                Map.of("chapters/p1.json", """
+                        {"book":"t:main","items":{"good":{"stages":[{"tasks":[]}]}}}
+                        """));
+        ProgressData.installGuide(data, Set.of());
+        ProgressData.installPack(bundle(), Map.of(), Set.of(), List.of(), Map.of());
+
+        assertTrue(ProgressData.guide().items().containsKey("t:p1/good"));
+        assertEquals("chapter t:p1", EditorService.guideOwned("t:p1", new JsonObject()));
+        assertNull(EditorService.guideOwned("v1:chapter", new JsonObject()));
+        JsonObject args = new JsonObject();
+        args.addProperty("id", "t:p1/good");
+        assertEquals("item t:p1/good", EditorService.guideOwned("v1:chapter", args));
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,8 +51,8 @@ class EditorPublishRemapTest {
                 .claimedRewards().contains("t:basics/a#0"));
         assertFalse(state.progress(TEAM_ACTOR, "t:basics/a", GuideState.Scope.TEAM)
                 .claimedRewards().contains("t:basics/a#1"));
-        assertTrue(state.extraCount(OWN_ACTOR, GuideState.Scope.PLAYER, "t:basics/a#0#0") == 1,
-                "a pending reward's index moves the same way");
+        assertEquals(1, state.pendingReward(OWN_ACTOR, "t:basics/a", GuideState.Scope.PLAYER,
+                "t:basics/a#0#0"), "a pending reward's index moves the same way");
     }
 
     @Test
