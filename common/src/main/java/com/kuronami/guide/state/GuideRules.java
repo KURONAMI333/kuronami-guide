@@ -5,6 +5,7 @@ import com.kuronami.guide.data.Condition;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.Item;
 import com.kuronami.guide.data.Lifetime;
+import com.kuronami.guide.data.PointsDecl;
 import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.data.ValueDecl;
 import com.google.gson.JsonArray;
@@ -49,6 +50,64 @@ public final class GuideRules {
             case WORLD -> GuideState.Scope.WORLD;
             default -> GuideState.Scope.PLAYER;
         };
+    }
+
+    // ---------------------------------------------------------------- point values
+
+    /** Points that can be spent now: start + level + extra points, capped by spent_limit and less what was spent. */
+    public int availablePoints(GuideState state, GuideState.Actor actor, ValueDecl decl) {
+        if (decl == null || !decl.isPoints()) {
+            return 0;
+        }
+        PointsDecl p = decl.points();
+        GuideState.Scope scope = scope(decl.owner());
+        long total = (long) Math.round(decl.start())
+                + state.level(actor, decl.name(), scope) + state.bonus(actor, decl.name(), scope);
+        if (total > p.spentLimit()) {
+            total = p.spentLimit();
+        }
+        long free = total - state.spent(actor, decl.name(), scope);
+        return (int) Math.max(0, Math.min(Integer.MAX_VALUE, free));
+    }
+
+    public int levelLimit(ValueDecl decl) {
+        return decl == null || !decl.isPoints() ? Integer.MAX_VALUE : decl.points().levelLimit();
+    }
+
+    public double experienceForLevel(ValueDecl decl, int level) {
+        return decl == null || !decl.isPoints() ? 100 : decl.points().experienceForLevel(level);
+    }
+
+    public int respecCost(ValueDecl decl) {
+        return decl == null || !decl.isPoints() ? 0 : decl.points().respecCost();
+    }
+
+    /** The price of the next exchange purchase, evaluated at the purchases already made on the pool. */
+    public int exchangeCost(ValueDecl decl, GuideState state, GuideState.Actor actor) {
+        if (decl == null || !decl.isPoints()) {
+            return 0;
+        }
+        PointsDecl.Exchange exchange = decl.points().exchange();
+        return exchange.costAt(state.exchanges(actor, decl.name(), scope(decl.owner())));
+    }
+
+    /** The guide-side half of an exchange; the game side has already checked the player's XP levels. */
+    public boolean canExchange(ValueDecl decl, GuideState state, GuideState.Actor actor) {
+        if (decl == null || !decl.isPoints()) {
+            return false;
+        }
+        return exchangeCost(decl, state, actor) > 0
+                && state.exchanges(actor, decl.name(), scope(decl.owner())) < decl.points().exchange().limit();
+    }
+
+    /** The world day counter, from the game tick: no real-world timezone is involved (same rule as v1). */
+    public static long worldDay(long gameTick) {
+        return gameTick / 24000L;
+    }
+
+    /** The first day a scheduled round may start again: the next day, or the next 7-day boundary for weekly. */
+    public static long resetBoundary(long day, String reset) {
+        return "weekly".equals(reset) ? (day / 7 + 1) * 7 : day + 1;
     }
 
     // ---------------------------------------------------------------- conditions
@@ -103,7 +162,8 @@ public final class GuideRules {
                 if (decl == null) {
                     yield false;
                 }
-                double v = state.value(actor, leaf.value(), scope(decl.owner()), decl.start());
+                double v = decl.isPoints() ? availablePoints(state, actor, decl)
+                        : state.value(actor, leaf.value(), scope(decl.owner()), decl.start());
                 boolean ok = (leaf.min() == null || v >= leaf.min())
                         && (leaf.max() == null || v <= leaf.max());
                 yield ok;
@@ -149,7 +209,8 @@ public final class GuideRules {
     private boolean expired(Item item, Stage stage, GuideState.StepTime at, GuideState state,
                             GuideState.Actor actor, GuideState.Scope scope, GuideState.Time now) {
         Lifetime life = stage.lifetime();
-        if (life == null || life.resetAfterSeconds() == null) {
+        // A scheduled daily/weekly round ends at the calendar boundary when the sweep clears it, not after a cooldown.
+        if (life == null || life.scheduled() || life.resetAfterSeconds() == null) {
             return false;
         }
         int repeats = state.repeats(actor, item.key(), scope);
@@ -277,7 +338,9 @@ public final class GuideRules {
                 return false;
             }
             long amount = Math.max(0, AmountView.min(c.get("amount")));
-            if (state.value(actor, name, scope(decl.owner()), decl.start()) < amount) {
+            double have = decl.isPoints() ? availablePoints(state, actor, decl)
+                    : state.value(actor, name, scope(decl.owner()), decl.start());
+            if (have < amount) {
                 return false;
             }
         }

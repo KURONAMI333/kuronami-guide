@@ -4,9 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -38,6 +40,23 @@ public final class GuideState {
     public record StepTime(long gameTick, long realTimeMillis) {
     }
 
+    /** One pending daily/weekly round: the world day its stage may start again. */
+    public record ResetAt(Actor actor, long day) {
+    }
+
+    /** A scheduled reset exposed to the sweep, with the bucket already resolved. */
+    public record PendingReset(Actor actor, Scope scope, String itemKey, int stage, long day) {
+    }
+
+    /** A value's v1 point triple plus the extra points and exchange count that share its pool key. */
+    public static final class PointProgress {
+        double experience;
+        int level;
+        int spent;
+        int bonus;
+        int exchanges;
+    }
+
     /** Each stage has its own task list, so a counter is identified by both indices. */
     public record TaskKey(int stage, int task) {
     }
@@ -46,6 +65,7 @@ public final class GuideState {
     public static final class ItemProgress {
         private final Map<Integer, StepTime> stageTimes = new LinkedHashMap<>();
         private final Map<TaskKey, Long> tasks = new LinkedHashMap<>();
+        private final Map<Integer, ResetAt> resetAt = new LinkedHashMap<>();
         private final Set<String> claimedRewards = new LinkedHashSet<>();
         private int repeats;
         private int completions;
@@ -73,6 +93,7 @@ public final class GuideState {
 
     private static final class Bucket {
         final Map<String, Double> values = new LinkedHashMap<>();
+        final Map<String, PointProgress> points = new LinkedHashMap<>();
         final Map<String, ItemProgress> items = new LinkedHashMap<>();
     }
 
@@ -104,6 +125,59 @@ public final class GuideState {
         }
         setValue(actor, name, scope, v);
         return v;
+    }
+
+    // ---------------------------------------------------------------- points
+
+    /** Chapters naming the same pool resolve to the same value name, so the triple is shared by construction. */
+    public PointProgress pointProgress(Actor actor, String name, Scope scope) {
+        return bucket(scope, actor.id(scope)).points.computeIfAbsent(name, k -> new PointProgress());
+    }
+
+    public double experience(Actor actor, String name, Scope scope) {
+        return pointProgress(actor, name, scope).experience;
+    }
+
+    public int level(Actor actor, String name, Scope scope) {
+        return pointProgress(actor, name, scope).level;
+    }
+
+    public int spent(Actor actor, String name, Scope scope) {
+        return pointProgress(actor, name, scope).spent;
+    }
+
+    public int bonus(Actor actor, String name, Scope scope) {
+        return pointProgress(actor, name, scope).bonus;
+    }
+
+    public int exchanges(Actor actor, String name, Scope scope) {
+        return pointProgress(actor, name, scope).exchanges;
+    }
+
+    public void setLevelAndExperience(Actor actor, String name, Scope scope, int level, double experience) {
+        PointProgress p = pointProgress(actor, name, scope);
+        p.level = level;
+        p.experience = experience;
+    }
+
+    /** Spending and refunding use the same counter; it never goes negative. */
+    public void addSpent(Actor actor, String name, Scope scope, int delta) {
+        PointProgress p = pointProgress(actor, name, scope);
+        p.spent = Math.max(0, p.spent + delta);
+    }
+
+    /** Point rewards and exchange grants live here; revoking a paid reward takes them back. */
+    public void addBonus(Actor actor, String name, Scope scope, int delta) {
+        PointProgress p = pointProgress(actor, name, scope);
+        p.bonus = Math.max(0, p.bonus + delta);
+    }
+
+    public void incrementExchange(Actor actor, String name, Scope scope) {
+        pointProgress(actor, name, scope).exchanges++;
+    }
+
+    public void clearPoints(Actor actor, String name, Scope scope) {
+        bucket(scope, actor.id(scope)).points.remove(name);
     }
 
     // ---------------------------------------------------------------- items
@@ -159,6 +233,60 @@ public final class GuideState {
         progress(actor, itemKey, scope).claimedRewards.add(rewardId);
     }
 
+    // ---------------------------------------------------------------- scheduled rounds
+
+    /** Records the day a daily/weekly stage may start again; the round is not cleared now. */
+    public void setResetAt(Actor actor, String itemKey, Scope scope, int stage, long day) {
+        progress(actor, itemKey, scope).resetAt.put(stage, new ResetAt(actor, day));
+    }
+
+    public Long resetAt(Actor actor, String itemKey, Scope scope, int stage) {
+        ResetAt at = progress(actor, itemKey, scope).resetAt.get(stage);
+        return at == null ? null : at.day();
+    }
+
+    public boolean clearResetAt(Actor actor, String itemKey, Scope scope, int stage) {
+        return progress(actor, itemKey, scope).resetAt.remove(stage) != null;
+    }
+
+    public List<PendingReset> pendingResets() {
+        List<PendingReset> out = new ArrayList<>();
+        for (Map.Entry<String, Bucket> b : buckets.entrySet()) {
+            Scope scope = scopeOf(b.getKey());
+            String id = idOf(b.getKey());
+            if (scope == null || id == null) {
+                continue;
+            }
+            for (Map.Entry<String, ItemProgress> i : b.getValue().items.entrySet()) {
+                for (Map.Entry<Integer, ResetAt> r : i.getValue().resetAt.entrySet()) {
+                    out.add(new PendingReset(r.getValue().actor(), scope, i.getKey(), r.getKey(), r.getValue().day()));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** The boundary arrived: clear that stage's round so it can be done again, keeping the total repeat count. */
+    public void clearStage(Actor actor, String itemKey, Scope scope, int stage) {
+        ItemProgress p = progress(actor, itemKey, scope);
+        p.resetAt.remove(stage);
+        p.stageTimes.remove(stage);
+        p.tasks.keySet().removeIf(k -> k.stage() == stage);
+        String prefix = itemKey + "#" + stage + "#";
+        p.claimedRewards.removeIf(r -> r.startsWith(prefix));
+        p.repeats++;
+    }
+
+    /** A respec gives every stage back, but keeps the repeat count as the old tree did. */
+    public void clearTaken(Actor actor, String itemKey, Scope scope) {
+        ItemProgress p = progress(actor, itemKey, scope);
+        p.resetAt.clear();
+        p.stageTimes.clear();
+        p.tasks.clear();
+        p.claimedRewards.clear();
+        p.completions = 0;
+    }
+
     // ---------------------------------------------------------------- JSON
 
     public JsonObject toJson() {
@@ -169,6 +297,17 @@ public final class GuideState {
             JsonObject values = new JsonObject();
             b.getValue().values.forEach(values::addProperty);
             data.add("values", values);
+            JsonObject points = new JsonObject();
+            b.getValue().points.forEach((name, p) -> {
+                JsonObject one = new JsonObject();
+                one.addProperty("xp", p.experience);
+                one.addProperty("level", p.level);
+                one.addProperty("spent", p.spent);
+                one.addProperty("bonus", p.bonus);
+                one.addProperty("exchanges", p.exchanges);
+                points.add(name, one);
+            });
+            data.add("points", points);
             JsonObject items = new JsonObject();
             for (Map.Entry<String, ItemProgress> i : b.getValue().items.entrySet()) {
                 ItemProgress p = i.getValue();
@@ -184,6 +323,16 @@ public final class GuideState {
                 JsonObject tasks = new JsonObject();
                 p.tasks.forEach((key, count) -> tasks.addProperty(key.stage() + ":" + key.task(), count));
                 item.add("tasks", tasks);
+                JsonObject resetAt = new JsonObject();
+                p.resetAt.forEach((stage, at) -> {
+                    JsonObject one = new JsonObject();
+                    one.addProperty("player", at.actor().playerId());
+                    one.addProperty("team", at.actor().teamId());
+                    one.addProperty("world", at.actor().worldId());
+                    one.addProperty("day", at.day());
+                    resetAt.add(String.valueOf(stage), one);
+                });
+                item.add("reset_at", resetAt);
                 JsonArray rewards = new JsonArray();
                 p.claimedRewards.forEach(rewards::add);
                 item.add("rewards", rewards);
@@ -231,6 +380,22 @@ public final class GuideState {
                     }
                 }
             }
+            JsonObject points = obj(data.get("points"));
+            if (points != null) {
+                for (Map.Entry<String, JsonElement> p : points.entrySet()) {
+                    JsonObject one = obj(p.getValue());
+                    if (one == null) {
+                        continue;
+                    }
+                    PointProgress progress = new PointProgress();
+                    progress.experience = doubleOr(one.get("xp"), 0);
+                    progress.level = (int) Math.max(0, longOr(one.get("level"), 0));
+                    progress.spent = (int) Math.max(0, longOr(one.get("spent"), 0));
+                    progress.bonus = (int) Math.max(0, longOr(one.get("bonus"), 0));
+                    progress.exchanges = (int) Math.max(0, longOr(one.get("exchanges"), 0));
+                    bucket.points.put(p.getKey(), progress);
+                }
+            }
             JsonObject items = obj(data.get("items"));
             if (items != null) {
                 for (Map.Entry<String, JsonElement> i : items.entrySet()) {
@@ -256,6 +421,17 @@ public final class GuideState {
                             TaskKey key = taskKey(t.getKey());
                             if (key != null) {
                                 p.tasks.put(key, longOr(t.getValue(), 0L));
+                            }
+                        }
+                    }
+                    JsonObject resetAt = obj(item.get("reset_at"));
+                    if (resetAt != null) {
+                        for (Map.Entry<String, JsonElement> r : resetAt.entrySet()) {
+                            Integer stage = intOr(r.getKey());
+                            JsonObject at = obj(r.getValue());
+                            if (stage != null && at != null) {
+                                Actor actor = new Actor(str(at.get("player")), str(at.get("team")), str(at.get("world")));
+                                p.resetAt.put(stage, new ResetAt(actor, longOr(at.get("day"), 0L)));
                             }
                         }
                     }
@@ -302,6 +478,10 @@ public final class GuideState {
 
     private static JsonArray arr(JsonElement e) {
         return e != null && e.isJsonArray() ? e.getAsJsonArray() : null;
+    }
+
+    private static String str(JsonElement e) {
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
     }
 
     private static Integer intOr(String s) {

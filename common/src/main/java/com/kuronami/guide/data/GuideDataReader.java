@@ -122,7 +122,7 @@ public final class GuideDataReader {
                         ? e.getValue().getAsJsonObject("points") : new JsonObject();
                 String pool = JsonHelp.str(points, "pool");
                 String valueName = pool == null || pool.isEmpty() ? localName(e.getKey()) : pool;
-                values.putIfAbsent(valueName, ValueDecl.of(valueName, points).withOwner(ValueDecl.Owner.TEAM));
+                values.putIfAbsent(valueName, ValueDecl.ofPoints(valueName, points));
             }
             List<String> bookChapters = new ArrayList<>();
             JsonArray declaredChapters = JsonHelp.arr(raw, "chapters");
