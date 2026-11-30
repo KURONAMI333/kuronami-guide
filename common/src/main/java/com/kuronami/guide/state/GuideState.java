@@ -34,8 +34,12 @@ public final class GuideState {
         }
     }
 
-    /** Both clocks are kept: game ticks for world progression, real milliseconds for resets measured in seconds. */
-    public record Time(long gameTick, long realTimeMillis) {
+    /** Both clocks are kept: the world's day time for calendar rounds, real milliseconds for resets measured in seconds. */
+    public record Time(long gameTick, long realTimeMillis, long dayTime) {
+        /** A caller without a world clock uses its game tick as the day time, as the pure tests do. */
+        public Time(long gameTick, long realTimeMillis) {
+            this(gameTick, realTimeMillis, gameTick);
+        }
     }
 
     /** When a stage was completed, on both clocks. */
@@ -190,15 +194,41 @@ public final class GuideState {
         return buckets.computeIfAbsent(bucketKey(scope, id), k -> new Bucket());
     }
 
+    /** Reading a value never creates a bucket: a payload or a view must not write empty records into the save. */
+    private Bucket peek(Scope scope, String id) {
+        return buckets.get(bucketKey(scope, id));
+    }
+
+    private ItemProgress peekProgress(Actor actor, String itemKey, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? null : b.items.get(itemKey);
+    }
+
+    private PointProgress peekPoints(Actor actor, String name, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? null : b.points.get(name);
+    }
+
+    private Extras peekExtras(Scope scope, String id) {
+        Bucket b = peek(scope, id);
+        return b == null ? null : b.extras;
+    }
+
     // ---------------------------------------------------------------- values
 
     public double value(Actor actor, String name, Scope scope, double start) {
-        Double v = bucket(scope, actor.id(scope)).values.get(name);
+        Bucket b = peek(scope, actor.id(scope));
+        Double v = b == null ? null : b.values.get(name);
         return v == null ? start : v;
     }
 
     public void setValue(Actor actor, String name, Scope scope, double value) {
         bucket(scope, actor.id(scope)).values.put(name, value);
+    }
+
+    public boolean clearValue(Actor actor, String name, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b != null && b.values.remove(name) != null;
     }
 
     public double addValue(Actor actor, String name, Scope scope, double start, double delta, Double max) {
@@ -218,23 +248,28 @@ public final class GuideState {
     }
 
     public double experience(Actor actor, String name, Scope scope) {
-        return pointProgress(actor, name, scope).experience;
+        PointProgress p = peekPoints(actor, name, scope);
+        return p == null ? 0 : p.experience;
     }
 
     public int level(Actor actor, String name, Scope scope) {
-        return pointProgress(actor, name, scope).level;
+        PointProgress p = peekPoints(actor, name, scope);
+        return p == null ? 0 : p.level;
     }
 
     public int spent(Actor actor, String name, Scope scope) {
-        return pointProgress(actor, name, scope).spent;
+        PointProgress p = peekPoints(actor, name, scope);
+        return p == null ? 0 : p.spent;
     }
 
     public int bonus(Actor actor, String name, Scope scope) {
-        return pointProgress(actor, name, scope).bonus;
+        PointProgress p = peekPoints(actor, name, scope);
+        return p == null ? 0 : p.bonus;
     }
 
     public int exchanges(Actor actor, String name, Scope scope) {
-        return pointProgress(actor, name, scope).exchanges;
+        PointProgress p = peekPoints(actor, name, scope);
+        return p == null ? 0 : p.exchanges;
     }
 
     public void setLevelAndExperience(Actor actor, String name, Scope scope, int level, double experience) {
@@ -278,7 +313,8 @@ public final class GuideState {
 
     /** Null when nobody changed the chapter: the pack's {@code points.unlocked_by_default} is still in charge. */
     public Boolean chapterOpen(Actor actor, Scope scope, String chapterId) {
-        return bucket(scope, actor.id(scope)).flags.chapterOpen.get(chapterId);
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? null : b.flags.chapterOpen.get(chapterId);
     }
 
     /**
@@ -289,9 +325,15 @@ public final class GuideState {
         bucket(scope, actor.id(scope)).flags.chapterOpen.put(chapterId, open);
     }
 
+    public boolean clearChapterOpen(Actor actor, Scope scope, String chapterId) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b != null && b.flags.chapterOpen.remove(chapterId) != null;
+    }
+
     /** The book was handed out on first join (server config, 2026-10-20). */
     public boolean bookGiven(Actor actor, Scope scope) {
-        return bucket(scope, actor.id(scope)).flags.bookGiven;
+        Bucket b = peek(scope, actor.id(scope));
+        return b != null && b.flags.bookGiven;
     }
 
     public void setBookGiven(Actor actor, Scope scope, boolean given) {
@@ -300,7 +342,8 @@ public final class GuideState {
 
     /** FTB Quests' team-wide {@code locked}; an admin command changes it once for the whole team (2026-10-22). */
     public boolean bookLocked(Actor actor, Scope scope) {
-        return bucket(scope, actor.id(scope)).flags.bookLocked;
+        Bucket b = peek(scope, actor.id(scope));
+        return b != null && b.flags.bookLocked;
     }
 
     public void setBookLocked(Actor actor, Scope scope, boolean locked) {
@@ -309,7 +352,8 @@ public final class GuideState {
 
     /** An admin blocked this member's reward pay-outs; the claims are still recorded while blocked. */
     public boolean rewardsBlocked(Actor actor, Scope scope) {
-        return bucket(scope, actor.id(scope)).flags.rewardsBlocked;
+        Bucket b = peek(scope, actor.id(scope));
+        return b != null && b.flags.rewardsBlocked;
     }
 
     public void setRewardsBlocked(Actor actor, Scope scope, boolean blocked) {
@@ -321,6 +365,42 @@ public final class GuideState {
     /** All extra fields of one bucket, for the old client projection. */
     public Extras extras(Scope scope, String id) {
         return bucket(scope, id).extras;
+    }
+
+    /** Read-only variants for the payload: asking a player who never had a record must not create one. */
+    public Set<String> stagesSeen(Actor actor, Scope scope) {
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e == null ? Set.of() : Collections.unmodifiableSet(e.stages);
+    }
+
+    public Set<String> knownItems(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? Set.of() : Collections.unmodifiableSet(b.items.keySet());
+    }
+
+    public Set<String> valueNames(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? Set.of() : Collections.unmodifiableSet(b.values.keySet());
+    }
+
+    public Set<String> pointNames(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? Set.of() : Collections.unmodifiableSet(b.points.keySet());
+    }
+
+    public Set<String> chapterOpenNames(Actor actor, Scope scope) {
+        Bucket b = peek(scope, actor.id(scope));
+        return b == null ? Set.of() : Collections.unmodifiableSet(b.flags.chapterOpen.keySet());
+    }
+
+    public Set<Integer> cooldownStages(Actor actor, String itemKey, Scope scope) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : Collections.unmodifiableSet(p.cooldown.keySet());
+    }
+
+    public Set<Integer> resetAtStages(Actor actor, String itemKey, Scope scope) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : Collections.unmodifiableSet(p.resetAt.keySet());
     }
 
     /** Owner ids actually present in one scope, for a migration that walks the saved shape. */
@@ -362,7 +442,8 @@ public final class GuideState {
 
     /** Counts kept with their full v1 key: pending rewards and table pity are game-side records, not v2 values. */
     public int extraCount(Actor actor, Scope scope, String key) {
-        return bucket(scope, actor.id(scope)).extras.counts.getOrDefault(key, 0);
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e == null ? 0 : e.counts.getOrDefault(key, 0);
     }
 
     public void setExtraCount(Actor actor, Scope scope, String key, int value) {
@@ -375,7 +456,8 @@ public final class GuideState {
     }
 
     public String extraText(Actor actor, Scope scope, String key) {
-        return bucket(scope, actor.id(scope)).extras.text.get(key);
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e == null ? null : e.text.get(key);
     }
 
     public void setExtraText(Actor actor, Scope scope, String key, String value) {
@@ -388,7 +470,8 @@ public final class GuideState {
     }
 
     public long emergencyReadyAt(Actor actor, Scope scope) {
-        return bucket(scope, actor.id(scope)).extras.emergencyReadyAt;
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e == null ? 0L : e.emergencyReadyAt;
     }
 
     public void setEmergencyReadyAt(Actor actor, Scope scope, long at) {
@@ -396,7 +479,8 @@ public final class GuideState {
     }
 
     public boolean emergencyWaitNotice(Actor actor, Scope scope) {
-        return bucket(scope, actor.id(scope)).extras.emergencyWaitNotice;
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e != null && e.emergencyWaitNotice;
     }
 
     public void setEmergencyWaitNotice(Actor actor, Scope scope, boolean shown) {
@@ -410,11 +494,13 @@ public final class GuideState {
     }
 
     public StepTime stageTime(Actor actor, String itemKey, Scope scope, int index) {
-        return progress(actor, itemKey, scope).stageTimes.get(index);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? null : p.stageTimes.get(index);
     }
 
     public long task(Actor actor, String itemKey, Scope scope, int stage, int task) {
-        Long v = progress(actor, itemKey, scope).tasks.get(new TaskKey(stage, task));
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        Long v = p == null ? null : p.tasks.get(new TaskKey(stage, task));
         return v == null ? 0 : v;
     }
 
@@ -445,12 +531,18 @@ public final class GuideState {
         progress(actor, itemKey, scope).stageTimes.put(index, at);
     }
 
+    public boolean clearStageTime(Actor actor, String itemKey, Scope scope, int index) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.stageTimes.remove(index) != null;
+    }
+
     public void setCompletions(Actor actor, String itemKey, Scope scope, int completions) {
         progress(actor, itemKey, scope).completions = Math.max(0, completions);
     }
 
     public int repeats(Actor actor, String itemKey, Scope scope) {
-        return progress(actor, itemKey, scope).repeats;
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? 0 : p.repeats;
     }
 
     public void setRepeats(Actor actor, String itemKey, Scope scope, int repeats) {
@@ -463,11 +555,13 @@ public final class GuideState {
     }
 
     public int completions(Actor actor, String itemKey, Scope scope) {
-        return progress(actor, itemKey, scope).completions;
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? 0 : p.completions;
     }
 
     public boolean rewardClaimed(Actor actor, String itemKey, Scope scope, String rewardId) {
-        return progress(actor, itemKey, scope).claimedRewards.contains(rewardId);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.claimedRewards.contains(rewardId);
     }
 
     public void claimReward(Actor actor, String itemKey, Scope scope, String rewardId) {
@@ -475,15 +569,28 @@ public final class GuideState {
     }
 
     public boolean clearRewardClaim(Actor actor, String itemKey, Scope scope, String rewardId) {
-        return progress(actor, itemKey, scope).claimedRewards.remove(rewardId);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.claimedRewards.remove(rewardId);
     }
 
     public Set<String> claimed(Actor actor, String itemKey, Scope scope) {
-        return progress(actor, itemKey, scope).claimed();
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : p.claimed();
+    }
+
+    /** The marks of one item, for a view that has to remove one. */
+    public Set<String> rewardMarks(Actor actor, String itemKey, Scope scope) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : p.claimedRewards();
     }
 
     public void markClaimed(Actor actor, String itemKey, Scope scope, String id) {
         progress(actor, itemKey, scope).claimed.add(id);
+    }
+
+    public boolean clearClaim(Actor actor, String itemKey, Scope scope, String id) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.claimed.remove(id);
     }
 
     /**
@@ -491,7 +598,8 @@ public final class GuideState {
      * can finish and repeat and the reward is paid when the block is lifted (2026-10-21).
      */
     public int pendingReward(Actor actor, String itemKey, Scope scope, String key) {
-        return progress(actor, itemKey, scope).pendingRewards.getOrDefault(key, 0);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? 0 : p.pendingRewards.getOrDefault(key, 0);
     }
 
     public void addPendingReward(Actor actor, String itemKey, Scope scope, String key, int delta) {
@@ -505,12 +613,14 @@ public final class GuideState {
     }
 
     public Map<String, Integer> pendingRewards(Actor actor, String itemKey, Scope scope) {
-        return progress(actor, itemKey, scope).pendingRewards();
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Map.of() : p.pendingRewards();
     }
 
     /** A table's roll is kept until its pay-out succeeds, so a retry cannot pick a second time (2026-10-21 review). */
     public String rewardRoll(Actor actor, String itemKey, Scope scope, String key) {
-        return progress(actor, itemKey, scope).rewardRolls.get(key);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? null : p.rewardRolls.get(key);
     }
 
     public void setRewardRoll(Actor actor, String itemKey, Scope scope, String key, String roll) {
@@ -523,7 +633,8 @@ public final class GuideState {
 
     /** Loot crate rolls since a table last took its ceiling entry; per player, never the team's. */
     public int pity(Actor actor, String itemKey, Scope scope, String table) {
-        return progress(actor, itemKey, scope).pity.getOrDefault(table, 0);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? 0 : p.pity.getOrDefault(table, 0);
     }
 
     public void addPity(Actor actor, String itemKey, Scope scope, String table, int delta) {
@@ -541,20 +652,28 @@ public final class GuideState {
      * read only this record, so a condition that stops holding later cannot undo or pay again (2026-10-22).
      */
     public boolean paidSkillReward(Actor actor, String itemKey, Scope scope, String key) {
-        return progress(actor, itemKey, scope).paidSkillRewards.contains(key);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.paidSkillRewards.contains(key);
     }
 
     public void markPaidSkillReward(Actor actor, String itemKey, Scope scope, String key) {
         progress(actor, itemKey, scope).paidSkillRewards.add(key);
     }
 
+    public boolean clearPaidSkillReward(Actor actor, String itemKey, Scope scope, String key) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.paidSkillRewards.remove(key);
+    }
+
     public Set<String> paidSkillRewards(Actor actor, String itemKey, Scope scope) {
-        return progress(actor, itemKey, scope).paidSkillRewards();
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : p.paidSkillRewards();
     }
 
     /** Absolute epoch millis until which a repeated stage rests. */
     public long cooldown(Actor actor, String itemKey, Scope scope, int stage) {
-        Long at = progress(actor, itemKey, scope).cooldown.get(stage);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        Long at = p == null ? null : p.cooldown.get(stage);
         return at == null ? 0L : at;
     }
 
@@ -574,7 +693,8 @@ public final class GuideState {
     }
 
     public Long resetAt(Actor actor, String itemKey, Scope scope, int stage) {
-        ResetAt at = progress(actor, itemKey, scope).resetAt.get(stage);
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        ResetAt at = p == null ? null : p.resetAt.get(stage);
         return at == null ? null : at.day();
     }
 
@@ -606,9 +726,7 @@ public final class GuideState {
         p.cooldown.remove(stage);
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
-        String prefix = itemKey + "#" + stage + "#";
-        p.claimed.removeIf(r -> r.startsWith(prefix));
-        p.claimedRewards.removeIf(r -> r.startsWith(prefix));
+        dropMarks(p, itemKey, stage);
         // pending records are kept: they are owed from the round that was claimed, not the next one
         p.repeats++;
     }
@@ -618,7 +736,12 @@ public final class GuideState {
         ItemProgress p = progress(actor, itemKey, scope);
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
-        String prefix = itemKey + "#" + stage + "#";
+        dropMarks(p, itemKey, stage);
+    }
+
+    /** Reward marks are {@code item#index} in the whole state; older saves may still carry {@code item#stage#index}. */
+    private static void dropMarks(ItemProgress p, String itemKey, int stage) {
+        String prefix = stage == 0 ? itemKey + "#" : itemKey + "#" + stage + "#";
         p.claimed.removeIf(r -> r.startsWith(prefix));
         p.claimedRewards.removeIf(r -> r.startsWith(prefix));
     }

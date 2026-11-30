@@ -1,8 +1,6 @@
 package com.kuronami.questtree.server;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.kuronami.guide.data.ValueDecl;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.Constants;
@@ -32,12 +30,13 @@ public final class GuideProgressStore extends SavedData {
 
     private static final String NAME = "kuronami_guide_state";
     public static final String WORLD_ID = "world";
-    private static final Gson GSON = new Gson();
     private static volatile MinecraftServer currentServer;
 
     private GuideState state = new GuideState();
     /** Only a migration run uses the v1 file shape as its input and output; never used for ordinary progress. */
     private TeamStoreData migrationData = new TeamStoreData();
+    /** An unreadable save is renamed aside before the next write, never silently overwritten. */
+    private boolean quarantine;
 
     public GuideProgressStore() {
     }
@@ -306,25 +305,69 @@ public final class GuideProgressStore extends SavedData {
     public static GuideProgressStore load(CompoundTag tag, HolderLookup.Provider registries) {
         GuideProgressStore store = new GuideProgressStore();
         try {
-            String saved = tag.getString("state");
-            if (!saved.isEmpty()) {
-                JsonObject json = JsonParser.parseString(saved).getAsJsonObject();
-                store.state = GuideState.fromJson(json);
+            JsonObject assembled = new JsonObject();
+            JsonObject buckets = new JsonObject();
+            CompoundTag saved = tag.getCompound("buckets");
+            for (String name : saved.getAllKeys()) {
+                if (!name.startsWith("bucket:")) {
+                    continue;
+                }
+                com.google.gson.JsonElement parsed = com.kuronami.questtree.progress.JsonTags.fromTag(saved.get(name));
+                if (!parsed.isJsonObject()) {
+                    throw new IllegalStateException("bucket " + name + " is not a record");
+                }
+                for (Map.Entry<String, com.google.gson.JsonElement> e : parsed.getAsJsonObject().entrySet()) {
+                    buckets.add(e.getKey(), e.getValue());
+                }
             }
+            assembled.add("buckets", buckets);
+            assembled.add("owners", com.kuronami.questtree.progress.JsonTags.fromTag(tag.get("owners")));
+            if (tag.contains("state")) {
+                // the old one-string record cannot be trusted to fit or to stay readable; keep it only as a marker
+                throw new IllegalStateException("a single-string guide progress record is no longer supported");
+            }
+            store.state = GuideState.fromJson(assembled);
         } catch (RuntimeException ex) {
-            Constants.LOG.error("Could not read the guide progress state: {}", ex.toString());
+            store.quarantine = true;
+            store.state = new GuideState();
+            Constants.LOG.error("Could not read the guide progress state; it will be kept aside and a new one started: {}",
+                    ex.toString());
         }
         return store;
     }
 
     @Override
     public void save(File file, HolderLookup.Provider registries) {
+        if (quarantine) {
+            java.nio.file.Path aside = java.nio.file.Path.of(file.getAbsolutePath() + ".corrupt-"
+                    + System.currentTimeMillis());
+            try {
+                if (file.exists()) {
+                    java.nio.file.Files.move(file.toPath(), aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Constants.LOG.error("Moved an unreadable guide progress save to {}", aside);
+                }
+            } catch (java.io.IOException ex) {
+                Constants.LOG.error("Could not move the unreadable guide progress save aside: {}", ex.toString());
+            }
+            quarantine = false;
+        }
         SavedDataFiles.saveAtomically(this, file, registries);
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        tag.putString("state", GSON.toJson(state.toJson()));
+        // one compound per bucket: a single writeUTF string capped at 65,535 bytes would fail the whole save
+        // for a large book (2026-10-22 release review, carried over to the new store).
+        JsonObject root = state.toJson();
+        CompoundTag buckets = new CompoundTag();
+        JsonObject all = root.getAsJsonObject("buckets");
+        for (Map.Entry<String, com.google.gson.JsonElement> e : all.entrySet()) {
+            JsonObject one = new JsonObject();
+            one.add(e.getKey(), e.getValue());
+            buckets.put("bucket:" + e.getKey(), com.kuronami.questtree.progress.JsonTags.toTag(one));
+        }
+        tag.put("buckets", buckets);
+        tag.put("owners", com.kuronami.questtree.progress.JsonTags.toTag(root.get("owners")));
         return tag;
     }
 }

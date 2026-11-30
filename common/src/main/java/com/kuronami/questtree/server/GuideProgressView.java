@@ -67,7 +67,7 @@ final class GuideProgressView {
             }
         };
         p.completed = new ViewSet<>() {
-            @Override protected Set<String> backing() {
+            @Override protected Set<String> compute() {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
                     if (rules.doneStages(item, state, actor, GuideProgressView.now()) > 0) {
@@ -94,24 +94,31 @@ final class GuideProgressView {
         p.completedAt = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return ScopeRef.item(key); }
             @Override protected Long read(ScopeRef r) {
-                if (r.item == null) {
+                Item item = r.item == null ? null : data.item(r.item);
+                if (item == null) {
                     return 0L;
                 }
-                int last = Math.max(0, data.item(r.item).stages().size() - 1);
+                int last = Math.max(0, item.stages().size() - 1);
                 GuideState.StepTime at = state.stageTime(actor, r.item, r.scope, last);
                 return at == null ? 0L : at.realTimeMillis();
             }
             @Override protected void write(ScopeRef r, Long value) {
-                if (r.item == null) {
+                Item item = r.item == null ? null : data.item(r.item);
+                if (item == null) {
                     return;
                 }
-                int last = Math.max(0, data.item(r.item).stages().size() - 1);
+                int last = Math.max(0, item.stages().size() - 1);
                 GuideState.Scope scope = r.scope;
                 GuideState.StepTime old = state.stageTime(actor, r.item, scope, last);
                 state.setStageTime(actor, r.item, scope, last,
                         new GuideState.StepTime(old == null ? 0 : old.gameTick(), value));
             }
-            @Override protected void erase(ScopeRef r) { }
+            @Override protected void erase(ScopeRef r) {
+                Item item = r.item == null ? null : ProgressData.guide().item(r.item);
+                if (item != null) {
+                    state.clearStageTime(actor, r.item, r.scope, Math.max(0, item.stages().size() - 1));
+                }
+            }
             @Override protected Set<String> keys() {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
@@ -122,11 +129,12 @@ final class GuideProgressView {
                 return out;
             }
         };
-        p.claimed = claimedSet(state, rules, data, actor, false);
-        p.claimedRewards = claimedSet(state, rules, data, actor, true);
-        p.teamClaimedRewards = claimedSet(state, rules, data, actor, true);
+        p.claimed = claimedSet(state, rules, data, actor, false, null);
+        // v1's reward's own "team" flag chooses the bucket: team:false pays every member, team:true pays once.
+        p.claimedRewards = claimedSet(state, rules, data, actor, true, GuideState.Scope.PLAYER);
+        p.teamClaimedRewards = claimedSet(state, rules, data, actor, true, GuideState.Scope.TEAM);
         p.paidSkillRewards = new ViewSet<>() {
-            @Override protected Set<String> backing() {
+            @Override protected Set<String> compute() {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
                     out.addAll(state.paidSkillRewards(actor, item.key(), rules.itemScope(item)));
@@ -135,19 +143,27 @@ final class GuideProgressView {
             }
             @Override protected void write(String key, boolean add) {
                 ScopeRef r = ScopeRef.reward(key);
-                if (r.item != null && add) {
+                Item item = r.item == null ? null : data.item(r.item);
+                if (item == null) {
+                    return;
+                }
+                String mark = item.key() + "#" + r.stage + "#" + r.index;
+                if (add) {
                     ops.markPaidReward(state, actor, r.item, r.stage, r.index);
+                } else {
+                    state.clearPaidSkillReward(actor, r.item, rules.itemScope(item), mark);
                 }
             }
         };
         p.taken = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return ScopeRef.item(key); }
             @Override protected Integer read(ScopeRef r) {
-                if (r.item == null) {
+                Item item = r.item == null ? null : data.item(r.item);
+                if (item == null) {
                     return 0;
                 }
                 int rank = 0;
-                for (int s = 0; s < data.item(r.item).stages().size(); s++) {
+                for (int s = 0; s < item.stages().size(); s++) {
                     if (state.stageTime(actor, r.item, r.scope, s) != null) {
                         rank = s + 1;
                     }
@@ -155,18 +171,23 @@ final class GuideProgressView {
                 return rank;
             }
             @Override protected void write(ScopeRef r, Integer value) {
-                if (r.item == null) {
+                Item item = r.item == null ? null : data.item(r.item);
+                if (item == null) {
                     return;
                 }
                 GuideState.Time now = GuideProgressView.now();
-                for (int s = 1; s < value; s++) {
+                for (int s = 1; s < value && s < item.stages().size(); s++) {
                     if (state.stageTime(actor, r.item, r.scope, s) == null) {
                         state.setStageTime(actor, r.item, r.scope, s,
                                 new GuideState.StepTime(now.gameTick(), now.realTimeMillis()));
                     }
                 }
             }
-            @Override protected void erase(ScopeRef r) { }
+            @Override protected void erase(ScopeRef r) {
+                if (r.item != null) {
+                    state.clearTaken(actor, r.item, r.scope);
+                }
+            }
             @Override protected Set<String> keys() {
                 Set<String> out = new LinkedHashSet<>();
                 p.completed.forEach(out::add);
@@ -194,11 +215,21 @@ final class GuideProgressView {
                     state.setValue(actor, r.item, r.scope, value);
                 }
             }
-            @Override protected void erase(ScopeRef r) { }
+            @Override protected void erase(ScopeRef r) {
+                if (r.item != null) {
+                    ValueDecl decl = rules.declaration(r.item);
+                    if (decl != null && decl.isPoints()) {
+                        state.clearPoints(actor, r.item, r.scope);
+                    } else {
+                        state.clearValue(actor, r.item, r.scope);
+                    }
+                }
+            }
             @Override protected Set<String> keys() {
                 Set<String> out = new LinkedHashSet<>();
-                for (ValueDecl decl : allValues(data)) {
-                    out.add(decl.name());
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    out.addAll(state.valueNames(actor, scope));
+                    out.addAll(state.pointNames(actor, scope));
                 }
                 return out;
             }
@@ -222,7 +253,13 @@ final class GuideProgressView {
                     state.setRepeats(actor, r.item, r.scope, 0);
                 }
             }
-            @Override protected Set<String> keys() { return new LinkedHashSet<>(); }
+            @Override protected Set<String> keys() {
+                Set<String> out = new LinkedHashSet<>();
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    out.addAll(state.knownItems(actor, scope));
+                }
+                return out;
+            }
         };
         p.cooldown = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return ScopeRef.item(key); }
@@ -239,7 +276,17 @@ final class GuideProgressView {
                     state.setCooldown(actor, r.item, r.scope, 0, 0);
                 }
             }
-            @Override protected Set<String> keys() { return new LinkedHashSet<>(); }
+            @Override protected Set<String> keys() {
+                Set<String> out = new LinkedHashSet<>();
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    for (String item : state.knownItems(actor, scope)) {
+                        if (!state.cooldownStages(actor, item, scope).isEmpty()) {
+                            out.add(item);
+                        }
+                    }
+                }
+                return out;
+            }
         };
         p.resetAt = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return ScopeRef.item(key); }
@@ -257,7 +304,17 @@ final class GuideProgressView {
                     state.clearResetAt(actor, r.item, r.scope, 0);
                 }
             }
-            @Override protected Set<String> keys() { return new LinkedHashSet<>(); }
+            @Override protected Set<String> keys() {
+                Set<String> out = new LinkedHashSet<>();
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    for (String item : state.knownItems(actor, scope)) {
+                        if (!state.resetAtStages(actor, item, scope).isEmpty()) {
+                            out.add(item);
+                        }
+                    }
+                }
+                return out;
+            }
         };
         p.chapterOpen = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.TEAM); }
@@ -265,22 +322,33 @@ final class GuideProgressView {
             @Override protected void write(ScopeRef r, Boolean value) {
                 state.setChapterOpen(actor, r.scope, r.item, value);
             }
-            @Override protected void erase(ScopeRef r) { }
-            @Override protected Set<String> keys() { return new LinkedHashSet<>(); }
+            @Override protected void erase(ScopeRef r) {
+                if (r.item != null) {
+                    state.clearChapterOpen(actor, r.scope, r.item);
+                }
+            }
+            @Override protected Set<String> keys() {
+                Set<String> out = new LinkedHashSet<>();
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    out.addAll(state.chapterOpenNames(actor, scope));
+                }
+                return out;
+            }
         };
-        p.stages = state.stages(actor, GuideState.Scope.PLAYER);
+        GuideState.Scope extrasScope = extrasScope(actor);
+        p.stages = state.stages(actor, extrasScope);
         p.teamStages = state.teamStages(actor, GuideState.Scope.TEAM);
-        p.teamStagesApplied = state.teamStagesApplied(actor, GuideState.Scope.PLAYER);
-        p.pendingRewards = countMap(state, actor);
-        p.rewardRolls = textMap(state, actor);
+        p.teamStagesApplied = state.teamStagesApplied(actor, extrasScope);
+        p.pendingRewards = countMap(state, actor, extrasScope);
+        p.rewardRolls = textMap(state, actor, extrasScope);
         p.pity = new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.PLAYER); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
             @Override protected Integer read(ScopeRef r) { return state.extraCount(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, Integer value) {
                 state.setExtraCount(actor, r.scope, r.item, value);
             }
             @Override protected void erase(ScopeRef r) { state.setExtraCount(actor, r.scope, r.item, 0); }
-            @Override protected Set<String> keys() { return new LinkedHashSet<>(state.extras(GuideState.Scope.PLAYER, actor.playerId()).countKeys()); }
+            @Override protected Set<String> keys() { return new LinkedHashSet<>(state.extras(extrasScope, actor.id(extrasScope)).countKeys()); }
         };
         p.setHooks(new PlayerProgress.Hooks() {
             @Override public boolean bookGiven() { return state.bookGiven(actor, GuideState.Scope.PLAYER); }
@@ -294,7 +362,7 @@ final class GuideProgressView {
             @Override public boolean emergencyWaitNotice() { return state.emergencyWaitNotice(actor, GuideState.Scope.PLAYER); }
             @Override public void emergencyWaitNotice(boolean shown) { state.setEmergencyWaitNotice(actor, GuideState.Scope.PLAYER, shown); }
             @Override public void event(String kind, String node, long time) {
-                java.util.Deque<String> recent = state.recent(actor, GuideState.Scope.PLAYER);
+                java.util.Deque<String> recent = state.recent(actor, extrasScope);
                 recent.addFirst(kind + "|" + node + "|" + time);
                 while (recent.size() > PlayerProgress.RECENT_MAX) {
                     recent.removeLast();
@@ -308,25 +376,26 @@ final class GuideProgressView {
         return p;
     }
 
+    /** A team-shaped view keeps its extras in the team bucket; it has no player id to key a record by. */
+    private static GuideState.Scope extrasScope(GuideState.Actor actor) {
+        return actor.playerId() == null || actor.playerId().isEmpty()
+                ? GuideState.Scope.TEAM : GuideState.Scope.PLAYER;
+    }
+
     private static GuideState.Time now() {
         return new GuideState.Time(0, System.currentTimeMillis());
     }
 
-    private static Iterable<ValueDecl> allValues(GuideData data) {
-        Set<ValueDecl> out = new LinkedHashSet<>();
-        data.books().values().forEach(book -> out.addAll(book.values().values()));
-        return out;
-    }
-
     private static Set<String> claimedSet(GuideState state, GuideRules rules, GuideData data,
-                                          GuideState.Actor actor, boolean rewards) {
+                                          GuideState.Actor actor, boolean rewards, GuideState.Scope rewardScope) {
         return new ViewSet<>() {
-            @Override protected Set<String> backing() {
+            @Override protected Set<String> compute() {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
-                    GuideState.Scope scope = rules.itemScope(item);
+                    GuideState.Scope scope = rewards && rewardScope != null
+                            ? rewardScope : rules.itemScope(item);
                     if (rewards) {
-                        out.addAll(state.progress(actor, item.key(), scope).claimedRewards());
+                        out.addAll(state.rewardMarks(actor, item.key(), scope));
                     } else {
                         out.addAll(state.claimed(actor, item.key(), scope));
                     }
@@ -335,22 +404,23 @@ final class GuideProgressView {
             }
             @Override protected void write(String key, boolean add) {
                 ScopeRef r = ScopeRef.reward(key);
-                if (r.item == null) {
-                    return;
-                }
-                GuideData g = ProgressData.guide();
-                Item item = g.item(r.item);
+                Item item = r.item == null ? null : data.item(r.item);
                 if (item == null) {
                     return;
                 }
+                GuideState.Scope scope = rewards && rewardScope != null
+                        ? rewardScope : rules.itemScope(item);
                 if (rewards) {
-                    // The game-side ledger uses the v1 key; keeping that spelling makes rewardClaimed() and a
-                    // reloaded view agree on what has already been paid.
+                    // The v1 ledger's item#index mark is the one shape the whole state uses now.
                     if (add) {
-                        state.claimReward(actor, item.key(), rules.itemScope(item), key);
+                        state.claimReward(actor, item.key(), scope, key);
+                    } else {
+                        state.clearRewardClaim(actor, item.key(), scope, key);
                     }
                 } else if (add) {
-                    state.markClaimed(actor, item.key(), rules.itemScope(item), item.key());
+                    state.markClaimed(actor, item.key(), scope, item.key());
+                } else {
+                    state.clearClaim(actor, item.key(), scope, item.key());
                 }
             }
         };
@@ -391,41 +461,43 @@ final class GuideProgressView {
                     }
                 }
             }
-            @Override protected void erase(ScopeRef r) { }
+            @Override protected void erase(ScopeRef r) {
+                if (r.item != null) {
+                    state.clearPoints(actor, r.item, r.scope);
+                }
+            }
             @Override protected Set<String> keys() {
                 Set<String> out = new LinkedHashSet<>();
-                for (ValueDecl decl : allValues(ProgressData.guide())) {
-                    if (decl.isPoints()) {
-                        out.add(decl.name());
-                    }
+                for (GuideState.Scope scope : GuideState.Scope.values()) {
+                    out.addAll(state.pointNames(actor, scope));
                 }
                 return out;
             }
         };
     }
 
-    private static Map<String, Integer> countMap(GuideState state, GuideState.Actor actor) {
+    private static Map<String, Integer> countMap(GuideState state, GuideState.Actor actor, GuideState.Scope extrasScope) {
         return new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.PLAYER); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
             @Override protected Integer read(ScopeRef r) { return state.extraCount(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, Integer value) {
                 state.setExtraCount(actor, r.scope, r.item, value);
             }
             @Override protected void erase(ScopeRef r) { state.setExtraCount(actor, r.scope, r.item, 0); }
             @Override protected Set<String> keys() {
-                return new LinkedHashSet<>(state.extras(GuideState.Scope.PLAYER, actor.playerId()).countKeys());
+                return new LinkedHashSet<>(state.extras(extrasScope, actor.id(extrasScope)).countKeys());
             }
         };
     }
 
-    private static Map<String, String> textMap(GuideState state, GuideState.Actor actor) {
+    private static Map<String, String> textMap(GuideState state, GuideState.Actor actor, GuideState.Scope extrasScope) {
         return new ViewMap<>() {
-            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, GuideState.Scope.PLAYER); }
+            @Override protected ScopeRef ref(String key) { return new ScopeRef(key, 0, 0, extrasScope); }
             @Override protected String read(ScopeRef r) { return state.extraText(actor, r.scope, r.item); }
             @Override protected void write(ScopeRef r, String value) { state.setExtraText(actor, r.scope, r.item, value); }
             @Override protected void erase(ScopeRef r) { state.setExtraText(actor, r.scope, r.item, null); }
             @Override protected Set<String> keys() {
-                return new LinkedHashSet<>(state.extras(GuideState.Scope.PLAYER, actor.playerId()).textKeys());
+                return new LinkedHashSet<>(state.extras(extrasScope, actor.id(extrasScope)).textKeys());
             }
         };
     }
@@ -459,7 +531,7 @@ final class GuideProgressView {
             }
             ScopeRef base = item(parts[0]);
             try {
-                int stage = parts.length == 4 ? Integer.parseInt(parts[1]) : 0;
+                int stage = parts.length >= 3 ? Integer.parseInt(parts[1]) : 0;
                 int index = Integer.parseInt(parts[parts.length - 1]);
                 return new ScopeRef(base.item, stage, index, base.scope);
             } catch (NumberFormatException ex) {
@@ -529,12 +601,22 @@ final class GuideProgressView {
 
     private abstract static class ViewSet<E> extends AbstractSet<E> {
 
-        protected abstract Set<E> backing();
+        protected abstract Set<E> compute();
 
         protected abstract void write(E value, boolean add);
 
+        private Set<E> cached;
+
+        /** One scan per view: the v1 engine asks contains/size/iterator in a single pass. */
+        private Set<E> backing() {
+            if (cached == null) {
+                cached = compute();
+            }
+            return cached;
+        }
+
         @Override public Iterator<E> iterator() {
-            return backing().iterator();
+            return java.util.Collections.unmodifiableSet(backing()).iterator();
         }
 
         @Override public int size() {
@@ -547,18 +629,35 @@ final class GuideProgressView {
 
         @SuppressWarnings("unchecked")
         @Override public boolean add(E value) {
-            boolean was = backing().contains(value);
+            boolean was = backing().add(value);
             write(value, true);
             return !was;
         }
 
+        @SuppressWarnings("unchecked")
         @Override public boolean remove(Object value) {
-            boolean was = backing().contains(value);
+            boolean was = backing().remove(value);
             if (value != null) {
                 @SuppressWarnings("unchecked") E one = (E) value;
                 write(one, false);
             }
             return was;
+        }
+
+        @Override public boolean removeIf(java.util.function.Predicate<? super E> filter) {
+            boolean changed = false;
+            for (E value : new java.util.ArrayList<>(backing())) {
+                if (filter.test(value)) {
+                    changed |= remove(value);
+                }
+            }
+            return changed;
+        }
+
+        @Override public void clear() {
+            for (E value : new java.util.ArrayList<>(backing())) {
+                remove(value);
+            }
         }
 
         @Override public boolean addAll(Collection<? extends E> values) {
