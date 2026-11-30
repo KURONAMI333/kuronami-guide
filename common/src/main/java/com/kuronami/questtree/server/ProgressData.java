@@ -5,6 +5,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.kuronami.guide.bridge.GuideBundleMapper;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.GuideDataReader;
+import com.kuronami.guide.data.GuideDataValidator;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.network.SyncPayload;
 import com.kuronami.questtree.platform.Services;
@@ -32,7 +36,7 @@ import java.util.TreeMap;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Server-side holder of everything under {@code data/<ns>/progression/} (DATA_MODEL.md).
+ * Server-side holder of the v1 bundle written from {@code data/<ns>/kuronami_guide/} (DATA_SPEC.md).
  * Rebuilt on every data pack reload, then sent to players as one compressed JSON bundle.
  * <p>
  * The bundle keeps the files as JSON instead of decoding them into records here: the client is the only reader in
@@ -40,7 +44,7 @@ import java.util.zip.GZIPOutputStream;
  */
 public final class ProgressData {
 
-    private static final String ROOT = "progression";
+    private static final String GUIDE_ROOT = "kuronami_guide";
     private static final Gson GSON = new Gson();
 
     /** Bundle without translations, plus translations per locale; a player gets their locale and en_us only. */
@@ -105,9 +109,6 @@ public final class ProgressData {
     private static Path lastReport;
     private static int errorCount;
     private static int warningCount;
-    /** Problems found while reading files; filled during {@link #reload} and drained into {@link #packProblems}. */
-    private static final List<ProgressValidator.Problem> readProblems = new ArrayList<>();
-
     /**
      * The pack side, kept between rebuilds: chapters after patches, reward tables, groups, raw text for validator
      * lines, and the chapters whose file would not parse. The overlay is applied on top of a copy of this, so an edit
@@ -133,65 +134,123 @@ public final class ProgressData {
     private ProgressData() {
     }
 
+    /**
+     * Reads data/{@code <ns>/kuronami_guide/} with the v2 reader and validator, writes the v1 bundle with
+     * {@link GuideBundleMapper}, then follows the existing rebuild path. The old {@code progression/} tree is no
+     * longer read: there is no KQT 1.x compatibility (owner's decision, STAGE1C 1c-1).
+     */
     public static void reload(ResourceManager rm) {
-        JsonObject chapters = new JsonObject();
-        JsonObject tables = new JsonObject();
-        JsonObject patches = new JsonObject();
-        JsonArray groups = new JsonArray();
-        JsonObject settings = new JsonObject();
-        JsonArray restrictions = new JsonArray();
-
-        Map<String, ProgressValidator.Source> sources = new LinkedHashMap<>();
-        readProblems.clear();
+        Map<String, Map<String, String>> byNamespace = new LinkedHashMap<>();
+        List<ProgressValidator.Problem> readProblems = new ArrayList<>();
         // chapters whose file would not parse: a reference into one cannot be called missing (DATA_MODEL.md "検査")
         Set<String> unreadable = new LinkedHashSet<>();
+        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(GUIDE_ROOT,
+                id -> id.getPath().startsWith(GUIDE_ROOT + "/") && id.getPath().endsWith(".json")).entrySet()) {
+            String path = e.getKey().getPath();
+            String relative = path.substring(GUIDE_ROOT.length() + 1);
+            String file = "data/" + path;
+            String text = readText(e.getValue());
+            if (text == null) {
+                continue;
+            }
+            try {
+                JsonParser.parseString(text);
+            } catch (RuntimeException ex) {
+                readProblems.add(ProgressValidator.parseError(file, text, ex));
+                unreadable.add(e.getKey().getNamespace() + ":" + nameOf(relative));
+                Constants.LOG.error("Could not read guide file {}: {}", e.getKey(), ex.getMessage());
+                continue;
+            }
+            byNamespace.computeIfAbsent(e.getKey().getNamespace(), k -> new LinkedHashMap<>()).put(relative, text);
+        }
 
-        readAll(rm, ROOT + "/chapters", chapters, sources, unreadable);
-        readAll(rm, ROOT + "/reward_tables", tables, sources, null);
-        readAll(rm, ROOT + "/patches", patches, null, null);
-        // one settings file: the first namespace that ships one wins, as with a single pack's config
-        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(ROOT,
-                id -> id.getPath().equals(ROOT + "/settings.json")).entrySet()) {
-            JsonElement el = read(e.getKey(), e.getValue());
-            if (el != null && el.isJsonObject()) {
-                settings = el.getAsJsonObject();
-                break;
+        List<GuideData> parts = new ArrayList<>();
+        for (Map.Entry<String, Map<String, String>> e : byNamespace.entrySet()) {
+            Map<String, String> books = new LinkedHashMap<>();
+            Map<String, String> chapters = new LinkedHashMap<>();
+            for (Map.Entry<String, String> f : e.getValue().entrySet()) {
+                if (f.getKey().startsWith("books/")) {
+                    books.put(f.getKey(), f.getValue());
+                } else if (f.getKey().startsWith("chapters/")) {
+                    chapters.put(f.getKey(), f.getValue());
+                }
+            }
+            try {
+                parts.add(GuideDataReader.read(e.getKey(), books, chapters));
+            } catch (RuntimeException ex) {
+                readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.ERROR, GUIDE_ROOT,
+                        e.getKey(), "guide data could not be read: " + ex, 0));
+                Constants.LOG.error("Could not read guide data for {}", e.getKey(), ex);
             }
         }
-        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(ROOT, id -> id.getPath().equals(ROOT + "/groups.json")).entrySet()) {
-            JsonElement g = read(e.getKey(), e.getValue());
-            if (g != null && g.isJsonArray()) {
-                for (JsonElement el : g.getAsJsonArray()) {
-                    if (el.isJsonObject()) {
-                        el.getAsJsonObject().addProperty("namespace", e.getKey().getNamespace());
+        GuideData guide = merge(parts);
+
+        Set<String> pages = new LinkedHashSet<>();
+        String pagesRoot = GUIDE_ROOT + "/pages/";
+        for (ResourceLocation id : rm.listResources(GUIDE_ROOT + "/pages",
+                p -> p.getPath().startsWith(pagesRoot) && p.getPath().endsWith(".md")).keySet()) {
+            String relative = id.getPath().substring(pagesRoot.length(), id.getPath().length() - 3);
+            pages.add(relative);
+            pages.add(relative.substring(relative.lastIndexOf('/') + 1));
+        }
+        GuideDataValidator.Result checked;
+        try {
+            checked = GuideDataValidator.validate(guide, pages);
+        } catch (RuntimeException ex) {
+            checked = new GuideDataValidator.Result();
+            checked.problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.ERROR, GUIDE_ROOT, "",
+                    "guide data could not be checked: " + ex));
+        }
+        for (GuideDataValidator.Problem p : checked.problems) {
+            readProblems.add(new ProgressValidator.Problem(severityOf(p.severity()), p.file(), p.path(), p.message(), 0));
+        }
+
+        JsonObject tables = new JsonObject();
+        JsonObject patches = new JsonObject();
+        Map<String, JsonObject> byLocale = new TreeMap<>();
+        for (Map.Entry<String, Map<String, String>> e : byNamespace.entrySet()) {
+            for (Map.Entry<String, String> f : e.getValue().entrySet()) {
+                String relative = f.getKey();
+                String name = nameOf(relative);
+                String id = e.getKey() + ":" + name;
+                try {
+                    JsonElement el = JsonParser.parseString(f.getValue());
+                    if (relative.startsWith("reward_tables/") && el.isJsonObject()) {
+                        tables.add(id, el);
+                    } else if (relative.startsWith("patches/") && el.isJsonObject()) {
+                        patches.add(id, el);
+                    } else if (relative.startsWith("lang/") && el.isJsonObject()) {
+                        JsonObject target = byLocale.computeIfAbsent(name, k -> new JsonObject());
+                        el.getAsJsonObject().entrySet().forEach(kv -> target.add(kv.getKey(), kv.getValue()));
                     }
-                    groups.add(el);
+                } catch (RuntimeException ex) {
+                    readProblems.add(ProgressValidator.parseError(
+                            "data/" + GUIDE_ROOT + "/" + relative, f.getValue(), ex));
                 }
             }
         }
-        readRestrictions(rm, restrictions);
-        // translations shipped inside the data pack (imported packs carry their own text, like FTB Quests does)
-        Map<String, JsonObject> byLocale = new TreeMap<>();
-        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(ROOT + "/lang", id -> id.getPath().endsWith(".json")).entrySet()) {
-            JsonElement l = read(e.getKey(), e.getValue());
-            if (l == null || !l.isJsonObject()) {
-                continue;
-            }
-            String file = e.getKey().getPath();
-            String locale = file.substring(file.lastIndexOf('/') + 1, file.length() - 5);
-            JsonObject target = byLocale.computeIfAbsent(locale, k -> new JsonObject());
-            l.getAsJsonObject().entrySet().forEach(kv -> target.add(kv.getKey(), kv.getValue()));
-        }
 
-        applyPatches(chapters, patches);
-        installPack(packOf(chapters, tables, groups, settings, restrictions), sources, unreadable,
-                List.copyOf(readProblems), byLocale);
+        GuideBundleMapper.Result mapped;
+        try {
+            mapped = GuideBundleMapper.map(guide, tables);
+        } catch (RuntimeException ex) {
+            Constants.LOG.error("Could not write the v2 guide data to the v1 bundle", ex);
+            readProblems.clear();
+            readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.ERROR, GUIDE_ROOT, "",
+                    "guide data could not be written to the v1 bundle: " + ex, 0));
+            installPack(packBundle, packSources, packUnreadable, List.copyOf(readProblems), packLangs);
+            return;
+        }
+        for (GuideDataValidator.Problem p : mapped.problems()) {
+            readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.WARNING,
+                    p.file(), p.path(), p.message(), 0));
+        }
+        JsonObject bundle = mapped.bundle();
+        applyPatches(bundle.getAsJsonObject("chapters"), patches);
+        installPack(bundle, Map.of(), unreadable, List.copyOf(readProblems), byLocale);
     }
 
-    /**
-     * The pack side of a bundle, in the shape {@link #rebuild(boolean)} reads. Shared with {@link #installPack}, so a test
-     * can hand in exactly what a reload would have kept.
-     */
+    /** The v1 bundle shape, kept as a helper for tests that install a pack without a resource manager. */
     static JsonObject packOf(JsonObject chapters, JsonObject tables, JsonArray groups, JsonObject settings,
                              JsonArray restrictions) {
         JsonObject pack = new JsonObject();
@@ -201,6 +260,34 @@ public final class ProgressData {
         pack.add("settings", settings);
         pack.add("restrictions", restrictions);
         return pack;
+    }
+
+    private static GuideData merge(List<GuideData> parts) {
+        Map<String, com.kuronami.guide.data.Book> books = new LinkedHashMap<>();
+        Map<String, com.kuronami.guide.data.Chapter> chapters = new LinkedHashMap<>();
+        Map<String, com.kuronami.guide.data.Item> items = new LinkedHashMap<>();
+        Map<String, GuideData.Source> sources = new LinkedHashMap<>();
+        for (GuideData part : parts) {
+            books.putAll(part.books());
+            chapters.putAll(part.chapters());
+            items.putAll(part.items());
+            sources.putAll(part.sources());
+        }
+        return new GuideData(Map.copyOf(books), Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
+    }
+
+    private static ProgressValidator.Severity severityOf(GuideDataValidator.Severity severity) {
+        return severity == GuideDataValidator.Severity.ERROR
+                ? ProgressValidator.Severity.ERROR : ProgressValidator.Severity.WARNING;
+    }
+
+    private static String nameOf(String relative) {
+        String s = relative;
+        int slash = s.lastIndexOf('/');
+        if (slash >= 0) {
+            s = s.substring(slash + 1);
+        }
+        return s.endsWith(".json") ? s.substring(0, s.length() - 5) : s;
     }
 
     /** Keeps a pack as if {@link #reload} had read it, then rebuilds. A test needs this: it has no resource manager. */
@@ -641,89 +728,6 @@ public final class ProgressData {
                     b.add(f.getKey(), f.getValue());
                 }
             }
-        }
-    }
-
-    /**
-     * Reads {@code progression/restrictions.json} from every namespace. The rules merge in resource order, so a pack
-     * can add its own rules beside another pack's; ids are global, and the first namespace that writes one wins.
-     */
-    private static void readRestrictions(ResourceManager rm, JsonArray rules) {
-        Set<String> ids = new LinkedHashSet<>();
-        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(ROOT,
-                id -> id.getPath().equals(ROOT + "/restrictions.json")).entrySet()) {
-            String file = "data/" + e.getKey().getPath();
-            JsonElement el = read(e.getKey(), e.getValue());
-            if (el == null) {
-                continue;
-            }
-            JsonElement list = el.isJsonObject() ? el.getAsJsonObject().get("rules") : el;
-            if (list == null || !list.isJsonArray()) {
-                readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.WARNING, file, "rules",
-                        "restrictions must be an object with a rules array", 0));
-                continue;
-            }
-            RestrictionRules.Result parsed = RestrictionRules.parse(list.getAsJsonArray());
-            for (RestrictionRules.Problem p : parsed.problems()) {
-                readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.WARNING, file,
-                        p.path(), p.message(), 0));
-            }
-            for (RestrictionRules.Rule rule : parsed.rules()) {
-                if (!ids.add(rule.id())) {
-                    readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.WARNING, file,
-                            "rules", "duplicate rule id '" + rule.id() + "'; this copy is ignored", 0));
-                    continue;
-                }
-                rules.add(rule.json());
-            }
-        }
-    }
-
-    /**
-     * Reads every {@code .json} under {@code dir} into {@code into}, keyed {@code <namespace>:<name>}. The raw text is
-     * kept in {@code sources} (for the validator's line numbers) and a file that will not parse becomes a problem
-     * instead of just a log line. When {@code unreadable} is given, such a file's id is added to it.
-     */
-    private static void readAll(ResourceManager rm, String dir, JsonObject into,
-                                Map<String, ProgressValidator.Source> sources, Set<String> unreadable) {
-        String kind = dir.substring(ROOT.length() + 1);
-        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(dir, id -> id.getPath().endsWith(".json")).entrySet()) {
-            String path = e.getKey().getPath();
-            String name = path.substring(dir.length() + 1, path.length() - 5);
-            String file = "data/" + path;
-            String text = readText(e.getValue());
-            if (text == null) {
-                continue;
-            }
-            JsonElement el;
-            try {
-                el = JsonParser.parseString(text);
-            } catch (Exception ex) {
-                readProblems.add(ProgressValidator.parseError(file, text, ex));
-                if (unreadable != null) {
-                    unreadable.add(e.getKey().getNamespace() + ":" + name);
-                }
-                Constants.LOG.error("Could not read progression file {}: {}", e.getKey(), ex.getMessage());
-                continue;
-            }
-            into.add(e.getKey().getNamespace() + ":" + name, el);
-            if (sources != null) {
-                sources.put(kind + "/" + e.getKey().getNamespace() + ":" + name, new ProgressValidator.Source(file, text));
-            }
-        }
-    }
-
-    private static JsonElement read(ResourceLocation id, Resource res) {
-        String text = readText(res);
-        if (text == null) {
-            return null;
-        }
-        try {
-            return JsonParser.parseString(text);
-        } catch (Exception ex) {
-            readProblems.add(ProgressValidator.parseError("data/" + id.getPath(), text, ex));
-            Constants.LOG.error("Could not read progression file {}: {}", id, ex.getMessage());
-            return null;
         }
     }
 

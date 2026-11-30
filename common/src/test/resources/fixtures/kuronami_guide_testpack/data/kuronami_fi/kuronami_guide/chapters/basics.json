@@ -1,0 +1,26 @@
+{
+  "book": "kuronami_fi:main",
+  "icon": {"id": "minecraft:oak_log"},
+  "layout": "tree",
+  "items": {
+    "first": {
+      "x": 0, "y": 0, "icon": {"id": "minecraft:oak_log"},
+      "tasks": [{"type": "item", "item": {"id": "minecraft:oak_log"}, "count": 1}],
+      "rewards": [{"type": "item", "item": {"id": "minecraft:apple"}}],
+      "page": "first"
+    },
+    "second": {
+      "x": 2, "y": 0, "icon": {"id": "minecraft:crafting_table"},
+      "opens": {"type": "item_stage", "item": "first", "min": 1},
+      "tasks": [{"type": "checkmark"}],
+      "rewards": [{"type": "toast", "message": "done"}],
+      "page": "second"
+    },
+    "daily": {
+      "x": 4, "y": 0, "icon": {"id": "minecraft:clock"},
+      "tasks": [{"type": "checkmark"}],
+      "lifetime": {"reset": "daily", "max": 3},
+      "page": "daily"
+    }
+  }
+}
