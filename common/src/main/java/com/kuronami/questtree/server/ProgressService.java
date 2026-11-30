@@ -3,6 +3,11 @@ package com.kuronami.questtree.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.Item;
+import com.kuronami.guide.data.Stage;
+import com.kuronami.guide.state.GuideOps;
+import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.guide.state.GuideStateProjection;
 import com.kuronami.questtree.Constants;
@@ -139,6 +144,125 @@ public final class ProgressService {
 
     public static com.kuronami.questtree.data.FileSettings fileSettings() {
         return fileSettings;
+    }
+
+    // ------------------------------------------------------------------ v2 state access
+
+    private static GuideData guide() {
+        return ProgressData.guide();
+    }
+
+    private static GuideState guideState(ServerPlayer player) {
+        return GuideProgressStore.get(player.server).state();
+    }
+
+    private static GuideState.Actor guideActor(ServerPlayer player) {
+        return GuideProgressStore.get(player.server).actor(player.server, player.getUUID());
+    }
+
+    private static GuideState.Time guideNow(ServerPlayer player) {
+        return new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
+    }
+
+    private static GuideOps guideOps() {
+        return new GuideOps(guide(), ProgressData.guideRules());
+    }
+
+    /** Whether a reward type is already paid by the completed stage's value/points handling in GuideOps. */
+    static boolean opsPaid(ProgressModel.Node n, JsonObject reward) {
+        if (n == null || guide().item(n.key) == null) {
+            return false;
+        }
+        String type = type(reward);
+        return type.equals("value") || type.endsWith(":points") || type.equals("points");
+    }
+
+    /** The v2 gate for a task entry: chapter unlock, book lock and the stage's own opens/conditions. */
+    private static boolean guideTaskAllowed(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int index) {
+        Item item = guide().item(n.key);
+        if (item == null) {
+            return true;
+        }
+        GuideRules rules = ProgressData.guideRules();
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        com.kuronami.guide.data.Chapter chapter = guide().chapters().get(item.chapterId());
+        if ((chapter != null && !rules.chapterUnlocked(state, actor, chapter))
+                || state.bookLocked(actor, GuideState.Scope.TEAM)) {
+            return false;
+        }
+        GuideRules.View view = rules.view(state, actor, guideNow(player), item);
+        if (view.state() == GuideRules.State.LOCKED || view.state() == GuideRules.State.EXCLUDED
+                || view.state() == GuideRules.State.DONE) {
+            return false;
+        }
+        Stage stage = item.stages().get(view.stageIndex());
+        return index < stage.tasks().size() && rules.taskOpen(state, actor, item, view.stageIndex(), index);
+    }
+
+    /** Admin command entry: an absolute task write and an explicit force both go through GuideOps. */
+    public static void setGuideTask(ServerPlayer player, String itemKey, int task, long value) {
+        guideOps().setTask(guideState(player), guideActor(player), itemKey, 0, task, value);
+    }
+
+    /** Takes a skill node through GuideOps, so its stage rewards and cost follow the v2 rules. */
+    public static boolean guideTake(ServerPlayer player, String itemKey) {
+        return guideOps().take(guideState(player), guideActor(player), guideNow(player), itemKey,
+                new java.util.Random());
+    }
+
+    /** Experience from game events goes through GuideOps, including the nothing-left rule for a point chapter. */
+    public static int guideAddExperience(ServerPlayer player, String chapterId, double amount) {
+        com.kuronami.guide.data.Chapter chapter = guide().chapters().get(chapterId);
+        String name = chapter == null ? chapterId : GuideRules.chapterValueName(chapter);
+        return guideOps().addExperience(guideState(player), guideActor(player), name, amount, guideNow(player));
+    }
+
+    /** Admin command entry for a chapter override; a repeated command must not re-run its reward commands. */
+    public static boolean setGuideChapterOpen(ServerPlayer player, String chapterId, boolean open) {
+        return guideOps().setChapterOpen(guideState(player), guideActor(player), chapterId, open);
+    }
+
+    /** The sequential-task gate, taken from GuideRules when the node came from a v2 book. */
+    private static boolean taskOpen(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int index) {
+        return guideTaskAllowed(player, p, n, index) && rules().taskOpen(p, n, index);
+    }
+
+    /** Completes the current guide stage through GuideOps; force is only the admin's explicit override. */
+    private static boolean completeGuide(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, boolean force) {
+        Item item = guide().item(n.key);
+        if (item == null) {
+            return false;
+        }
+        GuideRules rules = ProgressData.guideRules();
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideState.Time now = guideNow(player);
+        GuideOps ops = guideOps();
+        GuideRules.View view = rules.view(state, actor, now, item);
+        int stage = view.state() == GuideRules.State.DONE ? item.stages().size() - 1 : view.stageIndex();
+        if (stage < 0 || (!force && view.state() != GuideRules.State.CLAIM)) {
+            return false;
+        }
+        GuideState.StepTime before = state.stageTime(actor, n.key, rules.itemScope(item), stage);
+        java.util.List<JsonObject> external = ops.completeStage(state, actor, now, n.key, stage,
+                new java.util.Random(), force);
+        GuideState.StepTime after = state.stageTime(actor, n.key, rules.itemScope(item), stage);
+        if (after == null || after == before) {
+            return false;
+        }
+        event(player, p, "complete", n.key);
+        if (stage > 0) {
+            // The v1 claim marks are per node, so a later stage's rewards are paid here instead of through the
+            // node-wide claim button; GuideOps has already applied every value and points reward of the stage.
+            for (JsonObject rw : external) {
+                Rewards.give(player, p, n, rw, -1, "");
+            }
+        } else {
+            autoRewards(player, p, n);
+        }
+        GuideProgressStore.get(player.server).setDirty();
+        return true;
     }
 
     public static PlayerProgress progress(ServerPlayer player) {
@@ -316,7 +440,7 @@ public final class ProgressService {
             ProgressModel.Node n = ref.node();
             int i = ref.index();
             JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && r.taskOpen(p, n, i) && conditionsMet(player, p, n, t, true)
+            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
                     && entityMatches(player, t, killed)) {
                 hits.add(ref);
             }
@@ -352,7 +476,7 @@ public final class ProgressService {
             ProgressModel.Node n = ref.node();
             int i = ref.index();
             JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && r.taskOpen(p, n, i) && conditionsMet(player, p, n, t, true)
+            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
                     && blockMatches(blockSpec(t), state)) {
                 hits.add(ref);
             }
@@ -394,7 +518,7 @@ public final class ProgressService {
             ProgressModel.Node n = ref.node();
             int i = ref.index();
             JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && r.taskOpen(p, n, i) && conditionsMet(player, p, n, t, true)
+            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
                     && blockMatches(blockSpec(t), state)) {
                 hits.add(ref);
             }
@@ -413,7 +537,7 @@ public final class ProgressService {
             ProgressModel.Node n = ref.node();
             int i = ref.index();
             JsonObject t = n.tasks.get(i);
-            if (working(r, p, n) && r.taskOpen(p, n, i) && conditionsMet(player, p, n, t, true)
+            if (working(r, p, n) && taskOpen(player, p, n, i) && conditionsMet(player, p, n, t, true)
                     && BuildTaskRules.matchesAnchor(t, idOf(state.getBlock()),
                     tag -> blockTagMatches("#" + tag, state.getBlock()))
                     && BuildTaskRules.matches(t, blockAt(player, pos))) {
@@ -555,7 +679,7 @@ public final class ProgressService {
             ProgressModel.Node n = ref.node();
             int i = ref.index();
             JsonObject t = n.tasks.get(i);
-            if (!working(r, p, n) || !r.taskOpen(p, n, i) || !conditionsMet(player, p, n, t, true)) {
+            if (!working(r, p, n) || !taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
                 continue;
             }
             if (type(t).equals("item")) {
@@ -772,14 +896,16 @@ public final class ProgressService {
                 changed = claimMarks(p) != before;
             }
             case "take" -> {
-                if (n != null && r.take(p, n)) {
+                boolean taken = n != null && (ProgressData.guide().item(n.key) != null
+                        ? guideTake(player, n.key) : r.take(p, n));
+                if (taken) {
                     Rewards.giveSkill(player, p, n, p.taken.getOrDefault(n.key, 1) - 1);
                     event(player, p, "take", n.key);
                     changed = true;
                 }
             }
             case "submit" -> {
-                if (n != null && working(r, p, n) && validTask(n, a.index()) && r.taskOpen(p, n, a.index())
+                if (n != null && working(r, p, n) && validTask(n, a.index()) && taskOpen(player, p, n, a.index())
                         && conditionsMet(player, p, n, n.tasks.get(a.index()), true)
                         && !com.kuronami.questtree.progress.ScreenRules.screenOnly(n.tasks.get(a.index()))
                         && ProgressRules.consumes(n, n.tasks.get(a.index()))) {
@@ -789,7 +915,7 @@ public final class ProgressService {
                 }
             }
             case "check" -> {
-                if (n != null && working(r, p, n) && validTask(n, a.index()) && r.taskOpen(p, n, a.index())
+                if (n != null && working(r, p, n) && validTask(n, a.index()) && taskOpen(player, p, n, a.index())
                         && conditionsMet(player, p, n, n.tasks.get(a.index()), true)
                         && manual(n.tasks.get(a.index()))) {
                     JsonObject task = n.tasks.get(a.index());
@@ -919,7 +1045,7 @@ public final class ProgressService {
             }
             for (int i = 0; i < n.tasks.size(); i++) {
                 JsonObject t = n.tasks.get(i);
-                if (ProgressRules.consumes(n, t) || !r.taskOpen(p, n, i) || !conditionsMet(player, p, n, t, true)) {
+                if (ProgressRules.consumes(n, t) || !taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
                     continue;
                 }
                 if (type(t).equals("item") && (ProgressRules.craftedOnly(t)
@@ -988,7 +1114,7 @@ public final class ProgressService {
                 continue;
             }
             boolean conditions = conditionsMet(player, p, n, t, true);
-            if (!r.taskOpen(p, n, i) || !conditions) {
+            if (!taskOpen(player, p, n, i) || !conditions) {
                 continue;
             }
             long target = ProgressRules.target(t);
@@ -1105,7 +1231,7 @@ public final class ProgressService {
             }
             for (int i = 0; i < n.tasks.size(); i++) {
                 JsonObject t = n.tasks.get(i);
-                if (!r.taskOpen(p, n, i) || !conditionsMet(player, p, n, t, true)) {
+                if (!taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
                     continue;
                 }
                 long value = switch (type(t)) {
@@ -1262,6 +1388,13 @@ public final class ProgressService {
         while (changed && guard++ < 64) {
             changed = false;
             for (ProgressModel.Node n : r.model().nodes.values()) {
+                if (guide().item(n.key) != null) {
+                    if (n.chapter.isSkills() && n.tasks.isEmpty()) {
+                        continue;
+                    }
+                    changed |= completeGuide(player, p, n, false);
+                    continue;
+                }
                 if (n.chapter.isSkills() && n.tasks.isEmpty() || p.completed.contains(n.key)) {
                     continue;
                 }
@@ -1897,24 +2030,40 @@ public final class ProgressService {
         if (p.bookLocked()) {
             return false;
         }
-        if (parsed.isTask()) {
-            bump(player, p, n, parsed.task(), ProgressRules.target(n.tasks.get(parsed.task())));
+        boolean guide = guide().item(n.key) != null;
+        if (guide) {
+            // An admin's force goes through GuideOps with force=true, so the same-tick guard cannot stop it.
+            GuideOps ops = guideOps();
+            if (parsed.isTask()) {
+                ops.setTask(guideState(player), guideActor(player), n.key, 0, parsed.task(),
+                        GuideRules.target(n.tasks.get(parsed.task())));
+            } else {
+                for (int i = 0; i < n.tasks.size(); i++) {
+                    ops.setTask(guideState(player), guideActor(player), n.key, 0, i,
+                            GuideRules.target(n.tasks.get(i)));
+                }
+            }
+            completeGuide(player, p, n, true);
         } else {
-            for (int i = 0; i < n.tasks.size(); i++) {
-                bump(player, p, n, i, ProgressRules.target(n.tasks.get(i)));
+            if (parsed.isTask()) {
+                bump(player, p, n, parsed.task(), ProgressRules.target(n.tasks.get(parsed.task())));
+            } else {
+                for (int i = 0; i < n.tasks.size(); i++) {
+                    bump(player, p, n, i, ProgressRules.target(n.tasks.get(i)));
+                }
+                if (n.tasks.isEmpty() && !n.chapter.isSkills() && !p.completed.contains(n.key)) {
+                    // task-less quests complete on their own, like the complete command
+                    long doneAt = System.currentTimeMillis();
+                    p.completed.add(n.key);
+                    p.completedAt.put(n.key, doneAt);
+                    event(player, p, "complete", n.key);
+                    autoRewards(player, p, n);
+                    rules().repeatAfterCompletion(p, n, doneAt,
+                            ProgressRules.worldDay(player.serverLevel().getDayTime()));
+                }
             }
-            if (n.tasks.isEmpty() && !n.chapter.isSkills() && !p.completed.contains(n.key)) {
-                // task-less quests complete on their own, like the complete command
-                long doneAt = System.currentTimeMillis();
-                p.completed.add(n.key);
-                p.completedAt.put(n.key, doneAt);
-                event(player, p, "complete", n.key);
-                autoRewards(player, p, n);
-                // a repeatable quest with nothing to claim starts its next round at completion (as in recheck)
-                rules().repeatAfterCompletion(p, n, doneAt, ProgressRules.worldDay(player.serverLevel().getDayTime()));
-            }
+            recheck(player, p);
         }
-        recheck(player, p);
         Rewards.refreshTeamAttributes(player);
         GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
@@ -1939,7 +2088,13 @@ public final class ProgressService {
         if ("stage".equals(mode) && !stages.contains(key) && hasStage(player, key)) {
             stages.add(key);
         }
-        boolean allowed = com.kuronami.questtree.progress.BarrierRule.allows(mode, key, p.completed, stages);
+        boolean allowed;
+        Item guideItem = guide().item(key);
+        if ("node".equals(mode) && guideItem != null) {
+            allowed = ProgressData.guideRules().doneOnce(guideItem, guideState(player), guideActor(player));
+        } else {
+            allowed = com.kuronami.questtree.progress.BarrierRule.allows(mode, key, p.completed, stages);
+        }
         BARRIERS.put(player.getUUID(), mode, key, tick, allowed);
         return allowed;
     }

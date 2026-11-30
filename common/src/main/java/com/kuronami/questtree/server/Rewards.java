@@ -65,6 +65,10 @@ public final class Rewards {
             // quest does not wait for a reward that can never be paid (2026-11-01)
             return true;
         }
+        if (ProgressService.opsPaid(n, rw)) {
+            // GuideOps.payForStage already applied value and points rewards; paying them here would double them
+            return true;
+        }
         if ((!conditionsChecked && !ProgressService.conditionsMet(player, p, n, rw, false))
                 || (!ignoreBlock && blocked(p, rw))) {
             return false;

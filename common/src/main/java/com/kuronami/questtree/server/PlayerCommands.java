@@ -315,7 +315,12 @@ final class PlayerCommands {
             throw new IllegalArgumentException("Node " + nodeId + " has no task " + (index + 1));
         }
         long value = TaskWrite.clamped(n.tasks.get(index), LongArgumentType.getLong(c, "value"));
-        TaskWrite.records(pr, n, index, value, ProgressRules.target(n.tasks.get(index)));
+        if (ProgressData.guide().item(n.key) != null
+                && c.getSource().getEntity() instanceof ServerPlayer actor) {
+            ProgressService.setGuideTask(actor, n.key, index, value);
+        } else {
+            TaskWrite.records(pr, n, index, value, ProgressRules.target(n.tasks.get(index)));
+        }
     }
 
     /**
@@ -365,6 +370,16 @@ final class PlayerCommands {
      */
     private static void chapterOpen(CommandContext<CommandSourceStack> c, ServerPlayer p, PlayerProgress pr, boolean open) {
         ProgressModel.Chapter ch = chapter(c);
+        if (ProgressData.guide().chapters().containsKey(ch.id)) {
+            if (ProgressService.setGuideChapterOpen(p, ch.id, open)) {
+                if (open) {
+                    Rewards.reapplyChapter(p, pr, ch);
+                } else {
+                    Rewards.revokeChapter(p, pr, ch);
+                }
+            }
+            return;
+        }
         if (!ProgressRules.chapterStateChanges(pr, ch, open)) {
             // already in the requested state: running its commands again would duplicate their effects (2026-10-22 review)
             return;
@@ -593,6 +608,11 @@ final class PlayerCommands {
         ProgressModel.Node n = ProgressService.rules().model().nodes.get(id);
         if (n == null) {
             throw new IllegalArgumentException("Unknown node " + id);
+        }
+        if (ProgressData.guide().item(n.key) != null) {
+            // an explicit admin completion must pass the same force path as the detector block
+            ProgressService.forceProgress(p, n.key);
+            return;
         }
         for (int i = 0; i < n.tasks.size(); i++) {
             pr.setTask(n.key, i, com.kuronami.questtree.progress.ProgressRules.target(n.tasks.get(i)));
