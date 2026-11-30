@@ -1,0 +1,234 @@
+package com.kuronami.guide.data;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GuideDataReaderTest {
+
+    private static final String SPEC_ITEM = """
+            {
+              "x": 2, "y": 0, "icon": {"id": "kuronami_fi:press"},
+              "visible": {"type": "item_stage", "item": "kuronami_fi:p1/melter", "min": 1},
+              "stages": [
+                {
+                  "opens": {"all": [{"type": "item_stage", "item": "kuronami_fi:p1/melter", "min": 1}]},
+                  "tasks": [{"type": "item", "item": {"id": "kuronami_fi:press"}, "count": 1}],
+                  "cost": [{"type": "value", "value": "insight", "amount": 2}],
+                  "rewards": [{"type": "value", "value": "insight", "amount": {"min": 1, "max": 3}}],
+                  "page": "press_basics",
+                  "lifetime": null
+                },
+                {
+                  "opens": {"type": "value", "value": "insight", "min": 5},
+                  "tasks": [{"type": "item", "item": {"id": "kuronami_fi:tungsten_plate"}, "count": 1}],
+                  "page": "press_tungsten",
+                  "summary": "press_summary"
+                }
+              ]
+            }
+            """;
+
+    private static final String BOOK = """
+            {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+             "values": {"insight": {"owner": "team", "start": 0, "max": null}}}
+            """;
+
+    private static GuideData read(String book, String items) {
+        return readChapter(book, """
+                {"book": "kuronami_fi:main", "items": {"press": %s}}
+                """.formatted(items));
+    }
+
+    private static GuideData readChapter(String book, String chapter) {
+        return GuideDataReader.read("kuronami_fi",
+                Map.of("books/main.json", book), Map.of("chapters/p1.json", chapter));
+    }
+
+    @Test
+    void readsTheTwoStageItemFromTheSpec() {
+        GuideData data = read(BOOK, SPEC_ITEM);
+        Item item = data.item("kuronami_fi:p1/press");
+        assertNotNull(item);
+        assertEquals("press", item.id());
+        assertEquals(2, item.stages().size());
+
+        assertEquals(Condition.Op.LEAF, item.visible().op());
+        assertEquals("item_stage", item.visible().leaf().type());
+        assertEquals("kuronami_fi:p1/melter", item.visible().leaf().item());
+        assertEquals(1, item.visible().leaf().min());
+
+        Stage first = item.stages().get(0);
+        assertEquals(0, first.index());
+        assertEquals(Condition.Op.ALL, first.opens().op());
+        assertEquals("kuronami_fi:p1/melter", first.opens().children().get(0).leaf().item());
+        assertEquals(1, first.tasks().size());
+        assertEquals(1, first.cost().size());
+        assertEquals(1, first.rewards().size());
+        assertEquals("press_basics", first.page());
+        assertEquals(null, first.lifetime());
+        assertEquals(2, GuideDataReader.amount(first.cost().get(0).get("amount")).min());
+        assertFalse(GuideDataReader.amount(first.cost().get(0).get("amount")).ranged());
+        Amount rewardAmount = GuideDataReader.amount(first.rewards().get(0).get("amount"));
+        assertTrue(rewardAmount.ranged());
+        assertEquals(1, rewardAmount.min());
+        assertEquals(3, rewardAmount.max());
+
+        Stage second = item.stages().get(1);
+        assertEquals(1, second.index());
+        assertEquals(Condition.Op.LEAF, second.opens().op());
+        assertEquals("value", second.opens().leaf().type());
+        assertEquals("insight", second.opens().leaf().value());
+        assertEquals(5, second.opens().leaf().min());
+        assertEquals("press_tungsten", second.page());
+        assertEquals("press_summary", second.summary());
+    }
+
+    @Test
+    void fieldsWrittenDirectlyOnTheItemBecomeStageZero() {
+        GuideData data = read(BOOK, """
+                {"tasks": [{"type": "checkmark"}],
+                 "rewards": [{"type": "value", "value": "insight", "amount": 1}],
+                 "page": "intro"}
+                """);
+        Item item = data.item("kuronami_fi:p1/press");
+        assertEquals(1, item.stages().size());
+        Stage stage = item.stages().get(0);
+        assertEquals(0, stage.index());
+        assertEquals(1, stage.tasks().size());
+        assertEquals(1, stage.rewards().size());
+        assertEquals("intro", stage.page());
+    }
+
+    @Test
+    void v1RequiresBecomesStageZeroOpens() {
+        GuideData all = read(BOOK, """
+                {"requires": {"nodes": ["a", "machines/b"], "mode": "all"}}
+                """);
+        Condition opens = all.item("kuronami_fi:p1/press").stages().get(0).opens();
+        assertEquals(Condition.Op.ALL, opens.op());
+        assertEquals(2, opens.children().size());
+        assertEquals("kuronami_fi:p1/a", opens.children().get(0).leaf().item());
+        assertEquals("kuronami_fi:machines/b", opens.children().get(1).leaf().item());
+        assertEquals(1, opens.children().get(0).leaf().min());
+
+        GuideData any = read(BOOK, """
+                {"requires": {"nodes": ["a", "b"], "mode": "any", "min": 1}}
+                """);
+        Condition anyOpens = any.item("kuronami_fi:p1/press").stages().get(0).opens();
+        assertEquals(Condition.Op.ANY, anyOpens.op());
+        assertEquals(1, anyOpens.threshold());
+    }
+
+    @Test
+    void v1RepeatBecomesStageZeroLifetimeAndV2LifetimeWins() {
+        GuideData repeated = read(BOOK, """
+                {"repeat": {"cooldown": 30, "max": 3}}
+                """);
+        Lifetime lifetime = repeated.item("kuronami_fi:p1/press").stages().get(0).lifetime();
+        assertEquals(30, lifetime.resetAfterSeconds());
+        assertEquals(3, lifetime.max());
+
+        GuideData booleanRepeat = read(BOOK, """
+                {"repeat": true}
+                """);
+        assertEquals(0, booleanRepeat.item("kuronami_fi:p1/press").stages().get(0).lifetime().resetAfterSeconds());
+        assertEquals(null, booleanRepeat.item("kuronami_fi:p1/press").stages().get(0).lifetime().max());
+
+        GuideData both = read(BOOK, """
+                {"repeat": {"cooldown": 30}, "lifetime": {"reset_after": 60, "max": 2}}
+                """);
+        Lifetime bothLifetime = both.item("kuronami_fi:p1/press").stages().get(0).lifetime();
+        assertEquals(60, bothLifetime.resetAfterSeconds());
+        assertEquals(2, bothLifetime.max());
+    }
+
+    @Test
+    void chaptersWithoutABookGoToTheImplicitDefaultBook() {
+        GuideData data = GuideDataReader.read("kuronami_fi", Map.of(),
+                Map.of("chapters/p1.json", "{\"items\": {\"press\": {}}}"));
+        Book book = data.books().get("kuronami_fi:default");
+        assertNotNull(book);
+        assertTrue(book.implicit());
+        assertEquals("kuronami_fi:default", data.chapters().get("kuronami_fi:p1").bookId());
+        assertTrue(book.chapters().contains("p1"));
+        assertEquals(Features.DEFAULT, book.features());
+        assertEquals("free", book.order());
+    }
+
+    @Test
+    void featuresDefaultsAndOverridesFollowBookChapterItem() {
+        GuideData data = readChapter("""
+                {"features": {"open_without_book": false, "hud": true}}
+                """, """
+                {"book": "kuronami_fi:main", "features": {"hud": false},
+                 "items": {"press": {"features": {"reveal": "all"}, "stages": [{}]}}}
+                """);
+        Features book = data.books().get("kuronami_fi:main").features();
+        assertFalse(book.openWithoutBook());
+        assertTrue(book.bookItem());
+        assertTrue(book.lookupKey());
+        assertTrue(book.sign());
+        assertTrue(book.hud());
+        assertTrue(book.questWithText());
+        assertEquals("same_tier", book.reveal());
+        assertTrue(book.autoClaim());
+
+        Features chapter = data.chapters().get("kuronami_fi:p1").features();
+        assertFalse(chapter.hud());
+        assertFalse(chapter.openWithoutBook());
+        assertEquals("same_tier", chapter.reveal());
+
+        Features item = data.item("kuronami_fi:p1/press").features();
+        assertEquals("all", item.reveal());
+        assertFalse(item.hud());
+        assertTrue(item.autoClaim());
+    }
+
+    @Test
+    void amountAndCountAcceptNumbersAndRanges() {
+        JsonElement fixed = JsonParser.parseString("{\"amount\": 4}");
+        Amount amount = GuideDataReader.amount(fixed.getAsJsonObject().get("amount"));
+        assertEquals(4, amount.min());
+        assertEquals(4, amount.max());
+        assertFalse(amount.ranged());
+
+        JsonElement range = JsonParser.parseString("{\"count\": {\"min\": 1, \"max\": 3}}");
+        Amount count = GuideDataReader.amount(range.getAsJsonObject().get("count"));
+        assertTrue(count.ranged());
+        assertEquals(1, count.min());
+        assertEquals(3, count.max());
+    }
+
+    @Test
+    void layoutAndOrderUseTheirDefaults() {
+        GuideData data = readChapter("""
+                {"order": "sequential"}
+                """, """
+                {"book": "kuronami_fi:main", "items": {}}
+                """);
+        assertEquals("sequential", data.books().get("kuronami_fi:main").order());
+        assertEquals("tree", data.chapters().get("kuronami_fi:p1").layout());
+        assertEquals("research", GuideDataReader.read("kuronami_fi",
+                Map.of("books/main.json", BOOK),
+                Map.of("chapters/p1.json", "{\"layout\": \"research\", \"items\": {}}"))
+                .chapters().get("kuronami_fi:p1").layout());
+    }
+
+    @Test
+    void chapterPointsDeclareAnImplicitTeamValue() {
+        GuideData data = readChapter(BOOK, """
+                {"book": "kuronami_fi:main", "points": {"start": 0}, "items": {}}
+                """);
+        ValueDecl value = data.books().get("kuronami_fi:main").values().get("p1");
+        assertNotNull(value);
+        assertEquals(ValueDecl.Owner.TEAM, value.owner());
+    }
+}

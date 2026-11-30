@@ -1,0 +1,305 @@
+package com.kuronami.guide.data;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public final class GuideDataValidator {
+
+    public enum Severity {
+        ERROR, WARNING
+    }
+
+    public record Problem(Severity severity, String file, String path, String message) {
+
+        public String format() {
+            return (file == null || file.isEmpty() ? "guide" : file)
+                    + " " + (path == null || path.isEmpty() ? "-" : path) + " - " + message;
+        }
+    }
+
+    public static final class Result {
+        public final List<Problem> problems = new ArrayList<>();
+        public final Set<String> unreachableStages = new LinkedHashSet<>();
+
+        public int errors() {
+            int n = 0;
+            for (Problem p : problems) {
+                if (p.severity() == Severity.ERROR) {
+                    n++;
+                }
+            }
+            return n;
+        }
+
+        public int warnings() {
+            int n = 0;
+            for (Problem p : problems) {
+                if (p.severity() == Severity.WARNING) {
+                    n++;
+                }
+            }
+            return n;
+        }
+    }
+
+    private enum Context {
+        OPENS, VISIBLE, TASK, REWARD
+    }
+
+    private final GuideData data;
+    private final Set<String> pages;
+    private final Result result = new Result();
+    private final Map<String, Condition> liveOpens = new LinkedHashMap<>();
+
+    private GuideDataValidator(GuideData data, Set<String> pages) {
+        this.data = data;
+        this.pages = pages;
+    }
+
+    public static Result validate(GuideData data, Set<String> pages) {
+        GuideDataValidator v = new GuideDataValidator(data, pages);
+        v.checkReferences();
+        v.checkReachability();
+        return v.result;
+    }
+
+    private void checkReferences() {
+        for (Chapter chapter : data.chapters().values()) {
+            String file = fileOf("chapters/" + chapter.name());
+            for (Item item : chapter.items().values()) {
+                String itemPath = "chapters." + chapter.name() + ".items." + item.id();
+                check(item.visible(), Context.VISIBLE, itemPath + ".visible", chapter, file);
+                for (Stage stage : item.stages()) {
+                    String stagePath = itemPath + ".stages[" + stage.index() + "]";
+                    check(stage.opens(), Context.OPENS, stagePath + ".opens", chapter, file);
+                    if (stage.page() != null && !pageExists(stage.page(), chapter)) {
+                        add(Severity.WARNING, file, stagePath + ".page",
+                                "page " + quote(stage.page()) + " does not exist");
+                    }
+                    if (stage.summary() != null && !pageExists(stage.summary(), chapter)) {
+                        add(Severity.WARNING, file, stagePath + ".summary",
+                                "summary " + quote(stage.summary()) + " does not exist");
+                    }
+                    for (int i = 0; i < stage.tasks().size(); i++) {
+                        conditions(stage.tasks().get(i), Context.TASK,
+                                stagePath + ".tasks[" + i + "].conditions", chapter, file);
+                    }
+                    for (int i = 0; i < stage.rewards().size(); i++) {
+                        conditions(stage.rewards().get(i), Context.REWARD,
+                                stagePath + ".rewards[" + i + "].conditions", chapter, file);
+                    }
+                }
+            }
+        }
+    }
+
+    private void conditions(JsonObject o, Context context, String path, Chapter chapter, String file) {
+        JsonArray a = JsonHelp.arr(o, "conditions");
+        if (a == null) {
+            return;
+        }
+        for (JsonElement e : a) {
+            check(Condition.of(e), context, path, chapter, file);
+        }
+    }
+
+    private void check(Condition condition, Context context, String path, Chapter chapter, String file) {
+        if (condition == null) {
+            return;
+        }
+        for (Condition c : condition.flatten()) {
+            if (c.op() != Condition.Op.LEAF || c.leaf() == null) {
+                continue;
+            }
+            Condition.Leaf leaf = c.leaf();
+            if ("item_stage".equals(leaf.type())) {
+                String ref = leaf.item();
+                Item target = ref == null || ref.isEmpty() ? null : data.items().get(resolve(ref, chapter));
+                int min = leaf.min() == null ? 0 : leaf.min();
+                boolean bad = target == null || min > target.stages().size();
+                if (bad) {
+                    Severity severity = context == Context.TASK ? Severity.ERROR
+                            : context == Context.REWARD ? Severity.WARNING : gateSeverity(condition);
+                    add(severity, file, path, "item_stage " + quote(String.valueOf(ref))
+                            + " does not name an item and stage that exist, so this gate is gone");
+                }
+            } else if ("value".equals(leaf.type())) {
+                Book book = data.books().get(chapter.bookId());
+                String name = leaf.value();
+                if (name == null || name.isEmpty() || book == null || !book.values().containsKey(name)) {
+                    add(Severity.ERROR, file, path, "value " + quote(String.valueOf(name))
+                            + " is not declared in book " + quote(chapter.bookId()));
+                }
+            }
+        }
+    }
+
+    private static Severity gateSeverity(Condition c) {
+        if (c.op() == Condition.Op.LEAF) {
+            return Severity.ERROR;
+        }
+        if (c.op() == Condition.Op.ALL && (c.threshold() == null || c.threshold() <= 0)) {
+            return Severity.ERROR;
+        }
+        return Severity.WARNING;
+    }
+
+    private static String resolve(String ref, Chapter chapter) {
+        if (ref.contains(":")) {
+            return ref;
+        }
+        return ref.contains("/") ? chapter.namespace() + ":" + ref : chapter.id() + "/" + ref;
+    }
+
+    private boolean pageExists(String page, Chapter chapter) {
+        return pages.contains(page) || pages.contains(chapter.name() + "/" + page)
+                || pages.contains(chapter.id() + "/" + page);
+    }
+
+    private String fileOf(String sourceKey) {
+        GuideData.Source source = data.sources().get(sourceKey);
+        return source == null ? sourceKey : source.file();
+    }
+
+    private void checkReachability() {
+        for (Item item : data.items().values()) {
+            Chapter chapter = data.chapters().get(item.chapterId());
+            for (Stage stage : item.stages()) {
+                liveOpens.put(stageKey(item, stage), live(stage.opens(), chapter));
+            }
+        }
+        Set<String> reached = new LinkedHashSet<>();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            counts.clear();
+            for (Item item : data.items().values()) {
+                int n = 0;
+                for (Stage stage : item.stages()) {
+                    if (reached.contains(stageKey(item, stage))) {
+                        n++;
+                    }
+                }
+                counts.put(item.key(), n);
+            }
+            for (Item item : data.items().values()) {
+                for (Stage stage : item.stages()) {
+                    String key = stageKey(item, stage);
+                    if (reached.contains(key)) {
+                        continue;
+                    }
+                    if (satisfied(liveOpens.get(key), counts, reached)) {
+                        reached.add(key);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        for (Item item : data.items().values()) {
+            Chapter chapter = data.chapters().get(item.chapterId());
+            String file = fileOf("chapters/" + (chapter == null ? item.id() : chapter.name()));
+            for (Stage stage : item.stages()) {
+                String key = stageKey(item, stage);
+                if (!reached.contains(key)) {
+                    result.unreachableStages.add(key);
+                    add(Severity.ERROR, file,
+                            "chapters." + (chapter == null ? item.id() : chapter.name()) + ".items." + item.id()
+                                    + ".stages[" + stage.index() + "].opens",
+                            "stage " + stage.index() + " can never be opened: its opens condition is never met");
+                }
+            }
+        }
+    }
+
+    private Condition live(Condition c, Chapter chapter) {
+        if (c == null) {
+            return null;
+        }
+        if (c.op() == Condition.Op.LEAF) {
+            Condition.Leaf leaf = c.leaf();
+            if (leaf == null || !"item_stage".equals(leaf.type())) {
+                return c;
+            }
+            String ref = leaf.item();
+            String target = ref == null || ref.isEmpty() || chapter == null ? null : resolve(ref, chapter);
+            Item item = target == null ? null : data.items().get(target);
+            int min = leaf.min() == null ? 0 : leaf.min();
+            if (item == null || min > item.stages().size()) {
+                return null;
+            }
+            Condition.Leaf normalized = new Condition.Leaf(leaf.type(), target, leaf.value(), leaf.mod(),
+                    leaf.min(), leaf.max(), leaf.raw());
+            return new Condition(Condition.Op.LEAF, List.of(), null, normalized, c.raw());
+        }
+        List<Condition> children = new ArrayList<>();
+        for (Condition child : c.children()) {
+            Condition liveChild = live(child, chapter);
+            if (liveChild != null) {
+                children.add(liveChild);
+            }
+        }
+        if (children.isEmpty()) {
+            return null;
+        }
+        return new Condition(c.op(), List.copyOf(children), c.threshold(), c.leaf(), c.raw());
+    }
+
+    private static boolean satisfied(Condition c, Map<String, Integer> counts, Set<String> reached) {
+        if (c == null) {
+            return true;
+        }
+        return switch (c.op()) {
+            case ALL -> {
+                int met = 0;
+                for (Condition child : c.children()) {
+                    if (satisfied(child, counts, reached)) {
+                        met++;
+                    }
+                }
+                yield c.threshold() == null ? met == c.children().size() : met >= c.threshold();
+            }
+            case ANY -> {
+                int met = 0;
+                for (Condition child : c.children()) {
+                    if (satisfied(child, counts, reached)) {
+                        met++;
+                    }
+                }
+                yield c.threshold() == null ? met > 0 : met >= c.threshold();
+            }
+            case NOT -> c.children().isEmpty() || !satisfied(c.children().get(0), counts, reached);
+            case LEAF -> leafSatisfied(c.leaf(), counts);
+        };
+    }
+
+    private static boolean leafSatisfied(Condition.Leaf leaf, Map<String, Integer> counts) {
+        if (leaf == null || !"item_stage".equals(leaf.type())) {
+            return true;
+        }
+        String target = leaf.item();
+        int n = target == null ? 0 : counts.getOrDefault(target, 0);
+        int min = leaf.min() == null ? 0 : leaf.min();
+        return n >= min && (leaf.max() == null || n <= leaf.max());
+    }
+
+    private static String stageKey(Item item, Stage stage) {
+        return item.key() + "#" + stage.index();
+    }
+
+    private void add(Severity severity, String file, String path, String message) {
+        result.problems.add(new Problem(severity, file, path, message));
+    }
+
+    private static String quote(String s) {
+        return "\"" + s + "\"";
+    }
+}
