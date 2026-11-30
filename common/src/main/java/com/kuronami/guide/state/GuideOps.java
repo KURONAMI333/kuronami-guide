@@ -77,16 +77,17 @@ public final class GuideOps {
             return 0;
         }
         GuideState.Scope scope = GuideRules.scope(decl.owner());
+        String pool = decl.name();
         if (decl.isPoints()) {
             int amount = (int) Math.round(Math.abs(delta));
             if (delta < 0) {
-                state.addSpent(actor, name, scope, amount);
+                state.addSpent(actor, pool, scope, amount);
             } else {
-                state.addBonus(actor, name, scope, amount);
+                state.addBonus(actor, pool, scope, amount);
             }
             return rules.availablePoints(state, actor, decl);
         }
-        return state.addValue(actor, name, scope, decl.start(), delta, decl.max());
+        return state.addValue(actor, pool, scope, decl.start(), delta, decl.max());
     }
 
     /** A ranged amount is decided by the caller's random; a fixed one is taken as written. */
@@ -117,7 +118,7 @@ public final class GuideOps {
         boolean declares = false;
         boolean chapterLeft = false;
         for (Chapter chapter : data.chapters().values()) {
-            if (name.equals(GuideRules.chapterValueName(chapter))) {
+            if (decl.name().equals(GuideRules.chapterValueName(chapter))) {
                 declares = true;
                 if (!rules.nothingLeft(state, actor, chapter.id(), now)) {
                     chapterLeft = true;
@@ -129,13 +130,14 @@ public final class GuideOps {
         }
         PointsDecl points = decl.points();
         GuideState.Scope scope = GuideRules.scope(decl.owner());
+        String pool = decl.name();
         int limit = points.levelLimit();
-        int level = state.level(actor, name, scope);
+        int level = state.level(actor, pool, scope);
         // Pufferfish's points.stop_when_maxed: at the cap no more experience is taken at all
         if (level >= limit && points.stopWhenMaxed()) {
             return 0;
         }
-        double xp = state.experience(actor, name, scope) + amount;
+        double xp = state.experience(actor, pool, scope) + amount;
         int gained = 0;
         while (level < limit) {
             double need = points.experienceForLevel(level);
@@ -150,7 +152,7 @@ public final class GuideOps {
         if (level >= limit && points.stopWhenMaxed()) {
             xp = 0;
         }
-        state.setLevelAndExperience(actor, name, scope, level, xp);
+        state.setLevelAndExperience(actor, pool, scope, level, xp);
         return gained;
     }
 
@@ -217,15 +219,15 @@ public final class GuideOps {
         }
         ValueDecl decl = rules.declaration(name);
         GuideState.Scope scope = GuideRules.scope(decl.owner());
-        state.addSpent(actor, name, scope, -plan.refund());
+        state.addSpent(actor, decl.name(), scope, -plan.refund());
         for (Map.Entry<String, Integer> e : plan.revoke().entrySet()) {
             ValueDecl target = rules.declaration(e.getKey());
             if (target != null && target.isPoints()) {
-                state.addBonus(actor, e.getKey(), GuideRules.scope(target.owner()), -e.getValue());
+                state.addBonus(actor, target.name(), GuideRules.scope(target.owner()), -e.getValue());
             }
         }
         if (charge && plan.cost() > 0) {
-            state.addSpent(actor, name, scope, plan.cost());
+            state.addSpent(actor, decl.name(), scope, plan.cost());
         }
         state.clearTaken(actor, itemKey, rules.itemScope(data.item(itemKey)));
         return true;
@@ -240,11 +242,21 @@ public final class GuideOps {
         for (Map.Entry<String, Integer> e : pointsOnDoneStages(state, actor, item, false, null).entrySet()) {
             ValueDecl target = rules.declaration(e.getKey());
             if (target != null && target.isPoints()) {
-                state.addBonus(actor, e.getKey(), GuideRules.scope(target.owner()), -e.getValue());
+                state.addBonus(actor, target.name(), GuideRules.scope(target.owner()), -e.getValue());
             }
         }
         state.clearTaken(actor, itemKey, rules.itemScope(item));
         return true;
+    }
+
+    /** A detector may fill tasks only on an item the player can already work on; an admin's force ignores this. */
+    public boolean detectAllowed(GuideState state, GuideState.Actor actor, String itemKey, GuideState.Time now) {
+        Item item = data.item(itemKey);
+        if (item == null) {
+            return false;
+        }
+        GuideRules.State s = rules.view(state, actor, now, item).state();
+        return s == GuideRules.State.OPEN || s == GuideRules.State.PROGRESS || s == GuideRules.State.CLAIM;
     }
 
     /** Pufferfish's reset_on_death: only values that ask for it lose their experience, level and points. */
@@ -253,7 +265,7 @@ public final class GuideOps {
         if (decl == null || !decl.isPoints() || !decl.points().resetOnDeath()) {
             return false;
         }
-        state.clearPoints(actor, name, GuideRules.scope(decl.owner()));
+        state.clearPoints(actor, decl.name(), GuideRules.scope(decl.owner()));
         return true;
     }
 
@@ -263,7 +275,7 @@ public final class GuideOps {
         if (decl == null || !decl.isPoints()) {
             return false;
         }
-        state.clearPoints(actor, name, GuideRules.scope(decl.owner()));
+        state.clearPoints(actor, decl.name(), GuideRules.scope(decl.owner()));
         return true;
     }
 
@@ -501,14 +513,8 @@ public final class GuideOps {
     }
 
     private static String chapterValueName(Chapter chapter) {
-        JsonElement points = chapter.raw().get("points");
-        if (points != null && points.isJsonObject()) {
-            JsonElement pool = points.getAsJsonObject().get("pool");
-            if (pool != null && pool.isJsonPrimitive() && !pool.getAsString().isBlank()) {
-                return pool.getAsString();
-            }
-        }
-        return chapter.name();
+        String name = GuideRules.chapterValueName(chapter);
+        return name == null ? null : name;
     }
 
     /** One mark shape for the whole state: {@code item#reward}, as in the v1 ledger's claim marks. */

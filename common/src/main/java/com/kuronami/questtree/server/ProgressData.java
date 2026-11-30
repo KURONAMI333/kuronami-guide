@@ -61,6 +61,9 @@ public final class ProgressData {
     private static GuideData guide = new GuideData(Map.of(), Map.of(), Map.of(), Map.of());
     private static GuideRules guideRules = new GuideRules(guide, Set.of(),
             new ServerGameConditions(GuideProgressStore::current));
+    /** The v2 data of the last pack load, before the writable overlay and validation prune it. */
+    private static GuideData packGuide = guide;
+    private static Set<String> packMods = Set.of();
 
     public static GuideData guide() {
         return guide;
@@ -261,9 +264,6 @@ public final class ProgressData {
         }
         JsonObject bundle = mapped.bundle();
         applyPatches(bundle.getAsJsonObject("chapters"), patches);
-        installPack(bundle, Map.of(), unreadable, List.copyOf(readProblems), byLocale);
-        // The state layer follows the same reload. mod_loaded conditions reach the rules as the ids actually present,
-        // and unknown v1 condition kinds go through the game-side port (§7-5).
         Set<String> mods = new LinkedHashSet<>();
         for (var chapter : guide.chapters().values()) {
             collectMods(chapter.raw(), mods);
@@ -271,8 +271,9 @@ public final class ProgressData {
         for (var item : guide.items().values()) {
             collectMods(item.raw(), mods);
         }
-        ProgressData.guide = guide;
-        guideRules = new GuideRules(guide, mods, new ServerGameConditions(GuideProgressStore::current));
+        installGuide(guide, mods);
+        installPack(bundle, Map.of(), unreadable, List.copyOf(readProblems), byLocale);
+        // The v2 records and rules were staged above and published by that rebuild together with the bundle.
     }
 
     private static void collectMods(JsonElement el, Set<String> mods) {
@@ -341,6 +342,31 @@ public final class ProgressData {
             s = s.substring(slash + 1);
         }
         return s.endsWith(".json") ? s.substring(0, s.length() - 5) : s;
+    }
+
+    /** Stages the v2 records of a pack load for the next rebuild; nothing is published until the bundle builds. */
+    static void installGuide(GuideData data, Set<String> mods) {
+        packGuide = data;
+        packMods = Set.copyOf(mods);
+    }
+
+    /** The bundle, its model and the v2 records must always describe the same set of items in one generation. */
+    private static GuideData fitGuide(JsonObject builtChapters, Set<String> dropped) {
+        Map<String, com.kuronami.guide.data.Book> books = new LinkedHashMap<>(packGuide.books());
+        Map<String, com.kuronami.guide.data.Chapter> chapters = new LinkedHashMap<>();
+        Map<String, com.kuronami.guide.data.Item> items = new LinkedHashMap<>();
+        Map<String, GuideData.Source> sources = new LinkedHashMap<>(packGuide.sources());
+        for (Map.Entry<String, com.kuronami.guide.data.Chapter> e : packGuide.chapters().entrySet()) {
+            if (builtChapters.has(e.getKey())) {
+                chapters.put(e.getKey(), e.getValue());
+            }
+        }
+        for (Map.Entry<String, com.kuronami.guide.data.Item> e : packGuide.items().entrySet()) {
+            if (!dropped.contains(e.getKey()) && chapters.containsKey(e.getValue().chapterId())) {
+                items.put(e.getKey(), e.getValue());
+            }
+        }
+        return new GuideData(Map.copyOf(books), Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
     }
 
     /** Keeps a pack as if {@link #reload} had read it, then rebuilds. A test needs this: it has no resource manager. */
@@ -468,9 +494,14 @@ public final class ProgressData {
             return false;
         }
 
+        GuideData nextGuide = fitGuide(chapters, result.droppedNodes);
+        GuideRules nextRules = new GuideRules(nextGuide, packMods,
+                new ServerGameConditions(GuideProgressStore::current));
         base = bundle;
         COMPRESSED.clear();
         builtRegistryVersion = com.kuronami.questtree.api.QuestTreeApi.registryVersion();
+        guide = nextGuide;
+        guideRules = nextRules;
         model = built;
         com.kuronami.questtree.progress.ProgressRules.applyPersonalNodes(built);
         restrictions = RestrictionRules.of(bundle);

@@ -139,7 +139,7 @@ class GuideDataReaderTest {
         assertEquals("kuronami_fi:p1/a", opens.children().get(0).children().get(0).leaf().item());
         Condition.Leaf points = opens.children().get(1).leaf();
         assertEquals("value", points.type());
-        assertEquals("skill", points.value());
+        assertEquals("kuronami_fi:skill", points.value());
         assertEquals(3, points.min());
         assertEquals("create", opens.children().get(2).leaf().mod());
 
@@ -250,7 +250,7 @@ class GuideDataReaderTest {
         GuideData data = readChapter(BOOK, """
                 {"book": "kuronami_fi:main", "points": {"start": 0}, "items": {}}
                 """);
-        ValueDecl value = data.books().get("kuronami_fi:main").values().get("p1");
+        ValueDecl value = data.books().get("kuronami_fi:main").values().get("kuronami_fi:p1");
         assertNotNull(value);
         assertEquals(ValueDecl.Owner.TEAM, value.owner());
     }

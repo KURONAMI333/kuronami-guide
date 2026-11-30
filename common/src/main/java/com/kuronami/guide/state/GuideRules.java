@@ -218,9 +218,9 @@ public final class GuideRules {
                 if (decl == null) {
                     yield Truth.FALSE;
                 }
-                double v = "spent_value".equals(leaf.type()) ? state.spent(actor, leaf.value(), scope(decl.owner()))
+                double v = "spent_value".equals(leaf.type()) ? state.spent(actor, decl.name(), scope(decl.owner()))
                         : decl.isPoints() ? availablePoints(state, actor, decl)
-                        : state.value(actor, leaf.value(), scope(decl.owner()), decl.start());
+                        : state.value(actor, decl.name(), scope(decl.owner()), decl.start());
                 yield (leaf.min() == null || v >= leaf.min()) && (leaf.max() == null || v <= leaf.max())
                         ? Truth.TRUE : Truth.FALSE;
             }
@@ -262,6 +262,21 @@ public final class GuideRules {
                 return d;
             }
         }
+        if (!name.contains(":")) {
+            // a caller holding a v1 local pool name resolves it only when it is unambiguous across namespaces
+            ValueDecl found = null;
+            for (Book book : data.books().values()) {
+                for (Map.Entry<String, ValueDecl> e : book.values().entrySet()) {
+                    if (e.getKey().endsWith(":" + name) || e.getKey().equals(name)) {
+                        if (found != null && found != e.getValue()) {
+                            return null;
+                        }
+                        found = e.getValue();
+                    }
+                }
+            }
+            return found;
+        }
         return null;
     }
 
@@ -275,7 +290,8 @@ public final class GuideRules {
         JsonElement points = chapter.raw().get("points");
         JsonObject o = points != null && points.isJsonObject() ? points.getAsJsonObject() : null;
         String pool = o == null ? null : str(o, "pool");
-        return pool == null || pool.isEmpty() ? chapter.name() : pool;
+        String name = pool == null || pool.isEmpty() ? chapter.name() : pool;
+        return name.contains(":") ? name : chapter.namespace() + ":" + name;
     }
 
     public ValueDecl chapterDeclaration(Chapter chapter) {
@@ -688,7 +704,7 @@ public final class GuideRules {
                 return false;
             }
             double have = decl.isPoints() ? availablePoints(state, actor, decl)
-                    : state.value(actor, name, scope(decl.owner()), decl.start());
+                    : state.value(actor, decl.name(), scope(decl.owner()), decl.start());
             if (have < entry.getValue()) {
                 return false;
             }

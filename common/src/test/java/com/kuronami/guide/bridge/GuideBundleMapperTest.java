@@ -242,6 +242,29 @@ class GuideBundleMapperTest {
         assertEquals(48, meta.getAsJsonObject("pack").get("pack_format").getAsInt());
     }
 
+    @Test
+    void anUnsupportedGateCombinedWithAPointGateStaysUnsupported() {
+        GuideBundleMapper.Result mapped = map("""
+                {"book":"test:main","items":{"a":{
+                  "visible":{"not":{"type":"item_stage","item":"test:p1/a","min":1}},
+                  "stages":[{"opens":{"type":"value","value":"test:skill","min":2}}]}}}
+                """);
+        JsonObject requires = node(mapped, "a").getAsJsonObject("requires");
+        assertTrue(requires.getAsJsonArray("mods").toString().contains(GuideBundleMapper.UNKNOWN_GATE_MOD));
+        assertEquals(Integer.MAX_VALUE, requires.get("points").getAsInt(),
+                "the point lock must not be dropped when an unsupported gate is combined");
+    }
+
+    @Test
+    void anEmptyAllGateWithAPositiveThresholdStaysClosed() {
+        GuideBundleMapper.Result mapped = map("""
+                {"book":"test:main","items":{"a":{
+                  "visible":{"all":[],"min":1},"stages":[{}]}}}
+                """);
+        JsonObject requires = node(mapped, "a").getAsJsonObject("requires");
+        assertTrue(requires.getAsJsonArray("mods").toString().contains(GuideBundleMapper.UNKNOWN_GATE_MOD));
+    }
+
     private static String fixture(String path) throws IOException {
         try (InputStream in = GuideBundleMapperTest.class.getResourceAsStream(path)) {
             if (in == null) {

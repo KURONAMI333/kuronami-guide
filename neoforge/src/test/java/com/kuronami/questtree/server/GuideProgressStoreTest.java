@@ -1,7 +1,12 @@
 package com.kuronami.questtree.server;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.data.SavedDataFiles;
+import com.kuronami.questtree.progress.PlayerProgress;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -12,6 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -98,6 +106,34 @@ class GuideProgressStoreTest {
         assertTrue(java.nio.file.Files.list(dir).anyMatch(p -> p.getFileName().toString().contains(".corrupt-")),
                 "the old bytes were renamed aside, not silently overwritten");
         assertTrue(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data").contains("buckets"));
+    }
+
+    @Test
+    void readingAViewDoesNotCreateEmptyItemRecords() {
+        GuideData data = GuideDataReader.read("t",
+                Map.of("books/main.json", "{\"values\":{}}"),
+                Map.of("chapters/p1.json", """
+                        {"book":"t:main","items":{
+                          "a":{"stages":[{"tasks":[{"type":"checkmark"}]}]},
+                          "b":{"stages":[{"tasks":[{"type":"checkmark"}]}]}}}
+                        """));
+        ProgressData.installGuide(data, Set.of());
+        JsonObject chapter = new JsonObject();
+        JsonObject nodes = new JsonObject();
+        nodes.add("a", new JsonObject());
+        nodes.add("b", new JsonObject());
+        chapter.add("nodes", nodes);
+        JsonObject chapters = new JsonObject();
+        chapters.add("t:p1", chapter);
+        ProgressData.installPack(ProgressData.packOf(chapters, new JsonObject(), new JsonArray(),
+                new JsonObject(), new JsonArray()), Map.of(), Set.of(), List.of(), Map.of());
+
+        GuideProgressStore store = new GuideProgressStore();
+        PlayerProgress view = GuideProgressView.of(store.state(), ACTOR);
+        assertFalse(view.completed.contains("t:p1/a"));
+        assertTrue(view.claimedRewards.isEmpty());
+        assertEquals(0, store.state().knownItems(ACTOR, GuideState.Scope.TEAM).size(),
+                "reading a tile must not write an empty progress record into the save");
     }
 
     @Test

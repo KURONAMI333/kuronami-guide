@@ -13,6 +13,7 @@ import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataValidator;
 import com.kuronami.guide.data.Item;
 import com.kuronami.guide.data.Lifetime;
+import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.data.ValueDecl;
 
@@ -178,8 +179,11 @@ public final class GuideBundleMapper {
     private static JsonElement cost(List<JsonObject> entries, String valueName,
                                     List<GuideDataValidator.Problem> problems, String file, String path) {
         long total = 0;
+        String localValue = valueName == null ? "" : valueName.substring(valueName.lastIndexOf(':') + 1);
         for (JsonObject entry : entries) {
-            if (!"value".equals(str(entry, "type")) || !valueName.equals(str(entry, "value"))) {
+            String named = str(entry, "value");
+            if (!"value".equals(str(entry, "type"))
+                    || !(valueName.equals(named) || localValue.equals(named))) {
                 problems.add(warning(file, path, "a cost other than the chapter's point value cannot be paid by v1; "
                         + "it stays in the bundle and is paid in the next stage"));
                 return array(entries);
@@ -287,7 +291,8 @@ public final class GuideBundleMapper {
             return false;
         }
         if (c.children().isEmpty()) {
-            return c.op() == Condition.Op.ALL;
+            // an all gate with a positive threshold and no children can never be met; it must not become open
+            return c.op() == Condition.Op.ALL && (c.threshold() == null || c.threshold() <= 0);
         }
         for (Condition child : c.children()) {
             // a nested gate changes which leaves count together; v1 has only one flat requires object
@@ -310,7 +315,8 @@ public final class GuideBundleMapper {
 
     /** AND of the two gates; one that v1 cannot express makes the whole gate unknown rather than looser. */
     private static Requires combine(Requires a, Requires b) {
-        if (a == null || b == null) {
+        if (a == null || b == null || a.isUnknown() || b.isUnknown()) {
+            // an unsupported gate combined with anything stays unsupported: dropping its point lock would open it
             return Requires.unknown();
         }
         if (a.empty()) {
@@ -326,7 +332,15 @@ public final class GuideBundleMapper {
         nodes.addAll(b.nodes);
         Set<String> mods = new LinkedHashSet<>(a.mods);
         mods.addAll(b.mods);
-        return new Requires(nodes, "all", 0, mods, null);
+        Integer points;
+        if (a.points == null) {
+            points = b.points;
+        } else if (b.points == null) {
+            points = a.points;
+        } else {
+            points = Math.max(a.points, b.points);
+        }
+        return new Requires(nodes, "all", a.min + b.min, mods, points);
     }
 
     private static final class Buf {
@@ -378,6 +392,10 @@ public final class GuideBundleMapper {
             return nodes.isEmpty() && mods.isEmpty() && points == null;
         }
 
+        boolean isUnknown() {
+            return mods.contains(UNKNOWN_GATE_MOD) || (points != null && points == UNKNOWN_GATE_POINTS);
+        }
+
         JsonObject json() {
             JsonObject out = new JsonObject();
             JsonArray refs = new JsonArray();
@@ -396,14 +414,7 @@ public final class GuideBundleMapper {
     }
 
     private static String chapterValueName(Chapter chapter) {
-        JsonElement points = chapter.raw().get("points");
-        if (points != null && points.isJsonObject()) {
-            JsonElement pool = points.getAsJsonObject().get("pool");
-            if (pool != null && pool.isJsonPrimitive() && !pool.getAsString().isBlank()) {
-                return pool.getAsString();
-            }
-        }
-        return chapter.name();
+        return GuideRules.chapterValueName(chapter);
     }
 
     private static String file(GuideData data, Chapter chapter) {

@@ -2107,6 +2107,9 @@ public final class ProgressService {
         if (guide) {
             // Only an admin's explicit force goes through with force=true, past the same-tick guard.
             GuideOps ops = guideOps();
+            if (!admin && !ops.detectAllowed(guideState(player), guideActor(player), n.key, guideNow(player))) {
+                return false;
+            }
             if (parsed.isTask()) {
                 ops.setTask(guideState(player), guideActor(player), n.key, 0, parsed.task(),
                         GuideRules.target(n.tasks.get(parsed.task())));

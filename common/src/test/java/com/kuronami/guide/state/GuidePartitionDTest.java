@@ -66,7 +66,7 @@ class GuidePartitionDTest {
         assertEquals(GuideRules.State.CLAIM, f.rules().view(f.state(), SOLO, NOW, PRESS).state());
         f.ops().completeStage(f.state(), SOLO, NOW, PRESS, new Random());
 
-        assertEquals(1.0, f.state().value(SOLO, "insight", GuideRules.scope(
+        assertEquals(1.0, f.state().value(SOLO, "kuronami_fi:insight", GuideRules.scope(
                 f.rules().declaration("insight").owner()), 0.0),
                 "the stage cost takes one and its value reward gives one back");
 

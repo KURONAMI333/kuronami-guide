@@ -156,7 +156,9 @@ public final class GuideDataValidator {
             } else if ("value".equals(leaf.type()) || "spent_value".equals(leaf.type())) {
                 Book book = data.books().get(chapter.bookId());
                 String name = leaf.value();
-                if (name == null || name.isEmpty() || book == null || !book.values().containsKey(name)) {
+                if (name == null || name.isEmpty() || book == null
+                        || !book.values().containsKey(name)
+                        && !book.values().containsKey(chapter.namespace() + ":" + name)) {
                     add(Severity.ERROR, file, path, "value " + quote(String.valueOf(name))
                             + " is not declared in book " + quote(chapter.bookId()));
                 }

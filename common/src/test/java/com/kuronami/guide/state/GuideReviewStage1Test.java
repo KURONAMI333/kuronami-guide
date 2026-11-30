@@ -41,13 +41,13 @@ class GuideReviewStage1Test {
     @Test
     void respecDropsTakenStagesAndReturnsThePoints() {
         GuideData data = data("""
-                {"skill": {"owner": "team", "start": 3, "per_level": 100, "spent_limit": 10,
+                {"test:skill": {"owner": "team", "start": 3, "per_level": 100, "spent_limit": 10,
                            "respec": {"cost": 1}},
-                 "other": {"owner": "team", "per_level": 100}}
+                 "test:other": {"owner": "team", "per_level": 100}}
                 """, """
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
-                  "cost": [{"type": "value", "value": "skill", "amount": 3}],
-                  "rewards": [{"type": "value", "value": "other", "amount": 2}]}]}}
+                  "cost": [{"type": "value", "value": "test:skill", "amount": 3}],
+                  "rewards": [{"type": "value", "value": "test:other", "amount": 2}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
@@ -56,14 +56,14 @@ class GuideReviewStage1Test {
 
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(3, state.spent(ALICE, "skill", GuideState.Scope.TEAM));
-        assertEquals(2, state.bonus(ALICE, "other", GuideState.Scope.TEAM));
+        assertEquals(3, state.spent(ALICE, "test:skill", GuideState.Scope.TEAM));
+        assertEquals(2, state.bonus(ALICE, "test:other", GuideState.Scope.TEAM));
         assertEquals(1, rules.doneStages(data.item(item), state, ALICE, NOW));
 
-        assertTrue(ops.respec(state, ALICE, item, "skill", true));
+        assertTrue(ops.respec(state, ALICE, item, "test:skill", true));
         assertEquals(0, rules.doneStages(data.item(item), state, ALICE, NOW));
-        assertEquals(0, state.bonus(ALICE, "other", GuideState.Scope.TEAM));
-        assertEquals(1, state.spent(ALICE, "skill", GuideState.Scope.TEAM), "the fee stays spent");
+        assertEquals(0, state.bonus(ALICE, "test:other", GuideState.Scope.TEAM));
+        assertEquals(1, state.spent(ALICE, "test:skill", GuideState.Scope.TEAM), "the fee stays spent");
         assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, NOW, item).state());
     }
 
@@ -90,19 +90,19 @@ class GuideReviewStage1Test {
     @Test
     void resetOnDeathOnlyErasesValuesThatAskForIt() {
         GuideData data = data("""
-                {"mortal": {"owner": "team", "per_level": 100, "reset_on_death": true},
-                 "lasting": {"owner": "team", "per_level": 100}}
+                {"test:mortal": {"owner": "team", "per_level": 100, "reset_on_death": true},
+                 "test:lasting": {"owner": "team", "per_level": 100}}
                 """, "\"items\": {}");
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
         GuideState state = new GuideState();
 
-        ops.addExperience(state, ALICE, "mortal", 100);
-        ops.addExperience(state, ALICE, "lasting", 100);
-        assertTrue(ops.resetOnDeath(state, ALICE, "mortal"));
-        assertFalse(ops.resetOnDeath(state, ALICE, "lasting"));
-        assertEquals(0, state.level(ALICE, "mortal", GuideState.Scope.TEAM));
-        assertEquals(1, state.level(ALICE, "lasting", GuideState.Scope.TEAM));
+        ops.addExperience(state, ALICE, "test:mortal", 100);
+        ops.addExperience(state, ALICE, "test:lasting", 100);
+        assertTrue(ops.resetOnDeath(state, ALICE, "test:mortal"));
+        assertFalse(ops.resetOnDeath(state, ALICE, "test:lasting"));
+        assertEquals(0, state.level(ALICE, "test:mortal", GuideState.Scope.TEAM));
+        assertEquals(1, state.level(ALICE, "test:lasting", GuideState.Scope.TEAM));
     }
 
     @Test
@@ -147,7 +147,7 @@ class GuideReviewStage1Test {
         GuideData data = data("{\"v\": {\"owner\": \"team\", \"start\": 0}}", """
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
                   "lifetime": {"reset_after": 0, "max": 2},
-                  "rewards": [{"type": "value", "value": "v", "amount": 1}]}]}}
+                  "rewards": [{"type": "value", "value": "test:v", "amount": 1}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
@@ -156,16 +156,16 @@ class GuideReviewStage1Test {
 
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(1.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(1.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, NOW, item).state());
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(2.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertNotNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0), "the last round stays done");
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, NOW, item).state());
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(2.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0), "max stops further rounds");
+        assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0), "max stops further rounds");
     }
 
     @Test
@@ -188,7 +188,7 @@ class GuideReviewStage1Test {
     void aBlockedValueRewardWaitsAndPaysAfterTheBlockLifts() {
         GuideData data = data("{\"v\": {\"owner\": \"team\", \"start\": 0}}", """
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
-                  "rewards": [{"type": "value", "value": "v", "amount": 2}]}]}}
+                  "rewards": [{"type": "value", "value": "test:v", "amount": 2}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
@@ -199,23 +199,23 @@ class GuideReviewStage1Test {
 
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(0.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(0.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertEquals(1, state.pendingReward(ALICE, item, GuideState.Scope.PLAYER, item + "#-1#0"));
         assertTrue(state.rewardClaimed(ALICE, item, GuideState.Scope.PLAYER, item + "#0"));
 
         state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, false);
         assertTrue(ops.payReward(state, ALICE, item, reward, LOW));
-        assertEquals(2.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(2.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
     }
 
     @Test
     void aValueRewardNeedsItsOwnConditionToPass() {
         GuideData data = data("""
-                {"v": {"owner": "team", "start": 0}, "gate": {"owner": "team", "start": 0}}
+                {"test:v": {"owner": "team", "start": 0}, "test:gate": {"owner": "team", "start": 0}}
                 """, """
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
-                  "rewards": [{"type": "value", "value": "v", "amount": 1,
-                    "conditions": [{"type": "value", "value": "gate", "min": 1}]}]}]}}
+                  "rewards": [{"type": "value", "value": "test:v", "amount": 1,
+                    "conditions": [{"type": "value", "value": "test:gate", "min": 1}]}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
@@ -225,11 +225,11 @@ class GuideReviewStage1Test {
 
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(0.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(0.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
         assertEquals(1, state.pendingReward(ALICE, item, GuideState.Scope.PLAYER, item + "#-1#0"));
-        ops.addValue(state, ALICE, "gate", 1);
+        ops.addValue(state, ALICE, "test:gate", 1);
         assertTrue(ops.payReward(state, ALICE, item, reward, LOW));
-        assertEquals(1.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 0));
+        assertEquals(1.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 0));
     }
 
     @Test
@@ -255,7 +255,7 @@ class GuideReviewStage1Test {
     @Test
     void spentPointsGateReadsPointsAlreadySpent() {
         GuideData data = data("{}", """
-                "points": {"pool": "skill", "per_level": 100},
+                "points": {"pool": "test:skill", "per_level": 100},
                 "items": {"node": {"requires": {"spent_points": 2}}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
@@ -263,8 +263,8 @@ class GuideReviewStage1Test {
         String item = key("node");
 
         assertFalse(rules.evaluate(data.item(item).stages().get(0).opens(), state, ALICE, NOW));
-        state.setLevelAndExperience(ALICE, "skill", GuideState.Scope.TEAM, 2, 0);
-        state.addSpent(ALICE, "skill", GuideState.Scope.TEAM, 2);
+        state.setLevelAndExperience(ALICE, "test:skill", GuideState.Scope.TEAM, 2, 0);
+        state.addSpent(ALICE, "test:skill", GuideState.Scope.TEAM, 2);
         assertTrue(rules.evaluate(data.item(item).stages().get(0).opens(), state, ALICE, NOW));
     }
 
@@ -300,19 +300,19 @@ class GuideReviewStage1Test {
     void duplicateValueCostsAreAddedBeforePayment() {
         GuideData data = data("{\"v\": {\"owner\": \"team\", \"start\": 2}}", """
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
-                  "cost": [{"type": "value", "value": "v", "amount": 1},
-                           {"type": "value", "value": "v", "amount": 1}]}]}}
+                  "cost": [{"type": "value", "value": "test:v", "amount": 1},
+                           {"type": "value", "value": "test:v", "amount": 1}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
         GuideState state = new GuideState();
         String item = key("node");
 
-        assertEquals(2L, rules.costAmounts(data.item(item).stages().get(0)).get("v"));
+        assertEquals(2L, rules.costAmounts(data.item(item).stages().get(0)).get("test:v"));
         assertTrue(rules.costAffordable(data.item(item).stages().get(0), state, ALICE));
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, NOW, item, LOW);
-        assertEquals(0.0, state.value(ALICE, "v", GuideState.Scope.TEAM, 2));
+        assertEquals(0.0, state.value(ALICE, "test:v", GuideState.Scope.TEAM, 2));
     }
 
     @Test
@@ -333,17 +333,51 @@ class GuideReviewStage1Test {
     }
 
     @Test
+    void aDetectorCannotCompleteAnItemWhoseGateIsClosed() {
+        GuideData data = data("{\"gate\": {\"owner\": \"team\", \"start\": 0}}", """
+                "items": {"locked": {"stages": [{"opens": {"type": "value",
+                  "value": "test:gate", "min": 1}, "tasks": [{"type": "checkmark"}]}]}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = new GuideState();
+        String item = key("locked");
+
+        assertFalse(ops.detectAllowed(state, ALICE, item, NOW));
+        ops.addValue(state, ALICE, "test:gate", 1);
+        assertTrue(ops.detectAllowed(state, ALICE, item, NOW));
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        assertTrue(ops.detectAllowed(state, ALICE, item, NOW));
+        ops.completeStage(state, ALICE, NOW, item, LOW);
+        assertFalse(ops.detectAllowed(state, ALICE, item, NOW));
+    }
+
+    @Test
+    void sameNamedValuesInDifferentNamespacesDoNotShareAPool() {
+        String chapter = "{\"book\":\"main\",\"points\":{\"pool\":\"shared\",\"per_level\":100},\"items\":{}}";
+        com.kuronami.guide.data.GuideData left = GuideDataReader.read("left",
+                Map.of("books/main.json", "{}"), Map.of("chapters/p1.json", chapter));
+        com.kuronami.guide.data.GuideData right = GuideDataReader.read("right",
+                Map.of("books/main.json", "{}"), Map.of("chapters/p1.json", chapter));
+
+        assertTrue(left.books().get("left:main").values().containsKey("left:shared"));
+        assertTrue(right.books().get("right:main").values().containsKey("right:shared"));
+        assertFalse(left.books().get("left:main").values().containsKey("right:shared"));
+        assertEquals("left:shared", left.books().get("left:main").values().get("left:shared").name());
+    }
+
+    @Test
     void thePayloadSendsTheSkillXpAndTheRespecAnswer() {
         GuideData data = data("{\"skill\": {\"owner\": \"team\", \"per_level\": 100}}", """
-                "points": {"pool": "skill", "per_level": 100},
+                "points": {"pool": "test:skill", "per_level": 100},
                 "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideState state = new GuideState();
-        state.setLevelAndExperience(ALICE, "skill", GuideState.Scope.TEAM, 2, 35);
+        state.setLevelAndExperience(ALICE, "test:skill", GuideState.Scope.TEAM, 2, 35);
 
         JsonObject payload = GuideViewPayload.build(state, rules, ALICE, NOW, null);
-        assertEquals(35.0, payload.getAsJsonObject("xp").get("@pool:skill").getAsDouble());
+        assertEquals(35.0, payload.getAsJsonObject("xp").get("@pool:test:skill").getAsDouble());
         assertNotNull(payload.getAsJsonObject("can_respec").get("test:p1"));
         assertFalse(payload.getAsJsonObject("can_respec").get("test:p1").getAsBoolean());
     }

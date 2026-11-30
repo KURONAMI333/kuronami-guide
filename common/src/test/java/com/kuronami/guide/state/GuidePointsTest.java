@@ -46,13 +46,13 @@ class GuidePointsTest {
     @Test
     void levelExpressionNumberAndValuesList() {
         GuideData data = data("""
-                {"skill": {"owner": "team", "per_level": "level^1.5 * 100"},
+                {"test:skill": {"owner": "team", "per_level": "level^1.5 * 100"},
                  "flat": {"owner": "team", "per_level": 150},
                  "list": {"owner": "team", "per_level": {"data": {"values": [10, 20, 30]}}}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
-        ValueDecl skill = rules.declaration("skill");
+        ValueDecl skill = rules.declaration("test:skill");
 
         assertEquals(1, rules.experienceForLevel(skill, 0));
         assertEquals(100, rules.experienceForLevel(skill, 1));
@@ -64,19 +64,19 @@ class GuidePointsTest {
         assertEquals(30, rules.experienceForLevel(rules.declaration("list"), 9));
 
         GuideState state = new GuideState();
-        assertEquals(1, ops.addExperience(state, ALICE, "skill", 1));
-        assertEquals(1, state.level(ALICE, "skill", TEAM));
-        assertEquals(0, ops.addExperience(state, ALICE, "skill", 99));
-        assertEquals(1, ops.addExperience(state, ALICE, "skill", 1));
-        assertEquals(0, ops.addExperience(state, ALICE, "skill", 282));
-        assertEquals(1, ops.addExperience(state, ALICE, "skill", 1));
-        assertEquals(3, state.level(ALICE, "skill", TEAM));
+        assertEquals(1, ops.addExperience(state, ALICE, "test:skill", 1));
+        assertEquals(1, state.level(ALICE, "test:skill", TEAM));
+        assertEquals(0, ops.addExperience(state, ALICE, "test:skill", 99));
+        assertEquals(1, ops.addExperience(state, ALICE, "test:skill", 1));
+        assertEquals(0, ops.addExperience(state, ALICE, "test:skill", 282));
+        assertEquals(1, ops.addExperience(state, ALICE, "test:skill", 1));
+        assertEquals(3, state.level(ALICE, "test:skill", TEAM));
     }
 
     /** Unreadable point settings fall back to the same defaults v1 uses, and plain values stay plain. */
     @Test
     void unreadablePointShapesUseV1Defaults() {
-        ValueDecl broken = ValueDecl.of("skill", JsonParser.parseString("""
+        ValueDecl broken = ValueDecl.of("test:skill", JsonParser.parseString("""
                 {"level_limit": "many", "spent_limit": {}, "respec": {"cost": "x"},
                  "per_level": {"data": "bad"}, "stop_when_maxed": "yes",
                  "exchange": {"xp_levels": "x", "cost_per_level": {"data": "bad"}}}
@@ -100,22 +100,22 @@ class GuidePointsTest {
     @Test
     void levelLimitAndStopWhenMaxed() {
         GuideData data = data("""
-                {"capped": {"owner": "team", "per_level": 100, "level_limit": 2, "stop_when_maxed": true},
-                 "open": {"owner": "team", "per_level": 100, "level_limit": 2}}
+                {"test:capped": {"owner": "team", "per_level": 100, "level_limit": 2, "stop_when_maxed": true},
+                 "test:open": {"owner": "team", "per_level": 100, "level_limit": 2}}
                 """);
         GuideOps ops = new GuideOps(data);
         GuideState state = new GuideState();
 
-        assertEquals(2, ops.addExperience(state, ALICE, "capped", 1000));
-        assertEquals(2, state.level(ALICE, "capped", TEAM));
-        assertEquals(0, state.experience(ALICE, "capped", TEAM));
-        assertEquals(0, ops.addExperience(state, ALICE, "capped", 1000));
-        assertEquals(0, state.experience(ALICE, "capped", TEAM));
+        assertEquals(2, ops.addExperience(state, ALICE, "test:capped", 1000));
+        assertEquals(2, state.level(ALICE, "test:capped", TEAM));
+        assertEquals(0, state.experience(ALICE, "test:capped", TEAM));
+        assertEquals(0, ops.addExperience(state, ALICE, "test:capped", 1000));
+        assertEquals(0, state.experience(ALICE, "test:capped", TEAM));
 
-        assertEquals(2, ops.addExperience(state, ALICE, "open", 1000));
-        assertEquals(800, state.experience(ALICE, "open", TEAM));
-        assertEquals(0, ops.addExperience(state, ALICE, "open", 1000));
-        assertEquals(1800, state.experience(ALICE, "open", TEAM));
+        assertEquals(2, ops.addExperience(state, ALICE, "test:open", 1000));
+        assertEquals(800, state.experience(ALICE, "test:open", TEAM));
+        assertEquals(0, ops.addExperience(state, ALICE, "test:open", 1000));
+        assertEquals(1800, state.experience(ALICE, "test:open", TEAM));
     }
 
     /** Two chapters naming one pool share the experience, level and spendable points of one value. */
@@ -123,25 +123,25 @@ class GuidePointsTest {
     void twoChaptersShareOnePool() {
         GuideData data = GuideDataReader.read("test", Map.of(), Map.of(
                 "chapters/a.json", """
-                        {"points": {"pool": "shared", "per_level": 100},
+                        {"points": {"pool": "test:shared", "per_level": 100},
                          "items": {"qa": {"requires": {"points": 2}}}}
                         """,
                 "chapters/b.json", """
-                        {"points": {"pool": "shared", "per_level": 100},
+                        {"points": {"pool": "test:shared", "per_level": 100},
                          "items": {"qb": {"requires": {"points": 2}}}}
                         """));
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
         GuideState state = new GuideState();
 
-        assertEquals(2, ops.addExperience(state, ALICE, "shared", 200));
-        assertEquals(2, rules.availablePoints(state, ALICE, rules.declaration("shared")));
-        assertTrue(rules.evaluate(Condition.value("shared", 2, null), state, BOB, T0));
+        assertEquals(2, ops.addExperience(state, ALICE, "test:shared", 200));
+        assertEquals(2, rules.availablePoints(state, ALICE, rules.declaration("test:shared")));
+        assertTrue(rules.evaluate(Condition.value("test:shared", 2, null), state, BOB, T0));
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("a", "qa")).state());
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("b", "qb")).state());
 
-        ops.addValue(state, ALICE, "shared", -2);
-        assertFalse(rules.evaluate(Condition.value("shared", 2, null), state, BOB, T0));
+        ops.addValue(state, ALICE, "test:shared", -2);
+        assertFalse(rules.evaluate(Condition.value("test:shared", 2, null), state, BOB, T0));
         // v1's requires.points is a reachable gate: still shown as CLAIM, but take() refuses it
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("b", "qb")).state());
         assertFalse(ops.take(state, ALICE, T0, key("b", "qb"), new java.util.Random()));
@@ -151,51 +151,51 @@ class GuidePointsTest {
     @Test
     void spentLimitCapsAvailablePoints() {
         GuideData data = data("""
-                {"limited": {"owner": "team", "per_level": 100, "spent_limit": 3}}
+                {"test:limited": {"owner": "team", "per_level": 100, "spent_limit": 3}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
         GuideState state = new GuideState();
 
-        ops.addExperience(state, ALICE, "limited", 500);
-        assertEquals(3, rules.availablePoints(state, ALICE, rules.declaration("limited")));
-        assertTrue(rules.evaluate(Condition.value("limited", 3, null), state, ALICE, T0));
-        ops.addValue(state, ALICE, "limited", -2);
-        assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("limited")));
-        assertFalse(rules.evaluate(Condition.value("limited", 2, null), state, ALICE, T0));
-        ops.addExperience(state, ALICE, "limited", 500);
-        assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("limited")));
+        ops.addExperience(state, ALICE, "test:limited", 500);
+        assertEquals(3, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
+        assertTrue(rules.evaluate(Condition.value("test:limited", 3, null), state, ALICE, T0));
+        ops.addValue(state, ALICE, "test:limited", -2);
+        assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
+        assertFalse(rules.evaluate(Condition.value("test:limited", 2, null), state, ALICE, T0));
+        ops.addExperience(state, ALICE, "test:limited", 500);
+        assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
     }
 
     /** Exchange costs step through values or an expression and stop at the exchange level_limit. */
     @Test
     void exchangeUsesCurveAndRespectsItsLimit() {
         GuideData data = data("""
-                {"skill": {"owner": "team", "exchange": {"xp_levels": 30, "level_limit": 2,
+                {"test:skill": {"owner": "team", "exchange": {"xp_levels": 30, "level_limit": 2,
                    "cost_per_level": {"type": "values", "data": {"values": [5, 10]}}}},
-                 "expr": {"owner": "team", "exchange": {"xp_levels": 30,
+                 "test:expr": {"owner": "team", "exchange": {"xp_levels": 30,
                    "cost_per_level": {"type": "expression", "data": {"expression": "5 + level * 10"}}}}}
                 """);
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
         GuideState state = new GuideState();
-        ValueDecl skill = rules.declaration("skill");
-        ValueDecl expr = rules.declaration("expr");
+        ValueDecl skill = rules.declaration("test:skill");
+        ValueDecl expr = rules.declaration("test:expr");
 
         assertEquals(5, rules.exchangeCost(skill, state, ALICE));
-        assertTrue(ops.exchange(state, ALICE, "skill", 5));
-        assertEquals(1, state.bonus(ALICE, "skill", TEAM));
-        assertEquals(1, state.exchanges(ALICE, "skill", TEAM));
+        assertTrue(ops.exchange(state, ALICE, "test:skill", 5));
+        assertEquals(1, state.bonus(ALICE, "test:skill", TEAM));
+        assertEquals(1, state.exchanges(ALICE, "test:skill", TEAM));
         assertEquals(10, rules.exchangeCost(skill, state, ALICE));
-        assertTrue(ops.exchange(state, ALICE, "skill", 10));
+        assertTrue(ops.exchange(state, ALICE, "test:skill", 10));
         assertFalse(rules.canExchange(skill, state, ALICE));
-        assertFalse(ops.exchange(state, ALICE, "skill", 10));
-        assertEquals(2, state.bonus(ALICE, "skill", TEAM));
+        assertFalse(ops.exchange(state, ALICE, "test:skill", 10));
+        assertEquals(2, state.bonus(ALICE, "test:skill", TEAM));
 
         assertEquals(5, rules.exchangeCost(expr, state, ALICE));
-        assertTrue(ops.exchange(state, ALICE, "expr", 5));
+        assertTrue(ops.exchange(state, ALICE, "test:expr", 5));
         assertEquals(15, rules.exchangeCost(expr, state, ALICE));
-        assertTrue(ops.exchange(state, ALICE, "expr", 15));
+        assertTrue(ops.exchange(state, ALICE, "test:expr", 15));
         assertEquals(25, rules.exchangeCost(expr, state, ALICE));
     }
 
@@ -203,13 +203,13 @@ class GuidePointsTest {
     @Test
     void respecRefusesShortPayoutPoolThenChargesFee() {
         GuideData data = data("""
-                {"skill": {"owner": "team", "per_level": 100, "respec": {"cost": 1}},
-                 "other": {"owner": "team", "per_level": 100}}
+                {"test:skill": {"owner": "team", "per_level": 100, "respec": {"cost": 1}},
+                 "test:other": {"owner": "team", "per_level": 100}}
                 """, Map.of("chapters/p1.json", """
                 {"book": "test:main", "items": {"respec": {"stages": [
                   {"tasks": [{"type": "checkmark"}],
-                   "cost": [{"type": "value", "value": "skill", "amount": 3}],
-                   "rewards": [{"type": "value", "value": "other", "amount": 2}]}]}}}
+                   "cost": [{"type": "value", "value": "test:skill", "amount": 3}],
+                   "rewards": [{"type": "value", "value": "test:other", "amount": 2}]}]}}}
                 """));
         GuideRules rules = new GuideRules(data, Set.of());
         GuideOps ops = new GuideOps(data, rules);
@@ -217,25 +217,25 @@ class GuidePointsTest {
         String item = key("p1", "respec");
 
         assertEquals(GuideOps.RespecRefusal.NOTHING_TAKEN,
-                ops.respecPlan(state, ALICE, item, "skill").refusal());
-        ops.addExperience(state, ALICE, "skill", 300);
+                ops.respecPlan(state, ALICE, item, "test:skill").refusal());
+        ops.addExperience(state, ALICE, "test:skill", 300);
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, T0, item, LOW);
-        assertEquals(3, state.spent(ALICE, "skill", TEAM));
-        assertEquals(2, state.bonus(ALICE, "other", TEAM));
+        assertEquals(3, state.spent(ALICE, "test:skill", TEAM));
+        assertEquals(2, state.bonus(ALICE, "test:other", TEAM));
 
-        ops.addValue(state, ALICE, "other", -2);
-        GuideOps.RespecPlan refused = ops.respecPlan(state, ALICE, item, "skill");
+        ops.addValue(state, ALICE, "test:other", -2);
+        GuideOps.RespecPlan refused = ops.respecPlan(state, ALICE, item, "test:skill");
         assertEquals(GuideOps.RespecRefusal.NOT_ENOUGH_POINTS, refused.refusal());
-        assertEquals("other", refused.pool());
-        assertFalse(ops.respec(state, ALICE, item, "skill", true));
+        assertEquals("test:other", refused.pool());
+        assertFalse(ops.respec(state, ALICE, item, "test:skill", true));
 
-        ops.addValue(state, ALICE, "other", 2);
-        GuideOps.RespecPlan allowed = ops.respecPlan(state, ALICE, item, "skill");
+        ops.addValue(state, ALICE, "test:other", 2);
+        GuideOps.RespecPlan allowed = ops.respecPlan(state, ALICE, item, "test:skill");
         assertTrue(allowed.allowed());
-        assertTrue(ops.respec(state, ALICE, item, "skill", true));
-        assertEquals(1, state.spent(ALICE, "skill", TEAM));
-        assertEquals(2, state.bonus(ALICE, "other", TEAM));
+        assertTrue(ops.respec(state, ALICE, item, "test:skill", true));
+        assertEquals(1, state.spent(ALICE, "test:skill", TEAM));
+        assertEquals(2, state.bonus(ALICE, "test:other", TEAM));
         assertEquals(0, rules.doneStages(data.item(item), state, ALICE, T0));
     }
 
@@ -292,7 +292,7 @@ class GuidePointsTest {
     @Test
     void jsonRoundTripKeepsPointsAndPendingResets() {
         GuideData data = data("""
-                {"skill": {"owner": "team", "per_level": 100, "reset_on_death": true,
+                {"test:skill": {"owner": "team", "per_level": 100, "reset_on_death": true,
                   "exchange": {"xp_levels": 10}}}
                 """, Map.of("chapters/p1.json", """
                 {"book": "test:main", "items": {"daily": {"stages": [
@@ -302,23 +302,23 @@ class GuidePointsTest {
         GuideState state = new GuideState();
         String item = key("p1", "daily");
 
-        ops.addExperience(state, ALICE, "skill", 250);
-        ops.addValue(state, ALICE, "skill", -1);
-        ops.addValue(state, ALICE, "skill", 4);
-        assertTrue(ops.exchange(state, ALICE, "skill", 10));
+        ops.addExperience(state, ALICE, "test:skill", 250);
+        ops.addValue(state, ALICE, "test:skill", -1);
+        ops.addValue(state, ALICE, "test:skill", 4);
+        assertTrue(ops.exchange(state, ALICE, "test:skill", 10));
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
         ops.completeStage(state, ALICE, T0, item, LOW);
 
         GuideState restored = GuideState.fromJson(state.toJson());
-        assertEquals(50, restored.experience(ALICE, "skill", TEAM));
-        assertEquals(2, restored.level(ALICE, "skill", TEAM));
-        assertEquals(1, restored.spent(ALICE, "skill", TEAM));
-        assertEquals(5, restored.bonus(ALICE, "skill", TEAM));
-        assertEquals(1, restored.exchanges(ALICE, "skill", TEAM));
+        assertEquals(50, restored.experience(ALICE, "test:skill", TEAM));
+        assertEquals(2, restored.level(ALICE, "test:skill", TEAM));
+        assertEquals(1, restored.spent(ALICE, "test:skill", TEAM));
+        assertEquals(5, restored.bonus(ALICE, "test:skill", TEAM));
+        assertEquals(1, restored.exchanges(ALICE, "test:skill", TEAM));
         assertEquals(1, restored.resetAt(ALICE, item, TEAM, 0));
 
-        assertTrue(ops.resetOnDeath(restored, ALICE, "skill"));
-        assertEquals(0, restored.level(ALICE, "skill", TEAM));
-        assertEquals(0, restored.experience(ALICE, "skill", TEAM));
+        assertTrue(ops.resetOnDeath(restored, ALICE, "test:skill"));
+        assertEquals(0, restored.level(ALICE, "test:skill", TEAM));
+        assertEquals(0, restored.experience(ALICE, "test:skill", TEAM));
     }
 }

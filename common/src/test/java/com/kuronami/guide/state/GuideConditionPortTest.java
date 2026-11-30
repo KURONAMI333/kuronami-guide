@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GuideConditionPortTest {
 
     private static final GuideData DATA = GuideDataReader.read("test", Map.of("books/main.json", """
-            {"values": {"insight": {"owner": "team", "start": 0}}}
+            {"values": {"test:insight": {"owner": "team", "start": 0}}}
             """), Map.of("chapters/p1.json", "{\"book\":\"test:main\",\"items\":{}}"));
     private static final GuideState.Actor ALICE = new GuideState.Actor("alice", "team1", "world1");
     private static final GuideState.Time NOW = new GuideState.Time(0, 0);
@@ -30,7 +30,7 @@ class GuideConditionPortTest {
 
     private static GuideState stateWithInsight() {
         GuideState state = new GuideState();
-        state.setValue(ALICE, "insight", GuideState.Scope.TEAM, 3);
+        state.setValue(ALICE, "test:insight", GuideState.Scope.TEAM, 3);
         return state;
     }
 
@@ -41,7 +41,7 @@ class GuideConditionPortTest {
         GuideState state = stateWithInsight();
         assertFalse(rules.evaluate(ITEM, state, ALICE, NOW));
         assertFalse(rules.evaluate(Condition.all(java.util.List.of(ITEM), null), state, ALICE, NOW));
-        assertTrue(rules.evaluate(Condition.any(java.util.List.of(Condition.value("insight", 3, null), ITEM), 1),
+        assertTrue(rules.evaluate(Condition.any(java.util.List.of(Condition.value("test:insight", 3, null), ITEM), 1),
                 state, ALICE, NOW));
     }
 
@@ -76,7 +76,7 @@ class GuideConditionPortTest {
             return false;
         });
         GuideState state = stateWithInsight();
-        assertTrue(rules.evaluate(Condition.value("insight", 3, null), state, ALICE, NOW));
+        assertTrue(rules.evaluate(Condition.value("test:insight", 3, null), state, ALICE, NOW));
         assertTrue(rules.evaluate(Condition.modLoaded("create"), state, ALICE, NOW));
         assertFalse(rules.evaluate(Condition.modLoaded("missing"), state, ALICE, NOW));
         assertEquals(0, calls.get(), "value and mod_loaded are pure");

@@ -118,7 +118,7 @@ class GuideStateTest {
         ops.claimReward(state, ALICE, "test:p1/press", 0, 0);
 
         GuideState restored = GuideState.fromJson(state.toJson());
-        assertEquals(2, restored.value(ALICE, "insight", GuideState.Scope.TEAM, 0));
+        assertEquals(2, restored.value(ALICE, "test:insight", GuideState.Scope.TEAM, 0));
         assertEquals(5, restored.task(ALICE, "test:p1/press", GuideState.Scope.TEAM, 0, 0));
         assertEquals(new GuideState.StepTime(START.gameTick(), START.realTimeMillis()),
                 restored.stageTime(ALICE, "test:p1/press", GuideState.Scope.TEAM, 0));

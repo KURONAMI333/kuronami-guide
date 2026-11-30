@@ -73,7 +73,7 @@ public final class GuideDataReader {
             if (JsonHelp.exists(json, "points")) {
                 JsonObject pts = json.get("points").isJsonObject() ? json.getAsJsonObject("points") : new JsonObject();
                 String pool = JsonHelp.str(pts, "pool");
-                chapterValue = pool == null || pool.isEmpty() ? name : pool;
+                chapterValue = qualified(namespace, pool == null || pool.isEmpty() ? name : pool);
             }
             Map<String, Item> items = new LinkedHashMap<>();
             JsonElement itemArray = json.get("items");
@@ -107,7 +107,8 @@ public final class GuideDataReader {
             if (declared != null) {
                 for (Map.Entry<String, JsonElement> v : declared.entrySet()) {
                     if (v.getValue().isJsonObject()) {
-                        values.put(v.getKey(), ValueDecl.of(v.getKey(), v.getValue().getAsJsonObject()));
+                        String valueName = qualified(namespace, v.getKey());
+                        values.put(valueName, ValueDecl.of(valueName, v.getValue().getAsJsonObject()));
                     }
                 }
             }
@@ -121,7 +122,7 @@ public final class GuideDataReader {
                 JsonObject points = e.getValue().get("points").isJsonObject()
                         ? e.getValue().getAsJsonObject("points") : new JsonObject();
                 String pool = JsonHelp.str(points, "pool");
-                String valueName = pool == null || pool.isEmpty() ? localName(e.getKey()) : pool;
+                String valueName = qualified(namespace, pool == null || pool.isEmpty() ? localName(e.getKey()) : pool);
                 values.putIfAbsent(valueName, ValueDecl.ofPoints(valueName, points));
             }
             List<String> bookChapters = new ArrayList<>();
@@ -301,5 +302,10 @@ public final class GuideDataReader {
     private static String localName(String id) {
         int colon = id.lastIndexOf(':');
         return nameOf(colon >= 0 ? id.substring(colon + 1) : id);
+    }
+
+    /** A chapter's implicit point value belongs to its book's namespace, so same-named chapters do not share it. */
+    private static String qualified(String namespace, String name) {
+        return name.contains(":") ? name : namespace + ":" + name;
     }
 }
