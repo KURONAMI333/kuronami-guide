@@ -1,6 +1,7 @@
 package com.kuronami.guide.state;
 
 import com.kuronami.guide.data.Book;
+import com.kuronami.guide.data.Chapter;
 import com.kuronami.guide.data.Condition;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.Item;
@@ -14,6 +15,7 @@ import com.google.gson.JsonObject;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 /** Pure rule evaluation: what stage an item is at, and which of the six tile states it shows. */
 public final class GuideRules {
@@ -28,10 +30,17 @@ public final class GuideRules {
 
     private final GuideData data;
     private final Set<String> loadedMods;
+    private final GameConditions gameConditions;
 
     public GuideRules(GuideData data, Set<String> loadedMods) {
+        this(data, loadedMods, null);
+    }
+
+    /** The server passes an evaluation port for the condition types only the game can answer. */
+    public GuideRules(GuideData data, Set<String> loadedMods, GameConditions gameConditions) {
         this.data = data;
         this.loadedMods = loadedMods == null ? Set.of() : Set.copyOf(loadedMods);
+        this.gameConditions = gameConditions;
     }
 
     public GuideData data() {
@@ -169,7 +178,7 @@ public final class GuideRules {
                 yield ok;
             }
             case "mod_loaded" -> leaf.mod() != null && loadedMods.contains(leaf.mod());
-            default -> false;
+            default -> gameConditions != null && gameConditions.evaluate(leaf, state, actor, now);
         };
     }
 
@@ -185,6 +194,78 @@ public final class GuideRules {
             }
         }
         return null;
+    }
+
+    // ---------------------------------------------------------------- chapters
+
+    /** The point value a chapter declares: its pool when named, otherwise the chapter's own name (as in the reader). */
+    public static String chapterValueName(Chapter chapter) {
+        if (chapter == null) {
+            return null;
+        }
+        JsonElement points = chapter.raw().get("points");
+        JsonObject o = points != null && points.isJsonObject() ? points.getAsJsonObject() : null;
+        String pool = o == null ? null : str(o, "pool");
+        return pool == null || pool.isEmpty() ? chapter.name() : pool;
+    }
+
+    public ValueDecl chapterDeclaration(Chapter chapter) {
+        return declaration(chapterValueName(chapter));
+    }
+
+    /**
+     * Whether the chapter itself is open (Pufferfish's Skills category lock). A pack locks a chapter with
+     * {@code points.unlocked_by_default: false}; a command stores one override for the player's whole team, so every
+     * member sees the same state. Locked chapters are left out of the rail and their XP sources do not count.
+     */
+    public boolean chapterUnlocked(GuideState state, GuideState.Actor actor, Chapter chapter) {
+        if (chapter == null) {
+            return false;
+        }
+        Boolean override = state.chapterOpen(actor, GuideState.Scope.TEAM, chapter.id());
+        if (override != null) {
+            return override;
+        }
+        ValueDecl decl = chapterDeclaration(chapter);
+        return decl == null || decl.points() == null || decl.points().unlockedByDefault();
+    }
+
+    /**
+     * Whether a lock/unlock command changes the chapter's state. Repeating the state it is already in must not run the
+     * chapter's reward commands again; an unlock command may hand out items, and an admin may press it twice
+     * (2026-10-22 review).
+     */
+    public boolean chapterStateChanges(GuideState state, GuideState.Actor actor, Chapter chapter, boolean open) {
+        return chapterUnlocked(state, actor, chapter) != open;
+    }
+
+    /** True when every item of the chapter is taken or excluded, so more points would be wasted (see REQUESTS.md). */
+    public boolean nothingLeft(GuideState state, GuideState.Actor actor, String chapterId, GuideState.Time now) {
+        Chapter chapter = data.chapters().get(chapterId);
+        if (chapter == null) {
+            return false;
+        }
+        for (Item item : chapter.items().values()) {
+            State s = view(state, actor, now, item).state();
+            if (s != State.DONE && s != State.EXCLUDED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Parsed like the importer: an explicit per-item flag wins over the book's {@code order}. */
+    public boolean sequential(Item item) {
+        if (item == null) {
+            return false;
+        }
+        JsonElement own = item.raw().get("sequential_tasks");
+        if (own != null && own.isJsonPrimitive() && own.getAsJsonPrimitive().isBoolean()) {
+            return own.getAsBoolean();
+        }
+        com.kuronami.guide.data.Chapter chapter = data.chapters().get(item.chapterId());
+        com.kuronami.guide.data.Book book = chapter == null ? null : data.books().get(chapter.bookId());
+        return book != null && "sequential".equals(book.order());
     }
 
     // ---------------------------------------------------------------- stages
@@ -298,6 +379,95 @@ public final class GuideRules {
         }
         int need = tasksRequired(item) > 0 ? Math.min(tasksRequired(item), required) : required;
         return done >= need;
+    }
+
+    /**
+     * Whether a task may move now (FTB Quests' {@code require_sequential_tasks}, 2026-10-20): tasks run in the order
+     * they are written, and each waits until the one before it reached its target. The last task still has to be done;
+     * the rule only stops a later task from being counted or submitted early. A task the caller marks skipped (an
+     * import kept it without a handler) never opens, and it does not hold the task after it back either (2026-11-01).
+     */
+    public boolean taskOpen(GuideState state, GuideState.Actor actor, Item item, int stage, int index) {
+        return taskOpen(state, actor, item, stage, index, i -> false);
+    }
+
+    public boolean taskOpen(GuideState state, GuideState.Actor actor, Item item, int stage, int index,
+                            IntPredicate skip) {
+        Stage s = item == null || stage < 0 || stage >= item.stages().size() ? null : item.stages().get(stage);
+        if (s == null || index < 0 || index >= s.tasks().size() || skip.test(index)) {
+            return false;
+        }
+        if (!sequential(item) || index == 0) {
+            return true;
+        }
+        for (int before = index - 1; before >= 0; before--) {
+            if (skip.test(before)) {
+                continue;
+            }
+            return task(state, actor, item, stage, before) >= target(s.tasks().get(before));
+        }
+        return true;
+    }
+
+    /**
+     * An item task from FTB Quests' {@code only_from_crafting}: the inventory scan must leave it alone and only a
+     * crafting result moves it (2026-10-22 release review).
+     */
+    public static boolean craftedOnly(JsonObject task) {
+        return boolOr(task, "only_from_crafting", false);
+    }
+
+    /**
+     * Tasks a player must do again after a repeat: kills, checkmarks and hand-ins. Item tasks of repeatable items are
+     * hand-ins (see {@link #consumes}); position, advancement, stat and stage tasks are met again immediately.
+     */
+    public static boolean hasRepeatableWork(Stage stage) {
+        if (stage == null) {
+            return false;
+        }
+        for (JsonObject t : stage.tasks()) {
+            boolean optional = boolOr(t, "optional", false);
+            String type = str(t, "type");
+            if (!optional && (type != null && (type.equals("kill") || type.equals("checkmark")
+                    || type.equals("item") || type.equals("xp")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether an item task takes the items (a Submit button) instead of checking the inventory. Repeatable items
+     * always consume: otherwise the items still held would complete the item again right after each repeat.
+     */
+    public boolean consumes(Item item, Stage stage, JsonObject task) {
+        String type = str(task, "type");
+        if ("xp".equals(type)) {
+            return true;
+        }
+        boolean consume = boolOr(task, "consume", defaultConsume(item));
+        return "item".equals(type) && (stage != null && stage.lifetime() != null || consume);
+    }
+
+    private boolean defaultConsume(Item item) {
+        if (item == null) {
+            return false;
+        }
+        Chapter chapter = data.chapters().get(item.chapterId());
+        JsonObject defaults = chapter == null ? null : obj(chapter.raw().get("defaults"));
+        return boolOr(defaults, "consume_items", boolOr(item.raw(), "default_consume_items", false));
+    }
+
+    /** Whether this stage's lifetime has run out at this time; a completed round with no lifetime stays done. */
+    public boolean stageExpired(Item item, Stage stage, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        GuideState.StepTime at = state.stageTime(actor, item.key(), itemScope(item), stage.index());
+        return at != null && expired(item, stage, at, state, actor, itemScope(item), now);
+    }
+
+    /** A stage finished on both clocks and not yet past its lifetime; same-tick repeats must not reopen it. */
+    public boolean stageDoneNow(Item item, Stage stage, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        GuideState.StepTime at = state.stageTime(actor, item.key(), itemScope(item), stage.index());
+        return at != null && !expired(item, stage, at, state, actor, itemScope(item), now);
     }
 
     /** Share of the stage's tasks done, 0..1, weighted by each task's target. */
@@ -423,6 +593,15 @@ public final class GuideRules {
         }
         JsonElement e = o.get(key);
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+    }
+
+    private static boolean boolOr(JsonObject o, String key, boolean fallback) {
+        if (o == null) {
+            return fallback;
+        }
+        JsonElement e = o.get(key);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean()
+                ? e.getAsBoolean() : fallback;
     }
 
     private static int intOr(JsonObject o, String key, int fallback) {

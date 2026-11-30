@@ -21,7 +21,7 @@ import java.util.Set;
 /** Mutations on GuideState. Game-side rewards that this pure layer cannot run are returned to the caller. */
 public final class GuideOps {
 
-    public enum RespecRefusal { ALLOWED, NOT_A_POINT_VALUE, NOTHING_TAKEN, NOT_ENOUGH_POINTS }
+    public enum RespecRefusal { ALLOWED, CHAPTER_LOCKED, NOT_A_POINT_VALUE, NOTHING_TAKEN, NOT_ENOUGH_POINTS }
 
     /** {@code pool} names the pool that cannot pay when a respec is refused; it is empty when one is allowed. */
     public record RespecPlan(RespecRefusal refusal, String pool, int refund, int cost, Map<String, Integer> revoke) {
@@ -53,6 +53,16 @@ public final class GuideOps {
             return;
         }
         state.advanceTask(actor, itemKey, rules.itemScope(item), stage, task, delta);
+    }
+
+    /** Absolute writes are for observations, world scans and hand-ins, where the new count is already known. */
+    public void setTask(GuideState state, GuideState.Actor actor, String itemKey,
+                        int stage, int task, long value) {
+        Item item = data.item(itemKey);
+        if (item == null) {
+            return;
+        }
+        state.setTask(actor, itemKey, rules.itemScope(item), stage, task, value);
     }
 
     /** Adds to a declared value, filed under the owner named by its ValueDecl. */
@@ -92,8 +102,29 @@ public final class GuideOps {
 
     /** Adds experience to a point value and levels up; evaluating the game-side sources is the caller's job. */
     public int addExperience(GuideState state, GuideState.Actor actor, String name, double amount) {
+        return addExperience(state, actor, name, amount, new GuideState.Time(0, 0));
+    }
+
+    /**
+     * Adds experience, but stops once nothing in the chapter can be taken any more (players asked for this, see
+     * REQUESTS.md). A value shared by several chapters only stops when all of them are finished.
+     */
+    public int addExperience(GuideState state, GuideState.Actor actor, String name, double amount, GuideState.Time now) {
         ValueDecl decl = rules.declaration(name);
         if (decl == null || !decl.isPoints() || amount <= 0) {
+            return 0;
+        }
+        boolean declares = false;
+        boolean chapterLeft = false;
+        for (Chapter chapter : data.chapters().values()) {
+            if (name.equals(GuideRules.chapterValueName(chapter))) {
+                declares = true;
+                if (!rules.nothingLeft(state, actor, chapter.id(), now)) {
+                    chapterLeft = true;
+                }
+            }
+        }
+        if (declares && !chapterLeft) {
             return 0;
         }
         PointsDecl points = decl.points();
@@ -140,12 +171,19 @@ public final class GuideOps {
 
     // ---------------------------------------------------------------- respec and resets
 
-    /** The cost stays spent after a respec; only the taken stages are refunded. */
+    /**
+     * The cost stays spent after a respec; only the taken stages are refunded. Respec works only inside an unlocked
+     * chapter, however the request reached the server (2026-10-22 review).
+     */
     public RespecPlan respecPlan(GuideState state, GuideState.Actor actor, String itemKey, String name) {
         ValueDecl decl = rules.declaration(name);
         Item item = data.item(itemKey);
         if (decl == null || !decl.isPoints() || item == null) {
             return new RespecPlan(RespecRefusal.NOT_A_POINT_VALUE, "", 0, 0, Map.of());
+        }
+        Chapter chapter = data.chapters().get(item.chapterId());
+        if (chapter != null && !rules.chapterUnlocked(state, actor, chapter)) {
+            return new RespecPlan(RespecRefusal.CHAPTER_LOCKED, "", 0, 0, Map.of());
         }
         Map<String, Integer> refunds = pointsOnDoneStages(state, actor, item, true, name);
         int refund = refunds.getOrDefault(name, 0);
@@ -301,6 +339,10 @@ public final class GuideOps {
         Stage stage = item.stages().get(index);
         GuideState.Scope scope = rules.itemScope(item);
         GuideState.StepTime previous = state.stageTime(actor, item.key(), scope, index);
+        // a quest without a cooldown or work to do again would otherwise complete again in the same tick forever
+        if (previous != null && !rules.stageExpired(item, stage, state, actor, now)) {
+            return List.of();
+        }
 
         for (JsonObject cost : stage.cost()) {
             if ("value".equals(str(cost, "type"))) {
@@ -337,6 +379,23 @@ public final class GuideOps {
             long day = GuideRules.worldDay(now.gameTick());
             long boundary = GuideRules.resetBoundary(day, life.reset());
             state.setResetAt(actor, item.key(), scope, index, boundary);
+        } else if (life != null && life.resetAfterSeconds() != null) {
+            long cooldown = Math.max(0, life.resetAfterSeconds());
+            int max = life.max() == null ? Integer.MAX_VALUE : life.max();
+            // without a required task that must be done again (an action, not a state), only a cooldown keeps it
+            // from completing again at once; with one, the next round opens immediately
+            if (cooldown <= 0 && GuideRules.hasRepeatableWork(stage)
+                    && state.repeats(actor, item.key(), scope) + 1 < max) {
+                state.setCooldown(actor, item.key(), scope, index, now.realTimeMillis());
+                state.clearStage(actor, item.key(), scope, index);
+            } else {
+                if (previous != null) {
+                    state.incrementRepeats(actor, item.key(), scope);
+                }
+                if (cooldown > 0 && state.repeats(actor, item.key(), scope) < max) {
+                    state.setCooldown(actor, item.key(), scope, index, now.realTimeMillis() + cooldown * 1000L);
+                }
+            }
         } else if (previous != null) {
             state.incrementRepeats(actor, item.key(), scope);
             state.clearTasks(actor, item.key(), scope);
@@ -403,6 +462,160 @@ public final class GuideOps {
             return false;
         }
         return state.rewardClaimed(actor, itemKey, rules.itemScope(item), itemKey + "#" + stage + "#" + reward);
+    }
+
+    // ---------------------------------------------------------------- flags and reward records
+
+    /**
+     * Changes a chapter's lock only when it really changes. Repeating the state it is already in must not run the
+     * chapter's reward commands again; an unlock command may hand out items, and an admin may press it twice
+     * (2026-10-22 review).
+     */
+    public boolean setChapterOpen(GuideState state, GuideState.Actor actor, String chapterId, boolean open) {
+        Chapter chapter = data.chapters().get(chapterId);
+        if (chapter != null && !rules.chapterStateChanges(state, actor, chapter, open)) {
+            return false;
+        }
+        Boolean current = state.chapterOpen(actor, GuideState.Scope.TEAM, chapterId);
+        if (current != null && current == open) {
+            return false;
+        }
+        state.setChapterOpen(actor, GuideState.Scope.TEAM, chapterId, open);
+        return true;
+    }
+
+    public boolean chapterUnlocked(GuideState state, GuideState.Actor actor, String chapterId) {
+        Chapter chapter = data.chapters().get(chapterId);
+        return chapter != null && rules.chapterUnlocked(state, actor, chapter);
+    }
+
+    /** A skill node with tasks is a quest inside a skill chapter: it is claimed, not taken (2026-10-22). */
+    public boolean take(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                        String itemKey, Random random) {
+        Item item = data.item(itemKey);
+        if (item == null) {
+            return false;
+        }
+        Chapter chapter = data.chapters().get(item.chapterId());
+        ValueDecl decl = chapter == null ? null : rules.chapterDeclaration(chapter);
+        if (decl == null || !decl.isPoints()) {
+            return false;
+        }
+        GuideRules.View view = rules.view(state, actor, now, item);
+        if (view.state() != GuideRules.State.CLAIM || !item.stages().get(view.stageIndex()).tasks().isEmpty()) {
+            return false;
+        }
+        int before = state.completions(actor, itemKey, rules.itemScope(item));
+        completeStage(state, actor, now, itemKey, view.stageIndex(), random);
+        return state.completions(actor, itemKey, rules.itemScope(item)) > before;
+    }
+
+    /**
+     * After a claim: whether the stage starts over. Stages without tasks only repeat with a cooldown, or they would
+     * complete again in the same tick forever. A scheduled round instead waits for its calendar boundary; the cooldown
+     * is recorded as an absolute time so the sweep can compare it without a game clock.
+     */
+    public boolean repeatAfterClaim(GuideState state, GuideState.Actor actor, String itemKey, int stage,
+                                    GuideState.Time now, long day) {
+        Item item = data.item(itemKey);
+        if (item == null || stage < 0 || stage >= item.stages().size()) {
+            return false;
+        }
+        Stage current = item.stages().get(stage);
+        Lifetime life = current.lifetime();
+        if (life == null) {
+            return false;
+        }
+        GuideState.Scope scope = rules.itemScope(item);
+        int max = life.max() == null ? Integer.MAX_VALUE : life.max();
+        if (state.repeats(actor, itemKey, scope) + 1 >= max) {
+            return false;
+        }
+        if (life.scheduled()) {
+            state.setResetAt(actor, itemKey, scope, stage, GuideRules.resetBoundary(day, life.reset()));
+            return false;
+        }
+        long cooldown = Math.max(0, life.resetAfterSeconds() == null ? 0 : life.resetAfterSeconds());
+        if (cooldown <= 0 && !GuideRules.hasRepeatableWork(current)) {
+            return false;
+        }
+        state.clearStage(actor, itemKey, scope, stage);
+        if (cooldown > 0) {
+            state.setCooldown(actor, itemKey, scope, stage, now.realTimeMillis() + cooldown * 1000L);
+        }
+        return true;
+    }
+
+    public void claimNode(GuideState state, GuideState.Actor actor, String itemKey, String id) {
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.markClaimed(actor, itemKey, rules.itemScope(item), id);
+        }
+    }
+
+    public boolean nodeClaimed(GuideState state, GuideState.Actor actor, String itemKey, String id) {
+        Item item = data.item(itemKey);
+        return item != null && state.claimed(actor, itemKey, rules.itemScope(item)).contains(id);
+    }
+
+    /**
+     * A blocked reward is recorded as taken and owed with its count, so the item can finish and repeat and the reward
+     * is paid when the block is lifted (2026-10-21). A refused payment is not recorded at all.
+     */
+    public void addPendingReward(GuideState state, GuideState.Actor actor, String itemKey, String key, int delta) {
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.addPendingReward(actor, itemKey, rules.itemScope(item), key, delta);
+        }
+    }
+
+    public int pendingReward(GuideState state, GuideState.Actor actor, String itemKey, String key) {
+        Item item = data.item(itemKey);
+        return item == null ? 0 : state.pendingReward(actor, itemKey, rules.itemScope(item), key);
+    }
+
+    /** A choice table needs its pick to pay, and a pick is not stored; refuse instead of paying nothing later. */
+    public boolean blockedChoice(JsonObject reward, boolean blocked) {
+        return blocked && "table".equals(str(reward, "type")) && "choice".equals(str(reward, "mode"));
+    }
+
+    public String rewardRoll(GuideState state, GuideState.Actor actor, String itemKey, String key) {
+        Item item = data.item(itemKey);
+        return item == null ? null : state.rewardRoll(actor, itemKey, rules.itemScope(item), key);
+    }
+
+    public void setRewardRoll(GuideState state, GuideState.Actor actor, String itemKey, String key, String roll) {
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.setRewardRoll(actor, itemKey, rules.itemScope(item), key, roll);
+        }
+    }
+
+    public void addPity(GuideState state, GuideState.Actor actor, String itemKey, String table, int delta) {
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.addPity(actor, itemKey, rules.itemScope(item), table, delta);
+        }
+    }
+
+    public int pity(GuideState state, GuideState.Actor actor, String itemKey, String table) {
+        Item item = data.item(itemKey);
+        return item == null ? 0 : state.pity(actor, itemKey, rules.itemScope(item), table);
+    }
+
+    /** Ranked paid marks: a command or one-off skill reward pays once per rank (2026-10-22). */
+    public void markPaidReward(GuideState state, GuideState.Actor actor, String itemKey, int rank, int reward) {
+        Item item = data.item(itemKey);
+        if (item != null) {
+            state.markPaidSkillReward(actor, itemKey, rules.itemScope(item),
+                    itemKey + "#" + rank + "#" + reward);
+        }
+    }
+
+    public boolean rewardPaid(GuideState state, GuideState.Actor actor, String itemKey, int rank, int reward) {
+        Item item = data.item(itemKey);
+        return item != null && state.paidSkillReward(actor, itemKey, rules.itemScope(item),
+                itemKey + "#" + rank + "#" + reward);
     }
 
     private static String str(JsonObject o, String key) {

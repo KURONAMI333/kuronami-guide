@@ -66,7 +66,13 @@ public final class GuideState {
         private final Map<Integer, StepTime> stageTimes = new LinkedHashMap<>();
         private final Map<TaskKey, Long> tasks = new LinkedHashMap<>();
         private final Map<Integer, ResetAt> resetAt = new LinkedHashMap<>();
+        private final Map<Integer, Long> cooldown = new LinkedHashMap<>();
+        private final Set<String> claimed = new LinkedHashSet<>();
         private final Set<String> claimedRewards = new LinkedHashSet<>();
+        private final Map<String, Integer> pendingRewards = new LinkedHashMap<>();
+        private final Map<String, String> rewardRolls = new LinkedHashMap<>();
+        private final Map<String, Integer> pity = new LinkedHashMap<>();
+        private final Set<String> paidSkillRewards = new LinkedHashSet<>();
         private int repeats;
         private int completions;
 
@@ -78,8 +84,32 @@ public final class GuideState {
             return Collections.unmodifiableMap(tasks);
         }
 
+        public Map<Integer, Long> cooldown() {
+            return Collections.unmodifiableMap(cooldown);
+        }
+
+        public Set<String> claimed() {
+            return Collections.unmodifiableSet(claimed);
+        }
+
         public Set<String> claimedRewards() {
             return Collections.unmodifiableSet(claimedRewards);
+        }
+
+        public Map<String, Integer> pendingRewards() {
+            return Collections.unmodifiableMap(pendingRewards);
+        }
+
+        public Map<String, String> rewardRolls() {
+            return Collections.unmodifiableMap(rewardRolls);
+        }
+
+        public Map<String, Integer> pity() {
+            return Collections.unmodifiableMap(pity);
+        }
+
+        public Set<String> paidSkillRewards() {
+            return Collections.unmodifiableSet(paidSkillRewards);
         }
 
         public int repeats() {
@@ -91,13 +121,27 @@ public final class GuideState {
         }
     }
 
+    /**
+     * Owner overrides and team-wide flags. No chapter entry means the pack's {@code unlocked_by_default} decides;
+     * storing only the override keeps the pack in charge (2026-10-22 review).
+     */
+    private static final class Flags {
+        final Map<String, Boolean> chapterOpen = new LinkedHashMap<>();
+        boolean bookLocked;
+        boolean bookGiven;
+        boolean rewardsBlocked;
+    }
+
     private static final class Bucket {
         final Map<String, Double> values = new LinkedHashMap<>();
         final Map<String, PointProgress> points = new LinkedHashMap<>();
         final Map<String, ItemProgress> items = new LinkedHashMap<>();
+        final Flags flags = new Flags();
     }
 
     private final Map<String, Bucket> buckets = new LinkedHashMap<>();
+    /** The team each player was last keyed by; a change folds their old bucket in or copies the team out. */
+    private final Map<String, String> owners = new LinkedHashMap<>();
 
     private static String bucketKey(Scope scope, String id) {
         return scope.name() + ":" + (id == null ? "" : id);
@@ -180,6 +224,48 @@ public final class GuideState {
         bucket(scope, actor.id(scope)).points.remove(name);
     }
 
+    // ---------------------------------------------------------------- flags
+
+    /** Null when nobody changed the chapter: the pack's {@code points.unlocked_by_default} is still in charge. */
+    public Boolean chapterOpen(Actor actor, Scope scope, String chapterId) {
+        return bucket(scope, actor.id(scope)).flags.chapterOpen.get(chapterId);
+    }
+
+    /**
+     * Stores a chapter's team-wide open/locked override. Pufferfish's Skills category lock: one command stores one
+     * override for the player's whole team, so every member sees the same state (2026-10-22 review).
+     */
+    public void setChapterOpen(Actor actor, Scope scope, String chapterId, boolean open) {
+        bucket(scope, actor.id(scope)).flags.chapterOpen.put(chapterId, open);
+    }
+
+    /** The book was handed out on first join (server config, 2026-10-20). */
+    public boolean bookGiven(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).flags.bookGiven;
+    }
+
+    public void setBookGiven(Actor actor, Scope scope, boolean given) {
+        bucket(scope, actor.id(scope)).flags.bookGiven = given;
+    }
+
+    /** FTB Quests' team-wide {@code locked}; an admin command changes it once for the whole team (2026-10-22). */
+    public boolean bookLocked(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).flags.bookLocked;
+    }
+
+    public void setBookLocked(Actor actor, Scope scope, boolean locked) {
+        bucket(scope, actor.id(scope)).flags.bookLocked = locked;
+    }
+
+    /** An admin blocked this member's reward pay-outs; the claims are still recorded while blocked. */
+    public boolean rewardsBlocked(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).flags.rewardsBlocked;
+    }
+
+    public void setRewardsBlocked(Actor actor, Scope scope, boolean blocked) {
+        bucket(scope, actor.id(scope)).flags.rewardsBlocked = blocked;
+    }
+
     // ---------------------------------------------------------------- items
 
     public ItemProgress progress(Actor actor, String itemKey, Scope scope) {
@@ -200,6 +286,11 @@ public final class GuideState {
         TaskKey key = new TaskKey(stage, task);
         long next = p.tasks.getOrDefault(key, 0L) + delta;
         p.tasks.put(key, Math.max(0, next));
+    }
+
+    /** Writes a value already computed by the caller, for observations, world scans and hand-ins that can decrease. */
+    public void setTask(Actor actor, String itemKey, Scope scope, int stage, int task, long value) {
+        progress(actor, itemKey, scope).tasks.put(new TaskKey(stage, task), Math.max(0, value));
     }
 
     public void clearTasks(Actor actor, String itemKey, Scope scope) {
@@ -231,6 +322,94 @@ public final class GuideState {
 
     public void claimReward(Actor actor, String itemKey, Scope scope, String rewardId) {
         progress(actor, itemKey, scope).claimedRewards.add(rewardId);
+    }
+
+    public Set<String> claimed(Actor actor, String itemKey, Scope scope) {
+        return progress(actor, itemKey, scope).claimed();
+    }
+
+    public void markClaimed(Actor actor, String itemKey, Scope scope, String id) {
+        progress(actor, itemKey, scope).claimed.add(id);
+    }
+
+    /**
+     * A reward whose pay-out was blocked is still recorded as taken and kept as pending with its count, so the item
+     * can finish and repeat and the reward is paid when the block is lifted (2026-10-21).
+     */
+    public int pendingReward(Actor actor, String itemKey, Scope scope, String key) {
+        return progress(actor, itemKey, scope).pendingRewards.getOrDefault(key, 0);
+    }
+
+    public void addPendingReward(Actor actor, String itemKey, Scope scope, String key, int delta) {
+        Map<String, Integer> pending = progress(actor, itemKey, scope).pendingRewards;
+        int next = Math.max(0, pending.getOrDefault(key, 0) + delta);
+        if (next == 0) {
+            pending.remove(key);
+        } else {
+            pending.put(key, next);
+        }
+    }
+
+    public Map<String, Integer> pendingRewards(Actor actor, String itemKey, Scope scope) {
+        return progress(actor, itemKey, scope).pendingRewards();
+    }
+
+    /** A table's roll is kept until its pay-out succeeds, so a retry cannot pick a second time (2026-10-21 review). */
+    public String rewardRoll(Actor actor, String itemKey, Scope scope, String key) {
+        return progress(actor, itemKey, scope).rewardRolls.get(key);
+    }
+
+    public void setRewardRoll(Actor actor, String itemKey, Scope scope, String key, String roll) {
+        progress(actor, itemKey, scope).rewardRolls.put(key, roll);
+    }
+
+    public boolean clearRewardRoll(Actor actor, String itemKey, Scope scope, String key) {
+        return progress(actor, itemKey, scope).rewardRolls.remove(key) != null;
+    }
+
+    /** Loot crate rolls since a table last took its ceiling entry; per player, never the team's. */
+    public int pity(Actor actor, String itemKey, Scope scope, String table) {
+        return progress(actor, itemKey, scope).pity.getOrDefault(table, 0);
+    }
+
+    public void addPity(Actor actor, String itemKey, Scope scope, String table, int delta) {
+        Map<String, Integer> pity = progress(actor, itemKey, scope).pity;
+        int next = Math.max(0, pity.getOrDefault(table, 0) + delta);
+        if (next == 0) {
+            pity.remove(table);
+        } else {
+            pity.put(table, next);
+        }
+    }
+
+    /**
+     * A command or one-off skill reward actually paid, keyed with the rank it was taken at. Revocation and respec
+     * read only this record, so a condition that stops holding later cannot undo or pay again (2026-10-22).
+     */
+    public boolean paidSkillReward(Actor actor, String itemKey, Scope scope, String key) {
+        return progress(actor, itemKey, scope).paidSkillRewards.contains(key);
+    }
+
+    public void markPaidSkillReward(Actor actor, String itemKey, Scope scope, String key) {
+        progress(actor, itemKey, scope).paidSkillRewards.add(key);
+    }
+
+    public Set<String> paidSkillRewards(Actor actor, String itemKey, Scope scope) {
+        return progress(actor, itemKey, scope).paidSkillRewards();
+    }
+
+    /** Absolute epoch millis until which a repeated stage rests. */
+    public long cooldown(Actor actor, String itemKey, Scope scope, int stage) {
+        Long at = progress(actor, itemKey, scope).cooldown.get(stage);
+        return at == null ? 0L : at;
+    }
+
+    public void setCooldown(Actor actor, String itemKey, Scope scope, int stage, long untilMillis) {
+        progress(actor, itemKey, scope).cooldown.put(stage, untilMillis);
+    }
+
+    public boolean cooldownActive(Actor actor, String itemKey, Scope scope, int stage, long nowMillis) {
+        return nowMillis < cooldown(actor, itemKey, scope, stage);
     }
 
     // ---------------------------------------------------------------- scheduled rounds
@@ -270,10 +449,13 @@ public final class GuideState {
     public void clearStage(Actor actor, String itemKey, Scope scope, int stage) {
         ItemProgress p = progress(actor, itemKey, scope);
         p.resetAt.remove(stage);
+        p.cooldown.remove(stage);
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
         String prefix = itemKey + "#" + stage + "#";
+        p.claimed.removeIf(r -> r.startsWith(prefix));
         p.claimedRewards.removeIf(r -> r.startsWith(prefix));
+        // pending records are kept: they are owed from the round that was claimed, not the next one
         p.repeats++;
     }
 
@@ -281,10 +463,151 @@ public final class GuideState {
     public void clearTaken(Actor actor, String itemKey, Scope scope) {
         ItemProgress p = progress(actor, itemKey, scope);
         p.resetAt.clear();
+        p.cooldown.clear();
         p.stageTimes.clear();
         p.tasks.clear();
+        p.claimed.clear();
         p.claimedRewards.clear();
+        // pending marks go first: once they are gone the table rolls no longer count as owed
+        p.pendingRewards.clear();
+        p.rewardRolls.clear();
+        p.paidSkillRewards.clear();
         p.completions = 0;
+    }
+
+    // ---------------------------------------------------------------- team membership
+
+    /** A player who was never seen is treated as solo, like v1's owner map. */
+    public String teamOf(String playerId) {
+        return owners.getOrDefault(playerId, playerId);
+    }
+
+    public Map<String, String> owners() {
+        return Collections.unmodifiableMap(owners);
+    }
+
+    public boolean changedTeam(String playerId, String currentTeamId) {
+        return changedTeam(playerId, currentTeamId, Set.of());
+    }
+
+    /**
+     * Points a player at the team they are in now. Joining folds the old bucket into the team; leaving copies the
+     * team's bucket out to a new solo record. {@code settledClaimed} names team rewards of completed items that the
+     * leaver's copy keeps as claimed, so leaving cannot take a once-per-team reward twice (FTBQ mergeClaimedRewards).
+     */
+    public boolean changedTeam(String playerId, String currentTeamId, Set<String> settledClaimed) {
+        if (playerId == null || currentTeamId == null) {
+            return false;
+        }
+        String old = owners.get(playerId);
+        owners.put(playerId, currentTeamId);
+        if (old == null) {
+            if (currentTeamId.equals(playerId)) {
+                return false;
+            }
+            old = playerId;
+        }
+        if (old.equals(currentTeamId)) {
+            return false;
+        }
+        if (currentTeamId.equals(playerId)) {
+            copyBucket(Scope.TEAM, old, Scope.PLAYER, playerId, settledClaimed);
+        } else if (old.equals(playerId)) {
+            mergeBucket(Scope.PLAYER, playerId, Scope.TEAM, currentTeamId);
+            Bucket solo = buckets.get(bucketKey(Scope.PLAYER, playerId));
+            boolean given = solo != null && solo.flags.bookGiven;
+            boolean blocked = solo != null && solo.flags.rewardsBlocked;
+            buckets.remove(bucketKey(Scope.PLAYER, playerId));
+            Bucket own = bucket(Scope.PLAYER, playerId);
+            own.flags.bookGiven = given;
+            own.flags.rewardsBlocked = blocked;
+        } else {
+            mergeBucket(Scope.TEAM, old, Scope.TEAM, currentTeamId);
+        }
+        return true;
+    }
+
+    /** Folds one bucket into another: completed stages stay done, counters take the larger value, claims unite. */
+    public void mergeBucket(Scope fromScope, String fromId, Scope toScope, String toId) {
+        Bucket from = buckets.get(bucketKey(fromScope, fromId));
+        if (from == null || bucketKey(fromScope, fromId).equals(bucketKey(toScope, toId))) {
+            return;
+        }
+        mergeInto(from, bucket(toScope, toId));
+    }
+
+    /** Copies a team bucket out to a player's own bucket, keeping what the player already claimed personally. */
+    public void copyBucket(Scope fromScope, String fromId, Scope toScope, String toId, Set<String> settled) {
+        Bucket from = buckets.get(bucketKey(fromScope, fromId));
+        if (from == null || bucketKey(fromScope, fromId).equals(bucketKey(toScope, toId))) {
+            return;
+        }
+        Bucket to = bucket(toScope, toId);
+        from.values.forEach(to.values::put);
+        from.points.forEach((name, p) -> {
+            PointProgress q = to.points.computeIfAbsent(name, k -> new PointProgress());
+            q.experience = Math.max(q.experience, p.experience);
+            q.level = Math.max(q.level, p.level);
+            q.spent = Math.max(q.spent, p.spent);
+            q.bonus = Math.max(q.bonus, p.bonus);
+            q.exchanges = Math.max(q.exchanges, p.exchanges);
+        });
+        from.items.forEach((key, item) -> mergeItem(to.items.computeIfAbsent(key, k -> new ItemProgress()), item));
+        mergeFlags(from.flags, to.flags);
+        if (settled != null) {
+            for (String reward : settled) {
+                int hash = reward.indexOf('#');
+                String itemKey = hash < 0 ? reward : reward.substring(0, hash);
+                ItemProgress item = to.items.get(itemKey);
+                if (item != null) {
+                    item.claimedRewards.add(reward);
+                }
+            }
+        }
+    }
+
+    private void mergeInto(Bucket from, Bucket to) {
+        from.values.forEach((k, v) -> to.values.merge(k, v, Math::max));
+        from.points.forEach((name, p) -> {
+            PointProgress q = to.points.computeIfAbsent(name, k -> new PointProgress());
+            q.experience = Math.max(q.experience, p.experience);
+            q.level = Math.max(q.level, p.level);
+            q.spent = Math.max(q.spent, p.spent);
+            q.bonus = Math.max(q.bonus, p.bonus);
+            q.exchanges = Math.max(q.exchanges, p.exchanges);
+        });
+        from.items.forEach((key, item) -> mergeItem(to.items.computeIfAbsent(key, k -> new ItemProgress()), item));
+        mergeFlags(from.flags, to.flags);
+    }
+
+    private static void mergeItem(ItemProgress to, ItemProgress from) {
+        from.stageTimes.forEach((stage, at) -> {
+            StepTime old = to.stageTimes.get(stage);
+            if (old == null || at.realTimeMillis() > old.realTimeMillis()) {
+                to.stageTimes.put(stage, at);
+            }
+        });
+        from.tasks.forEach((k, v) -> to.tasks.merge(k, v, Math::max));
+        from.resetAt.forEach((k, v) -> to.resetAt.merge(k, v,
+                (a, b) -> new ResetAt(a.actor(), Math.max(a.day(), b.day()))));
+        from.cooldown.forEach((k, v) -> to.cooldown.merge(k, v, Math::max));
+        to.claimed.addAll(from.claimed);
+        to.claimedRewards.addAll(from.claimedRewards);
+        to.paidSkillRewards.addAll(from.paidSkillRewards);
+        from.pendingRewards.forEach((k, v) -> to.pendingRewards.merge(k, v, Math::max));
+        from.rewardRolls.forEach((k, v) -> to.rewardRolls.putIfAbsent(k, v));
+        from.pity.forEach((k, v) -> to.pity.merge(k, v, Math::max));
+        to.repeats = Math.max(to.repeats, from.repeats);
+        to.completions = Math.max(to.completions, from.completions);
+    }
+
+    private static void mergeFlags(Flags from, Flags to) {
+        // a chapter has one state per team; when the two sides differ, closed wins so a join cannot reopen it
+        from.chapterOpen.forEach((chapter, open) ->
+                to.chapterOpen.merge(chapter, open, (teamOpen, joinerOpen) -> teamOpen && joinerOpen));
+        to.bookLocked |= from.bookLocked;
+        to.bookGiven |= from.bookGiven;
+        to.rewardsBlocked |= from.rewardsBlocked;
     }
 
     // ---------------------------------------------------------------- JSON
@@ -297,6 +620,14 @@ public final class GuideState {
             JsonObject values = new JsonObject();
             b.getValue().values.forEach(values::addProperty);
             data.add("values", values);
+            JsonObject flags = new JsonObject();
+            JsonObject chapterOpen = new JsonObject();
+            b.getValue().flags.chapterOpen.forEach(chapterOpen::addProperty);
+            flags.add("chapter_open", chapterOpen);
+            flags.addProperty("book_locked", b.getValue().flags.bookLocked);
+            flags.addProperty("book_given", b.getValue().flags.bookGiven);
+            flags.addProperty("rewards_blocked", b.getValue().flags.rewardsBlocked);
+            data.add("flags", flags);
             JsonObject points = new JsonObject();
             b.getValue().points.forEach((name, p) -> {
                 JsonObject one = new JsonObject();
@@ -333,9 +664,27 @@ public final class GuideState {
                     resetAt.add(String.valueOf(stage), one);
                 });
                 item.add("reset_at", resetAt);
+                JsonObject cooldown = new JsonObject();
+                p.cooldown.forEach((stage, at) -> cooldown.addProperty(String.valueOf(stage), at));
+                item.add("cooldown", cooldown);
+                JsonArray claimed = new JsonArray();
+                p.claimed.forEach(claimed::add);
+                item.add("claimed", claimed);
                 JsonArray rewards = new JsonArray();
                 p.claimedRewards.forEach(rewards::add);
                 item.add("rewards", rewards);
+                JsonObject pending = new JsonObject();
+                p.pendingRewards.forEach(pending::addProperty);
+                item.add("pending", pending);
+                JsonObject rolls = new JsonObject();
+                p.rewardRolls.forEach(rolls::addProperty);
+                item.add("rolls", rolls);
+                JsonObject pity = new JsonObject();
+                p.pity.forEach(pity::addProperty);
+                item.add("pity", pity);
+                JsonArray paid = new JsonArray();
+                p.paidSkillRewards.forEach(paid::add);
+                item.add("paid", paid);
                 item.addProperty("repeats", p.repeats);
                 item.addProperty("completions", p.completions);
                 items.add(i.getKey(), item);
@@ -344,6 +693,9 @@ public final class GuideState {
             allBuckets.add(b.getKey(), data);
         }
         root.add("buckets", allBuckets);
+        JsonObject ownerJson = new JsonObject();
+        owners.forEach(ownerJson::addProperty);
+        root.add("owners", ownerJson);
         return root;
     }
 
@@ -352,6 +704,15 @@ public final class GuideState {
         GuideState state = new GuideState();
         if (o == null) {
             return state;
+        }
+        JsonObject ownerJson = obj(o.get("owners"));
+        if (ownerJson != null) {
+            for (Map.Entry<String, JsonElement> e : ownerJson.entrySet()) {
+                String team = str(e.getValue());
+                if (team != null) {
+                    state.owners.put(e.getKey(), team);
+                }
+            }
         }
         JsonObject all = obj(o.get("buckets"));
         if (all == null) {
@@ -379,6 +740,21 @@ public final class GuideState {
                         }
                     }
                 }
+            }
+            JsonObject flags = obj(data.get("flags"));
+            if (flags != null) {
+                JsonObject chapterOpen = obj(flags.get("chapter_open"));
+                if (chapterOpen != null) {
+                    for (Map.Entry<String, JsonElement> c : chapterOpen.entrySet()) {
+                        JsonElement e = c.getValue();
+                        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean()) {
+                            bucket.flags.chapterOpen.put(c.getKey(), e.getAsBoolean());
+                        }
+                    }
+                }
+                bucket.flags.bookLocked = boolOr(flags.get("book_locked"), false);
+                bucket.flags.bookGiven = boolOr(flags.get("book_given"), false);
+                bucket.flags.rewardsBlocked = boolOr(flags.get("rewards_blocked"), false);
             }
             JsonObject points = obj(data.get("points"));
             if (points != null) {
@@ -435,6 +811,16 @@ public final class GuideState {
                             }
                         }
                     }
+                    JsonObject cooldown = obj(item.get("cooldown"));
+                    if (cooldown != null) {
+                        for (Map.Entry<String, JsonElement> c : cooldown.entrySet()) {
+                            Integer stage = intOr(c.getKey());
+                            if (stage != null) {
+                                p.cooldown.put(stage, longOr(c.getValue(), 0L));
+                            }
+                        }
+                    }
+                    readStrings(item.get("claimed"), p.claimed);
                     JsonArray rewards = arr(item.get("rewards"));
                     if (rewards != null) {
                         for (JsonElement r : rewards) {
@@ -443,6 +829,10 @@ public final class GuideState {
                             }
                         }
                     }
+                    readCounts(item.get("pending"), p.pendingRewards);
+                    readText(item.get("rolls"), p.rewardRolls);
+                    readCounts(item.get("pity"), p.pity);
+                    readStrings(item.get("paid"), p.paidSkillRewards);
                     p.repeats = (int) Math.max(0, longOr(item.get("repeats"), 0L));
                     p.completions = (int) Math.max(0, longOr(item.get("completions"), 0L));
                     bucket.items.put(i.getKey(), p);
@@ -500,6 +890,46 @@ public final class GuideState {
         Integer stage = intOr(colon < 0 ? s : s.substring(0, colon));
         Integer task = colon < 0 ? null : intOr(s.substring(colon + 1));
         return stage == null || task == null ? null : new TaskKey(stage, task);
+    }
+
+    private static void readStrings(JsonElement e, Set<String> into) {
+        JsonArray array = arr(e);
+        if (array == null) {
+            return;
+        }
+        for (JsonElement one : array) {
+            if (one != null && one.isJsonPrimitive() && one.getAsJsonPrimitive().isString()) {
+                into.add(one.getAsString());
+            }
+        }
+    }
+
+    private static void readCounts(JsonElement e, Map<String, Integer> into) {
+        JsonObject obj = obj(e);
+        if (obj == null) {
+            return;
+        }
+        for (Map.Entry<String, JsonElement> one : obj.entrySet()) {
+            into.put(one.getKey(), (int) Math.max(0, longOr(one.getValue(), 0L)));
+        }
+    }
+
+    private static void readText(JsonElement e, Map<String, String> into) {
+        JsonObject obj = obj(e);
+        if (obj == null) {
+            return;
+        }
+        for (Map.Entry<String, JsonElement> one : obj.entrySet()) {
+            String value = str(one.getValue());
+            if (value != null) {
+                into.put(one.getKey(), value);
+            }
+        }
+    }
+
+    private static boolean boolOr(JsonElement e, boolean fallback) {
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean()
+                ? e.getAsBoolean() : fallback;
     }
 
     private static long longOr(JsonElement e, long fallback) {
