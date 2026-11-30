@@ -106,4 +106,60 @@ class ProgressPayloadFitTest {
         assertSame(progress, result.json());
         assertEquals(ProgressPayloadFit.compress(progress.toString()).length, result.data().length);
     }
+
+    private static JsonObject guideViewWithRecent(int nodes, int recentCount) {
+        JsonObject progress = new JsonObject();
+        JsonObject views = new JsonObject();
+        JsonObject fractions = new JsonObject();
+        JsonObject tasks = new JsonObject();
+        for (int i = 0; i < nodes; i++) {
+            String key = "pack:chapter/node_" + i;
+            JsonObject view = new JsonObject();
+            view.addProperty("stage", 0);
+            view.addProperty("state", "OPEN");
+            views.add(key, view);
+            fractions.addProperty(key, 0.5);
+            JsonObject counts = new JsonObject();
+            counts.addProperty("0#0", i);
+            tasks.add(key, counts);
+        }
+        progress.add("views", views);
+        progress.add("fractions", fractions);
+        progress.add("tasks", tasks);
+        JsonArray recent = new JsonArray();
+        for (int i = 0; i < recentCount; i++) {
+            recent.add("complete|pack:chapter/node_" + i + "|" + text(new Random(i), 80));
+        }
+        progress.add("recent", recent);
+        return progress;
+    }
+
+    @Test
+    void theGuideViewShapeFitsByCuttingOnlyItsRecentList() {
+        JsonObject progress = guideViewWithRecent(20, 40);
+        JsonObject withoutRecent = progress.deepCopy();
+        withoutRecent.add("recent", new JsonArray());
+        int full = ProgressPayloadFit.compress(progress.toString()).length;
+        int bare = ProgressPayloadFit.compress(withoutRecent.toString()).length;
+        assertTrue(full > bare, "the recent list is what makes this shape too big");
+        int payloadMax = bare + (full - bare) / 2;
+        ProgressPayloadFit.Result result = ProgressPayloadFit.fit(progress, payloadMax);
+
+        assertFalse(result.tooLarge(payloadMax));
+        assertTrue(result.droppedRecent() > 0);
+        for (String key : new String[]{"views", "fractions", "tasks"}) {
+            assertEquals(progress.get(key).toString(), result.json().get(key).toString(),
+                    key + " is never dropped to fit");
+        }
+        assertEquals(40 - result.droppedRecent(), result.json().getAsJsonArray("recent").size());
+    }
+
+    @Test
+    void aGuideViewTooLargeWithoutRecentStaysTooLarge() {
+        JsonObject progress = guideViewWithRecent(3000, 0);
+        ProgressPayloadFit.Result result = ProgressPayloadFit.fit(progress, 1024);
+
+        assertEquals(0, result.droppedRecent());
+        assertTrue(result.tooLarge(1024));
+    }
 }

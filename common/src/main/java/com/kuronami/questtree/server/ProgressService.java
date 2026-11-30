@@ -9,8 +9,8 @@ import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.state.GuideOps;
 import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.state.GuideState;
-import com.kuronami.guide.state.GuideStateProjection;
 import com.kuronami.guide.state.GuideTaskIndex;
+import com.kuronami.guide.state.GuideViewPayload;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestConditionType;
 import com.kuronami.questtree.api.QuestTreeApi;
@@ -1646,15 +1646,12 @@ public final class ProgressService {
         }
     }
 
-    /**
-     * The client still reads the v1 progress JSON, but its values now come from GuideState through the temporary
-     * projection (§5 B). Only the few fields the pure state does not model yet are carried over from the v1 view.
-     */
-    private static JsonObject projectedProgress(ServerPlayer player) {
+    /** The payload is decided on the server: the client only reads the maps built here. */
+    private static JsonObject guideView(ServerPlayer player) {
         GuideProgressStore store = GuideProgressStore.get(player.server);
         GuideState.Actor actor = store.actor(player.server, player.getUUID());
         GuideState.Time now = new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
-        return GuideStateProjection.project(store.state(), ProgressData.guideRules(), actor, now, null);
+        return GuideViewPayload.build(store.state(), ProgressData.guideRules(), actor, now, null);
     }
 
     /** Sends the player's progress if anything changed since the last send. */
@@ -1671,7 +1668,7 @@ public final class ProgressService {
         // measure before taking anything off the queues: an oversize payload must not swallow the queued events,
         // which include the completion toast and its sound and cannot be rebuilt later (2026-10-23 review)
         ProgressPayloadFit.Result fit = ProgressPayloadFit.fit(
-                projectedProgress(player), ProgressPayload.MAX);
+                guideView(player), ProgressPayload.MAX);
         byte[] data = fit.data();
         if (fit.droppedRecent() > 0 && !fit.tooLarge(ProgressPayload.MAX)
                 && RECENT_TRIM_LOGGED.add(player.getUUID())) {

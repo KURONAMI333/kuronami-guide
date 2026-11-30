@@ -239,6 +239,30 @@ public final class GuideRules {
         return chapterUnlocked(state, actor, chapter) != open;
     }
 
+    /** The pack's {@code visibility.always_hidden} plus the lock, decided on the server for the client maps. */
+    public boolean chapterHidden(GuideState state, GuideState.Actor actor, Chapter chapter) {
+        if (chapter == null) {
+            return true;
+        }
+        boolean always = boolOr(obj(chapter.raw().get("visibility")), "always_hidden", false);
+        return always || !chapterUnlocked(state, actor, chapter);
+    }
+
+    /** Whether the item may be seen: a completed one stays visible, a locked chapter hides it, then its own gate. */
+    public boolean visible(GuideState state, GuideState.Actor actor, GuideState.Time now, Item item) {
+        if (item == null) {
+            return false;
+        }
+        if (doneOnce(item, state, actor)) {
+            return true;
+        }
+        Chapter chapter = data.chapters().get(item.chapterId());
+        if (!chapterUnlocked(state, actor, chapter)) {
+            return false;
+        }
+        return evaluate(item.visible(), state, actor, now);
+    }
+
     /** True when every item of the chapter is taken or excluded, so more points would be wasted (see REQUESTS.md). */
     public boolean nothingLeft(GuideState state, GuideState.Actor actor, String chapterId, GuideState.Time now) {
         Chapter chapter = data.chapters().get(chapterId);
