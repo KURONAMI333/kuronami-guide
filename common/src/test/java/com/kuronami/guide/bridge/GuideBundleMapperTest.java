@@ -122,6 +122,22 @@ class GuideBundleMapperTest {
     }
 
     @Test
+    void combiningTwoGatesDoesNotLoosenEitherAllSide() {
+        GuideBundleMapper.Result mapped = map("""
+                {"items": {"a": {"tasks": [{"type": "checkmark"}]},
+                           "b": {"tasks": [{"type": "checkmark"}]},
+                           "c": {"tasks": [{"type": "checkmark"}]},
+                           "d": {"visible": {"all": [{"type": "item_stage", "item": "a", "min": 1},
+                                                     {"type": "item_stage", "item": "b", "min": 1}], "min": 1},
+                                 "opens": {"all": [{"type": "item_stage", "item": "b", "min": 1},
+                                                   {"type": "item_stage", "item": "c", "min": 1}], "min": 1}}}}
+                """);
+        JsonObject req = node(mapped, "d").getAsJsonObject("requires");
+        assertEquals(3, req.getAsJsonArray("nodes").size());
+        assertEquals(2, req.get("min").getAsInt(), "both 'one of these' sides are still required");
+    }
+
+    @Test
     void conditionsV1CannotExpressStayClosed() {
         String[] gates = {
                 "{\"type\": \"value\", \"value\": \"skill\", \"min\": 5}",

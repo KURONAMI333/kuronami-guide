@@ -233,11 +233,12 @@ public final class GuideDataReader {
             if (!children.isEmpty()) {
                 String mode = JsonHelp.strOr(req, "mode", "all");
                 Integer threshold = JsonHelp.integer(req, "min");
-                if (threshold != null && threshold < 1) {
+                boolean any = mode.startsWith("any") || mode.equals("one");
+                if (any && (threshold == null || threshold < 1)) {
+                    // only an any gate needs one child; all with min 0 means every child (v1's requireMin)
                     threshold = 1;
                 }
-                parts.add(mode.startsWith("any") || mode.equals("one")
-                        ? Condition.any(children, threshold) : Condition.all(children, threshold));
+                parts.add(any ? Condition.any(children, threshold) : Condition.all(children, threshold));
             }
         }
         Integer points = JsonHelp.integer(req, "points");

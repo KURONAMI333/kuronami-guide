@@ -128,6 +128,24 @@ class GuideDataReaderTest {
     }
 
     @Test
+    void allWithMinZeroStillNeedsEveryChild() {
+        GuideData all = read(BOOK, """
+                {"requires": {"nodes": ["a", "b"], "mode": "all", "min": 0}}
+                """);
+        Condition opens = all.item("kuronami_fi:p1/press").stages().get(0).opens();
+        assertEquals(Condition.Op.ALL, opens.op());
+        assertEquals(0, opens.threshold(), "all does not turn min 0 into one child");
+
+        com.kuronami.guide.state.GuideRules rules =
+                new com.kuronami.guide.state.GuideRules(all, java.util.Set.of());
+        com.kuronami.guide.state.GuideState state = new com.kuronami.guide.state.GuideState();
+        com.kuronami.guide.state.GuideState.Actor actor =
+                new com.kuronami.guide.state.GuideState.Actor("a", "t", "w");
+        com.kuronami.guide.state.GuideState.Time now = new com.kuronami.guide.state.GuideState.Time(0, 0);
+        assertFalse(rules.evaluate(opens, state, actor, now));
+    }
+
+    @Test
     void v1RequiresKeepsPointsAndModsSoTheGateIsNotLooser() {
         GuideData data = readChapter(BOOK, """
                 {"book": "kuronami_fi:main", "points": {"pool": "skill"},

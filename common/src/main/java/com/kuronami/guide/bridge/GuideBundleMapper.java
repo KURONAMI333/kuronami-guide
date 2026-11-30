@@ -340,7 +340,17 @@ public final class GuideBundleMapper {
         } else {
             points = Math.max(a.points, b.points);
         }
-        return new Requires(nodes, "all", a.min + b.min, mods, points);
+        // an "all" side with min 0 requires every child; adding its raw zero would loosen the combined gate
+        // overlapping children are counted once; the combined gate never asks for fewer than each side's own
+        int min = Math.min(required(a) + required(b), nodes.size() + mods.size());
+        return new Requires(nodes, "all", min, mods, points);
+    }
+
+    private static int required(Requires r) {
+        if (r.min > 0) {
+            return r.min;
+        }
+        return r.nodes.size() + r.mods.size();
     }
 
     private static final class Buf {
