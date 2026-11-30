@@ -3,7 +3,7 @@ package com.kuronami.questtree.server;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kuronami.guide.state.GuideProgressMirror;
+import com.kuronami.guide.data.ValueDecl;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.data.SavedDataFiles;
@@ -18,26 +18,26 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * The progress record for stage 1c-2 (STAGE1C2_DESIGN §2). The authoritative state is a {@link GuideState} written as
- * its own JSON inside the NBT string {@code state}; the new file name keeps it clear of the old v1 {@code .dat},
- * which is neither read nor removed. A v1 working mirror is kept beside it in {@code v1_mirror} so the unchanged
- * engine can finish its work before partition D; {@link #sync()} projects that mirror into GuideState before any
- * save or client send. Team membership is resolved with {@link TeamResolver} and folded through
- * {@link GuideState#changedTeam(String, String, Set)}.
+ * The progress record for stage 1c-2 (STAGE1C2_DESIGN §2). {@link GuideState} is the only saved record; the old
+ * {@code kuronami_quest_tree.dat} is neither read nor removed. A transient v1-shaped view lets the unchanged game code
+ * read and write through {@link GuideProgressView}, so no v1 working record is kept in memory or in the file.
  */
 public final class GuideProgressStore extends SavedData {
 
     private static final String NAME = "kuronami_guide_state";
+    public static final String WORLD_ID = "world";
     private static final Gson GSON = new Gson();
     private static volatile MinecraftServer currentServer;
 
     private GuideState state = new GuideState();
-    private TeamStoreData mirror = new TeamStoreData();
+    /** Only a migration run uses the v1 file shape as its input and output; never used for ordinary progress. */
+    private TeamStoreData migrationData = new TeamStoreData();
 
     public GuideProgressStore() {
     }
@@ -52,86 +52,80 @@ public final class GuideProgressStore extends SavedData {
         return SavedDataFiles.get(server, NAME, GuideProgressStore::load, GuideProgressStore::new);
     }
 
-    /** The authoritative new-state record, kept current by {@link #sync()}. */
     public GuideState state() {
         return state;
     }
 
-    public TeamStoreData mirror() {
-        return mirror;
-    }
-
-    /** Projects the v1 working record into GuideState. Safe to call repeatedly. */
-    public void sync() {
-        GuideProgressMirror.sync(state, mirror);
-    }
-
     public GuideState.Actor actor(MinecraftServer server, UUID player) {
         UUID team = TeamResolver.teamId(server, player);
-        return new GuideState.Actor(player.toString(), team.toString(), GuideProgressMirror.WORLD_ID);
+        return new GuideState.Actor(player.toString(), team.toString(), WORLD_ID);
     }
 
-    /** The same v1 view the engine used before, with team changes folded in both records. */
+    /** Reads the current team and folds a join or leave into the new state on the way. */
     public PlayerProgress view(MinecraftServer server, UUID player) {
         UUID teamId = TeamResolver.teamId(server, player);
-        if (mirror.changedTeam(player, teamId, GuideProgressStore::settledTeamRewards)) {
+        if (state.changedTeam(player.toString(), teamId.toString())) {
             setDirty();
         }
-        if (state.changedTeam(player.toString(), teamId.toString(), settledStrings(player, teamId))) {
-            setDirty();
-        }
-        return mirror.team(teamId).view(player);
+        return GuideProgressView.of(state, actor(server, player));
     }
 
     public PlayerProgress viewReadOnly(MinecraftServer server, UUID player) {
-        return mirror.team(TeamResolver.teamId(server, player)).view(player);
-    }
-
-    public TeamProgress team(UUID id) {
-        return mirror.team(id);
+        return GuideProgressView.of(state, actor(server, player));
     }
 
     public UUID teamIdOf(UUID player) {
-        return mirror.teamOf(player);
+        return UUID.fromString(state.teamOf(player.toString()));
     }
 
     public UUID settleLeave(UUID player) {
-        UUID old = mirror.teamOf(player);
-        if (mirror.changedTeam(player, player, GuideProgressStore::settledTeamRewards)) {
-            state.changedTeam(player.toString(), player.toString(), Set.of());
+        String old = state.teamOf(player.toString());
+        if (state.changedTeam(player.toString(), player.toString())) {
             setDirty();
-            return old;
+            return UUID.fromString(old);
         }
         return null;
     }
 
-    public void migratePaidSkillRewards(com.kuronami.questtree.data.ProgressModel model) {
-        if (mirror.migratePaidSkillRewards(model)) {
-            setDirty();
-        }
-    }
-
-    public boolean migratePersonalNodes(Set<String> current, boolean modelEmpty) {
-        if (mirror.migratePersonalNodes(current, modelEmpty)) {
-            setDirty();
-            return true;
-        }
-        return false;
-    }
-
+    /** Reward indices move on an editor publish; the claim marks live in this state now. */
     public boolean remapRewardIndices(Map<String, Map<Integer, Integer>> remaps) {
         if (remaps.isEmpty()) {
             return false;
         }
         boolean changed = false;
-        for (TeamProgress team : mirror.teams.values()) {
-            changed |= RewardIndexRemap.applyTo(team.shared.claimedRewards, remaps);
-            changed |= remapPending(team.shared, remaps);
-            changed |= RewardIndexRemap.applyTo(team.teamClaimedRewards, remaps);
-            changed |= RewardIndexRemap.applyTo(team.paidSkillRewards, remaps);
-            for (var part : team.players.values()) {
-                changed |= RewardIndexRemap.applyTo(part.claimedRewards, remaps);
-                changed |= remapPending(part, remaps);
+        for (GuideState.Scope scope : GuideState.Scope.values()) {
+            for (String owner : state.ownersOf(scope)) {
+                GuideState.Actor actor = scope == GuideState.Scope.PLAYER
+                        ? new GuideState.Actor(owner, state.teamOf(owner), WORLD_ID)
+                        : new GuideState.Actor("", owner, WORLD_ID);
+                for (String item : remaps.keySet()) {
+                    Set<String> old = state.progress(actor, item, scope).claimedRewards();
+                    for (String mark : new java.util.ArrayList<>(old)) {
+                        String moved = RewardIndexRemap.apply(mark, remaps);
+                        if (moved != null && !moved.equals(mark)) {
+                            state.claimReward(actor, item, scope, moved);
+                            state.clearRewardClaim(actor, item, scope, mark);
+                            changed = true;
+                        }
+                    }
+                }
+                GuideState.Extras extras = state.extras(scope, actor.id(scope));
+                for (String key : new java.util.ArrayList<>(extras.countKeys())) {
+                    String moved = RewardIndexRemap.apply(key, remaps);
+                    if (moved != null && !moved.equals(key)) {
+                        state.setExtraCount(actor, scope, moved, state.extraCount(actor, scope, key));
+                        state.setExtraCount(actor, scope, key, 0);
+                        changed = true;
+                    }
+                }
+                for (String key : new java.util.ArrayList<>(extras.textKeys())) {
+                    String moved = RewardIndexRemap.apply(key, remaps);
+                    if (moved != null && !moved.equals(key)) {
+                        state.setExtraText(actor, scope, moved, state.extraText(actor, scope, key));
+                        state.setExtraText(actor, scope, key, null);
+                        changed = true;
+                    }
+                }
             }
         }
         if (changed) {
@@ -140,71 +134,173 @@ public final class GuideProgressStore extends SavedData {
         return changed;
     }
 
-    private static boolean remapPending(PlayerProgress p, Map<String, Map<Integer, Integer>> remaps) {
-        boolean changed = remapKeys(p.pendingRewards, remaps);
-        changed |= remapKeys(p.rewardRolls, remaps);
-        return changed;
-    }
-
-    private static boolean remapPending(com.kuronami.questtree.progress.PlayerPart part,
-                                        Map<String, Map<Integer, Integer>> remaps) {
-        boolean changed = remapKeys(part.pendingRewards, remaps);
-        changed |= remapKeys(part.rewardRolls, remaps);
-        return changed;
-    }
-
-    private static <V> boolean remapKeys(Map<String, V> map, Map<String, Map<Integer, Integer>> remaps) {
-        if (map.isEmpty()) {
-            return false;
-        }
-        Map<String, V> moved = new java.util.LinkedHashMap<>();
-        boolean changed = false;
-        for (Map.Entry<String, V> e : map.entrySet()) {
-            String key = RewardIndexRemap.apply(e.getKey(), remaps);
-            if (key == null) {
-                changed = true;
-                continue;
-            }
-            changed |= !key.equals(e.getKey());
-            moved.put(key, e.getValue());
-        }
-        if (changed) {
-            map.clear();
-            map.putAll(moved);
-        }
-        return changed;
-    }
-
+    /** The v1 shape used only by the two progress migrations, built from the current state. */
     public TeamStoreData copyData() {
-        return TeamStoreData.fromJson(mirror.toJson());
+        TeamStoreData data = new TeamStoreData();
+        data.migrations.putAll(migrationData.migrations);
+        data.personalNodes.addAll(migrationData.personalNodes);
+        for (Map.Entry<String, String> e : state.owners().entrySet()) {
+            data.owners.put(UUID.fromString(e.getKey()), UUID.fromString(e.getValue()));
+        }
+        for (String owner : state.ownersOf(GuideState.Scope.TEAM)) {
+            GuideState.Actor actor = new GuideState.Actor("", owner, WORLD_ID);
+            TeamProgress team = data.team(UUID.fromString(owner));
+            copyFields(GuideProgressView.of(state, actor), team.shared, null);
+            team.shared.teamStages.addAll(state.teamStages(actor, GuideState.Scope.TEAM));
+        }
+        for (String owner : state.ownersOf(GuideState.Scope.PLAYER)) {
+            GuideState.Actor actor = new GuideState.Actor(owner, state.teamOf(owner), WORLD_ID);
+            PlayerProgress source = GuideProgressView.of(state, actor);
+            TeamProgress team = data.team(UUID.fromString(state.teamOf(owner)));
+            copyFields(source, team.shared, team.part(UUID.fromString(owner)));
+        }
+        return data;
     }
 
+    private static void copyFields(PlayerProgress from, PlayerProgress shared, com.kuronami.questtree.progress.PlayerPart part) {
+        shared.completed.addAll(from.completed);
+        shared.completedAt.putAll(from.completedAt);
+        shared.tasks.putAll(from.tasks);
+        shared.taken.putAll(from.taken);
+        shared.xp.putAll(from.xp);
+        shared.level.putAll(from.level);
+        shared.spent.putAll(from.spent);
+        shared.bonus.putAll(from.bonus);
+        shared.exchange.putAll(from.exchange);
+        shared.repeats.putAll(from.repeats);
+        shared.cooldown.putAll(from.cooldown);
+        shared.resetAt.putAll(from.resetAt);
+        shared.chapterOpen.putAll(from.chapterOpen);
+        shared.teamStages.addAll(from.teamStages);
+        shared.paidSkillRewards.addAll(from.paidSkillRewards);
+        if (part != null) {
+            part.claimed.addAll(from.claimed);
+            part.claimedRewards.addAll(from.claimedRewards);
+            part.completed.addAll(from.completed);
+            part.tasks.putAll(from.tasks);
+            part.recent.addAll(from.recent);
+            part.stages.addAll(from.stages);
+            part.teamStagesApplied.addAll(from.teamStagesApplied);
+            part.pendingRewards.putAll(from.pendingRewards);
+            part.rewardRolls.putAll(from.rewardRolls);
+            part.pity.putAll(from.pity);
+            part.bookGiven = from.bookGiven();
+            part.rewardsBlocked = from.rewardsBlocked();
+            part.emergencyReadyAt = from.emergencyReadyAt();
+            part.emergencyWaitNotice = from.emergencyWaitNotice();
+        }
+    }
+
+    /** Applies a migration run's v1 input directly to GuideState; the v1 shape is only a file format here. */
     public void replaceData(TeamStoreData replacement) {
-        mirror = replacement;
-        state = new GuideState();
+        migrationData = replacement;
+        for (Map.Entry<UUID, UUID> e : replacement.owners.entrySet()) {
+            state.changedTeam(e.getKey().toString(), e.getValue().toString());
+        }
+        for (Map.Entry<UUID, TeamProgress> e : replacement.teams.entrySet()) {
+            String teamId = e.getValue().id.toString();
+            applyFields(teamId, GuideState.Scope.TEAM, e.getValue().shared, true);
+            for (Map.Entry<UUID, com.kuronami.questtree.progress.PlayerPart> p : e.getValue().players.entrySet()) {
+                applyFields(p.getKey().toString(), GuideState.Scope.PLAYER,
+                        PlayerProgress.view(e.getValue().shared, p.getValue(),
+                                e.getValue().teamClaimedRewards, e.getValue().paidSkillRewards), false);
+            }
+        }
         setDirty();
     }
 
-    /** Team rewards of completed nodes, kept as claimed by a leaver's copy (FTBQ mergeClaimedRewards). */
-    private static Set<String> settledTeamRewards(TeamProgress team, UUID player) {
-        var nodes = ProgressService.rules().model().nodes;
-        Set<String> out = new java.util.HashSet<>();
-        for (String key : team.completedFor(player)) {
-            var n = nodes.get(key);
-            if (n == null) {
-                continue;
+    private void applyFields(String ownerId, GuideState.Scope scope, PlayerProgress from, boolean team) {
+        GuideState.Actor actor = team
+                ? new GuideState.Actor("", ownerId, WORLD_ID)
+                : new GuideState.Actor(ownerId, state.teamOf(ownerId), WORLD_ID);
+        for (Map.Entry<String, Long> e : from.tasks.entrySet()) {
+            String[] parts = split(e.getKey());
+            if (parts != null) {
+                state.setTask(actor, parts[0], scope, 0, Integer.parseInt(parts[2]), e.getValue());
             }
-            for (int i = 0; i < n.rewards.size(); i++) {
-                if (ProgressService.fileSettings().team(n.rewards.get(i))) {
-                    out.add(key + "#" + i);
+        }
+        for (String node : from.completed) {
+            long at = from.completedAt.getOrDefault(node, 0L);
+            if (state.stageTime(actor, node, scope, 0) == null) {
+                state.markStageDone(actor, node, scope, 0, new GuideState.Time(0, at));
+            }
+        }
+        for (Map.Entry<String, Integer> e : from.taken.entrySet()) {
+            for (int rank = 1; rank < e.getValue(); rank++) {
+                if (state.stageTime(actor, e.getKey(), scope, rank) == null) {
+                    state.setStageTime(actor, e.getKey(), scope, rank, new GuideState.StepTime(0, 0));
                 }
             }
         }
-        return out;
+        for (Map.Entry<String, Double> e : from.xp.entrySet()) {
+            ValueDecl decl = ProgressData.guideRules().declaration(e.getKey());
+            if (decl != null && decl.isPoints()) {
+                state.setLevelAndExperience(actor, e.getKey(), scope,
+                        from.level.getOrDefault(e.getKey(), 0), e.getValue());
+            } else {
+                state.setValue(actor, e.getKey(), scope, e.getValue());
+            }
+        }
+        for (Map.Entry<String, Integer> e : from.spent.entrySet()) {
+            state.addSpent(actor, e.getKey(), scope, e.getValue());
+        }
+        for (Map.Entry<String, Integer> e : from.bonus.entrySet()) {
+            state.addBonus(actor, e.getKey(), scope, e.getValue());
+        }
+        for (Map.Entry<String, Integer> e : from.exchange.entrySet()) {
+            for (int i = 0; i < e.getValue(); i++) {
+                state.incrementExchange(actor, e.getKey(), scope);
+            }
+        }
+        from.repeats.forEach((k, v) -> state.setRepeats(actor, k, scope, v));
+        from.cooldown.forEach((k, v) -> state.setCooldown(actor, k, scope, 0, v));
+        from.resetAt.forEach((k, v) -> state.setResetAt(actor, k, scope, 0, v));
+        if (team) {
+            from.chapterOpen.forEach((k, v) -> state.setChapterOpen(actor, GuideState.Scope.TEAM, k, v));
+            state.setBookLocked(actor, GuideState.Scope.TEAM, from.bookLocked());
+        } else {
+            state.setBookGiven(actor, GuideState.Scope.PLAYER, from.bookGiven());
+            state.setRewardsBlocked(actor, GuideState.Scope.PLAYER, from.rewardsBlocked());
+            from.pendingRewards.forEach((k, v) -> state.setExtraCount(actor, scope, k, v));
+            from.rewardRolls.forEach((k, v) -> state.setExtraText(actor, scope, k, v));
+            from.pity.forEach((k, v) -> state.setExtraCount(actor, scope, k, v));
+            state.setEmergencyReadyAt(actor, scope, from.emergencyReadyAt());
+            state.setEmergencyWaitNotice(actor, scope, from.emergencyWaitNotice());
+            state.stages(actor, scope).addAll(from.stages);
+            state.teamStagesApplied(actor, scope).addAll(from.teamStagesApplied);
+            state.recent(actor, scope).addAll(from.recent);
+        }
+        state.teamStages(actor, scope).addAll(from.teamStages);
+        for (String reward : from.claimedRewards) {
+            String[] parts = split(reward);
+            if (parts != null) {
+                state.claimReward(actor, parts[0], scope, reward);
+            }
+        }
+        for (String id : from.claimed) {
+            state.markClaimed(actor, id, scope, id);
+        }
+        for (String paid : from.paidSkillRewards) {
+            String[] parts = split(paid);
+            if (parts != null) {
+                state.markPaidSkillReward(actor, parts[0], scope, paid);
+            }
+        }
     }
 
-    private static Set<String> settledStrings(UUID player, UUID teamId) {
-        return Set.of();
+    /** Splits a v1 key into item, rank and reward/task index; a plain node key yields rank and index zero. */
+    private static String[] split(String key) {
+        String[] parts = key.split("#", -1);
+        if (parts.length < 1 || parts.length > 3) {
+            return null;
+        }
+        try {
+            int rank = parts.length > 2 ? Integer.parseInt(parts[1]) : 0;
+            int index = parts.length > 1 ? Integer.parseInt(parts[parts.length - 1]) : 0;
+            return new String[]{parts[0], String.valueOf(rank), String.valueOf(index)};
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     public static GuideProgressStore load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -218,16 +314,6 @@ public final class GuideProgressStore extends SavedData {
         } catch (RuntimeException ex) {
             Constants.LOG.error("Could not read the guide progress state: {}", ex.toString());
         }
-        try {
-            String saved = tag.getString("v1_mirror");
-            if (!saved.isEmpty()) {
-                JsonObject json = JsonParser.parseString(saved).getAsJsonObject();
-                store.mirror = TeamStoreData.fromJson(json);
-            }
-        } catch (RuntimeException ex) {
-            Constants.LOG.error("Could not read the v1 progress mirror: {}", ex.toString());
-        }
-        store.sync();
         return store;
     }
 
@@ -238,9 +324,7 @@ public final class GuideProgressStore extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        sync();
         tag.putString("state", GSON.toJson(state.toJson()));
-        tag.putString("v1_mirror", GSON.toJson(mirror.toJson()));
         return tag;
     }
 }

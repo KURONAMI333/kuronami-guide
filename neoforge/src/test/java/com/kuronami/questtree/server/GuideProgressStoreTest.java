@@ -48,7 +48,7 @@ class GuideProgressStoreTest {
         CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
         CompoundTag data = root.getCompound("data");
         assertTrue(data.contains("state"));
-        assertTrue(data.contains("v1_mirror"), "the engine's working copy is kept until partition D");
+        assertFalse(data.contains("v1_mirror"), "no v1 working record is written any more");
         assertFalse(data.contains("teams"), "the old v1 file shape is not written");
 
         GuideProgressStore loaded = SavedDataFiles.read(file, GuideProgressStore::load, null);

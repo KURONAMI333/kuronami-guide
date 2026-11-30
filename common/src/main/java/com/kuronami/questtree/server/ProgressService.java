@@ -151,21 +151,11 @@ public final class ProgressService {
         rules();
         // the store resolves the player's current team (solo = their UUID) and folds a join/leave in on the way
         GuideProgressStore store = GuideProgressStore.get(player.server);
-        // an empty model is an unreadable or empty pack; only a loaded one may move personal progress to shared
-        store.migratePersonalNodes(PlayerProgress.personalNodesSnapshot(), ProgressData.model().nodes.isEmpty());
-        // an old save has no paid-skill record: fill it before any revoke, respec or re-application reads it
-        store.migratePaidSkillRewards(ProgressData.model());
         UUID before = store.teamIdOf(player.getUUID());
         UUID current = TeamResolver.teamId(player.server, player.getUUID());
         PlayerProgress p = store.view(player.server, player.getUUID());
         if (!before.equals(current)) {
             teamChanged(player.server, player.getUUID(), before, current, Set.of());
-        }
-        ProgressModel model = ProgressData.model();
-        if (MIGRATED.get(p) != model) {
-            // chapters that gained points.pool after their values were saved (2026-10-20 review)
-            ProgressRules.migratePools(p, model);
-            MIGRATED.put(p, model);
         }
         return p;
     }
@@ -1455,7 +1445,7 @@ public final class ProgressService {
     static void event(ServerPlayer player, PlayerProgress p, String kind, String node, String detail) {
         MinecraftServer server = player.server;
         UUID teamId = TeamResolver.teamId(server, player.getUUID());
-        TeamProgress team = GuideProgressStore.get(server).team(teamId);
+        GuideState state = GuideProgressStore.get(server).state();
         long now = System.currentTimeMillis();
         Set<UUID> members = new LinkedHashSet<>(TeamResolver.members(server, teamId));
         members.add(player.getUUID());
@@ -1464,7 +1454,13 @@ public final class ProgressService {
         for (UUID id : members) {
             // reward events drive a toast, not the Recent list: one entry per reward would push out the quests
             if (!kind.equals("reward")) {
-                team.part(id).event(kind, node, now);
+                GuideState.Actor recipient = new GuideState.Actor(id.toString(), teamId.toString(),
+                        GuideProgressStore.WORLD_ID);
+                java.util.Deque<String> recent = state.recent(recipient, GuideState.Scope.PLAYER);
+                recent.addFirst(kind + "|" + node + "|" + now);
+                while (recent.size() > PlayerProgress.RECENT_MAX) {
+                    recent.removeLast();
+                }
             }
             ServerPlayer online = server.getPlayerList().getPlayer(id);
             if (online != null && recipients.contains(id)) {
@@ -1551,11 +1547,9 @@ public final class ProgressService {
      */
     private static JsonObject projectedProgress(ServerPlayer player) {
         GuideProgressStore store = GuideProgressStore.get(player.server);
-        store.sync();
         GuideState.Actor actor = store.actor(player.server, player.getUUID());
         GuideState.Time now = new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
-        JsonObject extras = ProgressJson.write(progress(player));
-        return GuideStateProjection.project(store.state(), ProgressData.guideRules(), actor, now, extras);
+        return GuideStateProjection.project(store.state(), ProgressData.guideRules(), actor, now, null);
     }
 
     /** Sends the player's progress if anything changed since the last send. */

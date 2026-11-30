@@ -57,6 +57,22 @@ public final class GuideState {
         int spent;
         int bonus;
         int exchanges;
+
+        public int level() {
+            return level;
+        }
+
+        public int spent() {
+            return spent;
+        }
+
+        public int bonus() {
+            return bonus;
+        }
+
+        public int exchanges() {
+            return exchanges;
+        }
     }
 
     /** Each stage has its own task list, so a counter is identified by both indices. */
@@ -144,6 +160,14 @@ public final class GuideState {
         final Map<String, String> text = new LinkedHashMap<>();
         long emergencyReadyAt;
         boolean emergencyWaitNotice;
+
+        public Set<String> countKeys() {
+            return counts.keySet();
+        }
+
+        public Set<String> textKeys() {
+            return text.keySet();
+        }
     }
 
     private static final class Bucket {
@@ -299,6 +323,26 @@ public final class GuideState {
         return bucket(scope, id).extras;
     }
 
+    /** Owner ids actually present in one scope, for a migration that walks the saved shape. */
+    public Set<String> ownersOf(Scope scope) {
+        Set<String> out = new LinkedHashSet<>();
+        String prefix = scope.name() + ":";
+        for (String key : buckets.keySet()) {
+            if (key.startsWith(prefix)) {
+                out.add(key.substring(prefix.length()));
+            }
+        }
+        return out;
+    }
+
+    public java.util.Collection<Extras> allExtras() {
+        java.util.List<Extras> out = new ArrayList<>();
+        for (Bucket b : buckets.values()) {
+            out.add(b.extras);
+        }
+        return out;
+    }
+
     /** Stages and the applied set belong to the player, team stages to the team. */
     public Set<String> stages(Actor actor, Scope scope) {
         return bucket(scope, actor.id(scope)).extras.stages;
@@ -428,6 +472,10 @@ public final class GuideState {
 
     public void claimReward(Actor actor, String itemKey, Scope scope, String rewardId) {
         progress(actor, itemKey, scope).claimedRewards.add(rewardId);
+    }
+
+    public boolean clearRewardClaim(Actor actor, String itemKey, Scope scope, String rewardId) {
+        return progress(actor, itemKey, scope).claimedRewards.remove(rewardId);
     }
 
     public Set<String> claimed(Actor actor, String itemKey, Scope scope) {
@@ -563,6 +611,16 @@ public final class GuideState {
         p.claimedRewards.removeIf(r -> r.startsWith(prefix));
         // pending records are kept: they are owed from the round that was claimed, not the next one
         p.repeats++;
+    }
+
+    /** Starts one round over without counting a repeat; used when a reset replaces the round's marks. */
+    public void resetStage(Actor actor, String itemKey, Scope scope, int stage) {
+        ItemProgress p = progress(actor, itemKey, scope);
+        p.stageTimes.remove(stage);
+        p.tasks.keySet().removeIf(k -> k.stage() == stage);
+        String prefix = itemKey + "#" + stage + "#";
+        p.claimed.removeIf(r -> r.startsWith(prefix));
+        p.claimedRewards.removeIf(r -> r.startsWith(prefix));
     }
 
     /** A respec gives every stage back, but keeps the repeat count as the old tree did. */

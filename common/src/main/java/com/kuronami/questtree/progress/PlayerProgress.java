@@ -18,6 +18,31 @@ import java.util.Set;
  */
 public final class PlayerProgress {
 
+    /**
+     * Optional backing for a transient server view. When set, the flag and event accessors read and write the new
+     * state instead of these plain fields; the collections are replaced with write-through views by the caller.
+     * A plain record (client, tests, save migration) has no hooks and keeps the original behaviour.
+     */
+    public interface Hooks {
+        boolean bookGiven();
+        void bookGiven(boolean value);
+        boolean bookLocked();
+        void bookLocked(boolean value);
+        boolean rewardsBlocked();
+        void rewardsBlocked(boolean value);
+        long emergencyReadyAt();
+        void emergencyReadyAt(long at);
+        boolean emergencyWaitNotice();
+        void emergencyWaitNotice(boolean shown);
+        void event(String kind, String node, long time);
+    }
+
+    private Hooks hooks;
+
+    public void setHooks(Hooks hooks) {
+        this.hooks = hooks;
+    }
+
     /** Nodes whose tasks are all done (quests) — rewards may still be unclaimed. */
     public Set<String> completed = new HashSet<>();
     /** When each completed node was finished (epoch millis), for the debug details sheet (2026-10-22). */
@@ -171,7 +196,7 @@ public final class PlayerProgress {
 
     /** When this player may use the emergency items again (epoch millis). Per player, never the team's. */
     public long emergencyReadyAt() {
-        return emergencyReadyAt;
+        return hooks == null ? emergencyReadyAt : hooks.emergencyReadyAt();
     }
 
     public void setEmergencyReadyAt(long at) {
@@ -179,16 +204,22 @@ public final class PlayerProgress {
         if (part != null) {
             part.emergencyReadyAt = at;
         }
+        if (hooks != null) {
+            hooks.emergencyReadyAt(at);
+        }
     }
 
     public boolean emergencyWaitNotice() {
-        return emergencyWaitNotice;
+        return hooks == null ? emergencyWaitNotice : hooks.emergencyWaitNotice();
     }
 
     public void setEmergencyWaitNotice(boolean shown) {
         emergencyWaitNotice = shown;
         if (part != null) {
             part.emergencyWaitNotice = shown;
+        }
+        if (hooks != null) {
+            hooks.emergencyWaitNotice(shown);
         }
     }
 
@@ -201,15 +232,18 @@ public final class PlayerProgress {
     }
 
     public boolean bookGiven() {
-        return bookGiven;
+        return hooks == null ? bookGiven : hooks.bookGiven();
     }
 
     public boolean rewardsBlocked() {
-        return rewardsBlocked;
+        return hooks == null ? rewardsBlocked : hooks.rewardsBlocked();
     }
 
     /** Whether the team's book is closed. Shared, so a view reads the team record's flag. */
     public boolean bookLocked() {
+        if (hooks != null) {
+            return hooks.bookLocked();
+        }
         return sharedRecord != null ? sharedRecord.bookLocked : bookLocked;
     }
 
@@ -219,6 +253,9 @@ public final class PlayerProgress {
         } else {
             bookLocked = locked;
         }
+        if (hooks != null) {
+            hooks.bookLocked(locked);
+        }
     }
 
     public void setRewardsBlocked(boolean blocked) {
@@ -226,12 +263,18 @@ public final class PlayerProgress {
         if (part != null) {
             part.rewardsBlocked = blocked;
         }
+        if (hooks != null) {
+            hooks.rewardsBlocked(blocked);
+        }
     }
 
     public void setBookGiven(boolean given) {
         bookGiven = given;
         if (part != null) {
             part.bookGiven = given;
+        }
+        if (hooks != null) {
+            hooks.bookGiven(given);
         }
     }
 
@@ -354,6 +397,10 @@ public final class PlayerProgress {
     }
 
     public void event(String kind, String node, long time) {
+        if (hooks != null) {
+            hooks.event(kind, node, time);
+            return;
+        }
         recent.addFirst(kind + "|" + node + "|" + time);
         while (recent.size() > RECENT_MAX) {
             recent.removeLast();
