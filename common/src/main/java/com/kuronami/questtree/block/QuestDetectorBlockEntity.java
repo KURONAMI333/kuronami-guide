@@ -54,14 +54,14 @@ public class QuestDetectorBlockEntity extends BlockEntity {
         setChanged();
     }
 
-    /** Force-progresses the target for every player in range. A detector without a target does nothing. */
+    /** Fills the target's tasks for every player in range; completion still goes through the ordinary check. */
     public void pulse(Level level, BlockPos pos) {
         if (target.isEmpty()) {
             return;
         }
         AABB box = new AABB(pos).inflate(radius);
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class, box)) {
-            ProgressService.forceProgress(player, target);
+            ProgressService.detectProgress(player, target);
         }
     }
 

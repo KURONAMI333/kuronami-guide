@@ -52,7 +52,8 @@ public final class GuideViewPayload {
                     unlocked.add(key);
                 }
             }
-            if (view.state() == GuideRules.State.DONE) {
+            if (view.state() == GuideRules.State.DONE || view.state() == GuideRules.State.CLAIM) {
+                // a collectable item is completed too, as in v1's completed set
                 completed.add(key);
             }
             completions.addProperty(key, state.completions(actor, key, rules.itemScope(item)));
@@ -80,11 +81,10 @@ public final class GuideViewPayload {
             }
             tasks.add(key, counts);
 
-            for (String mark : state.progress(actor, key, rules.itemScope(item)).claimedRewards()) {
-                claims.addProperty(mark, true);
-                int cut = mark.lastIndexOf('#');
-                if (cut > 0 && mark.substring(0, cut).equals(key)) {
-                    claims.addProperty(key + "#" + mark.substring(cut + 1), true);
+            // both claim buckets: a team:false reward is owed to each player, a team:true one to the whole team
+            for (GuideState.Scope markScope : new GuideState.Scope[]{GuideState.Scope.PLAYER, GuideState.Scope.TEAM}) {
+                for (String mark : state.rewardMarks(actor, key, markScope)) {
+                    claims.addProperty(mark, true);
                 }
             }
         }
@@ -95,6 +95,8 @@ public final class GuideViewPayload {
         JsonObject levels = new JsonObject();
         JsonObject xp = new JsonObject();
         JsonObject exchange = new JsonObject();
+        JsonObject canRespec = new JsonObject();
+        GuideOps ops = new GuideOps(rules.data(), rules);
         for (Chapter chapter : rules.data().chapters().values()) {
             if (!rules.chapterUnlocked(state, actor, chapter)) {
                 chapterLocked.add(chapter.id());
@@ -112,13 +114,22 @@ public final class GuideViewPayload {
             }
             GuideState.Scope scope = GuideRules.scope(decl.owner());
             if (decl.isPoints()) {
-                GuideState.PointProgress p = state.pointProgress(actor, name, scope);
                 points.addProperty(key, rules.availablePoints(state, actor, decl));
-                levels.addProperty(key, p.level());
-                exchange.addProperty(key, p.exchanges());
+                levels.addProperty(key, state.level(actor, name, scope));
+                exchange.addProperty(key, state.exchanges(actor, name, scope));
+                // the skill header draws the XP bar for a point chapter too
+                xp.addProperty(key, state.experience(actor, name, scope));
             } else {
                 xp.addProperty(key, state.value(actor, name, scope, decl.start()));
             }
+            boolean respec = false;
+            for (Item item : chapter.items().values()) {
+                if (ops.respecPlan(state, actor, item.key(), name).allowed()) {
+                    respec = true;
+                    break;
+                }
+            }
+            canRespec.addProperty(chapter.id(), respec);
         }
 
         out.add("views", views);
@@ -132,14 +143,15 @@ public final class GuideViewPayload {
         out.add("levels", levels);
         out.add("xp", xp);
         out.add("exchange", exchange);
+        out.add("can_respec", canRespec);
         out.add("tasks", tasks);
         out.add("claims", claims);
         out.add("completions", completions);
         out.add("completed", completed);
         out.add("completed_at", completedAt);
 
-        state.stages(actor, GuideState.Scope.PLAYER).forEach(stages::add);
-        state.stages(actor, GuideState.Scope.TEAM).forEach(stages::add);
+        state.stagesSeen(actor, GuideState.Scope.PLAYER).forEach(stages::add);
+        state.stagesSeen(actor, GuideState.Scope.TEAM).forEach(stages::add);
         out.add("stages", stages);
         JsonArray recent = new JsonArray();
         state.recent(actor, GuideState.Scope.PLAYER).forEach(recent::add);

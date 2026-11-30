@@ -93,6 +93,10 @@ class GuideRulesTest {
         ops.advanceTask(state, ALICE, key("press"), 1, 0, 1);
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, START, key("press")).state());
         ops.completeStage(state, ALICE, START, key("press"), LOW);
+        // stage 0's reward is still unclaimed, so the finished item shows CLAIM as v1 did
+        assertEquals(new GuideRules.View(1, GuideRules.State.CLAIM),
+                rules.view(state, ALICE, START, key("press")));
+        state.claimReward(ALICE, key("press"), GuideState.Scope.PLAYER, key("press") + "#0");
         assertEquals(new GuideRules.View(1, GuideRules.State.DONE),
                 rules.view(state, ALICE, START, key("press")));
     }
@@ -160,12 +164,13 @@ class GuideRulesTest {
         String k = key("daily");
 
         ops.completeStage(state, ALICE, START, k, LOW);
-        assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, START, k).state());
+        assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, START, k).state(),
+                "max 1 means the one allowed round is kept, not reopened");
         GuideState.Time later = new GuideState.Time(0, 20_000);
-        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, later, k).state());
-        ops.completeStage(state, ALICE, later, k, LOW);
-        assertEquals(1, state.repeats(ALICE, k, GuideState.Scope.TEAM));
+        assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, later, k).state());
+        assertEquals(0, state.repeats(ALICE, k, GuideState.Scope.TEAM));
         GuideState.Time muchLater = new GuideState.Time(0, 40_000);
+        ops.completeStage(state, ALICE, muchLater, k, LOW);
         assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, muchLater, k).state());
     }
 

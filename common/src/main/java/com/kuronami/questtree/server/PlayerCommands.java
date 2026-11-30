@@ -418,6 +418,10 @@ final class PlayerCommands {
      * team's lock override (Pufferfish's Skills has no pool equivalent).
      */
     static void eraseOnDeath(ServerPlayer p, PlayerProgress pr, ProgressModel.Chapter ch) {
+        if (ProgressData.guide().chapters().containsKey(ch.id)) {
+            ProgressService.guideEraseOnDeath(p, ch.id);
+            return;
+        }
         if (!ProgressRules.isPooled(ch)) {
             resetChapter(p, pr, ch);
             ProgressRules.eraseChapterData(pr, ProgressService.rules().model(), ch);
@@ -587,6 +591,12 @@ final class PlayerCommands {
     }
 
     private static void resetNode(ServerPlayer p, PlayerProgress pr, ProgressModel.Node n) {
+        if (ProgressData.guide().item(n.key) != null) {
+            // the view's taken map is read-only in effect: the delete must land in GuideState
+            ProgressService.guideResetNode(p, n.key);
+            Rewards.removeAttributes(p, n);
+            return;
+        }
         // take the node out before revoking: the scoreboard reward reads how many of its definition are still taken
         Integer taken = pr.taken.remove(n.key);
         if (taken != null && taken > 0) {
@@ -641,6 +651,9 @@ final class PlayerCommands {
      * after the refund. Returns false when the player may not respec now (locked chapter, nothing taken, too few points).
      */
     static boolean respec(ServerPlayer p, PlayerProgress pr, ProgressModel.Chapter ch, boolean charge) {
+        if (ProgressData.guide().chapters().containsKey(ch.id)) {
+            return ProgressService.guideRespec(p, ch.id, charge);
+        }
         if (charge && !ProgressService.rules().canRespec(pr, ch)) {
             return false;
         }

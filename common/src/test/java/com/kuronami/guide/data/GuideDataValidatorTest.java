@@ -162,4 +162,44 @@ class GuideDataValidatorTest {
         assertEquals(0, any.errors());
         assertEquals(1, any.warnings());
     }
+
+    @Test
+    void aBrokenChildStaysInTheGateAndIsAnError() {
+        GuideDataValidator.Result r = validate("""
+                "press": {"stages": [{"opens": {"not": {"all": [3]}}}]}
+                """, Set.of());
+        assertEquals(2, r.errors(), "the broken leaf and the never-opening stage are both reported");
+        assertTrue(says(r, "condition is broken"));
+    }
+
+    @Test
+    void aNonNumericItemStageBoundIsAnError() {
+        GuideDataValidator.Result r = validate("""
+                "press": {"stages": [{"opens": {"type": "item_stage",
+                  "item": "t:basics/press", "min": "many"}}]}
+                """, Set.of());
+        assertEquals(1, r.errors());
+        assertTrue(says(r, "condition is broken"));
+    }
+
+    @Test
+    void anUnpayableCostAndAnUnknownConditionAreReported() {
+        GuideDataValidator.Result r = validate("""
+                "press": {"stages": [{"cost": [{"type": "item", "id": "minecraft:stone"}],
+                  "tasks": [{"type": "checkmark", "conditions": [{"type": "other:thing"}]}]}]}
+                """, Set.of());
+        assertEquals(1, r.errors());
+        assertEquals(1, r.warnings());
+        assertTrue(says(r, "cost cannot be paid"));
+        assertTrue(says(r, "unknown condition type"));
+    }
+
+    @Test
+    void aRequiresPointsWithoutADeclaredValueIsAnError() {
+        GuideDataValidator.Result r = validate("""
+                "press": {"requires": {"points": 3}, "stages": [{}]}
+                """, Set.of());
+        assertEquals(1, r.errors());
+        assertTrue(says(r, "condition is broken"));
+    }
 }

@@ -50,6 +50,10 @@ public final class GuideDataValidator {
         }
     }
 
+    private static final Set<String> KNOWN_CONDITIONS = Set.of(
+            "item_stage", "value", "spent_value", "mod_loaded",
+            "stage", "score", "item", "advancement", "party_size");
+
     private enum Context {
         OPENS, VISIBLE, TASK, REWARD
     }
@@ -88,6 +92,14 @@ public final class GuideDataValidator {
                         add(Severity.WARNING, file, stagePath + ".summary",
                                 "summary " + quote(stage.summary()) + " does not exist");
                     }
+                    for (int i = 0; i < stage.cost().size(); i++) {
+                        JsonObject cost = stage.cost().get(i);
+                        if (!"value".equals(cost.has("type") && cost.get("type").isJsonPrimitive()
+                                ? cost.get("type").getAsString() : "")) {
+                            add(Severity.ERROR, file, stagePath + ".cost[" + i + "]",
+                                    "cost cannot be paid by the guide state, so this stage stays closed");
+                        }
+                    }
                     for (int i = 0; i < stage.tasks().size(); i++) {
                         conditions(stage.tasks().get(i), Context.TASK,
                                 stagePath + ".tasks[" + i + "].conditions", chapter, file);
@@ -116,10 +128,20 @@ public final class GuideDataValidator {
             return;
         }
         for (Condition c : condition.flatten()) {
+            if (Condition.isInvalid(c)) {
+                add(Severity.ERROR, file, path, "condition is broken, so its gate stays closed");
+                continue;
+            }
             if (c.op() != Condition.Op.LEAF || c.leaf() == null) {
                 continue;
             }
             Condition.Leaf leaf = c.leaf();
+            String leafType = leaf.type() == null ? "" : leaf.type();
+            String localType = leafType.substring(leafType.lastIndexOf(':') + 1);
+            if (!KNOWN_CONDITIONS.contains(localType)) {
+                add(Severity.WARNING, file, path, "unknown condition type " + quote(leafType)
+                        + " stays unsatisfied until the game answers it");
+            }
             if ("item_stage".equals(leaf.type())) {
                 String ref = leaf.item();
                 Item target = ref == null || ref.isEmpty() ? null : data.items().get(resolve(ref, chapter));
@@ -131,7 +153,7 @@ public final class GuideDataValidator {
                     add(severity, file, path, "item_stage " + quote(String.valueOf(ref))
                             + " does not name an item and stage that exist, so this gate is gone");
                 }
-            } else if ("value".equals(leaf.type())) {
+            } else if ("value".equals(leaf.type()) || "spent_value".equals(leaf.type())) {
                 Book book = data.books().get(chapter.bookId());
                 String name = leaf.value();
                 if (name == null || name.isEmpty() || book == null || !book.values().containsKey(name)) {
@@ -274,7 +296,7 @@ public final class GuideDataValidator {
                         met++;
                     }
                 }
-                yield c.threshold() == null ? met > 0 : met >= c.threshold();
+                yield met >= Math.max(1, c.threshold() == null ? 1 : c.threshold());
             }
             case NOT -> c.children().isEmpty() || !satisfied(c.children().get(0), counts, reached);
             case LEAF -> leafSatisfied(c.leaf(), counts);

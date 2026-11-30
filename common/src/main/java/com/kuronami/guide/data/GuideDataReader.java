@@ -232,13 +232,23 @@ public final class GuideDataReader {
             if (!children.isEmpty()) {
                 String mode = JsonHelp.strOr(req, "mode", "all");
                 Integer threshold = JsonHelp.integer(req, "min");
+                if (threshold != null && threshold < 1) {
+                    threshold = 1;
+                }
                 parts.add(mode.startsWith("any") || mode.equals("one")
                         ? Condition.any(children, threshold) : Condition.all(children, threshold));
             }
         }
         Integer points = JsonHelp.integer(req, "points");
-        if (points != null && points > 0 && chapterValue != null) {
-            parts.add(Condition.value(chapterValue, points, null));
+        if (points != null && points > 0) {
+            // a chapter without a declared point value keeps the requirement as an unsatisfied gate, not dropped
+            parts.add(chapterValue == null ? Condition.invalid(req)
+                    : Condition.reachable(Condition.value(chapterValue, points, null)));
+        }
+        Integer spent = JsonHelp.integer(req, "spent_points");
+        if (spent != null && spent > 0) {
+            parts.add(chapterValue == null ? Condition.invalid(req)
+                    : Condition.spent(chapterValue, spent, null));
         }
         JsonArray mods = JsonHelp.arr(req, "mods");
         if (mods != null) {

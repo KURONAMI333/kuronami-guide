@@ -76,6 +76,7 @@ public final class GuideTaskIndex {
             GuideRules.View view = rules.view(state, actor, now, item);
             if (view.stageIndex() != ref.stage()
                     || view.state() == GuideRules.State.DONE
+                    || view.state() == GuideRules.State.CLAIM
                     || view.state() == GuideRules.State.LOCKED
                     || view.state() == GuideRules.State.EXCLUDED) {
                 continue;

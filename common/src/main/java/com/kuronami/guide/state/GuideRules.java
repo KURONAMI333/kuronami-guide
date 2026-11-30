@@ -13,6 +13,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntPredicate;
@@ -31,6 +34,8 @@ public final class GuideRules {
     private final GuideData data;
     private final Set<String> loadedMods;
     private final GameConditions gameConditions;
+    /** Exclusive groups are indexed once: scanning every item on each tile would make the payload O(N²). */
+    private final Map<String, List<Item>> exclusiveGroups = new LinkedHashMap<>();
 
     public GuideRules(GuideData data, Set<String> loadedMods) {
         this(data, loadedMods, null);
@@ -41,6 +46,12 @@ public final class GuideRules {
         this.data = data;
         this.loadedMods = loadedMods == null ? Set.of() : Set.copyOf(loadedMods);
         this.gameConditions = gameConditions;
+        for (Item item : data.items().values()) {
+            String group = str(obj(item.raw().get("exclusive")), "group");
+            if (group != null) {
+                exclusiveGroups.computeIfAbsent(group, k -> new ArrayList<>()).add(item);
+            }
+        }
     }
 
     public GuideData data() {
@@ -121,65 +132,123 @@ public final class GuideRules {
 
     // ---------------------------------------------------------------- conditions
 
+    private enum Truth { TRUE, FALSE, UNKNOWN }
+
     public boolean evaluate(Condition c, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        return c == null || truth(c, state, actor, now) == Truth.TRUE;
+    }
+
+    /**
+     * Three-valued evaluation: a child that cannot be answered is unknown, so a {@code not} over it stays unsatisfied
+     * instead of opening the gate. A direct use of an unknown condition is still false (v1's fail-closed rule).
+     */
+    private Truth truth(Condition c, GuideState state, GuideState.Actor actor, GuideState.Time now) {
         if (c == null) {
-            return true;
+            return Truth.TRUE;
         }
         return switch (c.op()) {
             case ALL -> {
                 int met = 0;
+                int unknown = 0;
                 for (Condition child : c.children()) {
-                    if (evaluate(child, state, actor, now)) {
+                    Truth t = truth(child, state, actor, now);
+                    if (t == Truth.TRUE) {
                         met++;
+                    } else if (t == Truth.UNKNOWN) {
+                        unknown++;
                     }
                 }
                 int need = c.threshold() == null ? c.children().size() : c.threshold();
-                yield met >= need;
+                if (met >= need) {
+                    yield Truth.TRUE;
+                }
+                yield met + unknown >= need ? Truth.UNKNOWN : Truth.FALSE;
             }
             case ANY -> {
                 int met = 0;
+                int unknown = 0;
                 for (Condition child : c.children()) {
-                    if (evaluate(child, state, actor, now)) {
+                    Truth t = truth(child, state, actor, now);
+                    if (t == Truth.TRUE) {
                         met++;
+                    } else if (t == Truth.UNKNOWN) {
+                        unknown++;
                     }
                 }
-                int need = c.threshold() == null ? 1 : c.threshold();
-                yield met >= need;
+                // min <= 0 means one, as in v1: a zero threshold must not make the gate always true
+                int need = Math.max(1, c.threshold() == null ? 1 : c.threshold());
+                if (met >= need) {
+                    yield Truth.TRUE;
+                }
+                yield met + unknown >= need ? Truth.UNKNOWN : Truth.FALSE;
             }
-            case NOT -> c.children().isEmpty() || !evaluate(c.children().get(0), state, actor, now);
-            case LEAF -> leaf(c.leaf(), state, actor, now);
+            case NOT -> {
+                if (c.children().isEmpty()) {
+                    yield Truth.TRUE;
+                }
+                yield switch (truth(c.children().get(0), state, actor, now)) {
+                    case TRUE -> Truth.FALSE;
+                    case FALSE -> Truth.TRUE;
+                    case UNKNOWN -> Truth.UNKNOWN;
+                };
+            }
+            case LEAF -> leafTruth(c.leaf(), state, actor, now);
         };
     }
 
-    private boolean leaf(Condition.Leaf leaf, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+    private Truth leafTruth(Condition.Leaf leaf, GuideState state, GuideState.Actor actor, GuideState.Time now) {
         if (leaf == null || leaf.type() == null) {
-            return false;
+            return Truth.UNKNOWN;
+        }
+        if (Condition.isInvalid(leafOf(leaf))) {
+            return Truth.UNKNOWN;
         }
         return switch (leaf.type()) {
             case "item_stage" -> {
                 Item item = leaf.item() == null ? null : data.item(leaf.item());
                 if (item == null) {
-                    yield false;
+                    yield Truth.FALSE;
                 }
                 int done = doneStages(item, state, actor, now);
                 int min = leaf.min() == null ? 1 : leaf.min();
-                boolean ok = done >= min && (leaf.max() == null || done <= leaf.max());
-                yield ok;
+                yield done >= min && (leaf.max() == null || done <= leaf.max()) ? Truth.TRUE : Truth.FALSE;
             }
-            case "value" -> {
+            case "value", "spent_value" -> {
                 ValueDecl decl = leaf.value() == null ? null : declaration(leaf.value());
                 if (decl == null) {
-                    yield false;
+                    yield Truth.FALSE;
                 }
-                double v = decl.isPoints() ? availablePoints(state, actor, decl)
+                double v = "spent_value".equals(leaf.type()) ? state.spent(actor, leaf.value(), scope(decl.owner()))
+                        : decl.isPoints() ? availablePoints(state, actor, decl)
                         : state.value(actor, leaf.value(), scope(decl.owner()), decl.start());
-                boolean ok = (leaf.min() == null || v >= leaf.min())
-                        && (leaf.max() == null || v <= leaf.max());
-                yield ok;
+                yield (leaf.min() == null || v >= leaf.min()) && (leaf.max() == null || v <= leaf.max())
+                        ? Truth.TRUE : Truth.FALSE;
             }
-            case "mod_loaded" -> leaf.mod() != null && loadedMods.contains(leaf.mod());
-            default -> gameConditions != null && gameConditions.evaluate(leaf, state, actor, now);
+            case "mod_loaded" -> leaf.mod() != null && loadedMods.contains(leaf.mod()) ? Truth.TRUE : Truth.FALSE;
+            default -> gameConditions == null ? Truth.UNKNOWN
+                    : gameConditions.evaluate(leaf, state, actor, now) ? Truth.TRUE : Truth.FALSE;
         };
+    }
+
+    private Condition leafOf(Condition.Leaf leaf) {
+        return new Condition(Condition.Op.LEAF, List.of(), null, leaf, leaf.raw());
+    }
+
+    public boolean conditionsMet(JsonObject holder, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        if (holder == null || !holder.has("conditions")) {
+            return true;
+        }
+        JsonElement raw = holder.get("conditions");
+        if (raw == null || !raw.isJsonArray()) {
+            return false;
+        }
+        for (JsonElement e : raw.getAsJsonArray()) {
+            Condition c = Condition.of(e);
+            if (c == null || !evaluate(c, state, actor, now)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Values are declared on books; the implicit default book holds chapter point pools. */
@@ -319,7 +388,9 @@ public final class GuideRules {
             return false;
         }
         int repeats = state.repeats(actor, item.key(), scope);
-        if (life.max() != null && repeats >= life.max()) {
+        // v1 stops when repeats + 1 reaches max: the last allowed round stays done, it does not open once more
+        // (ProgressRules.repeatAfterClaim, 2026-10-22 review).
+        if (life.max() != null && repeats + 1 >= life.max()) {
             return false;
         }
         long elapsedSeconds = (now.realTimeMillis() - at.realTimeMillis()) / 1000L;
@@ -338,19 +409,100 @@ public final class GuideRules {
         int done = doneStages(item, state, actor, now);
         int count = item.stages().size();
         if (count == 0 || done >= count) {
-            return new View(Math.max(0, Math.min(done, count - 1)), State.DONE);
+            // v1's sixth state: a finished item with an unclaimed reward still shows the collect tile (2026-11-30).
+            return new View(Math.max(0, Math.min(done, count - 1)),
+                    rewardsWaiting(state, actor, item) ? State.CLAIM : State.DONE);
         }
         if (excluded(item, state, actor, now)) {
             return new View(done, State.EXCLUDED);
         }
         Stage stage = item.stages().get(done);
-        if (stage.opens() != null && !evaluate(stage.opens(), state, actor, now)) {
+        // v1's reachable rule: a skill short on points is shown as available; only take() refuses it
+        // (ProgressRules.reachable, 2026-10-22 review). v2's own opens conditions still lock the tile.
+        if (!evaluate(gateForView(stage.opens()), state, actor, now)) {
+            return new View(done, State.LOCKED);
+        }
+        if (state.cooldownActive(actor, item.key(), itemScope(item), done, now.realTimeMillis())) {
             return new View(done, State.LOCKED);
         }
         if (tasksDone(item, stage, state, actor)) {
             return new View(done, costAffordable(stage, state, actor) ? State.CLAIM : State.OPEN);
         }
         return new View(done, fraction(item, stage, state, actor) > 0 ? State.PROGRESS : State.OPEN);
+    }
+
+    /** Removes only the v1 {@code requires.points} leaves from a gate shown on the tile. */
+    public Condition gateForView(Condition c) {
+        if (c == null) {
+            return null;
+        }
+        if (Condition.isReachablePoints(c)) {
+            return null;
+        }
+        if (c.op() == Condition.Op.LEAF) {
+            return c;
+        }
+        List<Condition> children = new ArrayList<>();
+        for (Condition child : c.children()) {
+            Condition kept = gateForView(child);
+            if (kept != null) {
+                children.add(kept);
+            }
+        }
+        if (children.isEmpty()) {
+            return null;
+        }
+        if (c.op() == Condition.Op.ALL && c.threshold() != null && c.threshold() > children.size()) {
+            return Condition.all(children, children.size());
+        }
+        if (c.op() == Condition.Op.ANY && c.threshold() != null && c.threshold() > children.size()) {
+            return Condition.any(children, children.size());
+        }
+        return c.op() == Condition.Op.ALL ? Condition.all(children, c.threshold())
+                : c.op() == Condition.Op.ANY ? Condition.any(children, c.threshold())
+                : new Condition(Condition.Op.NOT, children, null, null, c.raw());
+    }
+
+    /** The point gates hidden from the tile are still enforced when the player actually takes a skill. */
+    public boolean reachablePointsMet(Condition c, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+        if (c == null) {
+            return true;
+        }
+        if (Condition.isReachablePoints(c)) {
+            return evaluate(c, state, actor, now);
+        }
+        if (c.op() == Condition.Op.LEAF) {
+            return true;
+        }
+        for (Condition child : c.children()) {
+            if (!reachablePointsMet(child, state, actor, now)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A finished item whose collect button still has a reward to take is CLAIM, not DONE (v1's six states). */
+    private boolean rewardsWaiting(GuideState state, GuideState.Actor actor, Item item) {
+        GuideState.Scope scope = itemScope(item);
+        if (state.claimed(actor, item.key(), scope).contains(item.key())) {
+            return false;
+        }
+        List<JsonObject> rewards = item.stages().isEmpty() ? List.of() : item.stages().get(0).rewards();
+        for (int i = 0; i < rewards.size(); i++) {
+            String mark = item.key() + "#" + i;
+            GuideState.Scope markScope = rewardScope(item, rewards.get(i));
+            if (!state.rewardClaimed(actor, item.key(), markScope, mark)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** v1's reward-level team flag: team:false is owed to each member, team:true settles once for the team. */
+    public GuideState.Scope rewardScope(Item item, JsonObject reward) {
+        return item != null && boolOr(reward, "team", false)
+                ? GuideState.Scope.TEAM : GuideState.Scope.PLAYER;
     }
 
     // ---------------------------------------------------------------- tasks
@@ -391,6 +543,9 @@ public final class GuideRules {
         int required = 0;
         for (int i = 0; i < stage.tasks().size(); i++) {
             JsonObject t = stage.tasks().get(i);
+            if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(t)) {
+                continue;
+            }
             boolean optional = t.has("optional") && t.get("optional").isJsonPrimitive()
                     && t.get("optional").getAsJsonPrimitive().isBoolean() && t.get("optional").getAsBoolean();
             boolean ok = task(state, actor, item, stage.index(), i) >= target(t);
@@ -418,14 +573,15 @@ public final class GuideRules {
     public boolean taskOpen(GuideState state, GuideState.Actor actor, Item item, int stage, int index,
                             IntPredicate skip) {
         Stage s = item == null || stage < 0 || stage >= item.stages().size() ? null : item.stages().get(stage);
-        if (s == null || index < 0 || index >= s.tasks().size() || skip.test(index)) {
+        if (s == null || index < 0 || index >= s.tasks().size() || skip.test(index)
+                || com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(s.tasks().get(index))) {
             return false;
         }
         if (!sequential(item) || index == 0) {
             return true;
         }
         for (int before = index - 1; before >= 0; before--) {
-            if (skip.test(before)) {
+            if (skip.test(before) || com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(s.tasks().get(before))) {
                 continue;
             }
             return task(state, actor, item, stage, before) >= target(s.tasks().get(before));
@@ -502,6 +658,9 @@ public final class GuideRules {
         double got = 0;
         double need = 0;
         for (int i = 0; i < stage.tasks().size(); i++) {
+            if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(stage.tasks().get(i))) {
+                continue;
+            }
             long target = target(stage.tasks().get(i));
             got += Math.min(task(state, actor, item, stage.index(), i), target);
             need += target;
@@ -520,25 +679,41 @@ public final class GuideRules {
 
     // ---------------------------------------------------------------- cost, exclusivity, repeats
 
-    /** Only named values can be checked here; an inventory cost is the caller's to collect. */
+    /** Only named values can be paid here; another kind closes the stage and is reported as an error by the validator. */
     public boolean costAffordable(Stage stage, GuideState state, GuideState.Actor actor) {
-        for (JsonObject c : stage.cost()) {
-            if (!"value".equals(str(c, "type"))) {
-                continue;
-            }
-            String name = str(c, "value");
+        for (Map.Entry<String, Long> entry : costAmounts(stage).entrySet()) {
+            String name = entry.getKey();
             ValueDecl decl = declaration(name);
             if (decl == null) {
                 return false;
             }
-            long amount = Math.max(0, AmountView.min(c.get("amount")));
             double have = decl.isPoints() ? availablePoints(state, actor, decl)
                     : state.value(actor, name, scope(decl.owner()), decl.start());
-            if (have < amount) {
+            if (have < entry.getValue()) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Same value costs are added together, so two entries of 1 cannot be paid with a single point. */
+    public Map<String, Long> costAmounts(Stage stage) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        if (stage == null) {
+            return out;
+        }
+        for (JsonObject c : stage.cost()) {
+            if (!"value".equals(str(c, "type"))) {
+                // a cost kind this layer cannot pay must not be silently ignored
+                out.put("\u0000unpayable", Long.MAX_VALUE);
+                continue;
+            }
+            String name = str(c, "value");
+            if (name != null) {
+                out.merge(name, Math.max(0, AmountView.min(c.get("amount"))), Long::sum);
+            }
+        }
+        return out;
     }
 
     /** Completed at least once, including rounds that have since reset, so a repeat neither re-locks what comes after
@@ -573,9 +748,8 @@ public final class GuideRules {
             return false;
         }
         int done = 0;
-        for (Item candidate : data.items().values()) {
-            String other = str(obj(candidate.raw().get("exclusive")), "group");
-            if (group.equals(other) && doneOnce(candidate, state, actor)) {
+        for (Item candidate : exclusiveGroups.getOrDefault(group, List.of())) {
+            if (doneOnce(candidate, state, actor)) {
                 done++;
             }
         }

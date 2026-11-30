@@ -85,7 +85,8 @@ class GuidePartitionBTest {
         // the same completion is in the payload the client now reads
         JsonObject json = GuideViewPayload.build(state, rules, SOLO, NOW, null);
         assertTrue(contains(json.getAsJsonArray("completed"), first));
-        assertEquals("DONE", json.getAsJsonObject("views").getAsJsonObject(first).get("state").getAsString());
+        assertEquals("CLAIM", json.getAsJsonObject("views").getAsJsonObject(first).get("state").getAsString(),
+                "the reward of the finished item is still waiting to be collected");
     }
 
     /** An item closed by a v2 condition is never sent as done, so the screen keeps it shut. */

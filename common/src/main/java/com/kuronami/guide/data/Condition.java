@@ -31,12 +31,7 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         }
         JsonElement not = o.get("not");
         if (not != null && not.isJsonObject()) {
-            Condition child = of(not);
-            List<Condition> children = new ArrayList<>();
-            if (child != null) {
-                children.add(child);
-            }
-            return new Condition(Op.NOT, List.copyOf(children), null, null, o);
+            return new Condition(Op.NOT, List.of(of(not)), null, null, o);
         }
         String type = JsonHelp.strOr(o, "type", "");
         String item = null;
@@ -49,6 +44,9 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
                 item = JsonHelp.str(o, "item");
                 min = JsonHelp.integer(o, "min");
                 max = JsonHelp.integer(o, "max");
+                if ((o.has("min") && min == null) || (o.has("max") && max == null)) {
+                    return invalid(o);
+                }
             }
             case "value" -> {
                 value = JsonHelp.str(o, "value");
@@ -65,12 +63,54 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
     private static Condition composite(Op op, JsonArray array, JsonObject o) {
         List<Condition> children = new ArrayList<>();
         for (JsonElement e : array) {
-            Condition child = of(e);
-            if (child != null) {
-                children.add(child);
-            }
+            // a broken child is kept as an unsatisfiable leaf, not dropped: dropping it opens the gate
+            children.add(childOf(e));
         }
         return new Condition(op, List.copyOf(children), JsonHelp.integer(o, "min"), null, o);
+    }
+
+    private static Condition childOf(JsonElement e) {
+        Condition child = of(e);
+        if (child != null) {
+            return child;
+        }
+        return invalid(e != null && e.isJsonObject() ? e.getAsJsonObject() : new JsonObject());
+    }
+
+    /** A leaf that can never be met, kept in place so a gate cannot quietly open (2026-11-30 review). */
+    public static Condition invalid(JsonObject raw) {
+        JsonObject marked = raw == null ? new JsonObject() : raw.deepCopy();
+        marked.addProperty("_invalid", true);
+        Leaf leaf = new Leaf("invalid", null, null, null, null, null, marked);
+        return new Condition(Op.LEAF, List.of(), null, leaf, marked);
+    }
+
+    public static boolean isInvalid(Condition c) {
+        return c != null && c.op() == Op.LEAF && c.leaf() != null
+                && "invalid".equals(c.leaf().type());
+    }
+
+    /** The v1 {@code requires.points} gate is an OPEN tile whose take button still refuses the points. */
+    public static Condition reachable(Condition c) {
+        if (c == null || c.op() != Op.LEAF || c.leaf() == null) {
+            return c;
+        }
+        Leaf old = c.leaf();
+        JsonObject raw = old.raw() == null ? new JsonObject() : old.raw().deepCopy();
+        raw.addProperty("_reachable_points", true);
+        Leaf marked = new Leaf(old.type(), old.item(), old.value(), old.mod(), old.min(), old.max(), raw);
+        return new Condition(Op.LEAF, List.of(), null, marked, raw);
+    }
+
+    public static boolean isReachablePoints(Condition c) {
+        return c != null && c.op() == Op.LEAF && c.leaf() != null && c.leaf().raw() != null
+                && c.leaf().raw().has("_reachable_points");
+    }
+
+    /** A v1 {@code requires.spent_points} gate reads the points already spent in the chapter. */
+    public static Condition spent(String value, Integer min, Integer max) {
+        Leaf leaf = new Leaf("spent_value", null, value, null, min, max, new JsonObject());
+        return new Condition(Op.LEAF, List.of(), null, leaf, leaf.raw());
     }
 
     public static Condition all(List<Condition> children, Integer threshold) {

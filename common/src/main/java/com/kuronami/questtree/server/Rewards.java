@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestRewardType;
 import com.kuronami.questtree.api.QuestTreeApi;
+import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
@@ -239,7 +240,26 @@ public final class Rewards {
                 continue;
             }
             JsonObject rw = list.get(index);
-            if (blocked(p, rw) || !ProgressService.conditionsMet(player, p, n, rw, false)) {
+            GuideState.Time now = new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis(),
+                    player.serverLevel().getDayTime());
+            if (blocked(p, rw) || !ProgressService.conditionsMet(player, p, n, rw, false)
+                    || !ProgressData.guideRules().conditionsMet(rw, ProgressService.guideState(player),
+                    ProgressService.guideActor(player), now)) {
+                continue;
+            }
+            if (ProgressService.opsPaid(n, rw)) {
+                int owed = p.pendingRewards.getOrDefault(key, 0);
+                for (int paid = 0; paid < owed; paid++) {
+                    if (!ProgressService.guidePayReward(player, n.key, rw)) {
+                        break;
+                    }
+                    if (owed - paid - 1 <= 0) {
+                        p.pendingRewards.remove(key);
+                    } else {
+                        p.pendingRewards.put(key, owed - paid - 1);
+                    }
+                    changed = true;
+                }
                 continue;
             }
             int owed = p.pendingRewards.getOrDefault(key, 0);

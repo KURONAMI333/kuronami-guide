@@ -151,16 +151,17 @@ public final class ProgressService {
         return ProgressData.guide();
     }
 
-    private static GuideState guideState(ServerPlayer player) {
+    public static GuideState guideState(ServerPlayer player) {
         return GuideProgressStore.get(player.server).state();
     }
 
-    private static GuideState.Actor guideActor(ServerPlayer player) {
+    public static GuideState.Actor guideActor(ServerPlayer player) {
         return GuideProgressStore.get(player.server).actor(player.server, player.getUUID());
     }
 
     private static GuideState.Time guideNow(ServerPlayer player) {
-        return new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
+        return new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis(),
+                player.serverLevel().getDayTime());
     }
 
     private static GuideOps guideOps() {
@@ -199,6 +200,11 @@ public final class ProgressService {
         return index < stage.tasks().size() && rules.taskOpen(state, actor, item, view.stageIndex(), index);
     }
 
+    /** Pays one held-back value/points reward after its gate and the reward block have been lifted. */
+    public static boolean guidePayReward(ServerPlayer player, String itemKey, JsonObject reward) {
+        return guideOps().payReward(guideState(player), guideActor(player), itemKey, reward, new java.util.Random());
+    }
+
     /** Admin command entry: an absolute task write and an explicit force both go through GuideOps. */
     public static void setGuideTask(ServerPlayer player, String itemKey, int task, long value) {
         guideOps().setTask(guideState(player), guideActor(player), itemKey, 0, task, value);
@@ -208,6 +214,88 @@ public final class ProgressService {
     public static boolean guideTake(ServerPlayer player, String itemKey) {
         return guideOps().take(guideState(player), guideActor(player), guideNow(player), itemKey,
                 new java.util.Random());
+    }
+
+    /** The screen's enabled state for a v2 chapter's respec button, decided from the same plan as the command. */
+    public static boolean guideRespecAllowed(ServerPlayer player, String chapterId) {
+        com.kuronami.guide.data.Chapter chapter = guide().chapters().get(chapterId);
+        if (chapter == null) {
+            return false;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        String value = GuideRules.chapterValueName(chapter);
+        for (Item item : chapter.items().values()) {
+            if (ops.respecPlan(state, actor, item.key(), value).allowed()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Refunds every taken item of a v2 chapter through GuideOps, with the screen's fee charged once. */
+    public static boolean guideRespec(ServerPlayer player, String chapterId, boolean charge) {
+        com.kuronami.guide.data.Chapter chapter = guide().chapters().get(chapterId);
+        if (chapter == null) {
+            return false;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        String value = GuideRules.chapterValueName(chapter);
+        boolean changed = false;
+        boolean charged = false;
+        for (Item item : chapter.items().values()) {
+            if (!ops.respecPlan(state, actor, item.key(), value).allowed()) {
+                continue;
+            }
+            if (ops.respec(state, actor, item.key(), value, charge && !charged)) {
+                changed = true;
+                charged = true;
+            }
+        }
+        if (changed) {
+            GuideProgressStore.get(player.server).setDirty();
+        }
+        return changed;
+    }
+
+    /** An admin reset of one v2 item: GuideOps takes back paid point rewards and gives its stages back. */
+    public static boolean guideResetNode(ServerPlayer player, String itemKey) {
+        boolean changed = guideOps().resetItem(guideState(player), guideActor(player), itemKey);
+        if (changed) {
+            GuideProgressStore.get(player.server).setDirty();
+        }
+        return changed;
+    }
+
+    /** Pufferfish's erase_on_death for v2 values: only pools that ask for it lose their progress. */
+    public static boolean guideEraseOnDeath(ServerPlayer player, String chapterId) {
+        com.kuronami.guide.data.Chapter chapter = guide().chapters().get(chapterId);
+        if (chapter == null) {
+            return false;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        String own = GuideRules.chapterValueName(chapter);
+        boolean changed = false;
+        for (com.kuronami.guide.data.Book book : guide().books().values()) {
+            for (String name : book.values().keySet()) {
+                if (name.equals(own)) {
+                    changed |= ops.resetOnDeath(state, actor, name);
+                }
+            }
+        }
+        for (Item item : chapter.items().values()) {
+            state.clearTaken(actor, item.key(), ops.rules().itemScope(item));
+            changed = true;
+        }
+        if (changed) {
+            GuideProgressStore.get(player.server).setDirty();
+        }
+        return changed;
     }
 
     /** Experience from game events goes through GuideOps, including the nothing-left rule for a point chapter. */
@@ -885,7 +973,8 @@ public final class ProgressService {
             case "respec" -> {
                 // the skills screen's respec button: give back every point taken in the chapter, for points.respec.cost
                 ProgressModel.Chapter c = r.model().chapters.get(a.node());
-                if (c != null && !ProgressRules.respecAllowed(p, c)) {
+                if (c != null && (ProgressData.guide().chapters().containsKey(c.id)
+                        ? !guideRespecAllowed(player, c.id) : !ProgressRules.respecAllowed(p, c))) {
                     // the chapter id rides in the node field, so the top-of-method guard never saw it: a client that
                     // skips the disabled button must still be refused (2026-10-22 release review)
                     return;
@@ -1200,7 +1289,9 @@ public final class ProgressService {
         ServerLevel level = player.serverLevel();
         // a locked book stops progress, not the calendar: a daily/weekly round still ends while the book is locked,
         // and waiting for the first scan after an unlock would keep a finished round alive for that long (2026-10-27)
-        if (r.sweepResets(p, r.model(), ProgressRules.worldDay(level.getDayTime()))) {
+        boolean swept = guideOps().sweepResets(guideState(player),
+                GuideRules.worldDay(level.getDayTime()));
+        if (swept || r.sweepResets(p, r.model(), ProgressRules.worldDay(level.getDayTime()))) {
             GuideProgressStore.get(player.server).setDirty();
             // a day or a week came, so a repeatable quest starts over: the client has to hear about it without
             // waiting for the player's next kill or pickup (2026-10-25)
@@ -1534,8 +1625,11 @@ public final class ProgressService {
         }
         p.claimed.add(n.key);
         event(player, p, "claim", n.key);
-        rules().repeatAfterClaim(p, n, System.currentTimeMillis(),
-                ProgressRules.worldDay(player.serverLevel().getDayTime()));
+        if (guide().item(n.key) == null) {
+            // a guide stage already started its repeat in GuideOps.completeStage; doing it here would pay twice
+            rules().repeatAfterClaim(p, n, System.currentTimeMillis(),
+                    ProgressRules.worldDay(player.serverLevel().getDayTime()));
+        }
         GuideProgressStore.get(player.server).setDirty();
     }
 
@@ -1975,12 +2069,20 @@ public final class ProgressService {
         return player.getStats().getValue(Stats.CUSTOM.get(BuiltInRegistries.CUSTOM_STAT.get(rl)));
     }
 
-    /**
-     * The force-progress path behind the detector block: fills a quest's tasks (or one task named by
-     * {@code <node>#<index>}) like {@code /quest_tree complete}, then runs the normal completion check so rewards and
-     * notifications follow the same route as a hand-in. Returns false for an unknown target or a fake player.
-     */
+    /** The admin command's explicit override: force completion even past the same-tick repeat guard. */
     public static boolean forceProgress(ServerPlayer player, String target) {
+        return progressTarget(player, target, true);
+    }
+
+    /**
+     * The detector block fills tasks and then takes the ordinary completion route: a block is not an admin command,
+     * so it must not pass locks, gates or the repeat guard (2026-11-30 review).
+     */
+    public static boolean detectProgress(ServerPlayer player, String target) {
+        return progressTarget(player, target, false);
+    }
+
+    private static boolean progressTarget(ServerPlayer player, String target, boolean admin) {
         if (ServerPlayers.isFake(player)) {
             return false;
         }
@@ -2003,7 +2105,7 @@ public final class ProgressService {
         }
         boolean guide = guide().item(n.key) != null;
         if (guide) {
-            // An admin's force goes through GuideOps with force=true, so the same-tick guard cannot stop it.
+            // Only an admin's explicit force goes through with force=true, past the same-tick guard.
             GuideOps ops = guideOps();
             if (parsed.isTask()) {
                 ops.setTask(guideState(player), guideActor(player), n.key, 0, parsed.task(),
@@ -2014,7 +2116,7 @@ public final class ProgressService {
                             GuideRules.target(n.tasks.get(i)));
                 }
             }
-            completeGuide(player, p, n, true);
+            completeGuide(player, p, n, admin);
         } else {
             if (parsed.isTask()) {
                 bump(player, p, n, parsed.task(), ProgressRules.target(n.tasks.get(parsed.task())));
@@ -2022,7 +2124,7 @@ public final class ProgressService {
                 for (int i = 0; i < n.tasks.size(); i++) {
                     bump(player, p, n, i, ProgressRules.target(n.tasks.get(i)));
                 }
-                if (n.tasks.isEmpty() && !n.chapter.isSkills() && !p.completed.contains(n.key)) {
+                if (admin && n.tasks.isEmpty() && !n.chapter.isSkills() && !p.completed.contains(n.key)) {
                     // task-less quests complete on their own, like the complete command
                     long doneAt = System.currentTimeMillis();
                     p.completed.add(n.key);

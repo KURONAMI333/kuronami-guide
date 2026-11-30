@@ -142,7 +142,9 @@ class GuidePointsTest {
 
         ops.addValue(state, ALICE, "shared", -2);
         assertFalse(rules.evaluate(Condition.value("shared", 2, null), state, BOB, T0));
-        assertEquals(GuideRules.State.LOCKED, rules.view(state, ALICE, T0, key("b", "qb")).state());
+        // v1's requires.points is a reachable gate: still shown as CLAIM, but take() refuses it
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("b", "qb")).state());
+        assertFalse(ops.take(state, ALICE, T0, key("b", "qb"), new java.util.Random()));
     }
 
     /** spent_limit caps the total pool; a value condition reads the points left after spending. */
@@ -270,8 +272,9 @@ class GuidePointsTest {
         assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, new GuideState.Time(24000, 0), daily).state());
         ops.advanceTask(state, ALICE, daily, 0, 0, 1);
         ops.completeStage(state, ALICE, new GuideState.Time(24000, 0), daily, LOW);
-        assertEquals(2, state.resetAt(ALICE, daily, TEAM, 0));
-        ops.sweepResets(state, 2);
+        // the last allowed round does not schedule another: repeats + 1 has reached max (v1's count)
+        assertNull(state.resetAt(ALICE, daily, TEAM, 0));
+        assertFalse(ops.sweepResets(state, 2));
         assertEquals(1, state.repeats(ALICE, daily, TEAM));
         assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, new GuideState.Time(48000, 0), daily).state());
 
