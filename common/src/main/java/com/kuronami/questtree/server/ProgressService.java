@@ -32,7 +32,6 @@ import com.kuronami.questtree.progress.PackNumbers;
 import com.kuronami.questtree.progress.ProgressRules;
 import com.kuronami.questtree.progress.ProgressRules.State;
 import com.kuronami.questtree.progress.ScreenCompletion;
-import com.kuronami.questtree.progress.TeamProgress;
 import com.kuronami.questtree.team.TeamResolver;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.advancements.AdvancementHolder;
@@ -98,7 +97,6 @@ public final class ProgressService {
     /** Observation tasks being watched right now: player → {@code <node key>#<task index>} → consecutive ticks. */
     private static final Map<UUID, Map<String, Integer>> OBSERVED = new HashMap<>();
     /** Player progress already migrated for one loaded data model, so a save is not folded into its pool twice. */
-    private static final Map<PlayerProgress, ProgressModel> MIGRATED = new java.util.WeakHashMap<>();
     /** Barrier answers for a few ticks, so walking against one does not rerun progress and team resolution every collision. */
     private static final com.kuronami.questtree.progress.BarrierCache<Boolean> BARRIERS =
             new com.kuronami.questtree.progress.BarrierCache<>(4, 8);
@@ -1784,7 +1782,6 @@ public final class ProgressService {
         RECENT_TRIM_LOGGED.clear();
         FAILED_ADDON_CONDITIONS.clear();
         SCREEN_PENDING.clear();
-        MIGRATED.clear();
         TeamSync.clear();
     }
 

@@ -259,7 +259,7 @@ public final class GuideState {
         pointProgress(actor, name, scope).exchanges++;
     }
 
-    /** Absolute write used when a v1 working record is projected into this state (see GuideProgressMirror). */
+    /** Absolute point write for a migration that imports the old file format. */
     public void setPointProgress(Actor actor, String name, Scope scope, double xp, int level,
                                  int spent, int bonus, int exchanges) {
         PointProgress p = pointProgress(actor, name, scope);

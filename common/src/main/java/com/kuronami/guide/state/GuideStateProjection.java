@@ -186,19 +186,4 @@ public final class GuideStateProjection {
         return a;
     }
 
-    private static long longOf(JsonObject extras, String key) {
-        if (extras == null || !extras.has(key) || !extras.get(key).isJsonPrimitive()) {
-            return 0L;
-        }
-        try {
-            return extras.get(key).getAsLong();
-        } catch (RuntimeException ignored) {
-            return 0L;
-        }
-    }
-
-    private static boolean boolOf(JsonObject extras, String key) {
-        return extras != null && extras.has(key) && extras.get(key).isJsonPrimitive()
-                && extras.get(key).getAsBoolean();
-    }
 }
