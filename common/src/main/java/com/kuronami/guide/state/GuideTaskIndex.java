@@ -52,8 +52,23 @@ public final class GuideTaskIndex {
      */
     public List<Ref> current(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
                              String type, Predicate<JsonObject> match) {
+        return select(ofType(type), rules, state, actor, now, match);
+    }
+
+    /** The same selection across every task type, for the periodic scans that judge all kinds at once. */
+    public List<Ref> currentAll(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                Predicate<JsonObject> match) {
         List<Ref> out = new ArrayList<>();
-        for (Ref ref : ofType(type)) {
+        for (List<Ref> refs : byType.values()) {
+            out.addAll(select(refs, rules, state, actor, now, match));
+        }
+        return out;
+    }
+
+    private List<Ref> select(List<Ref> candidates, GuideRules rules, GuideState state, GuideState.Actor actor,
+                             GuideState.Time now, Predicate<JsonObject> match) {
+        List<Ref> out = new ArrayList<>();
+        for (Ref ref : candidates) {
             Item item = data.item(ref.itemKey());
             if (item == null) {
                 continue;

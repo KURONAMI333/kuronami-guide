@@ -968,59 +968,47 @@ public final class ProgressService {
         if (p.bookLocked()) {
             return;
         }
-        ProgressRules r = rules();
-        Map<String, Long> held = null;
+        Map<String, Long> held = new HashMap<>();
         // FTBQ counts what a member holds toward the team's value and only ever raises it (ItemTask.submitTask), so one
         // member with an empty bag cannot undo another's count. A solo player keeps the "what you hold now" rule.
         boolean team = TeamResolver.members(player.server, TeamResolver.teamId(player.server, player.getUUID())).size() > 1;
-        for (ProgressModel.Node n : r.model().nodes.values()) {
-            if (!working(r, p, n)) {
+        List<GuideTaskIndex.Ref> refs = guideRefsAll(player, (ref, t) -> {
+            if (guideConsumes(ref) || !conditionsMet(player, p, guideNode(ref), t, true)) {
+                return false;
+            }
+            // only_from_crafting and task_screen_only: the bag must not move these, a craft or a screen does
+            return !(type(t).equals("item") && (GuideRules.craftedOnly(t)
+                    || com.kuronami.questtree.progress.ScreenRules.screenOnly(t)));
+        });
+        for (GuideTaskIndex.Ref ref : refs) {
+            JsonObject t = ref.task();
+            String ty = type(t);
+            if (!ty.equals("item") && !ty.equals("fluid") && !ty.equals("energy")) {
                 continue;
             }
-            for (int i = 0; i < n.tasks.size(); i++) {
-                JsonObject t = n.tasks.get(i);
-                if (ProgressRules.consumes(n, t) || !taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
-                    continue;
-                }
-                if (type(t).equals("item") && (ProgressRules.craftedOnly(t)
-                        || com.kuronami.questtree.progress.ScreenRules.screenOnly(t))) {
-                    // only_from_crafting: a crafting result moves this, not what the bag happens to hold
-                    // task_screen_only: only a task screen moves this, never the bag
-                    continue;
-                }
-                String ty = type(t);
-                // what the task measures right now: items held, fluid held, or the largest single energy store carried
-                String key;
-                long target = ProgressRules.target(t);
-                switch (ty) {
-                    case "item" -> key = "i:" + ItemRequirement.of(t).key();
-                    case "fluid" -> key = "f:" + fluidSpec(t);
-                    case "energy" -> key = "e";
-                    default -> {
-                        continue;
-                    }
-                }
-                if (held == null) {
-                    held = new HashMap<>();
-                }
-                Long now = held.get(key);
-                if (now == null) {
-                    now = switch (ty) {
-                        case "fluid" -> inventoryFluid(player, fluidSpec(t));
-                        case "energy" -> inventoryEnergy(player);
-                        default -> (long) countItems(player, ItemRequirement.of(t));
-                    };
-                    held.put(key, now);
-                }
-                // the count is what you hold now: it goes down when items are crafted away, so it never looks as if
-                // every log picked up added to it (2026-10-16, the player read a stuck 8/16 that way). Counting items
-                // "obtained" instead was rejected: drops, chests, machines and reversible recipes all give ways to
-                // inflate it that no one can foresee. Reaching the target once still finishes the task, like FTB Quests
-                long had = p.task(n.key, i);
-                long capped = Math.min(now, target);
-                if (had < target && (team ? capped > had : capped != had)) {
-                    bump(player, p, n, i, capped);
-                }
+            String key = switch (ty) {
+                case "item" -> "i:" + ItemRequirement.of(t).key();
+                case "fluid" -> "f:" + fluidSpec(t);
+                default -> "e";
+            };
+            long target = GuideRules.target(t);
+            Long now = held.get(key);
+            if (now == null) {
+                now = switch (ty) {
+                    case "fluid" -> inventoryFluid(player, fluidSpec(t));
+                    case "energy" -> inventoryEnergy(player);
+                    default -> (long) countItems(player, ItemRequirement.of(t));
+                };
+                held.put(key, now);
+            }
+            // the count is what you hold now: it goes down when items are crafted away, so it never looks as if
+            // every log picked up added to it (2026-10-16, the player read a stuck 8/16 that way). Counting items
+            // "obtained" instead was rejected: drops, chests, machines and reversible recipes all give ways to
+            // inflate it that no one can foresee. Reaching the target once still finishes the task, like FTB Quests
+            long had = guideValue(player, ref);
+            long capped = Math.min(now, target);
+            if (had < target && (team ? capped > had : capped != had)) {
+                guideBump(player, ref, capped);
             }
         }
     }
@@ -1089,6 +1077,25 @@ public final class ProgressService {
         }
         List<GuideTaskIndex.Ref> base = guideIndex.current(ProgressData.guideRules(), guideState(player),
                 guideActor(player), guideNow(player), type, t -> true);
+        List<GuideTaskIndex.Ref> out = new ArrayList<>();
+        for (GuideTaskIndex.Ref ref : base) {
+            if (match.test(ref, ref.task())) {
+                out.add(ref);
+            }
+        }
+        return out;
+    }
+
+    /** The same across all types, for the periodic world and inventory scans. */
+    private static List<GuideTaskIndex.Ref> guideRefsAll(ServerPlayer player,
+                                                          java.util.function.BiPredicate<GuideTaskIndex.Ref, JsonObject> match) {
+        GuideData data = guide();
+        if (guideIndex == null || guideIndexData != data) {
+            guideIndex = new GuideTaskIndex(data);
+            guideIndexData = data;
+        }
+        List<GuideTaskIndex.Ref> base = guideIndex.currentAll(ProgressData.guideRules(), guideState(player),
+                guideActor(player), guideNow(player), t -> true);
         List<GuideTaskIndex.Ref> out = new ArrayList<>();
         for (GuideTaskIndex.Ref ref : base) {
             if (match.test(ref, ref.task())) {
@@ -1203,50 +1210,46 @@ public final class ProgressService {
             return;
         }
         BlockPos pos = player.blockPosition();
-        for (ProgressModel.Node n : r.model().nodes.values()) {
-            if (!working(r, p, n)) {
+        List<GuideTaskIndex.Ref> refs = guideRefsAll(player, (ref, t) ->
+                conditionsMet(player, p, guideNode(ref), t, true));
+        for (GuideTaskIndex.Ref ref : refs) {
+            JsonObject t = ref.task();
+            int i = ref.index();
+            ProgressModel.Node n = guideNode(ref);
+            long value = switch (type(t)) {
+                case "dimension" -> level.dimension().location().toString().equals(str(t, "dimension")) ? 1 : 0;
+                case "biome" -> biomeMatches(level, pos, str(t, "biome")) ? 1 : 0;
+                case "structure" -> structureMatches(level, pos, str(t, "structure")) ? 1 : 0;
+                case "location" -> inside(player, t) ? 1 : 0;
+                case "advancement" -> advancementDone(player, str(t, "advancement"), str(t, "criterion")) ? 1 : 0;
+                case "stat" -> stat(player, str(t, "stat"));
+                case "stage" -> (p.stages.contains(str(t, "stage"))
+                        || ProgressModel.boolOf(t, "team") && p.teamStages.contains(str(t, "stage"))
+                        || hasStage(player, str(t, "stage"))) ? 1 : 0;
+                case "reach_day" -> ProgressRules.dayReached(level.getDayTime(),
+                        PackNumbers.savedLong(t.get("day"), 0)) ? 1 : 0;
+                default -> {
+                    QuestTaskType addon = QuestTreeApi.taskType(type(t));
+                    if (addon == null) {
+                        yield -1;
+                    }
+                    try {
+                        yield addon.progress(new QuestTaskType.TaskContext(
+                                player, n, t, i, guideValue(player, ref), GuideRules.target(t)));
+                    } catch (RuntimeException ex) {
+                        if (FAILED_ADDON_TASKS.add(type(t))) {
+                            Constants.LOG.error("Task '{}' of {} failed: {}", type(t), ref.itemKey(), ex.toString());
+                        }
+                        yield -1;
+                    }
+                }
+            };
+            if (value < 0) {
                 continue;
             }
-            for (int i = 0; i < n.tasks.size(); i++) {
-                JsonObject t = n.tasks.get(i);
-                if (!taskOpen(player, p, n, i) || !conditionsMet(player, p, n, t, true)) {
-                    continue;
-                }
-                long value = switch (type(t)) {
-                    case "dimension" -> level.dimension().location().toString().equals(str(t, "dimension")) ? 1 : 0;
-                    case "biome" -> biomeMatches(level, pos, str(t, "biome")) ? 1 : 0;
-                    case "structure" -> structureMatches(level, pos, str(t, "structure")) ? 1 : 0;
-                    case "location" -> inside(player, t) ? 1 : 0;
-                    case "advancement" -> advancementDone(player, str(t, "advancement"), str(t, "criterion")) ? 1 : 0;
-                    case "stat" -> stat(player, str(t, "stat"));
-                    case "stage" -> (p.stages.contains(str(t, "stage"))
-                            || ProgressModel.boolOf(t, "team") && p.teamStages.contains(str(t, "stage"))
-                            || hasStage(player, str(t, "stage"))) ? 1 : 0;
-                    case "reach_day" -> ProgressRules.dayReached(level.getDayTime(),
-                            PackNumbers.savedLong(t.get("day"), 0)) ? 1 : 0;
-                    default -> {
-                        QuestTaskType addon = QuestTreeApi.taskType(type(t));
-                        if (addon == null) {
-                            yield -1;
-                        }
-                        try {
-                            yield addon.progress(new QuestTaskType.TaskContext(
-                                    player, n, t, i, p.task(n.key, i), ProgressRules.target(t)));
-                        } catch (RuntimeException ex) {
-                            if (FAILED_ADDON_TASKS.add(type(t))) {
-                                Constants.LOG.error("Task '{}' of {} failed: {}", type(t), n.key, ex.toString());
-                            }
-                            yield -1;
-                        }
-                    }
-                };
-                if (value < 0) {
-                    continue;
-                }
-                long now = Math.min(value, ProgressRules.target(t));
-                if (now > p.task(n.key, i)) {
-                    bump(player, p, n, i, now);
-                }
+            long now = Math.min(value, GuideRules.target(t));
+            if (now > guideValue(player, ref)) {
+                guideBump(player, ref, now);
             }
         }
     }
