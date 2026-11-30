@@ -4,8 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -132,11 +134,24 @@ public final class GuideState {
         boolean rewardsBlocked;
     }
 
+    /** Values the old client projection still reads but that have no v2 rules of their own. */
+    public static final class Extras {
+        final Set<String> stages = new LinkedHashSet<>();
+        final Set<String> teamStages = new LinkedHashSet<>();
+        final Set<String> teamStagesApplied = new LinkedHashSet<>();
+        final Deque<String> recent = new ArrayDeque<>();
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        final Map<String, String> text = new LinkedHashMap<>();
+        long emergencyReadyAt;
+        boolean emergencyWaitNotice;
+    }
+
     private static final class Bucket {
         final Map<String, Double> values = new LinkedHashMap<>();
         final Map<String, PointProgress> points = new LinkedHashMap<>();
         final Map<String, ItemProgress> items = new LinkedHashMap<>();
         final Flags flags = new Flags();
+        final Extras extras = new Extras();
     }
 
     private final Map<String, Bucket> buckets = new LinkedHashMap<>();
@@ -275,6 +290,73 @@ public final class GuideState {
 
     public void setRewardsBlocked(Actor actor, Scope scope, boolean blocked) {
         bucket(scope, actor.id(scope)).flags.rewardsBlocked = blocked;
+    }
+
+    // ---------------------------------------------------------------- extras
+
+    /** All extra fields of one bucket, for the old client projection. */
+    public Extras extras(Scope scope, String id) {
+        return bucket(scope, id).extras;
+    }
+
+    /** Stages and the applied set belong to the player, team stages to the team. */
+    public Set<String> stages(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.stages;
+    }
+
+    public Set<String> teamStages(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.teamStages;
+    }
+
+    public Set<String> teamStagesApplied(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.teamStagesApplied;
+    }
+
+    public Deque<String> recent(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.recent;
+    }
+
+    /** Counts kept with their full v1 key: pending rewards and table pity are game-side records, not v2 values. */
+    public int extraCount(Actor actor, Scope scope, String key) {
+        return bucket(scope, actor.id(scope)).extras.counts.getOrDefault(key, 0);
+    }
+
+    public void setExtraCount(Actor actor, Scope scope, String key, int value) {
+        Map<String, Integer> counts = bucket(scope, actor.id(scope)).extras.counts;
+        if (value <= 0) {
+            counts.remove(key);
+        } else {
+            counts.put(key, value);
+        }
+    }
+
+    public String extraText(Actor actor, Scope scope, String key) {
+        return bucket(scope, actor.id(scope)).extras.text.get(key);
+    }
+
+    public void setExtraText(Actor actor, Scope scope, String key, String value) {
+        Map<String, String> text = bucket(scope, actor.id(scope)).extras.text;
+        if (value == null) {
+            text.remove(key);
+        } else {
+            text.put(key, value);
+        }
+    }
+
+    public long emergencyReadyAt(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.emergencyReadyAt;
+    }
+
+    public void setEmergencyReadyAt(Actor actor, Scope scope, long at) {
+        bucket(scope, actor.id(scope)).extras.emergencyReadyAt = at;
+    }
+
+    public boolean emergencyWaitNotice(Actor actor, Scope scope) {
+        return bucket(scope, actor.id(scope)).extras.emergencyWaitNotice;
+    }
+
+    public void setEmergencyWaitNotice(Actor actor, Scope scope, boolean shown) {
+        bucket(scope, actor.id(scope)).extras.emergencyWaitNotice = shown;
     }
 
     // ---------------------------------------------------------------- items
@@ -581,6 +663,7 @@ public final class GuideState {
         });
         from.items.forEach((key, item) -> mergeItem(to.items.computeIfAbsent(key, k -> new ItemProgress()), item));
         mergeFlags(from.flags, to.flags);
+        mergeExtras(from.extras, to.extras);
         if (settled != null) {
             for (String reward : settled) {
                 int hash = reward.indexOf('#');
@@ -605,6 +688,18 @@ public final class GuideState {
         });
         from.items.forEach((key, item) -> mergeItem(to.items.computeIfAbsent(key, k -> new ItemProgress()), item));
         mergeFlags(from.flags, to.flags);
+        mergeExtras(from.extras, to.extras);
+    }
+
+    private static void mergeExtras(Extras from, Extras to) {
+        to.stages.addAll(from.stages);
+        to.teamStages.addAll(from.teamStages);
+        to.teamStagesApplied.addAll(from.teamStagesApplied);
+        to.recent.addAll(from.recent);
+        from.counts.forEach((k, v) -> to.counts.merge(k, v, Math::max));
+        from.text.forEach(to.text::putIfAbsent);
+        to.emergencyReadyAt = Math.max(to.emergencyReadyAt, from.emergencyReadyAt);
+        to.emergencyWaitNotice |= from.emergencyWaitNotice;
     }
 
     private static void mergeItem(ItemProgress to, ItemProgress from) {
@@ -655,6 +750,28 @@ public final class GuideState {
             flags.addProperty("book_given", b.getValue().flags.bookGiven);
             flags.addProperty("rewards_blocked", b.getValue().flags.rewardsBlocked);
             data.add("flags", flags);
+            JsonObject extras = new JsonObject();
+            JsonArray stageList = new JsonArray();
+            b.getValue().extras.stages.forEach(stageList::add);
+            extras.add("stages", stageList);
+            JsonArray teamStages = new JsonArray();
+            b.getValue().extras.teamStages.forEach(teamStages::add);
+            extras.add("team_stages", teamStages);
+            JsonArray applied = new JsonArray();
+            b.getValue().extras.teamStagesApplied.forEach(applied::add);
+            extras.add("team_stages_applied", applied);
+            JsonArray recent = new JsonArray();
+            b.getValue().extras.recent.forEach(recent::add);
+            extras.add("recent", recent);
+            JsonObject counts = new JsonObject();
+            b.getValue().extras.counts.forEach(counts::addProperty);
+            extras.add("counts", counts);
+            JsonObject text = new JsonObject();
+            b.getValue().extras.text.forEach(text::addProperty);
+            extras.add("text", text);
+            extras.addProperty("emergency_ready_at", b.getValue().extras.emergencyReadyAt);
+            extras.addProperty("emergency_wait_notice", b.getValue().extras.emergencyWaitNotice);
+            data.add("extras", extras);
             JsonObject points = new JsonObject();
             b.getValue().points.forEach((name, p) -> {
                 JsonObject one = new JsonObject();
@@ -782,6 +899,17 @@ public final class GuideState {
                 bucket.flags.bookLocked = boolOr(flags.get("book_locked"), false);
                 bucket.flags.bookGiven = boolOr(flags.get("book_given"), false);
                 bucket.flags.rewardsBlocked = boolOr(flags.get("rewards_blocked"), false);
+            }
+            JsonObject extra = obj(data.get("extras"));
+            if (extra != null) {
+                readStrings(extra.get("stages"), bucket.extras.stages);
+                readStrings(extra.get("team_stages"), bucket.extras.teamStages);
+                readStrings(extra.get("team_stages_applied"), bucket.extras.teamStagesApplied);
+                readStrings(extra.get("recent"), bucket.extras.recent);
+                readCounts(extra.get("counts"), bucket.extras.counts);
+                readText(extra.get("text"), bucket.extras.text);
+                bucket.extras.emergencyReadyAt = longOr(extra.get("emergency_ready_at"), 0L);
+                bucket.extras.emergencyWaitNotice = boolOr(extra.get("emergency_wait_notice"), false);
             }
             JsonObject points = obj(data.get("points"));
             if (points != null) {
@@ -920,6 +1048,18 @@ public final class GuideState {
     }
 
     private static void readStrings(JsonElement e, Set<String> into) {
+        JsonArray array = arr(e);
+        if (array == null) {
+            return;
+        }
+        for (JsonElement one : array) {
+            if (one != null && one.isJsonPrimitive() && one.getAsJsonPrimitive().isString()) {
+                into.add(one.getAsString());
+            }
+        }
+    }
+
+    private static void readStrings(JsonElement e, Deque<String> into) {
         JsonArray array = arr(e);
         if (array == null) {
             return;

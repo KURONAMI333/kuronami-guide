@@ -76,13 +76,36 @@ public final class GuideStateProjection {
             claimedAll.addAll(state.progress(actor, key, scope).claimedRewards());
         }
         out.add("completed", completed);
-        out.add("completed_at", new JsonObject());
+        JsonObject completedAt = new JsonObject();
+        for (Item item : rules.data().items().values()) {
+            int count = item.stages().size();
+            if (count == 0) {
+                continue;
+            }
+            GuideState.StepTime at = state.stageTime(actor, item.key(), rules.itemScope(item), count - 1);
+            if (at != null) {
+                completedAt.addProperty(item.key(), at.realTimeMillis());
+            }
+        }
+        out.add("completed_at", completedAt);
         out.add("claimed", new JsonArray());
         out.add("claimed_rewards", array(claimedAll));
         out.add("own_claimed_rewards", array(claimedAll));
         out.add("team_claimed_rewards", new JsonArray());
         out.add("tasks", tasks);
-        out.add("taken", new JsonObject());
+        JsonObject taken = new JsonObject();
+        for (Item item : rules.data().items().values()) {
+            int rank = 0;
+            for (int s = 0; s < item.stages().size(); s++) {
+                if (state.stageTime(actor, item.key(), rules.itemScope(item), s) != null) {
+                    rank = s + 1;
+                }
+            }
+            if (rank > 0) {
+                taken.addProperty(item.key(), rank);
+            }
+        }
+        out.add("taken", taken);
         JsonObject xp = new JsonObject();
         JsonObject level = new JsonObject();
         JsonObject spent = new JsonObject();
@@ -120,15 +143,34 @@ public final class GuideStateProjection {
         out.addProperty("rewards_blocked", state.rewardsBlocked(actor, GuideState.Scope.PLAYER));
         out.addProperty("book_locked", state.bookLocked(actor, GuideState.Scope.TEAM));
 
-        // Fields GuideState does not carry yet come straight from the retained v1 view. Missing keys get the same
-        // defaults ProgressJson.read would use, so the client never sees a null shape.
-        out.add("recent", extras == null || !extras.has("recent") ? new JsonArray() : extras.get("recent").deepCopy());
-        out.add("stages", extras == null || !extras.has("stages") ? new JsonArray() : extras.get("stages").deepCopy());
-        out.add("team_stages", extras == null || !extras.has("team_stages") ? new JsonArray() : extras.get("team_stages").deepCopy());
-        out.add("taken", extras == null || !extras.has("taken") ? new JsonObject() : extras.get("taken").deepCopy());
-        out.add("pity", extras == null || !extras.has("pity") ? new JsonObject() : extras.get("pity").deepCopy());
-        out.addProperty("emergency_ready_at", longOf(extras, "emergency_ready_at"));
-        out.addProperty("emergency_wait_notice", boolOf(extras, "emergency_wait_notice"));
+        // The remaining client fields are kept in GuideState's own buckets, so no v1 working record is needed to
+        // build the old shape. The extras parameter is no longer read; callers may still pass null.
+        out.add("recent", strings(state.recent(actor, GuideState.Scope.PLAYER)));
+        out.add("stages", strings(state.stages(actor, GuideState.Scope.PLAYER)));
+        JsonArray teamStages = strings(state.teamStages(actor, GuideState.Scope.TEAM));
+        state.teamStages(actor, GuideState.Scope.PLAYER).forEach(teamStages::add);
+        out.add("team_stages", teamStages);
+        JsonObject pity = new JsonObject();
+        for (Map.Entry<String, Integer> e : bucketExtras(state, actor, GuideState.Scope.PLAYER).counts.entrySet()) {
+            if (e.getKey().indexOf('#') < 0) {
+                pity.addProperty(e.getKey(), e.getValue());
+            }
+        }
+        out.add("pity", pity);
+        GuideState.Extras own = bucketExtras(state, actor, GuideState.Scope.PLAYER);
+        out.addProperty("emergency_ready_at", own.emergencyReadyAt);
+        out.addProperty("emergency_wait_notice", own.emergencyWaitNotice);
+        return out;
+    }
+
+    private static GuideState.Extras bucketExtras(GuideState state, GuideState.Actor actor, GuideState.Scope scope) {
+        // The public accessors above cover the write-through view; this helper reads counts kept with their full key.
+        return state.extras(scope, actor.id(scope));
+    }
+
+    private static JsonArray strings(Iterable<String> values) {
+        JsonArray out = new JsonArray();
+        values.forEach(out::add);
         return out;
     }
 
