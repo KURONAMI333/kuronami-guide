@@ -353,6 +353,10 @@ final class GuideProgressView {
             }
             @Override protected void write(ScopeRef r, Integer value) {
                 if (r.item != null) {
+                    if (data.item(r.item) != null) {
+                        // v2 debts are decided by GuideOps: the view cannot know the reward's stage or scope
+                        throw new IllegalStateException("v2 pending rewards must go through GuideOps: " + r.raw());
+                    }
                     state.addPendingReward(actor, r.item, r.scope, r.raw(), value == null ? 0 : value);
                 }
             }
@@ -435,16 +439,13 @@ final class GuideProgressView {
                 if (item == null) {
                     return;
                 }
-                GuideState.Scope scope = rewards && rewardScope != null
-                        ? rewardScope : rules.itemScope(item);
                 if (rewards) {
-                    // The v1 ledger's item#index mark is the one shape the whole state uses now.
-                    if (add) {
-                        state.claimReward(actor, item.key(), scope, key);
-                    } else {
-                        state.clearRewardClaim(actor, item.key(), scope, key);
-                    }
-                } else if (add) {
+                    // v2 claims are decided by GuideOps alone; a v1-shaped write here would use the wrong key
+                    // (item#index) and the wrong bucket, so refuse instead of silently corrupting the record.
+                    throw new IllegalStateException("v2 reward marks must go through GuideOps: " + key);
+                }
+                GuideState.Scope scope = rewardScope != null ? rewardScope : rules.itemScope(item);
+                if (add) {
                     state.markClaimed(actor, item.key(), scope, item.key());
                 } else {
                     state.clearClaim(actor, item.key(), scope, item.key());

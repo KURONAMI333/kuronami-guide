@@ -125,7 +125,15 @@ public final class GuideBundleMapper {
             problems.add(warning(file, path + ".stages[0].opens",
                     "open condition cannot be expressed in v1; the item is gated by an unknown condition"));
         }
-        node.add("requires", combine(visible, open).json());
+        Requires combined = combine(visible, open);
+        if (combined.isUnknown() && visible != null && !visible.isUnknown()
+                && open != null && !open.isUnknown()) {
+            // two gates v1 can read on their own but cannot compose (overlapping k-of-n) must not silently close
+            // the item: report it as an error so the data is fixed instead of leaving a dead tile
+            problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.ERROR, file, path + ".requires",
+                    "overlapping k-of-n gates cannot be combined in v1; the item stays locked"));
+        }
+        node.add("requires", combined.json());
 
         node.add("tasks", array(first == null ? List.of() : first.tasks()));
         node.add("rewards", rewards(first == null ? List.of() : first.rewards(), problems, file, path + ".rewards"));

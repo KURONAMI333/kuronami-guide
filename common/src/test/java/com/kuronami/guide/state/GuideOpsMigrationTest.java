@@ -140,11 +140,11 @@ class GuideOpsMigrationTest {
         GuideOps ops = new GuideOps(data);
         GuideState state = new GuideState();
         String key = "test:p1/q";
-        String pending = key + "#-1#0";
+        String pending = key + "#0#0";
         assertTrue(ops.blockedChoice(JsonParser.parseString("{\"type\":\"table\",\"mode\":\"choice\"}").getAsJsonObject(), true));
         assertFalse(ops.blockedChoice(JsonParser.parseString("{\"type\":\"table\",\"mode\":\"choice\"}").getAsJsonObject(), false));
-        ops.addPendingReward(state, ALICE, key, pending, 1);
-        assertEquals(1, ops.pendingReward(state, ALICE, key, pending));
+        ops.addPendingReward(state, ALICE, key, GuideState.Scope.PLAYER, pending, 1);
+        assertEquals(1, ops.pendingReward(state, ALICE, key, GuideState.Scope.PLAYER, pending));
         ops.markPaidReward(state, ALICE, key, 1, 0);
         assertTrue(ops.rewardPaid(state, ALICE, key, 1, 0));
         assertFalse(ops.rewardPaid(state, ALICE, key, 0, 0), "the rank is part of the key");

@@ -776,6 +776,15 @@ public final class GuideState {
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
         dropMarks(p, itemKey, stage);
+        // a reward mark may live in the claim's own bucket rather than the item's; drop it there too
+        for (Scope s : Scope.values()) {
+            if (s != scope) {
+                ItemProgress other = peekProgress(actor, itemKey, s);
+                if (other != null) {
+                    dropMarks(other, itemKey, stage);
+                }
+            }
+        }
         // pending records are kept: they are owed from the round that was claimed, not the next one
         p.repeats++;
     }
@@ -786,20 +795,46 @@ public final class GuideState {
         p.stageTimes.remove(stage);
         p.tasks.keySet().removeIf(k -> k.stage() == stage);
         dropMarks(p, itemKey, stage);
+        for (Scope s : Scope.values()) {
+            if (s != scope) {
+                ItemProgress other = peekProgress(actor, itemKey, s);
+                if (other != null) {
+                    dropMarks(other, itemKey, stage);
+                }
+            }
+        }
         p.lastCompletionTicks.remove(stage);
     }
 
     /** Reward marks are {@code item#stage#index}; the node-wide claim mark is the item key itself. */
     private static void dropMarks(ItemProgress p, String itemKey, int stage) {
         String prefix = itemKey + "#" + stage + "#";
-        p.claimed.removeIf(r -> r.startsWith(prefix));
-        p.claimedRewards.removeIf(r -> r.startsWith(prefix));
+        String legacy = itemKey + "#";
+        p.claimed.removeIf(r -> r.startsWith(prefix) || (r.startsWith(legacy) && r.indexOf('#', legacy.length()) < 0));
+        p.claimedRewards.removeIf(r -> r.startsWith(prefix)
+                || (r.startsWith(legacy) && r.indexOf('#', legacy.length()) < 0));
         p.claimed.remove(itemKey);
     }
 
     /** A respec gives every stage back, but keeps the repeat count and the one-off reward records (2026-11-30). */
     public void clearTaken(Actor actor, String itemKey, Scope scope) {
-        ItemProgress p = progress(actor, itemKey, scope);
+        clearTakenScope(actor, itemKey, scope);
+        // a reward claimed with team:false lives in the player bucket even for a shared item
+        for (Scope s : Scope.values()) {
+            if (s != scope) {
+                ItemProgress other = peekProgress(actor, itemKey, s);
+                if (other != null) {
+                    clearTakenProgress(other);
+                }
+            }
+        }
+    }
+
+    private void clearTakenScope(Actor actor, String itemKey, Scope scope) {
+        clearTakenProgress(progress(actor, itemKey, scope));
+    }
+
+    private static void clearTakenProgress(ItemProgress p) {
         p.resetAt.clear();
         p.cooldown.clear();
         p.stageTimes.clear();

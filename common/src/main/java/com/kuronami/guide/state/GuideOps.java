@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Mutations on GuideState. Game-side rewards that this pure layer cannot run are returned to the caller. */
 public final class GuideOps {
@@ -27,6 +28,16 @@ public final class GuideOps {
     public record RespecPlan(RespecRefusal refusal, String pool, int refund, int cost, Map<String, Integer> revoke) {
         public boolean allowed() {
             return refusal == RespecRefusal.ALLOWED;
+        }
+    }
+
+    /**
+     * One v2 reward the game side must hand out. The pure layer keeps the mark, the debt and the scope; the caller
+     * only runs the game effect and reports whether it worked.
+     */
+    public record PayOut(String itemKey, int stage, int index, JsonObject reward, GuideState.Scope scope) {
+        public String key() {
+            return rewardKey(itemKey, stage, index);
         }
     }
 
@@ -44,6 +55,115 @@ public final class GuideOps {
 
     public GuideRules rules() {
         return rules;
+    }
+
+    // ---------------------------------------------------------------- v2 claims and debts
+
+    /** The one key shape of a reward mark and of its pending debt: {@code item#stage#index}. */
+    public static String rewardKey(String itemKey, int stage, int index) {
+        return itemKey + "#" + stage + "#" + index;
+    }
+
+    /** The single scope decision shared by every v2 reward mark, debt and re-payment. */
+    public GuideState.Scope rewardScope(String itemKey, JsonObject reward) {
+        Item item = data.item(itemKey);
+        return item == null ? GuideState.Scope.PLAYER : rules.rewardScope(item, reward);
+    }
+
+    /**
+     * The v2 claim decision for one stage. Rewards already taken, blocked, ungated or (for an auto pass) manual are
+     * not handed to the game side; an unpaid one is owed under its own key and is never marked, so it stays claimable.
+     * Value and points rewards are settled by completion, never here.
+     */
+    public List<PayOut> claimables(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                   String itemKey, int stage, Predicate<JsonObject> autoClaim,
+                                   Predicate<JsonObject> gameConditions) {
+        Item item = data.item(itemKey);
+        if (item == null || stage < 0 || stage >= item.stages().size()) {
+            return List.of();
+        }
+        List<PayOut> out = new ArrayList<>();
+        List<JsonObject> rewards = item.stages().get(stage).rewards();
+        for (int i = 0; i < rewards.size(); i++) {
+            JsonObject reward = rewards.get(i);
+            if (!GuideRules.hasClaim(reward) || (autoClaim != null && !autoClaim.test(reward))) {
+                continue;
+            }
+            PayOut payout = new PayOut(itemKey, stage, i, reward, rewardScope(itemKey, reward));
+            if (rewardClaimed(state, actor, itemKey, stage, i)) {
+                continue;
+            }
+            if (!gameConditions.test(reward) || rules.rewardBlocked(state, actor, reward)
+                    || !rules.conditionsMet(reward, state, actor, now)) {
+                defer(state, actor, payout);
+                continue;
+            }
+            out.add(payout);
+        }
+        return List.copyOf(out);
+    }
+
+    /** A game-side pay-out succeeded: mark it taken and drop any debt from an earlier blocked claim. */
+    public void settle(GuideState state, GuideState.Actor actor, PayOut payout, boolean paid) {
+        if (paid) {
+            claimReward(state, actor, payout.itemKey(), payout.stage(), payout.index());
+            clearPending(state, actor, payout);
+        } else {
+            defer(state, actor, payout);
+        }
+    }
+
+    /** Records one unpaid reward once. Clicking a blocked claim again never stacks the debt. */
+    public void defer(GuideState state, GuideState.Actor actor, PayOut payout) {
+        if (state.pendingReward(actor, payout.itemKey(), payout.scope(), payout.key()) <= 0) {
+            state.addPendingReward(actor, payout.itemKey(), payout.scope(), payout.key(), 1);
+        }
+    }
+
+    /** Drops the debt once its reward was paid. */
+    public void clearPending(GuideState state, GuideState.Actor actor, PayOut payout) {
+        int owed = state.pendingReward(actor, payout.itemKey(), payout.scope(), payout.key());
+        if (owed > 0) {
+            state.addPendingReward(actor, payout.itemKey(), payout.scope(), payout.key(), -owed);
+        }
+    }
+
+    /**
+     * V2 debts of this actor's buckets that a block lift or a login may now pay. Value and points debts are settled by
+     * {@link #payPendingReward}; the rest are returned for the game side to hand out.
+     */
+    public List<PayOut> pendingPayables(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                        boolean blocked, Predicate<JsonObject> gameConditions) {
+        List<PayOut> out = new ArrayList<>();
+        for (Item item : data.items().values()) {
+            for (Stage stage : item.stages()) {
+                for (int i = 0; i < stage.rewards().size(); i++) {
+                    JsonObject reward = stage.rewards().get(i);
+                    PayOut payout = new PayOut(item.key(), stage.index(), i, reward, rewardScope(item.key(), reward));
+                    if (state.pendingReward(actor, item.key(), payout.scope(), payout.key()) <= 0) {
+                        continue;
+                    }
+                    if (blocked || !gameConditions.test(reward) || rules.rewardBlocked(state, actor, reward)
+                            || !rules.conditionsMet(reward, state, actor, now)) {
+                        continue;
+                    }
+                    out.add(payout);
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** The reward's own auto flag; a book may still default a reward to auto through the v1 settings bridge. */
+    public static boolean autoReward(JsonObject reward) {
+        return bool(reward, "auto");
+    }
+
+    private static boolean bool(JsonObject reward, String key) {
+        if (reward == null || !reward.has(key) || !reward.get(key).isJsonPrimitive()) {
+            return false;
+        }
+        return reward.get(key).getAsJsonPrimitive().isBoolean() && reward.get(key).getAsBoolean();
     }
 
     public void advanceTask(GuideState state, GuideState.Actor actor, String itemKey,
@@ -347,8 +467,14 @@ public final class GuideOps {
                 continue;
             }
             List<JsonObject> entries = cost ? stage.cost() : stage.rewards();
-            for (JsonObject entry : entries) {
+            for (int i = 0; i < entries.size(); i++) {
+                JsonObject entry = entries.get(i);
                 if (!"value".equals(str(entry, "type"))) {
+                    continue;
+                }
+                if (!cost && state.pendingReward(actor, item.key(),
+                        rewardScope(item.key(), entry), pendingKey(item.key(), stage.index(), i)) > 0) {
+                    // a reward that was never paid is not taken back on a respec or a reset
                     continue;
                 }
                 String name = str(entry, "value");
@@ -386,17 +512,69 @@ public final class GuideOps {
         return completeStage(state, actor, now, itemKey, done, random);
     }
 
-    /** The v2 half of the claim button: marks the node and starts its next round in one place. */
-    public boolean finishClaim(GuideState state, GuideState.Actor actor, String itemKey,
+    /**
+     * The stage whose click is being finished: the last completed stage still holding an unclaimed reward. A later
+     * stage being open must not make the claim repeat the earlier stage's lifetime.
+     */
+    public int claimedStage(GuideState state, GuideState.Actor actor, String itemKey, GuideState.Time now) {
+        Item item = data.item(itemKey);
+        if (item == null) {
+            return -1;
+        }
+        GuideState.Scope scope = rules.itemScope(item);
+        for (int s = item.stages().size() - 1; s >= 0; s--) {
+            if (state.stageTime(actor, item.key(), scope, s) == null) {
+                continue;
+            }
+            List<JsonObject> rewards = item.stages().get(s).rewards();
+            for (int i = 0; i < rewards.size(); i++) {
+                JsonObject reward = rewards.get(i);
+                if (GuideRules.hasClaim(reward) && !rewardClaimed(state, actor, itemKey, s, i)) {
+                    return s;
+                }
+            }
+        }
+        return Math.max(0, Math.min(rules.doneStages(item, state, actor, now) - 1, item.stages().size() - 1));
+    }
+
+    /** Claim-click rewards of one stage that are still unclaimed. A debt keeps its claim click open. */
+    public int claimableLeft(GuideState state, GuideState.Actor actor, String itemKey, int stage) {
+        Item item = data.item(itemKey);
+        if (item == null || stage < 0 || stage >= item.stages().size()) {
+            return 0;
+        }
+        int left = 0;
+        List<JsonObject> rewards = item.stages().get(stage).rewards();
+        for (int i = 0; i < rewards.size(); i++) {
+            if (GuideRules.hasClaim(rewards.get(i)) && !rewardClaimed(state, actor, itemKey, stage, i)) {
+                left++;
+            }
+        }
+        return left;
+    }
+
+    /**
+     * The v2 half of the claim button. A stage still owing a claim reward does not finish: v1's
+     * {@code allRewardsClaimed} kept the button until every reward was taken, and a blocked one is retried later.
+     * Only a finished item records the node claim and starts the claimed stage's next round.
+     */
+    public boolean finishClaim(GuideState state, GuideState.Actor actor, String itemKey, int stage,
                                GuideState.Time now, long day) {
         Item item = data.item(itemKey);
-        if (item == null || item.stages().isEmpty()) {
+        if (item == null || item.stages().isEmpty() || stage < 0 || stage >= item.stages().size()) {
             return false;
         }
-        state.markClaimed(actor, itemKey, rules.itemScope(item), itemKey);
-        int stage = Math.max(0, Math.min(item.stages().size() - 1,
-                rules.doneStages(item, state, actor, now)));
-        return repeatAfterClaim(state, actor, itemKey, stage, now, day);
+        if (state.stageTime(actor, itemKey, rules.itemScope(item), stage) == null) {
+            return false;
+        }
+        if (claimableLeft(state, actor, itemKey, stage) > 0) {
+            return false;
+        }
+        if (rules.doneStages(item, state, actor, now) >= item.stages().size()) {
+            state.markClaimed(actor, itemKey, rules.itemScope(item), itemKey);
+            repeatAfterClaim(state, actor, itemKey, stage, now, day);
+        }
+        return true;
     }
 
     /** Completes the item's current stage. Returns rewards that need a game-side handler. */
@@ -468,8 +646,7 @@ public final class GuideOps {
                 // value and points rewards are subject to the same gate and reward block as every other reward
                 if (!rules.conditionsMet(reward, state, actor, now) || rules.rewardBlocked(state, actor, reward)) {
                     // no claim mark: the reward is still owed, so the claim button must stay available
-                    state.addPendingReward(actor, item.key(), rules.rewardScope(item, reward),
-                            pendingKey(item.key(), i), 1);
+                    defer(state, actor, new PayOut(item.key(), index, i, reward, rewardScope(item.key(), reward)));
                     continue;
                 }
                 payReward(state, actor, item, reward, random);
@@ -479,17 +656,26 @@ public final class GuideOps {
         }
 
         state.markStageDone(actor, item.key(), scope, index, now);
-        // a stage with rewards keeps its claim click: the repeat starts when that claim is finished, as in v1.
-        // A stage without rewards has no click, so its completion starts the next round here.
-        if (stage.rewards().isEmpty()) {
+        // only a stage with a claim click waits for that click to repeat. A stage whose rewards are all value/points
+        // has no click, so its completion starts the next round here (v1's repeatAfterCompletion).
+        if (!hasClaimable(stage)) {
             startNextRound(state, actor, item, stage, index, now);
         }
         return List.copyOf(external);
     }
 
-    /** One pending key shape for the state and the v1-shaped view: {@code item#-1#index}. */
-    public static String pendingKey(String itemKey, int index) {
-        return itemKey + "#-1#" + index;
+    private static boolean hasClaimable(Stage stage) {
+        for (JsonObject reward : stage.rewards()) {
+            if (GuideRules.hasClaim(reward)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Pending debts use the same {@code item#stage#index} key as their reward mark. */
+    public static String pendingKey(String itemKey, int stage, int index) {
+        return rewardKey(itemKey, stage, index);
     }
 
     /** The repeat decision shared by completion without rewards and by {@link #repeatAfterClaim}. */
@@ -512,7 +698,8 @@ public final class GuideOps {
         if (!rules.nextRoundAllowed(item, stage, state, actor, scope, now)) {
             return false;
         }
-        long cooldown = Math.max(0, life.resetAfterSeconds());
+        Long resetAfter = life.resetAfterSeconds();
+        long cooldown = resetAfter == null ? 0 : Math.max(0, resetAfter);
         state.clearStage(actor, item.key(), scope, index);
         if (cooldown > 0) {
             state.setCooldown(actor, item.key(), scope, index, now.realTimeMillis() + cooldown * 1000L);
@@ -539,23 +726,46 @@ public final class GuideOps {
 
     /** Pays one owed value/points reward and drops its single pending record, in one place. */
     public boolean payPendingReward(GuideState state, GuideState.Actor actor, String itemKey, JsonObject reward,
-                                    Random random, GuideState.Time now, int index) {
-        if (!payReward(state, actor, itemKey, reward, random, now)) {
+                                    Random random, GuideState.Time now, int stage, int index) {
+        Item item = data.item(itemKey);
+        if (item == null || !payReward(state, actor, itemKey, reward, random, now)) {
             return false;
         }
-        Item item = data.item(itemKey);
-        if (item != null) {
-            state.addPendingReward(actor, itemKey, rules.rewardScope(item, reward), pendingKey(itemKey, index), -1);
-        }
+        PayOut payout = new PayOut(itemKey, stage, index, reward, rewardScope(itemKey, reward));
+        clearPending(state, actor, payout);
         return true;
     }
 
-    /** Pays a value/points reward to every given member, so an owner=player value is per member (v1's team flag). */
+    /**
+     * Pays a value/points reward to every given member, so an owner=player value is per member (v1's team flag). A
+     * member whose payment failed keeps its own debt instead of losing it, and a later success drops that debt.
+     */
     public boolean payRewardToMembers(GuideState state, java.util.List<GuideState.Actor> members,
-                                      String itemKey, JsonObject reward, Random random, GuideState.Time now) {
+                                      String itemKey, JsonObject reward, Random random, GuideState.Time now,
+                                      int stage, int index) {
+        return payRewardToMembers(state, members, itemKey, reward, random, now, stage, index, null);
+    }
+
+    /**
+     * As above, with the game-side gate a member's payment still has to pass ({@code null} pays every member).
+     * The pure layer only knows the book's own conditions and block; the caller's predicate adds the game's.
+     */
+    public boolean payRewardToMembers(GuideState state, java.util.List<GuideState.Actor> members,
+                                      String itemKey, JsonObject reward, Random random, GuideState.Time now,
+                                      int stage, int index,
+                                      java.util.function.Function<GuideState.Actor, Predicate<JsonObject>> conditions) {
         boolean paid = false;
         for (GuideState.Actor member : members) {
-            paid |= payReward(state, member, itemKey, reward, random, now);
+            PayOut payout = new PayOut(itemKey, stage, index, reward, rewardScope(itemKey, reward));
+            Predicate<JsonObject> extra = conditions == null ? null : conditions.apply(member);
+            boolean one = (extra == null || extra.test(reward))
+                    && payReward(state, member, itemKey, reward, random, now);
+            if (one) {
+                clearPending(state, member, payout);
+            } else {
+                defer(state, member, payout);
+            }
+            paid |= one;
         }
         return paid;
     }
@@ -722,22 +932,15 @@ public final class GuideOps {
         return item != null && state.claimed(actor, itemKey, rules.itemScope(item)).contains(id);
     }
 
-    /**
-     * A blocked reward is recorded as taken and owed with its count, so the item can finish and repeat and the reward
-     * is paid when the block is lifted (2026-10-21). A refused payment is not recorded at all.
-     */
-    public void addPendingReward(GuideState state, GuideState.Actor actor, String itemKey, String key, int delta) {
-        Item item = data.item(itemKey);
-        if (item != null) {
-            // the v2 view and the v1 ledger both file pending debts under the item's own scope
-            state.addPendingReward(actor, itemKey, item.shared() ? GuideState.Scope.TEAM : GuideState.Scope.PLAYER,
-                    key, delta);
-        }
+    /** An explicit-scope debt write; callers use {@link #rewardScope} so a debt and its mark share one bucket. */
+    public void addPendingReward(GuideState state, GuideState.Actor actor, String itemKey,
+                                 GuideState.Scope scope, String key, int delta) {
+        state.addPendingReward(actor, itemKey, scope, key, delta);
     }
 
-    public int pendingReward(GuideState state, GuideState.Actor actor, String itemKey, String key) {
-        Item item = data.item(itemKey);
-        return item == null ? 0 : state.pendingReward(actor, itemKey, rules.itemScope(item), key);
+    public int pendingReward(GuideState state, GuideState.Actor actor, String itemKey,
+                             GuideState.Scope scope, String key) {
+        return state.pendingReward(actor, itemKey, scope, key);
     }
 
     /** A choice table needs its pick to pay, and a pick is not stored; refuse instead of paying nothing later. */

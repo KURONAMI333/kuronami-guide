@@ -201,9 +201,61 @@ public final class ProgressService {
     }
 
     /** Pays one held-back value/points reward after its gate and the reward block have been lifted. */
-    public static boolean guidePayReward(ServerPlayer player, String itemKey, JsonObject reward, int index) {
+    public static boolean guidePayReward(ServerPlayer player, String itemKey, JsonObject reward, int stage, int index) {
         return guideOps().payPendingReward(guideState(player), guideActor(player), itemKey, reward,
-                new java.util.Random(), guideNow(player), index);
+                new java.util.Random(), guideNow(player), stage, index);
+    }
+
+    /** The game-side gate a v2 pay-out still has to pass; GuideOps turns a false answer into a debt. */
+    private static java.util.function.Predicate<JsonObject> guideConditions(ServerPlayer player, PlayerProgress p,
+                                                                            ProgressModel.Node n) {
+        return rw -> !Rewards.blocked(p, rw) && conditionsMet(player, p, n, rw, false);
+    }
+
+    /** The game side only hands out the pay-out; GuideOps keeps the mark and the debt in one place. */
+    private static boolean payV2(ServerPlayer player, PlayerProgress p, GuideOps ops, GuideState state,
+                                 GuideState.Actor actor, GuideOps.PayOut payout, int choice) {
+        ProgressModel.Node n = rules().model().nodes.get(payout.itemKey());
+        boolean paid = n != null && Rewards.give(player, p, n, payout.reward(), choice, payout.key());
+        ops.settle(state, actor, payout, paid);
+        return paid;
+    }
+
+    /** Pays the v2 debts that a block lift or a login made payable. */
+    public static void guidePayPending(ServerPlayer player) {
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        GuideState.Time now = guideNow(player);
+        PlayerProgress p = progress(player);
+        boolean changed = false;
+        java.util.Set<String> claimed = new java.util.LinkedHashSet<>();
+        for (GuideOps.PayOut payout : ops.pendingPayables(state, actor, now, false, rw -> true)) {
+            ProgressModel.Node n = rules().model().nodes.get(payout.itemKey());
+            if (n == null || Rewards.blocked(p, payout.reward())
+                    || !conditionsMet(player, p, n, payout.reward(), false)) {
+                continue;
+            }
+            if (GuideRules.hasClaim(payout.reward())) {
+                if (payV2(player, p, ops, state, actor, payout, -1)) {
+                    claimed.add(payout.itemKey());
+                }
+            } else {
+                ops.payPendingReward(state, actor, payout.itemKey(), payout.reward(),
+                        new java.util.Random(), now, payout.stage(), payout.index());
+            }
+            changed = true;
+        }
+        for (String key : claimed) {
+            // a paid debt may be the last reward of its stage, so the claim that was held back now finishes
+            ProgressModel.Node n = rules().model().nodes.get(key);
+            if (n != null) {
+                finishClaim(player, p, n);
+            }
+        }
+        if (changed) {
+            GuideProgressStore.get(player.server).setDirty();
+        }
     }
 
     /** Admin command entry: an absolute task write and an explicit force both go through GuideOps. */
@@ -267,10 +319,18 @@ public final class ProgressService {
         return changed;
     }
 
-    /** An admin reset of one v2 item: GuideOps takes back paid point rewards and gives its stages back. */
+    /** An admin reset of one v2 item: GuideOps refunds first, then the skill's effects are taken back (v1 order). */
     public static boolean guideResetNode(ServerPlayer player, String itemKey) {
-        boolean changed = guideOps().resetItem(guideState(player), guideActor(player), itemKey);
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        com.kuronami.guide.data.Item item = guide().item(itemKey);
+        int taken = item == null ? 0 : ops.takenStages(state, actor, item);
+        boolean changed = ops.resetItem(state, actor, itemKey);
         if (changed) {
+            if (taken > 0 && item != null) {
+                revokeGuideSkill(player, item, taken);
+            }
             GuideProgressStore.get(player.server).setDirty();
         }
         return changed;
@@ -296,11 +356,11 @@ public final class ProgressService {
         }
         for (Item item : chapter.items().values()) {
             int taken = ops.takenStages(state, actor, item);
+            // v1 refunds before it takes the skill's effects back, so the scoreboard still sees the old ranks
+            ops.refundItem(state, actor, item, true);
             if (taken > 0) {
                 revokeGuideSkill(player, item, taken);
             }
-            // a death erase gives back what the erased stages cost, but keeps the one-off reward records
-            ops.refundItem(state, actor, item, true);
             changed = true;
         }
         if (changed) {
@@ -364,13 +424,17 @@ public final class ProgressService {
         }
         event(player, p, "complete", n.key);
         // a personal value/points reward is owed to every member, as v1's team:false rewards are
-        java.util.List<GuideState.Actor> others = new java.util.ArrayList<>();
+        java.util.Map<String, ServerPlayer> byActor = new java.util.HashMap<>();
+        java.util.List<GuideState.Actor> otherActors = new java.util.ArrayList<>();
         for (ServerPlayer member : TeamResolver.onlineMembers(player.server, player.getUUID())) {
             if (!member.getUUID().equals(player.getUUID())) {
-                others.add(guideActor(member));
+                GuideState.Actor memberActor = guideActor(member);
+                otherActors.add(memberActor);
+                byActor.put(memberActor.playerId(), member);
             }
         }
-        for (JsonObject rw : current.rewards()) {
+        for (int i = 0; i < current.rewards().size(); i++) {
+            JsonObject rw = current.rewards().get(i);
             String type = ProgressService.type(rw);
             if (!opsPaid(n, rw)) {
                 continue;
@@ -378,14 +442,23 @@ public final class ProgressService {
             com.kuronami.guide.data.ValueDecl decl = rules.declaration(
                     "value".equals(type) ? str(rw, "value") : null);
             if (decl != null && decl.owner() == com.kuronami.guide.data.ValueDecl.Owner.PLAYER) {
-                ops.payRewardToMembers(state, others, n.key, rw, random, now);
+                // each member's own game gate decides whether its share is paid or kept as a debt
+                ops.payRewardToMembers(state, otherActors, n.key, rw, random, now, stage, i, member -> {
+                    ServerPlayer owner = byActor.get(member.playerId());
+                    if (owner == null) {
+                        return reward -> false;
+                    }
+                    return guideConditions(owner, progress(owner), n);
+                });
             }
         }
         if (stage > 0) {
-            // The v1 claim marks are per node, so a later stage's rewards are paid here instead of through the
-            // node-wide claim button; GuideOps has already applied every value and points reward of the stage.
+            // A later stage has no node-wide claim click: GuideOps paid its value rewards and returns its external
+            // rewards here. A failed hand-out is owed, never quietly dropped (review's third pass).
             for (JsonObject rw : external) {
-                Rewards.give(player, p, n, rw, -1, "");
+                int index = current.rewards().indexOf(rw);
+                GuideOps.PayOut payout = new GuideOps.PayOut(n.key, stage, index, rw, ops.rewardScope(n.key, rw));
+                payV2(player, p, ops, state, actor, payout, -1);
             }
             ops.repeatAfterClaim(state, actor, n.key, stage, now,
                     ProgressRules.worldDay(player.serverLevel().getDayTime()));
@@ -460,6 +533,7 @@ public final class ProgressService {
         if (!p.rewardsBlocked()) {
             // a block lifted while this player was offline is paid at their next login
             Rewards.payPending(player, p);
+            guidePayPending(player);
         }
         giveBookOnce(player, p);
         markDirty(player);
@@ -1537,6 +1611,32 @@ public final class ProgressService {
         if (n.rewards.isEmpty()) {
             return;
         }
+        if (guide().item(n.key) != null) {
+            // v2: GuideOps decides every mark and debt; the game side only hands out what it returns
+            GuideState state = guideState(player);
+            GuideOps ops = guideOps();
+            GuideState.Time now = guideNow(player);
+            int stage = ops.claimedStage(state, guideActor(player), n.key, now);
+            boolean changed = false;
+            for (ServerPlayer member : TeamResolver.onlineMembers(player.server, player.getUUID())) {
+                PlayerProgress mp = progress(member);
+                GuideState.Actor memberActor = guideActor(member);
+                for (GuideOps.PayOut payout : ops.claimables(state, memberActor, now, n.key, stage,
+                        rw -> GuideOps.autoReward(rw) || fileSettings().auto(rw), guideConditions(member, mp, n))) {
+                    if (payout.scope() == GuideState.Scope.TEAM
+                            && !member.getUUID().equals(player.getUUID())) {
+                        continue;
+                    }
+                    payV2(member, mp, ops, state, memberActor, payout, -1);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                GuideProgressStore.get(player.server).setDirty();
+            }
+            finishClaim(player, p, n);
+            return;
+        }
         // FTBQ Reward.forceProgress: a non-team auto reward goes to every online member, a team reward only to the
         // player whose progress completed it. Offline members get nothing, as in FTBQ (no catch-up on login)
         String repeatKey = n.key;
@@ -1595,6 +1695,10 @@ public final class ProgressService {
      * its option claimed yet leaves the whole node waiting, as before per-reward claims existed.
      */
     private static void claim(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int choice) {
+        if (guide().item(n.key) != null) {
+            claimGuide(player, p, n, choice);
+            return;
+        }
         if (!p.completed.contains(n.key) || p.claimed.contains(n.key)) {
             return;
         }
@@ -1626,8 +1730,49 @@ public final class ProgressService {
         finishClaim(player, p, n);
     }
 
+    /**
+     * The v2 claim button: GuideOps names the stage whose click this is and keeps every mark and debt; the game side
+     * only hands out what it returns. A reward that cannot be paid now becomes a debt instead of a lost click.
+     */
+    private static void claimGuide(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int choice) {
+        com.kuronami.guide.data.Item item = guide().item(n.key);
+        if (item == null) {
+            return;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        GuideState.Time now = guideNow(player);
+        int stage = ops.claimedStage(state, actor, n.key, now);
+        if (stage < 0 || stage >= item.stages().size()) {
+            return;
+        }
+        // a choice table without a stored pick cannot be paid later, so refuse the whole click as v1 does
+        for (JsonObject rw : item.stages().get(stage).rewards()) {
+            if (Rewards.blocked(p, rw) && ops.blockedChoice(rw, true)) {
+                Cues.notice(player, "message.kuronami_quest_tree.choice_blocked", "gift");
+                return;
+            }
+            if (choiceMissing(rw, choice)) {
+                return;
+            }
+        }
+        for (GuideOps.PayOut payout : ops.claimables(state, actor, now, n.key, stage, null,
+                guideConditions(player, p, n))) {
+            if (payV2(player, p, ops, state, actor, payout, choice)) {
+                event(player, p, "reward", n.key, String.valueOf(payout.index()));
+            }
+        }
+        GuideProgressStore.get(player.server).setDirty();
+        finishClaim(player, p, n);
+    }
+
     /** Takes one reward from the details sheet (FTB Quests' per-reward claim, 2026-10-20). */
     private static void claimOne(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int index, int choice) {
+        if (guide().item(n.key) != null) {
+            claimGuideOne(player, p, n, index, choice);
+            return;
+        }
         if (!p.completed.contains(n.key) || p.claimed.contains(n.key) || index < 0 || index >= n.rewards.size()) {
             return;
         }
@@ -1655,6 +1800,50 @@ public final class ProgressService {
         finishClaim(player, p, n);
     }
 
+    /** One v2 reward of the stage this click belongs to; the index is the stage's own reward index. */
+    private static void claimGuideOne(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int index,
+                                      int choice) {
+        com.kuronami.guide.data.Item item = guide().item(n.key);
+        if (item == null) {
+            return;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        GuideOps ops = guideOps();
+        GuideState.Time now = guideNow(player);
+        int stage = ops.claimedStage(state, actor, n.key, now);
+        if (stage < 0 || stage >= item.stages().size()) {
+            return;
+        }
+        java.util.List<JsonObject> rewards = item.stages().get(stage).rewards();
+        if (index < 0 || index >= rewards.size()) {
+            return;
+        }
+        JsonObject rw = rewards.get(index);
+        if (!GuideRules.hasClaim(rw) || ops.rewardClaimed(state, actor, n.key, stage, index)) {
+            return;
+        }
+        if (Rewards.blocked(p, rw) && ops.blockedChoice(rw, true)) {
+            Cues.notice(player, "message.kuronami_quest_tree.choice_blocked", "gift");
+            return;
+        }
+        if (choiceMissing(rw, choice)) {
+            return;
+        }
+        GuideOps.PayOut payout = new GuideOps.PayOut(n.key, stage, index, rw, ops.rewardScope(n.key, rw));
+        if (!guideConditions(player, p, n).test(rw)) {
+            // the same single debt the claim button records, so a later block lift pays it once
+            ops.defer(state, actor, payout);
+            GuideProgressStore.get(player.server).setDirty();
+            return;
+        }
+        if (payV2(player, p, ops, state, actor, payout, choice)) {
+            event(player, p, "reward", n.key, String.valueOf(index));
+            GuideProgressStore.get(player.server).setDirty();
+            finishClaim(player, p, n);
+        }
+    }
+
     /** A choice table needs the player to pick a valid option before anything on the node is claimed. */
     private static boolean choiceMissing(JsonObject rw, int choice) {
         return type(rw).equals("table") && "choice".equals(str(rw, "mode"))
@@ -1663,19 +1852,28 @@ public final class ProgressService {
 
     /** Marks the node claimed and starts a repeat once its last reward was taken. */
     private static void finishClaim(ServerPlayer player, PlayerProgress p, ProgressModel.Node n) {
+        if (guide().item(n.key) != null) {
+            // v2 keeps every mark and the next round in GuideOps; a stage still owing a reward stays open
+            GuideOps ops = guideOps();
+            GuideState state = guideState(player);
+            GuideState.Actor actor = guideActor(player);
+            GuideState.Time now = guideNow(player);
+            int stage = ops.claimedStage(state, actor, n.key, now);
+            if (!ops.finishClaim(state, actor, n.key, stage, now,
+                    ProgressRules.worldDay(player.serverLevel().getDayTime()))) {
+                return;
+            }
+            event(player, p, "claim", n.key);
+            GuideProgressStore.get(player.server).setDirty();
+            return;
+        }
         if (p.claimed.contains(n.key)
                 || !ProgressRules.allRewardsClaimed(p, n, i -> !conditionsMet(player, p, n, n.rewards.get(i), false))) {
             return;
         }
-        if (guide().item(n.key) == null) {
-            p.claimed.add(n.key);
-            rules().repeatAfterClaim(p, n, System.currentTimeMillis(),
-                    ProgressRules.worldDay(player.serverLevel().getDayTime()));
-        } else {
-            // a guide stage with rewards starts its next round here, never at completion (2026-11-30 review)
-            guideOps().finishClaim(guideState(player), guideActor(player), n.key, guideNow(player),
-                    ProgressRules.worldDay(player.serverLevel().getDayTime()));
-        }
+        p.claimed.add(n.key);
+        rules().repeatAfterClaim(p, n, System.currentTimeMillis(),
+                ProgressRules.worldDay(player.serverLevel().getDayTime()));
         event(player, p, "claim", n.key);
         GuideProgressStore.get(player.server).setDirty();
     }

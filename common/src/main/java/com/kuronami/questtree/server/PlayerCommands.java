@@ -552,6 +552,7 @@ final class PlayerCommands {
             pr.setRewardsBlocked(blocked);
             if (!blocked && online != null) {
                 Rewards.payPending(online, pr);
+                ProgressService.guidePayPending(online);
             }
             GuideProgressStore.get(server).setDirty();
             if (online != null) {
@@ -592,9 +593,8 @@ final class PlayerCommands {
 
     private static void resetNode(ServerPlayer p, PlayerProgress pr, ProgressModel.Node n) {
         if (ProgressData.guide().item(n.key) != null) {
-            // the view's taken map is read-only in effect: the delete must land in GuideState
+            // GuideOps refunds and clears the node, then the skill's attributes, tags and commands are taken back
             ProgressService.guideResetNode(p, n.key);
-            Rewards.removeAttributes(p, n);
             return;
         }
         // take the node out before revoking: the scoreboard reward reads how many of its definition are still taken

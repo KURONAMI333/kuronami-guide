@@ -425,7 +425,8 @@ public final class GuideRules {
         if (life.max() != null && state.repeats(actor, item.key(), scope) + 1 >= life.max()) {
             return false;
         }
-        long cooldown = Math.max(0, life.resetAfterSeconds());
+        Long resetAfter = life.resetAfterSeconds();
+        long cooldown = resetAfter == null ? 0 : Math.max(0, resetAfter);
         return cooldown > 0 || hasRepeatableWork(stage);
     }
 
@@ -521,6 +522,12 @@ public final class GuideRules {
         return true;
     }
 
+    /** Whether a reward has a claim click. Value and points rewards are applied at completion, not claimed. */
+    public static boolean hasClaim(JsonObject reward) {
+        String type = reward == null ? null : str(reward, "type");
+        return !("value".equals(type) || (type != null && type.substring(type.indexOf(':') + 1).equals("points")));
+    }
+
     /** A finished item whose collect button still has a reward to take is CLAIM, not DONE (v1's six states). */
     private boolean rewardsWaiting(GuideState state, GuideState.Actor actor, Item item) {
         GuideState.Scope scope = itemScope(item);
@@ -530,8 +537,7 @@ public final class GuideRules {
         for (Stage stage : item.stages()) {
             for (int i = 0; i < stage.rewards().size(); i++) {
                 JsonObject reward = stage.rewards().get(i);
-                String type = str(reward, "type");
-                if ("value".equals(type) || (type != null && type.substring(type.indexOf(':') + 1).equals("points"))) {
+                if (!hasClaim(reward)) {
                     // value and points are applied at completion or owed as pending; they have no claim click
                     continue;
                 }

@@ -226,6 +226,10 @@ public final class Rewards {
         boolean changed = false;
         for (String key : new ArrayList<>(p.pendingRewards.keySet())) {
             String node = com.kuronami.questtree.progress.RewardLedger.pendingNode(key);
+            if (ProgressData.guide().item(node) != null) {
+                // v2 debts are marked, stored and re-paid by GuideOps alone; never write them through the v1 view
+                continue;
+            }
             int index = com.kuronami.questtree.progress.RewardLedger.pendingIndex(key);
             ProgressModel.Node n = model.nodes.get(node);
             if (n == null) {
@@ -245,17 +249,6 @@ public final class Rewards {
             if (blocked(p, rw) || !ProgressService.conditionsMet(player, p, n, rw, false)
                     || !ProgressData.guideRules().conditionsMet(rw, ProgressService.guideState(player),
                     ProgressService.guideActor(player), now)) {
-                continue;
-            }
-            if (ProgressService.opsPaid(n, rw)) {
-                // GuideOps.payPendingReward pays and drops the one pending record; do not decrement it twice
-                int owed = p.pendingRewards.getOrDefault(key, 0);
-                for (int paid = 0; paid < owed; paid++) {
-                    if (!ProgressService.guidePayReward(player, n.key, rw, index)) {
-                        break;
-                    }
-                    changed = true;
-                }
                 continue;
             }
             int owed = p.pendingRewards.getOrDefault(key, 0);
@@ -515,10 +508,13 @@ public final class Rewards {
      * GuideOps already returned the points, so this path never runs {@link #revokeSkill}'s point write.
      */
     static void revokeGuideEffects(ServerPlayer player, ProgressModel.Node n, int taken, java.util.Set<String> paid) {
-        boolean alreadyLocked = !ProgressRules.chapterUnlocked(ProgressService.progress(player), n.chapter);
+        PlayerProgress own = ProgressService.progress(player);
+        boolean alreadyLocked = !ProgressRules.chapterUnlocked(own, n.chapter);
         for (ServerPlayer member : members(player)) {
             revokeSkillOne(member, ProgressService.progress(member), n, taken, paid, alreadyLocked);
         }
+        // as in v1's revokeSkill: a revocable record goes so taking the rank again pays it again
+        SkillRewardPolicy.clearRevoked(own, n, taken);
         refreshTeamAttributes(player);
     }
 
