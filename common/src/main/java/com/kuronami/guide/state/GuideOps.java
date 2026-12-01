@@ -556,7 +556,8 @@ public final class GuideOps {
     /**
      * The v2 half of the claim button. A stage still owing a claim reward does not finish: v1's
      * {@code allRewardsClaimed} kept the button until every reward was taken, and a blocked one is retried later.
-     * Only a finished item records the node claim and starts the claimed stage's next round.
+     * The claimed stage starts its next round as soon as its own receipt is done, even when later stages are still
+     * ahead; only a finished item records the node claim.
      */
     public boolean finishClaim(GuideState state, GuideState.Actor actor, String itemKey, int stage,
                                GuideState.Time now, long day) {
@@ -572,8 +573,8 @@ public final class GuideOps {
         }
         if (rules.doneStages(item, state, actor, now) >= item.stages().size()) {
             state.markClaimed(actor, itemKey, rules.itemScope(item), itemKey);
-            repeatAfterClaim(state, actor, itemKey, stage, now, day);
         }
+        repeatAfterClaim(state, actor, itemKey, stage, now, day);
         return true;
     }
 
@@ -907,7 +908,9 @@ public final class GuideOps {
     /**
      * After a claim: whether the stage starts over. Stages without tasks only repeat with a cooldown, or they would
      * complete again in the same tick forever. A scheduled round instead waits for its calendar boundary; the cooldown
-     * is recorded as an absolute time so the sweep can compare it without a game clock.
+     * is recorded as an absolute time so the sweep can compare it without a game clock. A stage still holding one of
+     * its claim rewards as a debt does not start over: the receipt is not finished, and starting the round would drop
+     * the claim the debt belongs to (the debt itself is paid later and then finishes the claim).
      */
     public boolean repeatAfterClaim(GuideState state, GuideState.Actor actor, String itemKey, int stage,
                                     GuideState.Time now, long day) {
@@ -915,9 +918,28 @@ public final class GuideOps {
         if (item == null || stage < 0 || stage >= item.stages().size()) {
             return false;
         }
+        if (stageOwes(state, actor, item, stage)) {
+            return false;
+        }
         GuideState.Time atDay = new GuideState.Time(now.gameTick(), now.realTimeMillis(),
                 day * 24000L);
         return startNextRound(state, actor, item, item.stages().get(stage), stage, atDay);
+    }
+
+    /** Whether one of the stage's claim rewards is still held as a debt in its own bucket. */
+    private boolean stageOwes(GuideState state, GuideState.Actor actor, Item item, int stage) {
+        List<JsonObject> rewards = item.stages().get(stage).rewards();
+        for (int i = 0; i < rewards.size(); i++) {
+            JsonObject reward = rewards.get(i);
+            if (!GuideRules.hasClaim(reward)) {
+                continue;
+            }
+            if (state.pendingReward(actor, item.key(), rewardScope(item.key(), reward),
+                    pendingKey(item.key(), stage, i)) > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void claimNode(GuideState state, GuideState.Actor actor, String itemKey, String id) {

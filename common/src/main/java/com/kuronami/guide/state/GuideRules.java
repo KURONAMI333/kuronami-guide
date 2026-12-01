@@ -768,11 +768,11 @@ public final class GuideRules {
     }
 
     /** Completed at least once, including rounds that have since reset, so a repeat neither re-locks what comes after
-     *  it nor reopens the other side of an exclusive choice. */
+     *  it nor reopens the other side of an exclusive choice. A read: an item never touched leaves no record behind. */
     public boolean doneOnce(Item item, GuideState state, GuideState.Actor actor) {
         GuideState.Scope scope = itemScope(item);
-        GuideState.ItemProgress p = state.progress(actor, item.key(), scope);
-        return p.completions() > 0 || p.repeats() > 0;
+        GuideState.ItemProgress p = state.peekProgress(actor, item.key(), scope);
+        return p != null && (p.completions() > 0 || p.repeats() > 0);
     }
 
     public boolean excluded(Item item, GuideState state, GuideState.Actor actor, GuideState.Time now) {

@@ -454,14 +454,18 @@ public final class ProgressService {
         }
         if (stage > 0) {
             // A later stage has no node-wide claim click: GuideOps paid its value rewards and returns its external
-            // rewards here. A failed hand-out is owed, never quietly dropped (review's third pass).
+            // rewards here. A failed hand-out is owed, never quietly dropped (review's third pass). A stage with no
+            // pay-out here already started its next round at completion; one that is still owed keeps its claim and
+            // waits, and the debt's payment finishes the claim (guidePayPending -> finishClaim).
             for (JsonObject rw : external) {
                 int index = current.rewards().indexOf(rw);
                 GuideOps.PayOut payout = new GuideOps.PayOut(n.key, stage, index, rw, ops.rewardScope(n.key, rw));
                 payV2(player, p, ops, state, actor, payout, -1);
             }
-            ops.repeatAfterClaim(state, actor, n.key, stage, now,
-                    ProgressRules.worldDay(player.serverLevel().getDayTime()));
+            if (!external.isEmpty()) {
+                ops.repeatAfterClaim(state, actor, n.key, stage, now,
+                        ProgressRules.worldDay(player.serverLevel().getDayTime()));
+            }
         } else {
             autoRewards(player, p, n);
         }
