@@ -572,7 +572,7 @@ public final class GuideOps {
             return false;
         }
         if (rules.doneStages(item, state, actor, now) >= item.stages().size()) {
-            state.markClaimed(actor, itemKey, rules.itemScope(item), itemKey);
+            state.markItemClaimed(actor, itemKey);
         }
         repeatAfterClaim(state, actor, itemKey, stage, now, day);
         return true;
@@ -942,16 +942,17 @@ public final class GuideOps {
         return false;
     }
 
+    /** The item's own "collected" mark is per member, so taking it finishes the item for that member only. */
     public void claimNode(GuideState state, GuideState.Actor actor, String itemKey, String id) {
         Item item = data.item(itemKey);
         if (item != null) {
-            state.markClaimed(actor, itemKey, rules.itemScope(item), id);
+            state.markClaimed(actor, itemKey, GuideState.Scope.PLAYER, id);
         }
     }
 
     public boolean nodeClaimed(GuideState state, GuideState.Actor actor, String itemKey, String id) {
         Item item = data.item(itemKey);
-        return item != null && state.claimed(actor, itemKey, rules.itemScope(item)).contains(id);
+        return item != null && state.hasMark(actor, itemKey, rules.itemScope(item), id);
     }
 
     /** An explicit-scope debt write; callers use {@link #rewardScope} so a debt and its mark share one bucket. */

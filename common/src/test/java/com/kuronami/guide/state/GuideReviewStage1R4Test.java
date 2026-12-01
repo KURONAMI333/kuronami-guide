@@ -1,0 +1,146 @@
+package com.kuronami.guide.state;
+
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.GuideDataReader;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The fourth pass of REVIEW_STAGE1.md: a shared item's reward marked {@code team:false} is taken by each member, so
+ * one member's claim does not finish the item for the team.
+ */
+class GuideReviewStage1R4Test {
+
+    private static final GuideState.Actor ALICE = new GuideState.Actor("alice", "team1", "world");
+    private static final GuideState.Actor BOB = new GuideState.Actor("bob", "team1", "world");
+    private static final GuideState.Time NOW = new GuideState.Time(100, 1000, 100);
+    private static final Random RANDOM = new Random(1);
+
+    private static GuideData data(String chapters) {
+        return GuideDataReader.read("test", Map.of("books/main.json", "{\"values\":{}}"),
+                Map.of("chapters/p1.json", "{\"book\":\"test:main\"," + chapters + "}"));
+    }
+
+    private static String key(String id) {
+        return "test:p1/" + id;
+    }
+
+    private static GuideState.Time tick(long n) {
+        return new GuideState.Time(n, 1000 + n, n);
+    }
+
+    private static GuideState team() {
+        GuideState state = new GuideState();
+        state.setOwner("alice", "team1");
+        state.setOwner("bob", "team1");
+        return state;
+    }
+
+    @Test
+    void aPerMemberRewardStaysClaimableForTheOtherMember() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "item", "team": false}]}]}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, BOB, NOW, item).state());
+
+        // Alice takes her own reward, then the item's collected mark for herself only
+        List<GuideOps.PayOut> alice = ops.claimables(state, ALICE, NOW, item, 0, null, r -> true);
+        assertEquals(1, alice.size());
+        ops.settle(state, ALICE, alice.get(0), true);
+        assertTrue(ops.finishClaim(state, ALICE, item, 0, NOW, 0));
+        assertTrue(ops.nodeClaimed(state, ALICE, item, item));
+        assertEquals(GuideRules.State.DONE, rules.view(state, ALICE, NOW, item).state());
+
+        assertFalse(ops.rewardClaimed(state, BOB, item, 0, 0), "Bob's receipt is his own");
+        assertFalse(ops.nodeClaimed(state, BOB, item, item));
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, BOB, NOW, item).state(),
+                "Alice's claim does not finish the item for Bob");
+        List<GuideOps.PayOut> bob = ops.claimables(state, BOB, NOW, item, 0, null, r -> true);
+        assertEquals(1, bob.size(), "Bob can take the same reward");
+        assertEquals(GuideState.Scope.PLAYER, bob.get(0).scope());
+
+        ops.settle(state, BOB, bob.get(0), true);
+        assertTrue(ops.finishClaim(state, BOB, item, 0, NOW, 0));
+        assertTrue(ops.nodeClaimed(state, BOB, item, item));
+        assertEquals(GuideRules.State.DONE, rules.view(state, BOB, NOW, item).state());
+    }
+
+    @Test
+    void aTeamRewardIsPaidOnceForTheTeam() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "item", "team": true}]}]}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        List<GuideOps.PayOut> ready = ops.claimables(state, ALICE, NOW, item, 0, null, r -> true);
+        assertEquals(1, ready.size());
+        assertEquals(GuideState.Scope.TEAM, ready.get(0).scope());
+        ops.settle(state, ALICE, ready.get(0), true);
+
+        assertTrue(ops.rewardClaimed(state, BOB, item, 0, 0), "the team's one receipt is seen by every member");
+        assertTrue(ops.claimables(state, BOB, NOW, item, 0, null, r -> true).isEmpty(),
+                "a team reward is not offered a second time");
+    }
+
+    @Test
+    void theNextRoundIsClaimableByBothMembers() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "lifetime": {"reset": "daily", "max": 5},
+                  "rewards": [{"type": "item", "team": false}]}]}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        ops.claimReward(state, ALICE, item, 0, 0);
+        ops.claimReward(state, BOB, item, 0, 0);
+        assertTrue(ops.finishClaim(state, ALICE, item, 0, NOW, 0));
+        assertTrue(ops.rewardClaimed(state, BOB, item, 0, 0), "the first round was really taken by both");
+
+        // the day boundary starts the next round; Bob's receipt from the last round goes with it
+        assertTrue(ops.sweepResets(state, 1));
+        assertFalse(ops.rewardClaimed(state, ALICE, item, 0, 0));
+        assertFalse(ops.rewardClaimed(state, BOB, item, 0, 0), "the other member's mark is cleared too");
+        assertEquals(GuideRules.State.OPEN, rules.view(state, BOB, tick(24000), item).state());
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, tick(24000), item, RANDOM);
+        assertEquals(1, ops.claimables(state, ALICE, tick(24000), item, 0, null, r -> true).size());
+        assertEquals(1, ops.claimables(state, BOB, tick(24000), item, 0, null, r -> true).size(),
+                "the second round is not blocked by a mark from the first");
+
+        // a reset without a repeat clears both members' marks the same way
+        ops.claimReward(state, ALICE, item, 0, 0);
+        ops.claimReward(state, BOB, item, 0, 0);
+        state.resetStage(ALICE, item, GuideState.Scope.TEAM, 0);
+        assertFalse(ops.rewardClaimed(state, BOB, item, 0, 0));
+        assertNull(state.stageTime(BOB, item, GuideState.Scope.TEAM, 0));
+    }
+}

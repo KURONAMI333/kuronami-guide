@@ -531,7 +531,7 @@ public final class GuideRules {
     /** A finished item whose collect button still has a reward to take is CLAIM, not DONE (v1's six states). */
     private boolean rewardsWaiting(GuideState state, GuideState.Actor actor, Item item) {
         GuideState.Scope scope = itemScope(item);
-        if (state.claimed(actor, item.key(), scope).contains(item.key())) {
+        if (state.hasMark(actor, item.key(), scope, item.key())) {
             return false;
         }
         for (Stage stage : item.stages()) {

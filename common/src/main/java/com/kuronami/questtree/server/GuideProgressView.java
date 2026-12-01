@@ -424,11 +424,16 @@ final class GuideProgressView {
                 Set<String> out = new LinkedHashSet<>();
                 for (Item item : data.items().values()) {
                     GuideState.Scope scope = rewards && rewardScope != null
-                            ? rewardScope : rules.itemScope(item);
+                            ? rewardScope : GuideState.Scope.PLAYER;
                     if (rewards) {
                         out.addAll(state.rewardMarks(actor, item.key(), scope));
                     } else {
-                        out.addAll(state.claimed(actor, item.key(), scope));
+                        out.addAll(state.claimed(actor, item.key(), GuideState.Scope.PLAYER));
+                        // the item's collected mark used to live in the item bucket; still read it until a round
+                        // start drops it
+                        if (rules.itemScope(item) != GuideState.Scope.PLAYER) {
+                            out.addAll(state.claimed(actor, item.key(), rules.itemScope(item)));
+                        }
                     }
                 }
                 return out;
@@ -444,11 +449,11 @@ final class GuideProgressView {
                     // (item#index) and the wrong bucket, so refuse instead of silently corrupting the record.
                     throw new IllegalStateException("v2 reward marks must go through GuideOps: " + key);
                 }
-                GuideState.Scope scope = rewardScope != null ? rewardScope : rules.itemScope(item);
+                // the item's collected mark is per member now; an older item-bucket mark is cleared with it
                 if (add) {
-                    state.markClaimed(actor, item.key(), scope, item.key());
+                    state.markItemClaimed(actor, item.key());
                 } else {
-                    state.clearClaim(actor, item.key(), scope, item.key());
+                    state.clearItemClaimed(actor, item.key(), rules.itemScope(item));
                 }
             }
         };

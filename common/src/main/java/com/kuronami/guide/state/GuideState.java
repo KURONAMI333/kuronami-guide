@@ -631,6 +631,28 @@ public final class GuideState {
     }
 
     /**
+     * One mark of an item: the item's own "collected" mark is kept per member since 2026-12-01, so one member taking it
+     * no longer finishes the item for the team. The mark a migrated or older save left in the item bucket is still
+     * read, so those items stay DONE; a round start drops both and the old record fades out on its own.
+     */
+    public boolean hasMark(Actor actor, String itemKey, Scope itemScope, String id) {
+        return claimed(actor, itemKey, Scope.PLAYER).contains(id)
+                || (itemScope != Scope.PLAYER && claimed(actor, itemKey, itemScope).contains(id));
+    }
+
+    public void markItemClaimed(Actor actor, String itemKey) {
+        markClaimed(actor, itemKey, Scope.PLAYER, itemKey);
+    }
+
+    public boolean clearItemClaimed(Actor actor, String itemKey, Scope itemScope) {
+        boolean removed = clearClaim(actor, itemKey, Scope.PLAYER, itemKey);
+        if (itemScope != Scope.PLAYER) {
+            removed |= clearClaim(actor, itemKey, itemScope, itemKey);
+        }
+        return removed;
+    }
+
+    /**
      * A reward whose pay-out was blocked is still recorded as taken and kept as pending with its count, so the item
      * can finish and repeat and the reward is paid when the block is lifted (2026-10-21).
      */
@@ -785,6 +807,10 @@ public final class GuideState {
                 }
             }
         }
+        // a team:false receipt and the item's own mark live in each member's bucket, so the round takes them all
+        if (scope != Scope.PLAYER) {
+            dropMemberMarks(actor, itemKey, stage);
+        }
         // pending records are kept: they are owed from the round that was claimed, not the next one
         p.repeats++;
     }
@@ -803,7 +829,36 @@ public final class GuideState {
                 }
             }
         }
+        if (scope != Scope.PLAYER) {
+            dropMemberMarks(actor, itemKey, stage);
+        }
         p.lastCompletionTicks.remove(stage);
+    }
+
+    /** A shared item's round start also clears what the other members of the team took in their own buckets. */
+    private void dropMemberMarks(Actor actor, String itemKey, int stage) {
+        for (String member : teamMembers(actor)) {
+            ItemProgress own = peekProgress(new Actor(member, actor.teamId(), actor.worldId()), itemKey, Scope.PLAYER);
+            if (own != null) {
+                dropMarks(own, itemKey, stage);
+            }
+        }
+    }
+
+    /** Every player keyed to the acting team, so a round start can reach the marks each member keeps. */
+    private Set<String> teamMembers(Actor actor) {
+        Set<String> out = new LinkedHashSet<>();
+        if (actor.playerId() != null) {
+            out.add(actor.playerId());
+        }
+        if (actor.teamId() != null) {
+            owners.forEach((player, team) -> {
+                if (actor.teamId().equals(team)) {
+                    out.add(player);
+                }
+            });
+        }
+        return out;
     }
 
     /** Reward marks are {@code item#stage#index}; the node-wide claim mark is the item key itself. */
