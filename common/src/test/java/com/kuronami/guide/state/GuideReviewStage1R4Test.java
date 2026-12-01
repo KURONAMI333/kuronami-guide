@@ -429,8 +429,8 @@ class GuideReviewStage1R4Test {
         String debt = GuideOps.pendingKey(item, 0, 1);
 
         assertTrue(ops.payRewardToMembers(state, List.of(BOB), item, reward, RANDOM, NOW, 0, 0));
-        assertEquals(2.0, state.value(BOB, "insight", GuideState.Scope.PLAYER, 0), 1e-9);
-        assertEquals(0.0, state.value(ALICE, "insight", GuideState.Scope.PLAYER, 0), 1e-9,
+        assertEquals(2.0, state.value(BOB, "test:insight", GuideState.Scope.PLAYER, 0), 1e-9);
+        assertEquals(0.0, state.value(ALICE, "test:insight", GuideState.Scope.PLAYER, 0), 1e-9,
                 "the other member's share lands in that member's own bucket");
 
         state.setRewardsBlocked(BOB, GuideState.Scope.PLAYER, true);
