@@ -5,11 +5,7 @@ import com.google.gson.JsonObject;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestRewardType;
 import com.kuronami.questtree.api.QuestTreeApi;
-import com.kuronami.guide.data.Book;
-import com.kuronami.guide.data.Chapter;
-import com.kuronami.guide.data.ValueDecl;
 import com.kuronami.guide.state.GuideClaimMark;
-import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.progress.PlayerProgress;
@@ -93,7 +89,7 @@ public final class Rewards {
                 case "table" -> table(player, p, n, rw, choice, rollKey, ignoreBlock);
                 case "advancement" -> { advancement(player, rw); yield true; }
                 case "stage" -> { stage(player, p, rw); yield true; }
-                case "attribute" -> { attribute(player, n.key, slotOf(n, rw), rw); yield true; }
+                case "attribute" -> { attribute(player, n.key, paidSlot(n, rw, rollKey), rw); yield true; }
                 case "points" -> { p.bonus.merge(pointsChapter(n, rw), ProgressRules.pointsAmount(rw), Integer::sum); yield true; }
                 case "tag" -> { player.addTag(ProgressService.str(rw, "tag")); yield true; }
                 case "toast" -> { ProgressService.event(player, p, "toast", n.key); yield true; }
@@ -360,16 +356,6 @@ public final class Rewards {
         return new ArrayList<>(com.kuronami.questtree.team.TeamResolver.onlineMembers(player.server, player.getUUID()));
     }
 
-    /**
-     * The modifier slot a v2 item's attribute rewards are paid into. v2 pays a reward object of its own data, which
-     * {@link #slotOf} cannot match to a position in the mapped node, so every v2 attribute reward lands in this slot.
-     * Putting a v2 reward back must use the same slot, or a second modifier with the same value appears beside it.
-     *
-     * @deprecated Use {@link #v2AttributeSlot(String, int, int)} instead. Kept for any legacy reference.
-     */
-    @Deprecated
-    private static final int V2_ATTRIBUTE_SLOT = 1000;
-
     /** Index of a quest reward, so two attribute rewards of one quest get separate modifiers (1000+ keeps clear of skill ranks). */
     private static int slotOf(ProgressModel.Node n, JsonObject rw) {
         for (int i = 0; i < n.rewards.size(); i++) {
@@ -381,20 +367,29 @@ public final class Rewards {
     }
 
     /**
-     * Computes a unique modifier slot for a v2 attribute reward.
-     * Uses a deterministic hash of the item key, stage, and reward index to avoid collisions.
-     * The slot space starts at 20000 to stay clear of v1 skill ranks (0-9999) and v1 quest rewards (1000-1999).
+     * The modifier slot of one v2 attribute reward: its stage and its position in that stage, so two rewards of one
+     * item never share a modifier. Payment, putting back and taking back all use this. 20000 and up keeps clear of
+     * v1's skill ranks ({@code rank*100+i}) and quest rewards ({@code 1000+i}); a stage holds at most 100 rewards.
      */
-    private static int v2AttributeSlot(String itemKey, int stage, int index) {
-        // FNV-1a 32-bit hash for deterministic, well-distributed slots
-        String key = itemKey + "#" + stage + "#" + index;
-        int hash = 0x811c9dc5;
-        for (int i = 0; i < key.length(); i++) {
-            hash ^= key.charAt(i);
-            hash *= 0x01000193;
+    static int v2AttributeSlot(int stage, int index) {
+        return 20000 + stage * 100 + index;
+    }
+
+    /**
+     * The slot a reward being paid now goes into. A v2 pay-out names its stage and position in its roll key
+     * ({@code item#stage#index}, {@link GuideOps.PayOut#key()}); it is trusted only when that position really holds
+     * this reward, so a v1 key ({@code node#rank#index}) or a stray key falls back to v1's slot.
+     */
+    private static int paidSlot(ProgressModel.Node n, JsonObject rw, String rollKey) {
+        com.kuronami.guide.data.Item item = ProgressData.guide().item(n.key);
+        GuideClaimMark.Parsed parsed = item == null ? null : GuideClaimMark.parse(rollKey);
+        if (parsed != null && parsed.v2() && parsed.itemKey().equals(n.key) && parsed.stage() < item.stages().size()) {
+            List<JsonObject> list = item.stages().get(parsed.stage()).rewards();
+            if (parsed.index() < list.size() && list.get(parsed.index()).equals(rw)) {
+                return v2AttributeSlot(parsed.stage(), parsed.index());
+            }
         }
-        // Map to [20000, 119999] - clear of v1 ranges
-        return 20000 + (Math.abs(hash) % 100000);
+        return slotOf(n, rw);
     }
 
     /** Number of entries of the table a table reward points at (0 when missing). */
@@ -511,50 +506,35 @@ public final class Rewards {
                 }
             }
         }
-        // v2 claim items that were completed but then repeated (marks cleared, completions > 0).
-        // These need their attribute rewards reapplied even though no current marks exist.
+        // repeatable v2 items claimed before: a new round cleared the stage marks, but what was paid stays (v1's
+        // claimedOnce). A round only starts over at a claim, so a repeat count above 0 means the stage was claimed;
+        // an admin reset sets the count back to 0. A reward still owed was never paid and is not put back.
         GuideState state = ProgressService.guideState(player);
         GuideState.Actor actor = ProgressService.guideActor(player);
-        for (var entry : ProgressData.guide().items().entrySet()) {
-            String itemKey = entry.getKey();
-            com.kuronami.guide.data.Item item = entry.getValue();
-            // Check if this is a v2 skill item (belongs to a chapter with points)
-            Chapter chapter = ProgressData.guide().chapters().get(item.chapterId());
-            boolean isSkill = false;
-            if (chapter != null) {
-                String valueName = GuideRules.chapterValueName(chapter);
-                Book book = ProgressData.guide().books().get(chapter.bookId());
-                if (book != null) {
-                    ValueDecl decl = book.values().get(valueName);
-                    isSkill = decl != null && decl.isPoints();
+        com.kuronami.guide.state.GuideOps ops = ProgressService.guideOps();
+        p.repeats.forEach((key, count) -> {
+            com.kuronami.guide.data.Item item = ProgressData.guide().item(key);
+            ProgressModel.Node n = model.nodes.get(key);
+            if (count <= 0 || item == null || n == null || !ProgressRules.chapterUnlocked(p, n.chapter)) {
+                return;
+            }
+            for (int stage = 0; stage < item.stages().size(); stage++) {
+                com.kuronami.guide.data.Stage st = item.stages().get(stage);
+                if (st.lifetime() == null) {
+                    continue; // a stage without rounds keeps its marks, which the loop above already read
                 }
-            }
-            if (isSkill) {
-                // v2 skills are handled via paidSkillRewards in the taken loop above
-                continue;
-            }
-            // Only claim-type items (non-skills) can have repeating completions with cleared marks
-            GuideState.ItemProgress progress = state.progress(actor, itemKey, GuideState.Scope.TEAM);
-            if (progress == null || progress.completions() <= 0) {
-                continue;
-            }
-            ProgressModel.Node n = model.nodes.get(itemKey);
-            if (n == null || !ProgressRules.chapterUnlocked(p, n.chapter)) {
-                continue;
-            }
-            // Reapply attribute rewards from all stages that have them
-            List<com.kuronami.guide.data.Stage> stages = item.stages();
-            for (int stage = 0; stage < stages.size(); stage++) {
-                List<JsonObject> stageRewards = stages.get(stage).rewards();
-                for (int i = 0; i < stageRewards.size(); i++) {
-                    JsonObject rw = stageRewards.get(i);
-                    if (ProgressService.type(rw).equals("attribute")
-                            && ProgressService.conditionsMet(player, p, n, rw, false)) {
-                        attribute(player, n.key, v2AttributeSlot(n.key, stage, i), rw);
+                List<JsonObject> list = st.rewards();
+                for (int i = 0; i < list.size(); i++) {
+                    JsonObject rw = list.get(i);
+                    if (!ProgressService.type(rw).equals("attribute")
+                            || state.pendingReward(actor, key, ops.rewardScope(key, rw),
+                                    com.kuronami.guide.state.GuideOps.pendingKey(key, stage, i)) > 0) {
+                        continue;
                     }
+                    attribute(player, n.key, v2AttributeSlot(stage, i), rw);
                 }
             }
-        }
+        });
     }
 
     /** Puts back one attribute reward a v2 item paid at {@code stage}: stage 0 is the item's own rewards, later stages are its ranks. */
@@ -574,7 +554,7 @@ public final class Rewards {
         }
         JsonObject rw = list.get(index);
         if (ProgressService.type(rw).equals("attribute")) {
-            attribute(player, n.key, v2AttributeSlot(n.key, stage, index), rw);
+            attribute(player, n.key, v2AttributeSlot(stage, index), rw);
         }
     }
 
@@ -742,7 +722,7 @@ public final class Rewards {
                 for (int i = 0; i < stageRewards.size(); i++) {
                     JsonObject rw = stageRewards.get(i);
                     if (ProgressService.type(rw).equals("attribute")) {
-                        removeAttribute(player, rw, modifierId(n.key, v2AttributeSlot(n.key, stage, i)));
+                        removeAttribute(player, rw, modifierId(n.key, v2AttributeSlot(stage, i)));
                     }
                 }
             }

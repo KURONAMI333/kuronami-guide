@@ -164,7 +164,7 @@ public final class ProgressService {
                 player.serverLevel().getDayTime());
     }
 
-    private static GuideOps guideOps() {
+    static GuideOps guideOps() {
         return new GuideOps(guide(), ProgressData.guideRules());
     }
 
