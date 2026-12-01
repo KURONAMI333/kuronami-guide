@@ -537,18 +537,15 @@ public final class Rewards {
         });
     }
 
-    /** Puts back one attribute reward a v2 item paid at {@code stage}: stage 0 is the item's own rewards, later stages are its ranks. */
+    /** Puts back one attribute reward a v2 item paid at {@code stage}: stage 0 is the item's own rewards (ranks[0]), later stages are its ranks. */
     private static void reapplyV2Mark(ServerPlayer player, ProgressModel.Node n, GuideClaimMark.Parsed parsed) {
         int stage = parsed.stage();
         int index = parsed.index();
-        List<JsonObject> list;
-        if (stage == 0) {
-            list = n.rewards;
-        } else if (stage <= n.ranks) {
-            list = rewardsOfRank(n, stage - 1);
-        } else {
+        // a one-stage item has no ranks and rewardsOfRank gives its own rewards; a staged item's ranks[k] is stage k
+        if (stage < 0 || stage >= Math.max(1, n.ranks)) {
             return;
         }
+        List<JsonObject> list = rewardsOfRank(n, stage);
         if (index >= list.size()) {
             return;
         }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -178,17 +179,55 @@ class GuideBundleMapperTest {
                    "page": "later"}]}}}
                 """);
         JsonObject a = node(mapped, "a");
-        assertEquals(1, a.getAsJsonArray("ranks").size());
-        JsonObject rank = a.getAsJsonArray("ranks").get(0).getAsJsonObject();
-        assertEquals(0, rank.get("cost").getAsInt());
-        assertEquals("minecraft:diamond", rank.getAsJsonArray("rewards").get(0).getAsJsonObject()
+        assertEquals(2, a.getAsJsonArray("ranks").size());
+        // ranks[0] = stage 0 (cost + rewards only)
+        JsonObject rank0 = a.getAsJsonArray("ranks").get(0).getAsJsonObject();
+        assertEquals(a.get("cost"), rank0.get("cost"), "rank 0 costs what stage 0 costs");
+        assertEquals(a.get("rewards"), rank0.get("rewards"), "rank 0 pays what stage 0 pays");
+        assertFalse(rank0.has("page"));
+        assertFalse(rank0.has("tasks"), "stage 0's tasks stay on the node only");
+        // ranks[1] = stage 1 (cost + rewards only, unsupported fields warned)
+        JsonObject rank1 = a.getAsJsonArray("ranks").get(1).getAsJsonObject();
+        assertEquals(0, rank1.get("cost").getAsInt());
+        assertEquals("minecraft:diamond", rank1.getAsJsonArray("rewards").get(0).getAsJsonObject()
                 .getAsJsonObject("item").get("id").getAsString());
-        assertEquals("later", rank.get("page").getAsString());
+        assertEquals("later", rank1.get("page").getAsString());
         assertTrue(mapped.problems().stream().anyMatch(p -> p.message().contains("v1 ranks cannot hold")
                 && p.message().contains("opens") && p.message().contains("tasks")));
         assertEquals(ProgressRules.State.OPEN,
                 new ProgressRules(ProgressModel.of(mapped.bundle()))
                         .state(new PlayerProgress(), ProgressModel.of(mapped.bundle()).nodes.get("test:p1/a")));
+    }
+
+    @Test
+    void twoStageSkillMapsToTwoRanksWithCorrectRewards() {
+        GuideBundleMapper.Result mapped = map("""
+                {"points": {"pool": "skill"},
+                 "items": {"a": {"stages": [
+                   {"cost": [{"type": "value", "value": "skill", "amount": 1}],
+                    "rewards": [{"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition"}]},
+                   {"cost": [{"type": "value", "value": "skill", "amount": 1}],
+                    "rewards": [{"type": "attribute", "attribute": "minecraft:generic.armor", "value": 1, "operation": "addition"}]}]}}}
+                """);
+        JsonObject a = node(mapped, "a");
+        assertEquals(2, a.getAsJsonArray("ranks").size(), "2-stage skill should have 2 ranks");
+        
+        ProgressModel model = ProgressModel.of(mapped.bundle());
+        ProgressModel.Node n = model.nodes.get("test:p1/a");
+        assertEquals(2, n.ranks, "ProgressModel n.ranks should be 2");
+        
+        ProgressRules rules = new ProgressRules(model);
+        List<JsonObject> rank0Rewards = rules.rewardsOfRank(n, 0);
+        List<JsonObject> rank1Rewards = rules.rewardsOfRank(n, 1);
+        
+        assertEquals(1, rank0Rewards.size(), "rank 0 should have 1 reward");
+        assertEquals("attribute", rank0Rewards.get(0).get("type").getAsString());
+        assertEquals("minecraft:generic.max_health", rank0Rewards.get(0).get("attribute").getAsString());
+        
+        assertEquals(1, rank1Rewards.size(), "rank 1 should have 1 reward");
+        assertEquals("attribute", rank1Rewards.get(0).get("type").getAsString());
+        assertEquals("minecraft:generic.armor", rank1Rewards.get(0).get("attribute").getAsString());
+
     }
 
     @Test

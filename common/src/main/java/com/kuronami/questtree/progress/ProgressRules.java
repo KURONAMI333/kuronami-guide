@@ -662,7 +662,7 @@ public final class ProgressRules {
     }
 
     /** The rewards of one rank, read the same way paying and revoking do. */
-    static List<JsonObject> rewardsOfRank(ProgressModel.Node n, int rank) {
+    public static List<JsonObject> rewardsOfRank(ProgressModel.Node n, int rank) {
         if (n.ranks > 0 && n.json.has("ranks") && n.json.get("ranks").isJsonArray()) {
             var ranks = n.json.getAsJsonArray("ranks");
             if (!ranks.isEmpty()) {

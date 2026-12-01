@@ -157,25 +157,29 @@ public final class GuideBundleMapper {
 
         if (item.stages().size() > 1) {
             JsonArray ranks = new JsonArray();
-            for (int i = 1; i < item.stages().size(); i++) {
+            for (int i = 0; i < item.stages().size(); i++) {
                 Stage stage = item.stages().get(i);
-                JsonObject rank = stage.raw().deepCopy();
+                // ranks[k] is stage k, so v1's "ranks[r] is rank r" holds. Stage 0's tasks, opens and page already sit
+                // on the node itself; its rank carries only what a rank means to v1: the cost and the rewards.
+                JsonObject rank = i == 0 ? new JsonObject() : stage.raw().deepCopy();
                 rank.remove("cost");
                 rank.remove("rewards");
                 rank.add("cost", cost(stage.cost(), valueName, problems, file,
                         path + ".stages[" + i + "].cost"));
                 rank.add("rewards", rewards(stage.rewards(), problems, file,
                         path + ".stages[" + i + "].rewards"));
-                List<String> unsupported = new ArrayList<>();
-                for (String key : List.of("opens", "tasks", "page", "summary", "lifetime")) {
-                    if (stage.raw().has(key)) {
-                        unsupported.add(key);
+                if (i > 0) {
+                    List<String> unsupported = new ArrayList<>();
+                    for (String key : List.of("opens", "tasks", "page", "summary", "lifetime")) {
+                        if (stage.raw().has(key)) {
+                            unsupported.add(key);
+                        }
                     }
-                }
-                if (!unsupported.isEmpty()) {
-                    problems.add(warning(file, path + ".stages[" + i + "]",
-                            "v1 ranks cannot hold " + String.join(", ", unsupported)
-                                    + "; the fields stay on the rank but v1 cannot enforce them"));
+                    if (!unsupported.isEmpty()) {
+                        problems.add(warning(file, path + ".stages[" + i + "]",
+                                "v1 ranks cannot hold " + String.join(", ", unsupported)
+                                        + "; the fields stay on the rank but v1 cannot enforce them"));
+                    }
                 }
                 ranks.add(rank);
             }
