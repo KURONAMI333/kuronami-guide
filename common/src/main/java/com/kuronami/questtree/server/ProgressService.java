@@ -1755,6 +1755,10 @@ public final class ProgressService {
         if (stage < 0 || stage >= item.stages().size()) {
             return;
         }
+        // RC6: v1's claim verified completed before paying; v2 must check stageTime so uncompleted stages don't pay
+        if (state.stageTime(actor, n.key, ops.rules().itemScope(item), stage) == null) {
+            return;
+        }
         // a choice table without a stored pick cannot be paid later, so refuse the whole click as v1 does
         for (JsonObject rw : item.stages().get(stage).rewards()) {
             if (Rewards.blocked(p, rw) && ops.blockedChoice(rw, true)) {
@@ -1821,6 +1825,10 @@ public final class ProgressService {
         GuideState.Time now = guideNow(player);
         int stage = ops.claimedStage(state, actor, n.key, now);
         if (stage < 0 || stage >= item.stages().size()) {
+            return;
+        }
+        // RC6: v1's claim verified completed before paying; v2 must check stageTime so uncompleted stages don't pay
+        if (state.stageTime(actor, n.key, ops.rules().itemScope(item), stage) == null) {
             return;
         }
         java.util.List<JsonObject> rewards = item.stages().get(stage).rewards();
