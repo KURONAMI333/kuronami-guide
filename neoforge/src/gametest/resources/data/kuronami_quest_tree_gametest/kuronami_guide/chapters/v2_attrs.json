@@ -27,6 +27,23 @@
       "rewards": [
         {"type": "tag", "tag": "kuronami_quest_tree_gametest:marked"}
       ]
+    },
+    "dual_attr": {
+      "x": 3, "y": 0, "icon": {"id": "minecraft:diamond"},
+      "tasks": [{"type": "checkmark"}],
+      "rewards": [
+        {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition"},
+        {"type": "attribute", "attribute": "minecraft:generic.armor", "value": 3, "operation": "addition"}
+      ]
+    },
+    "repeat_attr": {
+      "x": 4, "y": 0, "icon": {"id": "minecraft:emerald"},
+      "tasks": [{"type": "checkmark"}],
+      "rewards": [
+        {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 4, "operation": "addition"}
+      ],
+      "repeatable": true,
+      "cooldown": 0
     }
   }
 }

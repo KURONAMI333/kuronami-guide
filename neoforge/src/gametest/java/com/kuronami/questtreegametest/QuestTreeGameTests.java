@@ -553,6 +553,42 @@ public final class QuestTreeGameTests {
         helper.succeed();
     }
 
+    /** A v2 claim item with two attribute rewards: both apply with unique slots, no overlap. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2ClaimDualAttributesUniqueSlots(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        helper.assertTrue(maxHealth(p) == 20, "base max health should be 20, was " + maxHealth(p));
+        double armor = p.getAttributeValue(Attributes.ARMOR);
+        helper.assertTrue(armor == 0, "base armor should be 0, was " + armor);
+        act(p, "check", A + "dual_attr", 0);
+        act(p, "claim", A + "dual_attr", -1);
+        helper.assertTrue(maxHealth(p) == 22, "first attribute (max_health +2) missing: " + maxHealth(p));
+        helper.assertTrue(p.getAttributeValue(Attributes.ARMOR) == 3, "second attribute (armor +3) missing: " + p.getAttributeValue(Attributes.ARMOR));
+        CommonClass.onRespawn(p, false);
+        helper.assertTrue(maxHealth(p) == 22, "reapply lost max_health: " + maxHealth(p));
+        helper.assertTrue(p.getAttributeValue(Attributes.ARMOR) == 3, "reapply lost armor: " + p.getAttributeValue(Attributes.ARMOR));
+        helper.succeed();
+    }
+
+    /** A repeating v2 claim item's attribute reward persists across repeats and reapplies after respawn. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2RepeatClaimAttributePersistsAcrossRepeats(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        helper.assertTrue(maxHealth(p) == 20, "base max health should be 20, was " + maxHealth(p));
+        // First claim
+        act(p, "check", A + "repeat_attr", 0);
+        act(p, "claim", A + "repeat_attr", -1);
+        helper.assertTrue(maxHealth(p) == 24, "first claim did not add 4 max health: " + maxHealth(p));
+        // Repeat (cooldown 0, so immediate)
+        act(p, "check", A + "repeat_attr", 0);
+        act(p, "claim", A + "repeat_attr", -1);
+        helper.assertTrue(maxHealth(p) == 24, "repeat should not stack: " + maxHealth(p));
+        // Respawn - attribute should reapply from completions
+        CommonClass.onRespawn(p, false);
+        helper.assertTrue(maxHealth(p) == 24, "reapply after repeat lost attribute: " + maxHealth(p));
+        helper.succeed();
+    }
+
     /** A break task counts blocks broken in the real game path, and stops at its target. */
     @GameTest(template = "empty3x3x3")
     public static void breakTask(GameTestHelper helper) {
