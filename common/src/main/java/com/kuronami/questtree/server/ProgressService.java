@@ -415,7 +415,7 @@ public final class ProgressService {
         GuideState.StepTime before = state.stageTime(actor, n.key, rules.itemScope(item), stage);
         java.util.Random random = new java.util.Random();
         // a skill short of required_points is shown OPEN but refused here; only an admin override passes it
-        java.util.List<JsonObject> external = force
+        java.util.List<GuideOps.PayOut> external = force
                 ? ops.completeStage(state, actor, now, n.key, stage, random, true)
                 : ops.completePlayerStage(state, actor, now, n.key, random);
         GuideState.StepTime after = state.stageTime(actor, n.key, rules.itemScope(item), stage);
@@ -454,12 +454,11 @@ public final class ProgressService {
         }
         if (stage > 0) {
             // A later stage has no node-wide claim click: GuideOps paid its value rewards and returns its external
-            // rewards here. A failed hand-out is owed, never quietly dropped (review's third pass). A stage with no
-            // pay-out here already started its next round at completion; one that is still owed keeps its claim and
-            // waits, and the debt's payment finishes the claim (guidePayPending -> finishClaim).
-            for (JsonObject rw : external) {
-                int index = current.rewards().indexOf(rw);
-                GuideOps.PayOut payout = new GuideOps.PayOut(n.key, stage, index, rw, ops.rewardScope(n.key, rw));
+            // rewards here, each with the index it holds in the stage, so two rewards with the same content keep
+            // their own receipt and debt. A failed hand-out is owed, never quietly dropped (review's third pass). A
+            // stage with no pay-out here already started its next round at completion; one that is still owed keeps
+            // its claim and waits, and the debt's payment finishes the claim (guidePayPending -> finishClaim).
+            for (GuideOps.PayOut payout : external) {
                 payV2(player, p, ops, state, actor, payout, -1);
             }
             if (!external.isEmpty()) {

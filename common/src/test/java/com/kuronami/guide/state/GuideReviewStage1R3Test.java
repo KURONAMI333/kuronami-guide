@@ -90,12 +90,10 @@ class GuideReviewStage1R3Test {
         ops.advanceTask(state, ALICE, item, 1, 0, 1);
 
         // the same order ProgressService.completeGuide uses for a later stage: complete, hand out, then decide
-        List<JsonObject> external = ops.completePlayerStage(state, ALICE, tick(101), item, RANDOM);
+        List<GuideOps.PayOut> external = ops.completePlayerStage(state, ALICE, tick(101), item, RANDOM);
         assertEquals(1, external.size());
-        int index = data.item(item).stages().get(1).rewards().indexOf(external.get(0));
-        GuideOps.PayOut payout = new GuideOps.PayOut(item, 1, index, external.get(0),
-                ops.rewardScope(item, external.get(0)));
-        ops.settle(state, ALICE, payout, false);
+        assertEquals(0, external.get(0).index(), "a pay-out carries the reward's own position");
+        ops.settle(state, ALICE, external.get(0), false);
 
         assertFalse(ops.repeatAfterClaim(state, ALICE, item, 1, tick(101), 1),
                 "a stage still owing its reward does not start over");
@@ -130,7 +128,7 @@ class GuideReviewStage1R3Test {
         String item = key("node");
 
         ops.advanceTask(state, ALICE, item, 0, 0, 1);
-        List<JsonObject> external = ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        List<GuideOps.PayOut> external = ops.completeStage(state, ALICE, NOW, item, RANDOM);
         assertEquals(1, external.size(), "the toast is handed to the game at completion");
         assertEquals(1, ops.claimableLeft(state, ALICE, item, 0), "the stage's reward waits for its click");
         assertEquals(0, state.repeats(ALICE, item, GuideState.Scope.TEAM),

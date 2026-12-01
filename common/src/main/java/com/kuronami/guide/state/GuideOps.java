@@ -113,11 +113,12 @@ public final class GuideOps {
         }
     }
 
-    /** Records one unpaid reward once. Clicking a blocked claim again never stacks the debt. */
+    /**
+     * Records one unpaid reward per round: clicking a blocked claim again in the same round never stacks the debt, and
+     * a debt kept across a restart does not swallow the new round's reward.
+     */
     public void defer(GuideState state, GuideState.Actor actor, PayOut payout) {
-        if (state.pendingReward(actor, payout.itemKey(), payout.scope(), payout.key()) <= 0) {
-            state.addPendingReward(actor, payout.itemKey(), payout.scope(), payout.key(), 1);
-        }
+        state.deferPendingReward(actor, payout.itemKey(), payout.scope(), payout.key());
     }
 
     /** Drops the debt once its reward was paid. */
@@ -140,14 +141,18 @@ public final class GuideOps {
                 for (int i = 0; i < stage.rewards().size(); i++) {
                     JsonObject reward = stage.rewards().get(i);
                     PayOut payout = new PayOut(item.key(), stage.index(), i, reward, rewardScope(item.key(), reward));
-                    if (state.pendingReward(actor, item.key(), payout.scope(), payout.key()) <= 0) {
+                    int owed = state.pendingReward(actor, item.key(), payout.scope(), payout.key());
+                    if (owed <= 0) {
                         continue;
                     }
                     if (blocked || !gameConditions.test(reward) || rules.rewardBlocked(state, actor, reward)
                             || !rules.conditionsMet(reward, state, actor, now)) {
                         continue;
                     }
-                    out.add(payout);
+                    // one pay-out per round the reward was held back in, so a debt of two rounds pays twice
+                    for (int unit = 0; unit < owed; unit++) {
+                        out.add(payout);
+                    }
                 }
             }
         }
@@ -498,8 +503,8 @@ public final class GuideOps {
      * A player's completion: a v1 {@code requires.points} gate is drawn OPEN but still refuses the take. Kept here so
      * the server and the rules test judge the same path.
      */
-    public List<JsonObject> completePlayerStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                                String itemKey, Random random) {
+    public List<PayOut> completePlayerStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                            String itemKey, Random random) {
         Item item = data.item(itemKey);
         if (item == null) {
             return List.of();
@@ -578,9 +583,9 @@ public final class GuideOps {
         return true;
     }
 
-    /** Completes the item's current stage. Returns rewards that need a game-side handler. */
-    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                          String itemKey, Random random) {
+    /** Completes the item's current stage. Returns the rewards that need a game-side handler, each with its index. */
+    public List<PayOut> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                      String itemKey, Random random) {
         return completeStage(state, actor, now, itemKey, random, false);
     }
 
@@ -588,8 +593,8 @@ public final class GuideOps {
      * {@code force} is the admin's explicit override (forceProgress and friends): it completes again even when the
      * same-tick repeat guard would stop a player's ordinary completion.
      */
-    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                          String itemKey, Random random, boolean force) {
+    public List<PayOut> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                      String itemKey, Random random, boolean force) {
         Item item = data.item(itemKey);
         if (item == null) {
             return List.of();
@@ -606,13 +611,13 @@ public final class GuideOps {
     }
 
     /** Completes a named stage, so a caller that has already checked the gate can act on it directly. */
-    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                          String itemKey, int index, Random random) {
+    public List<PayOut> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                      String itemKey, int index, Random random) {
         return completeStage(state, actor, now, itemKey, index, random, false);
     }
 
-    public List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                          String itemKey, int index, Random random, boolean force) {
+    public List<PayOut> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                      String itemKey, int index, Random random, boolean force) {
         Item item = data.item(itemKey);
         if (item == null || index < 0 || index >= item.stages().size()) {
             return List.of();
@@ -620,8 +625,8 @@ public final class GuideOps {
         return completeStage(state, actor, now, item, index, random, force);
     }
 
-    private List<JsonObject> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
-                                           Item item, int index, Random random, boolean force) {
+    private List<PayOut> completeStage(GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                       Item item, int index, Random random, boolean force) {
         Stage stage = item.stages().get(index);
         GuideState.Scope scope = rules.itemScope(item);
         GuideState.StepTime previous = state.stageTime(actor, item.key(), scope, index);
@@ -639,7 +644,9 @@ public final class GuideOps {
             applyValueDelta(state, actor, cost.getKey(), -cost.getValue());
         }
 
-        List<JsonObject> external = new ArrayList<>();
+        List<PayOut> external = new ArrayList<>();
+        // the new round owes its own rewards, so the debts of the finished one no longer mark it as owed
+        state.clearOwedRewards(actor, item.key(), index);
         for (int i = 0; i < stage.rewards().size(); i++) {
             JsonObject reward = stage.rewards().get(i);
             String type = str(reward, "type");
@@ -652,7 +659,7 @@ public final class GuideOps {
                 }
                 payReward(state, actor, item, reward, random);
             } else {
-                external.add(reward);
+                external.add(new PayOut(item.key(), index, i, reward, rewardScope(item.key(), reward)));
             }
         }
 

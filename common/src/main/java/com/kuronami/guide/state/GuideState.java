@@ -92,6 +92,8 @@ public final class GuideState {
         private final Set<String> claimed = new LinkedHashSet<>();
         private final Set<String> claimedRewards = new LinkedHashSet<>();
         private final Map<String, Integer> pendingRewards = new LinkedHashMap<>();
+        /** Reward keys already owed in the running round, so one block per round is one debt. */
+        private final Set<String> owedThisRound = new LinkedHashSet<>();
         private final Map<String, String> rewardRolls = new LinkedHashMap<>();
         private final Map<String, Integer> pity = new LinkedHashMap<>();
         private final Set<String> paidSkillRewards = new LinkedHashSet<>();
@@ -103,6 +105,7 @@ public final class GuideState {
         boolean isEmpty() {
             return stageTimes.isEmpty() && tasks.isEmpty() && resetAt.isEmpty() && cooldown.isEmpty()
                     && claimed.isEmpty() && claimedRewards.isEmpty() && pendingRewards.isEmpty()
+                    && owedThisRound.isEmpty()
                     && rewardRolls.isEmpty() && pity.isEmpty() && paidSkillRewards.isEmpty()
                     && repeats == 0 && completions == 0 && lastCompletionTicks.isEmpty();
         }
@@ -662,12 +665,42 @@ public final class GuideState {
     }
 
     public void addPendingReward(Actor actor, String itemKey, Scope scope, String key, int delta) {
-        Map<String, Integer> pending = progress(actor, itemKey, scope).pendingRewards;
+        ItemProgress p = progress(actor, itemKey, scope);
+        Map<String, Integer> pending = p.pendingRewards;
         int next = Math.max(0, pending.getOrDefault(key, 0) + delta);
         if (next == 0) {
             pending.remove(key);
+            // a paid debt forgets its round, so the same round may owe the reward again
+            p.owedThisRound.remove(key);
         } else {
             pending.put(key, next);
+            // an imported debt counts as owed here too, so the same round cannot owe it twice
+            p.owedThisRound.add(key);
+        }
+    }
+
+    /**
+     * One unpaid reward is owed once per round: pressing the same block again in the round that already owes it adds
+     * nothing. {@link #clearOwedRewards} forgets the marks when the stage starts its next round, so that round adds
+     * its own unit.
+     */
+    public void deferPendingReward(Actor actor, String itemKey, Scope scope, String key) {
+        ItemProgress p = progress(actor, itemKey, scope);
+        if (!p.owedThisRound.add(key)) {
+            return;
+        }
+        p.pendingRewards.merge(key, 1, Integer::sum);
+    }
+
+    /** Forgets which of the stage's rewards the finished round already owed, so the next round owes them again. */
+    public void clearOwedRewards(Actor actor, String itemKey, int stage) {
+        String prefix = itemKey + "#" + stage + "#";
+        // a reward claimed with team:false is owed in the player bucket even for a shared item
+        for (Scope s : Scope.values()) {
+            ItemProgress p = peekProgress(actor, itemKey, s);
+            if (p != null) {
+                p.owedThisRound.removeIf(one -> one.startsWith(prefix));
+            }
         }
     }
 
@@ -898,6 +931,7 @@ public final class GuideState {
         p.claimedRewards.clear();
         // pending marks go first: once they are gone the table rolls no longer count as owed
         p.pendingRewards.clear();
+        p.owedThisRound.clear();
         p.rewardRolls.clear();
         p.completions = 0;
         p.lastCompletionTicks.clear();
@@ -1054,6 +1088,7 @@ public final class GuideState {
         to.claimedRewards.addAll(from.claimedRewards);
         to.paidSkillRewards.addAll(from.paidSkillRewards);
         from.pendingRewards.forEach((k, v) -> to.pendingRewards.merge(k, v, Math::max));
+        to.owedThisRound.addAll(from.owedThisRound);
         from.rewardRolls.forEach((k, v) -> to.rewardRolls.putIfAbsent(k, v));
         from.pity.forEach((k, v) -> to.pity.merge(k, v, Math::max));
         to.repeats = Math.max(to.repeats, from.repeats);
@@ -1162,6 +1197,9 @@ public final class GuideState {
                 JsonObject pending = new JsonObject();
                 p.pendingRewards.forEach(pending::addProperty);
                 item.add("pending", pending);
+                JsonArray pendingRounds = new JsonArray();
+                p.owedThisRound.forEach(pendingRounds::add);
+                item.add("pending_rounds", pendingRounds);
                 JsonObject rolls = new JsonObject();
                 p.rewardRolls.forEach(rolls::addProperty);
                 item.add("rolls", rolls);
@@ -1330,6 +1368,9 @@ public final class GuideState {
                         }
                     }
                     readCounts(item.get("pending"), p.pendingRewards);
+                    // a save from before the round record keeps its debts, which were all owed in their round
+                    p.owedThisRound.addAll(p.pendingRewards.keySet());
+                    readStrings(item.get("pending_rounds"), p.owedThisRound);
                     readText(item.get("rolls"), p.rewardRolls);
                     readCounts(item.get("pity"), p.pity);
                     readStrings(item.get("paid"), p.paidSkillRewards);

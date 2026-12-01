@@ -123,10 +123,10 @@ class GuideRulesTest {
                               {"type": "toast", "message": "done"}]}]}}
                 """);
         GuideState state = new GuideState();
-        List<com.google.gson.JsonObject> external = new GuideOps(data)
+        List<GuideOps.PayOut> external = new GuideOps(data)
                 .completeStage(state, ALICE, START, key("press"), LOW);
         assertEquals(1, external.size());
-        assertEquals("toast", external.get(0).get("type").getAsString());
+        assertEquals("toast", external.get(0).reward().get("type").getAsString());
         assertEquals(5, new GuideOps(data).addValue(state, ALICE, "insight", 0));
     }
 

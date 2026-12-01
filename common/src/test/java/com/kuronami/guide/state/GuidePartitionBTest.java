@@ -78,9 +78,9 @@ class GuidePartitionBTest {
         assertEquals(GuideRules.State.CLAIM, rules.view(state, SOLO, NOW, first).state());
         var rewards = ops.completeStage(state, SOLO, NOW, first, new Random());
         assertEquals(1, rewards.size());
-        assertEquals("item", rewards.get(0).get("type").getAsString());
+        assertEquals("item", rewards.get(0).reward().get("type").getAsString());
         assertEquals("minecraft:apple",
-                rewards.get(0).getAsJsonObject("item").get("id").getAsString());
+                rewards.get(0).reward().getAsJsonObject("item").get("id").getAsString());
 
         // the same completion is in the payload the client now reads
         JsonObject json = GuideViewPayload.build(state, rules, SOLO, NOW, null);

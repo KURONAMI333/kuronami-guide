@@ -14,6 +14,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -280,5 +281,89 @@ class GuideReviewStage1R4Test {
         GuideClientView view = GuideClientView.read(packet);
         assertEquals(1, view.guideStage("test:p1/node"), "the views map names every v2 item and its current stage");
         assertEquals(-1, view.guideStage("test:p1/other"), "a v1 node is not in the views map");
+    }
+
+    /** 中5: two rewards of one stage with the same content keep their own position, so their receipt cannot collide. */
+    @Test
+    void identicalRewardsOfOneStageKeepTheirOwnPosition() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "toast", "message": "same"},
+                              {"type": "toast", "message": "same"}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = new GuideState();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        List<GuideOps.PayOut> external = ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertEquals(2, external.size());
+        assertEquals(0, external.get(0).index(), "the first reward is paid at its own position");
+        assertEquals(1, external.get(1).index(), "the second keeps position 1 although its content is the same");
+        assertNotEquals(external.get(0).key(), external.get(1).key());
+
+        ops.settle(state, ALICE, external.get(0), true);
+        ops.settle(state, ALICE, external.get(1), false);
+        assertTrue(ops.rewardClaimed(state, ALICE, item, 0, 0));
+        assertFalse(ops.rewardClaimed(state, ALICE, item, 0, 1), "the paid reward's receipt is not the other's");
+        assertEquals(0, ops.pendingReward(state, ALICE, item, external.get(0).scope(), external.get(0).key()));
+        assertEquals(1, ops.pendingReward(state, ALICE, item, external.get(1).scope(), external.get(1).key()),
+                "the reward that could not be handed out keeps its own debt");
+    }
+
+    /** 中6: a held-back reward is owed once per round, and a debt of two rounds pays twice. */
+    @Test
+    void aHeldBackRewardIsOwedOncePerRound() {
+        GuideData data = data("""
+                {"insight": {"owner": "team", "start": 0}}
+                """, """
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "lifetime": {"reset_after": 0},
+                  "rewards": [{"type": "value", "value": "insight", "amount": 1}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = new GuideState();
+        String item = key("node");
+        String debt = GuideOps.pendingKey(item, 0, 0);
+
+        state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, true);
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertEquals(1, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt));
+        assertEquals(1, state.repeats(ALICE, item, GuideState.Scope.TEAM), "the stage started its next round");
+
+        // the same round pressed again is the same debt
+        GuideOps.PayOut blocked = new GuideOps.PayOut(item, 0, 0,
+                data.item(item).stages().get(0).rewards().get(0), GuideState.Scope.PLAYER);
+        ops.defer(state, ALICE, blocked);
+        assertEquals(1, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt),
+                "a second block in one round never stacks the debt");
+
+        // the next round is held back while the first debt is still unpaid
+        ops.completeStage(state, ALICE, tick(101), item, RANDOM);
+        assertEquals(2, state.repeats(ALICE, item, GuideState.Scope.TEAM));
+        assertEquals(2, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt),
+                "the second round's reward is kept although the first is still owed");
+
+        // a save from before the round record reads the same key and the same debt
+        String saved = state.toJson().toString();
+        String older = saved.replaceAll(",\"pending_rounds\":\\[[^\\]]*\\]", "");
+        assertFalse(older.contains("pending_rounds"), "the older save has no round record");
+        GuideState loaded = GuideState.fromJson(JsonParser.parseString(older).getAsJsonObject());
+        assertEquals(2, loaded.pendingReward(ALICE, item, GuideState.Scope.PLAYER, debt));
+        assertEquals(debt, GuideOps.pendingKey(item, 0, 0), "the debt key carries no round, so an older save keeps it");
+        loaded.deferPendingReward(ALICE, item, GuideState.Scope.PLAYER, debt);
+        assertEquals(2, loaded.pendingReward(ALICE, item, GuideState.Scope.PLAYER, debt),
+                "an older save's debt counts as owed in its round, so it is not owed twice");
+
+        state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, false);
+        List<GuideOps.PayOut> ready = ops.pendingPayables(state, ALICE, tick(102), false, rw -> true);
+        assertEquals(2, ready.size(), "one pay-out for each round that was held back");
+        for (GuideOps.PayOut one : ready) {
+            assertTrue(ops.payPendingReward(state, ALICE, one.itemKey(), one.reward(), RANDOM, tick(102),
+                    one.stage(), one.index()));
+        }
+        assertEquals(2, ops.addValue(state, ALICE, "insight", 0), "both rounds are paid");
+        assertEquals(0, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt));
     }
 }
