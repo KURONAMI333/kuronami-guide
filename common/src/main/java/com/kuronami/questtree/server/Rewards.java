@@ -424,9 +424,9 @@ public final class Rewards {
                     List<JsonObject> list = rewardsOfRank(n, rank);
                     // only what was actually paid is put back; conditions are not judged again here
                     for (int i = 0; i < list.size(); i++) {
-                        // a v2 item's paid rewards are marked per stage, so the marks loop below puts them back
-                        if (ProgressData.guide().item(n.key) == null
-                                && ProgressService.type(list.get(i)).equals("attribute")
+                        // a taken rank (v1 or v2) is paid by giveSkill and recorded in paidSkillRewards, not as a
+                        // claim mark, so v2 skills are put back here too; the marks loop below covers claimed rewards
+                        if (ProgressService.type(list.get(i)).equals("attribute")
                                 && p.paidSkillRewards.contains(SkillRewardPolicy.paidKey(n, rank, i))) {
                             attribute(player, n.key, rank * 100 + i, list.get(i));
                         }
