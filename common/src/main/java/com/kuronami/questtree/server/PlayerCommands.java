@@ -96,12 +96,14 @@ final class PlayerCommands {
                                 .executes(c -> each(c, (p, pr) -> resetAll(p, pr), (p, pr) -> {
                                     clearOwnClaims(p, pr);
                                     pr.clearPersonalAll();
+                                    resetGuideItems(p, null);
                                 }))
                                 .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(ANY)
                                         .executes(c -> each(c, (p, pr) -> reset(p, pr, id(c)),
                                         (p, pr) -> {
                                             clearOwnClaims(p, pr, id(c));
                                             pr.clearPersonalNode(id(c));
+                                            resetGuideItems(p, id(c));
                                         })))))
                 .then(Commands.literal("complete").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("players", EntityArgument.players())
@@ -258,32 +260,97 @@ final class PlayerCommands {
         return n;
     }
 
-    /** A full reset forgets the player's own claims and recent list before the shared record is reset. */
+    /**
+     * A full reset forgets the player's own v1 claims and recent list before the shared record is reset. v2 items are
+     * skipped here: their marks, debts and taken stages live in GuideState and are cleared per selected member by
+     * {@link #resetGuideItems}, because a v1-shaped write on a v2 item would use the wrong key.
+     */
     private static void clearOwnClaims(ServerPlayer p, PlayerProgress pr) {
-        pr.claimed.clear();
-        pr.claimedRewards.clear();
-        pr.pendingRewards.clear();
-        pr.rewardRolls.clear();
+        for (String key : new ArrayList<>(pr.claimed)) {
+            if (!isGuideKey(key)) {
+                pr.claimed.remove(key);
+            }
+        }
+        for (String key : new ArrayList<>(pr.claimedRewards)) {
+            if (!isGuideKey(key)) {
+                pr.claimedRewards.remove(key);
+            }
+        }
+        for (String key : new ArrayList<>(pr.pendingRewards.keySet())) {
+            if (!isGuideKey(key)) {
+                pr.pendingRewards.remove(key);
+            }
+        }
+        for (String key : new ArrayList<>(pr.rewardRolls.keySet())) {
+            if (!isGuideKey(key)) {
+                pr.rewardRolls.remove(key);
+            }
+        }
         pr.recent.clear();
     }
 
-    /** One chapter or node reset clears only the claims that belong to it, for every selected member. */
+    /** One chapter or node reset clears only the v1 claims that belong to it, for every selected member. */
     private static void clearOwnClaims(ServerPlayer p, PlayerProgress pr, String id) {
         ProgressModel model = ProgressService.rules().model();
         if (model.chapters.containsKey(id)) {
-            ProgressModel.Chapter ch = model.chapters.get(id);
-            for (ProgressModel.Node n : ch.nodes.values()) {
-                pr.claimed.remove(n.key);
-                pr.claimedRewards.removeIf(k -> k.startsWith(n.key + "#"));
-                pr.pendingRewards.keySet().removeIf(k -> k.startsWith(n.key + "#"));
-                pr.rewardRolls.keySet().removeIf(k -> k.startsWith(n.key + "#"));
+            for (ProgressModel.Node n : model.chapters.get(id).nodes.values()) {
+                clearOwnClaims(pr, n.key);
             }
         } else if (model.nodes.containsKey(id)) {
-            ProgressModel.Node n = model.nodes.get(id);
-            pr.claimed.remove(n.key);
-            pr.claimedRewards.removeIf(k -> k.startsWith(n.key + "#"));
-            pr.pendingRewards.keySet().removeIf(k -> k.startsWith(n.key + "#"));
-            pr.rewardRolls.keySet().removeIf(k -> k.startsWith(n.key + "#"));
+            clearOwnClaims(pr, model.nodes.get(id).key);
+        }
+    }
+
+    private static void clearOwnClaims(PlayerProgress pr, String nodeKey) {
+        if (isGuideKey(nodeKey)) {
+            return;
+        }
+        pr.claimed.remove(nodeKey);
+        pr.claimedRewards.removeIf(k -> k.startsWith(nodeKey + "#"));
+        for (String key : new ArrayList<>(pr.pendingRewards.keySet())) {
+            if (key.startsWith(nodeKey + "#")) {
+                pr.pendingRewards.remove(key);
+            }
+        }
+        for (String key : new ArrayList<>(pr.rewardRolls.keySet())) {
+            if (key.startsWith(nodeKey + "#")) {
+                pr.rewardRolls.remove(key);
+            }
+        }
+    }
+
+    /** v1 reward records key an item as {@code item} or {@code item#stage#index}; a v2 item goes through GuideOps. */
+    private static boolean isGuideKey(String key) {
+        int hash = key.indexOf('#');
+        return ProgressData.guide().item(hash < 0 ? key : key.substring(0, hash)) != null;
+    }
+
+    /**
+     * Resets the v2 items for one selected member. A team reward's shared stage times are cleared by the first call,
+     * while each member's own receipt ({@code team:false}), debts and round count live in their own bucket, so every
+     * selected member needs their own call. A member the command did not select keeps their marks, as v1's
+     * {@code each} did with each player's claims.
+     */
+    private static void resetGuideItems(ServerPlayer p, String id) {
+        ProgressModel model = ProgressService.rules().model();
+        if (id == null) {
+            for (ProgressModel.Chapter ch : model.chapters.values()) {
+                for (ProgressModel.Node n : ch.nodes.values()) {
+                    resetGuideItem(p, n);
+                }
+            }
+        } else if (model.chapters.containsKey(id)) {
+            for (ProgressModel.Node n : model.chapters.get(id).nodes.values()) {
+                resetGuideItem(p, n);
+            }
+        } else if (model.nodes.containsKey(id)) {
+            resetGuideItem(p, model.nodes.get(id));
+        }
+    }
+
+    private static void resetGuideItem(ServerPlayer p, ProgressModel.Node n) {
+        if (ProgressData.guide().item(n.key) != null) {
+            ProgressService.guideResetNode(p, n.key);
         }
     }
 

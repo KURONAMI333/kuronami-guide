@@ -633,6 +633,13 @@ final class GuideProgressView {
             }
             return out;
         }
+
+        /** {@code entrySet()} is a fresh copy, so {@link AbstractMap#clear()} would clear nothing. Erase each key. */
+        @Override public void clear() {
+            for (K key : new LinkedHashSet<>(keys())) {
+                erase(asRef(key));
+            }
+        }
     }
 
     private abstract static class ViewSet<E> extends AbstractSet<E> {

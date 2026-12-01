@@ -93,7 +93,8 @@ class GuideReviewStage1R2Test {
         ops.completeStage(state, ALICE, tick(24000), item, LOW);
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, tick(24000), item).state(),
                 "the second round has its own claim mark");
-        assertFalse(ops.rewardClaimed(state, ALICE, item, 1, 0));
+        assertFalse(ops.rewardClaimed(state, ALICE, item, 0, 0),
+                "the second round's receipt is only written by its own claim");
         ops.claimReward(state, ALICE, item, 0, 0);
         assertTrue(ops.finishClaim(state, ALICE, item, 0, tick(24001), 1));
         assertEquals(2, state.completions(ALICE, item, GuideState.Scope.TEAM));

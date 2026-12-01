@@ -26,7 +26,11 @@ class GuideReviewStage1R4Test {
     private static final Random RANDOM = new Random(1);
 
     private static GuideData data(String chapters) {
-        return GuideDataReader.read("test", Map.of("books/main.json", "{\"values\":{}}"),
+        return data("{}", chapters);
+    }
+
+    private static GuideData data(String values, String chapters) {
+        return GuideDataReader.read("test", Map.of("books/main.json", "{\"values\":" + values + "}"),
                 Map.of("chapters/p1.json", "{\"book\":\"test:main\"," + chapters + "}"));
     }
 
@@ -142,5 +146,93 @@ class GuideReviewStage1R4Test {
         state.resetStage(ALICE, item, GuideState.Scope.TEAM, 0);
         assertFalse(ops.rewardClaimed(state, BOB, item, 0, 0));
         assertNull(state.stageTime(BOB, item, GuideState.Scope.TEAM, 0));
+    }
+
+    @Test
+    void anAdminResetStartsTheItemOver() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "item", "team": false}, {"type": "item", "team": false}]}]}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, NOW, item).state());
+        state.setRepeats(ALICE, item, GuideState.Scope.TEAM, 2);
+        ops.claimReward(state, ALICE, item, 0, 0);
+        assertTrue(ops.rewardClaimed(state, ALICE, item, 0, 0));
+
+        // the second reward cannot be handed out, so it waits as a debt
+        state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, true);
+        assertTrue(ops.claimables(state, ALICE, NOW, item, 0, null, r -> true).isEmpty());
+        String debt = GuideOps.rewardKey(item, 0, 1);
+        assertEquals(1, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt));
+
+        assertTrue(ops.resetItem(state, ALICE, item));
+
+        assertFalse(ops.rewardClaimed(state, ALICE, item, 0, 0), "the receipt is gone");
+        assertEquals(0, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt), "the debt is gone");
+        assertEquals(0, state.repeats(ALICE, item, GuideState.Scope.TEAM), "an admin reset starts the count over");
+        assertNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0));
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, NOW, item).state());
+
+        state.setRewardsBlocked(ALICE, GuideState.Scope.PLAYER, false);
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, tick(101), item, RANDOM);
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, tick(101), item).state(),
+                "the item can be started over");
+    }
+
+    @Test
+    void anAdminResetLeavesAMemberItDidNotSelectAlone() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "toast", "message": "x"}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        ops.claimReward(state, ALICE, item, 0, 0);
+        ops.claimReward(state, BOB, item, 0, 0);
+        assertTrue(ops.rewardClaimed(state, BOB, item, 0, 0), "both members held a receipt");
+
+        // the command resets one selected member at a time, like v1's each: the others keep their own marks
+        assertTrue(ops.resetItem(state, ALICE, item));
+        assertFalse(ops.rewardClaimed(state, ALICE, item, 0, 0));
+        assertTrue(ops.rewardClaimed(state, BOB, item, 0, 0), "Bob was not selected, so his receipt stays");
+        assertNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0), "the shared stage time goes with the first call");
+
+        assertTrue(ops.resetItem(state, BOB, item));
+        assertFalse(ops.rewardClaimed(state, BOB, item, 0, 0));
+    }
+
+    @Test
+    void aRespecKeepsTheRoundCount() {
+        GuideData data = data("""
+                {"test:skill": {"owner": "team", "start": 3, "per_level": 100, "spent_limit": 10,
+                  "respec": {"cost": 2}}}
+                """, """
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "cost": [{"type": "value", "value": "test:skill", "amount": 3}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        state.setRepeats(ALICE, item, GuideState.Scope.TEAM, 2);
+
+        assertTrue(ops.respec(state, ALICE, item, "test:skill", false));
+        assertEquals(2, state.repeats(ALICE, item, GuideState.Scope.TEAM),
+                "a respec gives the stages back but keeps the round count");
+        assertNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0));
     }
 }

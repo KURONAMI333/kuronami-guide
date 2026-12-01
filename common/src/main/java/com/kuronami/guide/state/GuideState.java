@@ -903,9 +903,18 @@ public final class GuideState {
         p.lastCompletionTicks.clear();
     }
 
-    /** An admin reset forgets the one-off records too, so the node can pay its skill rewards again. */
+    /**
+     * An admin reset forgets the one-off records too, so the node can pay its skill rewards again, and starts the
+     * round count over. A respec keeps the count ({@link #clearTaken}), because it only gives the stages back.
+     */
     public void clearNode(Actor actor, String itemKey, Scope scope) {
         clearTaken(actor, itemKey, scope);
+        for (Scope s : Scope.values()) {
+            ItemProgress p = peekProgress(actor, itemKey, s);
+            if (p != null) {
+                p.repeats = 0;
+            }
+        }
         progress(actor, itemKey, scope).paidSkillRewards.clear();
     }
 
