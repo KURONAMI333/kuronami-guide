@@ -1,7 +1,10 @@
 package com.kuronami.guide.state;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
+import com.kuronami.questtree.client.GuideClientView;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -234,5 +237,48 @@ class GuideReviewStage1R4Test {
         assertEquals(2, state.repeats(ALICE, item, GuideState.Scope.TEAM),
                 "a respec gives the stages back but keeps the round count");
         assertNull(state.stageTime(ALICE, item, GuideState.Scope.TEAM, 0));
+    }
+
+    @Test
+    void aClaimMarkCarriesItsStageOnlyForAV2Item() {
+        GuideClaimMark.Parsed v1 = GuideClaimMark.parse(GuideClaimMark.v1("test:p1/node", 2));
+        assertEquals("test:p1/node", v1.itemKey());
+        assertEquals(0, v1.stage(), "a v1 node has no stage");
+        assertEquals(2, v1.index());
+        assertFalse(v1.v2());
+
+        GuideClaimMark.Parsed v2 = GuideClaimMark.parse(GuideClaimMark.v2("test:p1/node", 1, 0));
+        assertEquals("test:p1/node", v2.itemKey());
+        assertEquals(1, v2.stage());
+        assertEquals(0, v2.index());
+        assertTrue(v2.v2());
+    }
+
+    @Test
+    void aMarkThatIsNeitherShapeIsIgnored() {
+        for (String mark : new String[] {null, "", "test:p1/node", "#2", "test:p1/node#x",
+                "test:p1/node#1#y", "test:p1/node##2", "test:p1/node#1#"}) {
+            assertNull(GuideClaimMark.parse(mark), "mark: " + mark);
+        }
+    }
+
+    @Test
+    void eachScreenReadsOnlyItsOwnShape() {
+        String item = "test:p1/node";
+        Set<String> marks = Set.of(GuideClaimMark.v2(item, 0, 1), GuideClaimMark.v1(item, 3));
+        assertTrue(GuideClaimMark.claimed(marks, item, 1, true), "a v2 item reads item#stage#index");
+        assertFalse(GuideClaimMark.claimed(marks, item, 0, true), "index 0 was not taken");
+        assertTrue(GuideClaimMark.claimed(marks, item, 3, false), "a v1 node still reads node#index");
+        assertFalse(GuideClaimMark.claimed(marks, item, 1, false), "a v1 node does not read a v2 mark's index");
+    }
+
+    @Test
+    void theClientKnowsWhichKeysAreV2Items() {
+        JsonObject packet = JsonParser.parseString("""
+                {"views": {"test:p1/node": {"stage": 1, "state": "OPEN"}}}
+                """).getAsJsonObject();
+        GuideClientView view = GuideClientView.read(packet);
+        assertEquals(1, view.guideStage("test:p1/node"), "the views map names every v2 item and its current stage");
+        assertEquals(-1, view.guideStage("test:p1/other"), "a v1 node is not in the views map");
     }
 }

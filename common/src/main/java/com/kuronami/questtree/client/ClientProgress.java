@@ -2,6 +2,7 @@ package com.kuronami.questtree.client;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.kuronami.guide.state.GuideClaimMark;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.network.ActionPayload;
@@ -420,9 +421,9 @@ public final class ClientProgress {
         sender.accept(new ActionPayload(action, node == null ? "" : node, index, choice));
     }
 
-    /** Whether one reward of a node was taken, from the server's claim marks. */
+    /** Whether one reward of a node was taken, from the server's claim marks (v2 items carry their stage). */
     public static boolean rewardClaimed(String node, int index) {
-        return view.progress().claimedRewards.contains(node + "#" + index);
+        return GuideClaimMark.claimed(view.progress().claimedRewards, node, index, view.guideStage(node) >= 0);
     }
 
     /**

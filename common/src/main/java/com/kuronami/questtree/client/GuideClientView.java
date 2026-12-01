@@ -22,6 +22,7 @@ public final class GuideClientView {
 
     private final PlayerProgress progress;
     private final Map<String, ProgressRules.State> states = new HashMap<>();
+    private final Map<String, Integer> guideStages = new HashMap<>();
     private final Map<String, Double> fractions = new HashMap<>();
     private final Map<String, Boolean> taskOpen = new HashMap<>();
     private final Map<String, Integer> points = new HashMap<>();
@@ -38,11 +39,10 @@ public final class GuideClientView {
 
     private GuideClientView(JsonObject json) {
         PlayerProgress plain = new PlayerProgress();
-        Map<String, Integer> sentStages = new HashMap<>();
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "views"))) {
             JsonObject v = e.getValue().isJsonObject() ? e.getValue().getAsJsonObject() : new JsonObject();
             int stage = number(v.get("stage"), 0);
-            sentStages.put(e.getKey(), stage);
+            guideStages.put(e.getKey(), stage);
             states.put(e.getKey(), stateOf(text(v.get("state"))));
         }
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "fractions"))) {
@@ -83,7 +83,7 @@ public final class GuideClientView {
             if (!e.getValue().isJsonObject()) {
                 continue;
             }
-            int current = sentStages.getOrDefault(e.getKey(), 0);
+            int current = guideStages.getOrDefault(e.getKey(), 0);
             for (Map.Entry<String, JsonElement> task : e.getValue().getAsJsonObject().entrySet()) {
                 int cut = task.getKey().indexOf('#');
                 if (cut <= 0) {
@@ -160,6 +160,11 @@ public final class GuideClientView {
 
     public ProgressRules.State state(String key) {
         return states.getOrDefault(key, ProgressRules.State.LOCKED);
+    }
+
+    /** The stage the server sent for this key, or -1 when it is not a v2 guide item. */
+    public int guideStage(String key) {
+        return guideStages.getOrDefault(key, -1);
     }
 
     public double fraction(String key) {

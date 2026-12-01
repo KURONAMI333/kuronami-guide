@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.api.QuestRewardType;
 import com.kuronami.questtree.api.QuestTreeApi;
+import com.kuronami.guide.state.GuideClaimMark;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.progress.PlayerProgress;
@@ -355,6 +356,13 @@ public final class Rewards {
         return new ArrayList<>(com.kuronami.questtree.team.TeamResolver.onlineMembers(player.server, player.getUUID()));
     }
 
+    /**
+     * The modifier slot a v2 item's attribute rewards are paid into. v2 pays a reward object of its own data, which
+     * {@link #slotOf} cannot match to a position in the mapped node, so every v2 attribute reward lands in this slot.
+     * Putting a v2 reward back must use the same slot, or a second modifier with the same value appears beside it.
+     */
+    private static final int V2_ATTRIBUTE_SLOT = 1000;
+
     /** Index of a quest reward, so two attribute rewards of one quest get separate modifiers (1000+ keeps clear of skill ranks). */
     private static int slotOf(ProgressModel.Node n, JsonObject rw) {
         for (int i = 0; i < n.rewards.size(); i++) {
@@ -416,7 +424,9 @@ public final class Rewards {
                     List<JsonObject> list = rewardsOfRank(n, rank);
                     // only what was actually paid is put back; conditions are not judged again here
                     for (int i = 0; i < list.size(); i++) {
-                        if (ProgressService.type(list.get(i)).equals("attribute")
+                        // a v2 item's paid rewards are marked per stage, so the marks loop below puts them back
+                        if (ProgressData.guide().item(n.key) == null
+                                && ProgressService.type(list.get(i)).equals("attribute")
                                 && p.paidSkillRewards.contains(SkillRewardPolicy.paidKey(n, rank, i))) {
                             attribute(player, n.key, rank * 100 + i, list.get(i));
                         }
@@ -435,7 +445,9 @@ public final class Rewards {
         });
         for (String key : claimedOnce) {
             ProgressModel.Node n = model.nodes.get(key);
-            if (n != null && ProgressRules.chapterUnlocked(p, n.chapter)) {
+            // a v2 item's attributes are put back from its stage marks below; its collected mark covers no reward
+            if (n != null && ProgressData.guide().item(n.key) == null
+                    && ProgressRules.chapterUnlocked(p, n.chapter)) {
                 for (JsonObject rw : n.rewards) {
                     if (ProgressService.type(rw).equals("attribute")
                             && ProgressService.conditionsMet(player, p, n, rw, false)) {
@@ -447,28 +459,53 @@ public final class Rewards {
         java.util.Set<String> marks = new java.util.HashSet<>(p.claimedRewards);
         marks.addAll(p.teamClaimedRewards);
         for (String mark : marks) {
-            int hash = mark.lastIndexOf('#');
-            if (hash <= 0) {
+            GuideClaimMark.Parsed parsed = GuideClaimMark.parse(mark);
+            if (parsed == null) {
                 continue;
             }
-            ProgressModel.Node n = model.nodes.get(mark.substring(0, hash));
-            if (n == null || claimedOnce.contains(n.key)) {
+            ProgressModel.Node n = model.nodes.get(parsed.itemKey());
+            if (n == null) {
+                continue;
+            }
+            if (parsed.v2()) {
+                // a v2 reward was gated when it was paid; its stage and position come from the mark itself
+                if (ProgressData.guide().item(n.key) != null) {
+                    reapplyV2Mark(player, n, parsed);
+                }
+                continue;
+            }
+            if (claimedOnce.contains(n.key)) {
                 // a wholly claimed node already put every attribute back above
                 continue;
             }
-            int index;
-            try {
-                index = Integer.parseInt(mark.substring(hash + 1));
-            } catch (NumberFormatException ex) {
-                continue;
-            }
-            if (n != null && index >= 0 && index < n.rewards.size()) {
+            int index = parsed.index();
+            if (index < n.rewards.size()) {
                 JsonObject rw = n.rewards.get(index);
                 if (ProgressService.type(rw).equals("attribute")
                         && ProgressService.conditionsMet(player, p, n, rw, false)) {
                     attribute(player, n.key, slotOf(n, rw), rw);
                 }
             }
+        }
+    }
+
+    /** Puts back one attribute reward a v2 item paid at {@code stage}: stage 0 is the item's own rewards, later stages are its ranks. */
+    private static void reapplyV2Mark(ServerPlayer player, ProgressModel.Node n, GuideClaimMark.Parsed parsed) {
+        int stage = parsed.stage();
+        List<JsonObject> list;
+        if (stage == 0) {
+            list = n.rewards;
+        } else if (stage <= n.ranks) {
+            list = rewardsOfRank(n, stage - 1);
+        } else {
+            return;
+        }
+        if (parsed.index() >= list.size()) {
+            return;
+        }
+        JsonObject rw = list.get(parsed.index());
+        if (ProgressService.type(rw).equals("attribute")) {
+            attribute(player, n.key, V2_ATTRIBUTE_SLOT, rw);
         }
     }
 
