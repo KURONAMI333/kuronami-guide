@@ -10,5 +10,5 @@
       {"type": "puffish_skills:fish_item", "data": {"experience": "1000"}}
     ]
   },
-  "nodes": {"a": {"x": 0, "y": 0, "root": true, "cost": 1}}
+  "nodes": {"a": {"x": 0, "y": 0, "root": true, "cost": [{"type": "value", "value": "kuronami_quest_tree_gametest:crafts", "amount": 1}]}}
 }

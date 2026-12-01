@@ -11,5 +11,5 @@
         "experience": [{"condition": "jump", "expression": "1"}]}}
     ]
   },
-  "nodes": {"a": {"x": 0, "y": 0, "root": true, "cost": 1}}
+  "nodes": {"a": {"x": 0, "y": 0, "root": true, "cost": [{"type": "value", "value": "kuronami_quest_tree_gametest:body", "amount": 1}]}}
 }

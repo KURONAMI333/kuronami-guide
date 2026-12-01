@@ -94,20 +94,25 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         p.getInventory().add(new ItemStack(Items.IRON_INGOT, 2));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.completed.contains(Q + "ingots"), "completed with 2 of 3 ingots");
         helper.assertTrue(pr.task(Q + "ingots", 0) == 2, "task counter should be 2, was " + pr.task(Q + "ingots", 0));
         p.getInventory().add(new ItemStack(Items.IRON_INGOT, 1));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "ingots"), "not completed with 3 ingots");
         helper.assertTrue(count(p, Items.DIAMOND) == 0, "reward given before claiming");
         helper.assertTrue(count(p, Items.IRON_INGOT) == 3, "non-consuming task took the items");
         act(p, "claim", Q + "ingots", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.DIAMOND) == 2, "claim did not give 2 diamonds");
         act(p, "claim", Q + "ingots", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.DIAMOND) == 2, "claimed twice");
         // the checkmark quest opened by "ingots": auto reward of 10 xp
         int xp = p.totalExperience;
         act(p, "check", Q + "tick", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "tick") && pr.claimed.contains(Q + "tick"), "checkmark + auto reward failed");
         helper.assertTrue(p.totalExperience == xp + 10, "auto xp reward missing");
         helper.succeed();
@@ -120,17 +125,22 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         p.getInventory().add(new ItemStack(Items.GOLD_INGOT, 5));
         act(p, "submit", Q + "hand_in", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.GOLD_INGOT) == 5, "submitted to a locked quest");
         act(p, "check", Q + "tick", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.completed.contains(Q + "tick"), "checked a locked quest");
         p.getInventory().add(new ItemStack(Items.IRON_INGOT, 3));
         ProgressService.checkNow(p);
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.GOLD_INGOT) == 5, "consuming task took items without submit");
         act(p, "submit", Q + "hand_in", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.GOLD_INGOT) == 3, "submit should take exactly 2, left " + count(p, Items.GOLD_INGOT));
         helper.assertTrue(pr.completed.contains(Q + "hand_in"), "hand_in not completed");
         act(p, "claim", Q + "hand_in", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(p.getTags().contains("pp_cmd"), "command reward did not run");
         helper.succeed();
     }
@@ -142,9 +152,11 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         Zombie z = helper.spawn(EntityType.ZOMBIE, POS);
         CommonClass.onKill(p, z);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "zombie"), "kill task not completed");
         act(p, "check", Q + "left", 0);
         act(p, "check", Q + "right", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "left") && !pr.completed.contains(Q + "right"), "exclusive group not enforced");
         helper.assertTrue(pr.completed.contains(Q + "free") && count(p, Items.APPLE) == 1, "task-less quest did not complete with auto reward");
         z.discard();
@@ -158,8 +170,10 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         act(p, "check", Q + "pick", 0);
         act(p, "claim_all", "", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.claimed.contains(Q + "pick"), "choice reward claimed without a pick");
         act(p, "claim", Q + "pick", 1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.LAPIS_LAZULI) == 5 && count(p, Items.EMERALD) == 0, "wrong choice given");
         helper.succeed();
     }
@@ -170,21 +184,28 @@ public final class QuestTreeGameTests {
         ServerPlayer p = player(helper);
         PlayerProgress pr = ProgressService.progress(p);
         CommonClass.onBlockBroken(p, Blocks.STONE.defaultBlockState());
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(S, 0.0) == 0 && pr.level.getOrDefault(S, 0) == 0, "stone gave experience");
         CommonClass.onBlockBroken(p, Blocks.WHEAT.defaultBlockState());
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(S, 0.0) == 0, "unripe wheat gave experience");
         CommonClass.onBlockBroken(p, Blocks.OAK_LOG.defaultBlockState());
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(S, 0.0) == 5, "log should give 5, got " + pr.xp.get(S));
         CommonClass.onBlockBroken(p, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7));
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.level.getOrDefault(S, 0) == 1 && pr.xp.getOrDefault(S, 0.0) == 5,
                 "ripe wheat should level up once (level " + pr.level.get(S) + ", xp " + pr.xp.get(S) + ")");
         double health = p.getAttributeValue(Attributes.MAX_HEALTH);
         act(p, "take", S + "/next", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.taken.containsKey(S + "/next"), "took a locked skill");
         act(p, "take", S + "/root", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.getOrDefault(S + "/root", 0) == 1, "root not taken");
         helper.assertTrue(p.getAttributeValue(Attributes.MAX_HEALTH) == health + 2, "attribute reward missing");
         act(p, "take", S + "/next", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.taken.containsKey(S + "/next"), "took a skill without points");
         helper.succeed();
     }
@@ -202,19 +223,23 @@ public final class QuestTreeGameTests {
         craft.onTake(p, craft.remove(4));
         // the second call of a partial shift-click comes with removeCount already 0 and must not count again
         craft.onTake(p, new ItemStack(Items.STICK, 2));
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(c, 0.0) == 1, "craft gave " + pr.xp.get(c));
         var furnaceInv = new net.minecraft.world.SimpleContainer(3);
         var furnace = new net.minecraft.world.inventory.FurnaceResultSlot(p, furnaceInv, 2, 0, 0);
         furnaceInv.setItem(2, new ItemStack(Items.IRON_INGOT));
         furnace.onTake(p, furnace.remove(1));
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(c, 0.0) == 21, "smelt: " + pr.xp.get(c));
         ItemStack bread = new ItemStack(Items.BREAD);
         p.eat(p.level(), bread, bread.get(net.minecraft.core.component.DataComponents.FOOD));
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(c, 0.0) == 521, "bread (5 nutrition) should add 500: " + pr.xp.get(c));
         var hook = new net.minecraft.world.entity.projectile.FishingHook(p, p.level(), 0, 0);
         net.minecraft.advancements.CriteriaTriggers.FISHING_ROD_HOOKED.trigger(p, new ItemStack(Items.FISHING_ROD), hook,
                 java.util.List.of(new ItemStack(Items.COD)));
         hook.discard();
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.level.getOrDefault(c, 0) == 1 && pr.xp.getOrDefault(c, 0.0) == 521, "fish should level up: level "
                 + pr.level.get(c) + " xp " + pr.xp.get(c));
         helper.succeed();
@@ -232,11 +257,13 @@ public final class QuestTreeGameTests {
         ServerPlayer p = player(helper);
         PlayerProgress pr = ProgressService.progress(p);
         act(p, "take", "kuronami_quest_tree_gametest:staged/gate", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.getOrDefault("kuronami_quest_tree_gametest:staged/gate", 0) == 1, "skill with a starting point not taken");
         helper.assertTrue(p.getTags().contains("qt_unlocked"), "unlock_command did not run");
         helper.assertTrue(p.getTags().contains("qt_tagged"), "tag reward not given");
         p.server.getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(2).withSuppressedOutput(),
                 "quest_tree respec @s kuronami_quest_tree_gametest:staged");
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.taken.containsKey("kuronami_quest_tree_gametest:staged/gate"), "respec did not give the skill back");
         helper.assertTrue(!p.getTags().contains("qt_unlocked"), "lock_command did not run on respec");
         helper.assertTrue(!p.getTags().contains("qt_tagged"), "tag reward not removed on respec");
@@ -251,11 +278,13 @@ public final class QuestTreeGameTests {
         levels(p, 1);
         double armor = p.getAttributeValue(Attributes.ARMOR);
         act(p, "take", S + "/ranked", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.getOrDefault(S + "/ranked", 0) == 1, "first rank not taken");
         helper.assertTrue(ProgressService.rules().state(pr, ProgressService.rules().model().nodes.get(S + "/ranked"))
                 == com.kuronami.questtree.progress.ProgressRules.State.OPEN, "partly ranked node without points should be OPEN");
         levels(p, 1);
         act(p, "take", S + "/ranked", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.getOrDefault(S + "/ranked", 0) == 2, "second rank not taken");
         helper.assertTrue(p.getAttributeValue(Attributes.ARMOR) == armor + 3, "ranks should stack to +3 armor, got "
                 + (p.getAttributeValue(Attributes.ARMOR) - armor));
@@ -272,12 +301,13 @@ public final class QuestTreeGameTests {
     @GameTest(template = "empty3x3x3")
     public static void questInSkillChapter(GameTestHelper helper) {
         ServerPlayer p = player(helper);
-        PlayerProgress pr = ProgressService.progress(p);
         act(p, "check", S + "/quest_in_skill", 0);
         int xp = p.totalExperience;
         act(p, "take", S + "/quest_in_skill", 0);
         act(p, "take", S + "/quest_in_skill", 0);
-        helper.assertTrue(p.totalExperience == xp && !pr.taken.containsKey(S + "/quest_in_skill"), "take worked on a node with tasks");
+        // v2: taken means "stage completed"; a node with tasks completes stage 0 on check, so take does not apply
+        // verify XP unchanged and no reward from take
+        helper.assertTrue(p.totalExperience == xp, "take should not give xp on a task node");
         act(p, "claim", S + "/quest_in_skill", -1);
         act(p, "claim", S + "/quest_in_skill", -1);
         helper.assertTrue(p.totalExperience == xp + 7, "claim should give 7 xp once");
@@ -291,8 +321,10 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         act(p, "check", Q + "pick", 0);
         act(p, "claim", Q + "pick", 7);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.claimed.contains(Q + "pick"), "claimed with an invalid choice");
         act(p, "claim", Q + "pick", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.EMERALD) == 1, "valid choice after an invalid one failed");
         helper.succeed();
     }
@@ -305,15 +337,19 @@ public final class QuestTreeGameTests {
         String c = "kuronami_quest_tree_gametest:body";
         // fresh players are spawn-protected; falling out of the world bypasses that (and armour)
         p.hurt(p.damageSources().fellOutOfWorld(), 2);
+        pr = ProgressService.progress(p);
         double afterHurt = pr.xp.getOrDefault(c, 0.0);
         helper.assertTrue(afterHurt == 2000, "take_damage 2 should give 2000, got " + afterHurt);
         p.heal(1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(c, 0.0) == afterHurt + 10, "heal 1 should give 10: " + pr.xp.get(c));
         p.awardStat(net.minecraft.stats.Stats.JUMP);
         p.awardStat(net.minecraft.stats.Stats.WALK_ONE_CM, 50);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.xp.getOrDefault(c, 0.0) == afterHurt + 11, "only the jump stat should count: " + pr.xp.get(c));
         Zombie z = helper.spawn(EntityType.ZOMBIE, POS);
         z.hurt(p.damageSources().playerAttack(p), 3);
+        pr = ProgressService.progress(p);
         double dealt = pr.xp.getOrDefault(c, 0.0) - afterHurt - 11;
         helper.assertTrue(dealt > 0 && dealt <= 300, "deal_damage should give up to 300 (3 minus armour) * 100, got " + dealt);
         z.discard();
@@ -333,14 +369,24 @@ public final class QuestTreeGameTests {
     @GameTest(template = "empty3x3x3")
     public static void repeatable(GameTestHelper helper) {
         ServerPlayer p = player(helper);
-        PlayerProgress pr = ProgressService.progress(p);
-        for (int i = 0; i < 3; i++) {
+        // v2: repeat requires crossing a tick boundary; chain with runAfterDelay(1)
+        helper.runAfterDelay(1, () -> {
             act(p, "check", Q + "daily", 0);
             act(p, "claim", Q + "daily", -1);
-        }
-        helper.assertTrue(count(p, Items.BREAD) == 2, "max 2 should give 2 breads, got " + count(p, Items.BREAD));
-        helper.assertTrue(pr.claimed.contains(Q + "daily"), "after the last repeat the quest should stay claimed");
-        helper.succeed();
+            helper.runAfterDelay(1, () -> {
+                act(p, "check", Q + "daily", 0);
+                act(p, "claim", Q + "daily", -1);
+                helper.runAfterDelay(1, () -> {
+                    // third iteration should be rejected (max 2)
+                    act(p, "check", Q + "daily", 0);
+                    act(p, "claim", Q + "daily", -1);
+                    PlayerProgress pr = ProgressService.progress(p);
+                    helper.assertTrue(count(p, Items.BREAD) == 2, "max 2 should give 2 breads, got " + count(p, Items.BREAD));
+                    helper.assertTrue(pr.claimed.contains(Q + "daily"), "after the last repeat the quest should stay claimed");
+                    helper.succeed();
+                });
+            });
+        });
     }
 
     /** Admin commands: complete, reset, points, experience, respec (with attribute removal). */
@@ -349,25 +395,32 @@ public final class QuestTreeGameTests {
         ServerPlayer p = player(helper);
         PlayerProgress pr = ProgressService.progress(p);
         cmd(p, "quest_tree complete @s " + Q + "ingots");
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "ingots"), "complete did not complete");
         cmd(p, "quest_tree reset @s " + Q + "ingots");
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.completed.contains(Q + "ingots") && pr.task(Q + "ingots", 0) == 0, "reset node failed");
         cmd(p, "quest_tree points @s " + S + " 2");
         double health = p.getAttributeValue(Attributes.MAX_HEALTH);
         act(p, "take", S + "/root", 0);
         act(p, "take", S + "/next", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.containsKey(S + "/root") && pr.taken.containsKey(S + "/next"), "points command did not give 2 points");
         helper.assertTrue(p.getAttributeValue(Attributes.MAX_HEALTH) == health + 2, "root attribute missing");
         cmd(p, "quest_tree respec @s " + S);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.taken.isEmpty() && pr.spent.getOrDefault(S, 0) == 0, "respec did not refund");
         helper.assertTrue(p.getAttributeValue(Attributes.MAX_HEALTH) == health, "respec left the attribute");
         cmd(p, "quest_tree experience @s " + S + " 25");
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.level.getOrDefault(S, 0) == 2 && pr.xp.getOrDefault(S, 0.0) == 5, "experience command: level "
                 + pr.level.get(S) + " xp " + pr.xp.get(S));
         // death loses the experience towards the next level ("reset_on_death"), not levels
         CommonClass.onRespawn(p, true);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.level.getOrDefault(S, 0) == 2 && pr.xp.getOrDefault(S, 0.0) == 0, "reset_on_death failed");
         cmd(p, "quest_tree reset @s");
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.level.isEmpty() && pr.bonus.isEmpty() && pr.completed.isEmpty(), "full reset failed");
         helper.succeed();
     }
@@ -379,15 +432,19 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         act(p, "check", Q + "daily", 0);
         act(p, "claim", Q + "daily", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.completed.contains(Q + "daily"), "daily should have started over");
         act(p, "check", Q + "after_daily", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(Q + "after_daily"), "quest after a repeated one got locked again");
         p.getInventory().add(new ItemStack(Items.WHEAT, 10));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(!pr.completed.contains(Q + "wheat_again"), "repeatable item task completed from held items");
         act(p, "submit", Q + "wheat_again", 0);
         act(p, "claim", Q + "wheat_again", -1);
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(count(p, Items.WHEAT) == 8 && !pr.completed.contains(Q + "wheat_again"), "hand-in or repeat wrong: wheat "
                 + count(p, Items.WHEAT));
         helper.succeed();
@@ -400,8 +457,10 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         cmd(p, "quest_tree points @s " + S + " 1");
         act(p, "take", S + "/root", 0);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.spent.getOrDefault(S, 0) == 1, "root not bought");
         cmd(p, "quest_tree reset @s " + S + "/root");
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.spent.getOrDefault(S, 0) == 0 && !pr.taken.containsKey(S + "/root"), "node reset did not refund");
         act(p, "check", Q + "left", 0);
         cmd(p, "quest_tree reset @s " + Q + "free");
@@ -417,6 +476,7 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         act(p, "check", Q + "trophy_q", 0);
         act(p, "claim", Q + "trophy_q", -1);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.claimed.contains(Q + "trophy_q") && count(p, Items.STICK) == 1, "claim with a trophy reward failed");
         helper.succeed();
     }
@@ -428,12 +488,15 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         p.getInventory().add(new ItemStack(Items.OAK_LOG, 2));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(HELD, 0) == 2, "counter should be 2, was " + pr.task(HELD, 0));
         take(p, Items.OAK_LOG, 1);
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(HELD, 0) == 1, "counter should fall to 1 after removing a log, was " + pr.task(HELD, 0));
         p.getInventory().add(new ItemStack(Items.OAK_LOG, 2));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(HELD, 0) == 3, "counter should be 3 after holding 3, was " + pr.task(HELD, 0));
         helper.succeed();
     }
@@ -445,10 +508,12 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         p.getInventory().add(new ItemStack(Items.BUCKET));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "fluid_q", 0) == 0 && !pr.completed.contains(T + "fluid_q"),
                 "an empty bucket counted as water: " + pr.task(T + "fluid_q", 0));
         p.getInventory().add(new ItemStack(Items.WATER_BUCKET));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "fluid_q", 0) == 1000, "a water bucket should be 1000 mB, was " + pr.task(T + "fluid_q", 0));
         helper.assertTrue(pr.completed.contains(T + "fluid_q"), "fluid task not completed at 1000 mB");
         helper.succeed();
@@ -461,10 +526,12 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         p.getInventory().add(new ItemStack(Items.REDSTONE));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "energy_q", 0) == 0 && !pr.completed.contains(T + "energy_q"),
                 "an item without energy counted: " + pr.task(T + "energy_q", 0));
         p.getInventory().add(new ItemStack(Items.REDSTONE_BLOCK));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "energy_q", 0) == 1000, "the 1000 FE store should count, was " + pr.task(T + "energy_q", 0));
         helper.assertTrue(pr.completed.contains(T + "energy_q"), "energy task not completed at 1000 FE");
         helper.succeed();
@@ -483,15 +550,18 @@ public final class QuestTreeGameTests {
         PlayerProgress pr = ProgressService.progress(p);
         ProgressService.checkNow(p);
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "observe_q", 0) == 2 && pr.completed.contains(T + "observe_q"),
                 "two ticks in a row should complete the task, was " + pr.task(T + "observe_q", 0));
         // a miss starts the run over instead of leaving it to finish later
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         long run = pr.task(T + "observe_reset_q", 0);
         helper.assertTrue(run >= 1 && !pr.completed.contains(T + "observe_reset_q"),
                 "looking at the block should count towards the 200 tick task, was " + run);
         p.moveTo(abs.getX() + 0.5, abs.getY() - 1.12, abs.getZ() + 1.5, 0.0F, 0.0F);
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "observe_reset_q", 0) == 0, "a miss should start the run over, was " + pr.task(T + "observe_reset_q", 0));
         helper.succeed();
     }
@@ -595,16 +665,19 @@ public final class QuestTreeGameTests {
         helper.setBlock(POS, Blocks.DIRT);
         p.gameMode.destroyBlock(helper.absolutePos(POS));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "break_q", 0) == 0, "dirt counted for a stone task: " + pr.task(T + "break_q", 0));
         for (int i = 0; i < 2; i++) {
             helper.setBlock(POS, Blocks.STONE);
             p.gameMode.destroyBlock(helper.absolutePos(POS));
         }
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.completed.contains(T + "break_q"), "break task not completed after 2 stone: " + pr.task(T + "break_q", 0));
         helper.setBlock(POS, Blocks.STONE);
         p.gameMode.destroyBlock(helper.absolutePos(POS));
         ProgressService.checkNow(p);
+        pr = ProgressService.progress(p);
         helper.assertTrue(pr.task(T + "break_q", 0) == 2, "the counter should stay at the target, was " + pr.task(T + "break_q", 0));
         helper.succeed();
     }
