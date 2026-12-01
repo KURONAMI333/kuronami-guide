@@ -366,4 +366,106 @@ class GuideReviewStage1R4Test {
         assertEquals(2, ops.addValue(state, ALICE, "insight", 0), "both rounds are paid");
         assertEquals(0, ops.pendingReward(state, ALICE, item, GuideState.Scope.PLAYER, debt));
     }
+
+    /** A: the reset clears the paid record, so the revoke has to read it before that. */
+    @Test
+    void anAdminResetClearsThePaidSkillRecord() {
+        GuideData data = data("""
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "tag", "tag": "test:marked"}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = team();
+        String item = key("node");
+
+        ops.markPaidReward(state, ALICE, item, 0, 0);
+        assertTrue(state.paidSkillRewards(ALICE, item, GuideState.Scope.TEAM).contains(item + "#0#0"),
+                "the revoke reads this record, so it is there before the reset");
+        assertTrue(ops.resetItem(state, ALICE, item));
+        assertTrue(state.paidSkillRewards(ALICE, item, GuideState.Scope.TEAM).isEmpty(),
+                "the reset clears the record the revoke needed");
+    }
+
+    /** B: a stage that starts its next round at completion still counts, although its stage time is gone. */
+    @Test
+    void aCompletedStageIsCountedAfterItsRoundStartsAgain() {
+        GuideData data = data("""
+                {"insight": {"owner": "team", "start": 0}}
+                """, """
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "lifetime": {"reset_after": 0},
+                  "rewards": [{"type": "value", "value": "insight", "amount": 1}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = new GuideState();
+        String item = key("node");
+        GuideState.Scope scope = GuideState.Scope.TEAM;
+
+        assertEquals(0, state.completions(ALICE, item, scope));
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertEquals(1, state.completions(ALICE, item, scope), "the completion is counted");
+        assertNull(state.stageTime(ALICE, item, scope, 0), "the next round already started, so the stage time is gone");
+        assertEquals(1, state.repeats(ALICE, item, scope));
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, tick(101), item, RANDOM);
+        assertEquals(2, state.completions(ALICE, item, scope), "a repeat counts again");
+    }
+
+    /** B: the other member's personal value reward is paid, or kept as that member's own debt. */
+    @Test
+    void aPersonalValueRewardIsPaidToTheOtherMember() {
+        GuideData data = data("""
+                {"insight": {"owner": "player", "start": 0}}
+                """, """
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "rewards": [{"type": "value", "value": "insight", "amount": 2}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = team();
+        String item = key("node");
+        JsonObject reward = data.item(item).stages().get(0).rewards().get(0);
+        String debt = GuideOps.pendingKey(item, 0, 1);
+
+        assertTrue(ops.payRewardToMembers(state, List.of(BOB), item, reward, RANDOM, NOW, 0, 0));
+        assertEquals(2.0, state.value(BOB, "insight", GuideState.Scope.PLAYER, 0), 1e-9);
+        assertEquals(0.0, state.value(ALICE, "insight", GuideState.Scope.PLAYER, 0), 1e-9,
+                "the other member's share lands in that member's own bucket");
+
+        state.setRewardsBlocked(BOB, GuideState.Scope.PLAYER, true);
+        assertFalse(ops.payRewardToMembers(state, List.of(BOB), item, reward, RANDOM, NOW, 0, 1));
+        assertEquals(1, ops.pendingReward(state, BOB, item, GuideState.Scope.PLAYER, debt),
+                "a share that could not be paid is that member's debt");
+    }
+
+    /** C: a round start forgets the other members' "counted this round" marks, so their debt stacks per round. */
+    @Test
+    void aRoundStartForgetsTheOtherMembersMarks() {
+        GuideData data = data("""
+                {"insight": {"owner": "player", "start": 0}}
+                """, """
+                "items": {"node": {"stages": [{"tasks": [{"type": "checkmark"}],
+                  "lifetime": {"reset_after": 0},
+                  "rewards": [{"type": "value", "value": "insight", "amount": 1}]}]}}
+                """);
+        GuideOps ops = new GuideOps(data);
+        GuideState state = team();
+        String item = key("node");
+        JsonObject reward = data.item(item).stages().get(0).rewards().get(0);
+        String debt = GuideOps.pendingKey(item, 0, 0);
+
+        state.setRewardsBlocked(BOB, GuideState.Scope.PLAYER, true);
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, NOW, item, RANDOM);
+        assertFalse(ops.payRewardToMembers(state, List.of(BOB), item, reward, RANDOM, NOW, 0, 0));
+        assertEquals(1, ops.pendingReward(state, BOB, item, GuideState.Scope.PLAYER, debt));
+
+        ops.advanceTask(state, ALICE, item, 0, 0, 1);
+        ops.completeStage(state, ALICE, tick(101), item, RANDOM);
+        assertEquals(2, state.repeats(ALICE, item, GuideState.Scope.TEAM), "a second round started");
+        ops.payRewardToMembers(state, List.of(BOB), item, reward, RANDOM, tick(101), 0, 0);
+        assertEquals(2, ops.pendingReward(state, BOB, item, GuideState.Scope.PLAYER, debt),
+                "the second round's share is kept although the first is still owed");
+    }
 }

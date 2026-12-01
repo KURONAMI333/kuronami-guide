@@ -20,6 +20,13 @@
       "rewards": [
         {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition"}
       ]
+    },
+    "marked": {
+      "x": 2, "y": 0, "icon": {"id": "minecraft:name_tag"},
+      "cost": [{"type": "value", "value": "kuronami_quest_tree_gametest:v2_attrs", "amount": 1}],
+      "rewards": [
+        {"type": "tag", "tag": "kuronami_quest_tree_gametest:marked"}
+      ]
     }
   }
 }

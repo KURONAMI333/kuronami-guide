@@ -319,18 +319,22 @@ public final class ProgressService {
         return changed;
     }
 
-    /** An admin reset of one v2 item: GuideOps refunds first, then the skill's effects are taken back (v1 order). */
+    /** An admin reset of one v2 item: the skill's effects are taken back first, then GuideOps refunds (v1 order). */
     public static boolean guideResetNode(ServerPlayer player, String itemKey) {
         GuideState state = guideState(player);
         GuideState.Actor actor = guideActor(player);
         GuideOps ops = guideOps();
         com.kuronami.guide.data.Item item = guide().item(itemKey);
-        int taken = item == null ? 0 : ops.takenStages(state, actor, item);
+        if (item == null) {
+            return false;
+        }
+        int taken = ops.takenStages(state, actor, item);
+        // v1 takes the skill back while the paid record still says which rewards to undo; the reset clears it
+        if (taken > 0) {
+            revokeGuideSkill(player, item, taken);
+        }
         boolean changed = ops.resetItem(state, actor, itemKey);
         if (changed) {
-            if (taken > 0 && item != null) {
-                revokeGuideSkill(player, item, taken);
-            }
             GuideProgressStore.get(player.server).setDirty();
         }
         return changed;
@@ -412,14 +416,15 @@ public final class ProgressService {
             return false;
         }
         Stage current = item.stages().get(stage);
-        GuideState.StepTime before = state.stageTime(actor, n.key, rules.itemScope(item), stage);
+        // the round start clears a stage's time, so a completed stage is one whose completion count grew
+        int completionsBefore = state.completions(actor, n.key, rules.itemScope(item));
         java.util.Random random = new java.util.Random();
         // a skill short of required_points is shown OPEN but refused here; only an admin override passes it
         java.util.List<GuideOps.PayOut> external = force
                 ? ops.completeStage(state, actor, now, n.key, stage, random, true)
                 : ops.completePlayerStage(state, actor, now, n.key, random);
-        GuideState.StepTime after = state.stageTime(actor, n.key, rules.itemScope(item), stage);
-        if (after == null || after == before) {
+        int completionsAfter = state.completions(actor, n.key, rules.itemScope(item));
+        if (completionsAfter <= completionsBefore) {
             return false;
         }
         event(player, p, "complete", n.key);

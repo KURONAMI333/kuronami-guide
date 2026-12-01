@@ -702,6 +702,13 @@ public final class GuideState {
                 p.owedThisRound.removeIf(one -> one.startsWith(prefix));
             }
         }
+        // each member keeps its own share of a personal reward in its player bucket, so the round start reaches it
+        for (String member : teamMembers(actor)) {
+            ItemProgress own = peekProgress(new Actor(member, actor.teamId(), actor.worldId()), itemKey, Scope.PLAYER);
+            if (own != null) {
+                own.owedThisRound.removeIf(one -> one.startsWith(prefix));
+            }
+        }
     }
 
     public Map<String, Integer> pendingRewards(Actor actor, String itemKey, Scope scope) {

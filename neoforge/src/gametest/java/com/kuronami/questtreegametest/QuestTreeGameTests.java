@@ -540,6 +540,19 @@ public final class QuestTreeGameTests {
         helper.succeed();
     }
 
+    /** A v2 skill's tag comes with the take and goes with an admin reset. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2ResetTakesTheTagBack(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        String tag = "kuronami_quest_tree_gametest:marked";
+        helper.assertFalse(p.getTags().contains(tag), "the player started with the tag");
+        act(p, "take", A + "marked", 0);
+        helper.assertTrue(p.getTags().contains(tag), "take did not add the tag");
+        cmd(p, "quest_tree reset @s " + A + "marked");
+        helper.assertFalse(p.getTags().contains(tag), "reset left the tag");
+        helper.succeed();
+    }
+
     /** A break task counts blocks broken in the real game path, and stops at its target. */
     @GameTest(template = "empty3x3x3")
     public static void breakTask(GameTestHelper helper) {
