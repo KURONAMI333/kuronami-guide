@@ -118,6 +118,19 @@ public final class QuestTreeGameTests {
         helper.succeed();
     }
 
+    /** Claiming before completion pays nothing and does not mark the quest as claimed. */
+    @GameTest(template = "empty3x3x3")
+    public static void claimBeforeCompletionPaysNothing(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        PlayerProgress pr = ProgressService.progress(p);
+        // Do not give any iron ingots - try to claim immediately
+        act(p, "claim", Q + "ingots", -1);
+        pr = ProgressService.progress(p);
+        helper.assertTrue(count(p, Items.DIAMOND) == 0, "claim paid diamonds before completion");
+        helper.assertTrue(!pr.claimed.contains(Q + "ingots"), "claimed set before completion");
+        helper.succeed();
+    }
+
     /** A locked quest's tasks do not move; a consuming task takes items only on submit. */
     @GameTest(template = "empty3x3x3")
     public static void submitConsumesOnlyWhenOpen(GameTestHelper helper) {
