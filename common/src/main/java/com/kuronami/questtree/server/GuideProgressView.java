@@ -161,6 +161,11 @@ final class GuideProgressView {
         };
         p.taken = new ViewMap<>() {
             @Override protected ScopeRef ref(String key) { return ScopeRef.item(key); }
+            /** v1's taken map holds a node only once a rank is taken; rank 0 is "not taken", not a present key. */
+            @Override public boolean containsKey(Object key) {
+                Integer rank = key instanceof String ? read(ref((String) key)) : null;
+                return rank != null && rank > 0;
+            }
             @Override protected Integer read(ScopeRef r) {
                 Item item = r.item == null ? null : data.item(r.item);
                 if (item == null) {
