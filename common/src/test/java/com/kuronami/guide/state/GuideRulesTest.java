@@ -253,4 +253,42 @@ class GuideRulesTest {
         assertFalse(rules.evaluate(Condition.value("insight", 3, null), state, ALICE, START));
         assertFalse(rules.evaluate(Condition.value("insight", null, 1), state, ALICE, START));
     }
+
+    /** min=0 with no max: item_stage is TRUE when unstarted (done=0). */
+    @Test
+    void itemStageMinZeroNoMaxIsTrueWhenUnstarted() {
+        GuideData data = data("""
+                {"press": {"stages": [{"opens": {"type": "item_stage", "item": "test:p1/melter", "min": 0},
+                                      "tasks": [{"type": "checkmark"}]}]},
+                 "melter": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}
+                """);
+        GuideState state = new GuideState();
+        GuideRules rules = rules(data);
+        // melter not started -> done=0, min=0 -> condition should be TRUE (no max)
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("press")).state());
+    }
+
+    /** min=1 with no max: item_stage uses doneOnce branch (TRUE only if stage completed once). */
+    @Test
+    void itemStageMinOneNoMaxUsesDoneOnce() {
+        GuideData data = data("""
+                {"press": {"stages": [{"opens": {"type": "item_stage", "item": "test:p1/melter", "min": 1},
+                                      "tasks": [{"type": "checkmark"}]}]},
+                 "melter": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}
+                """);
+        GuideState state = new GuideState();
+        GuideRules rules = rules(data);
+        GuideOps ops = new GuideOps(data, rules);
+
+        // melter not started -> doneOnce=FALSE -> press should be LOCKED
+        assertEquals(GuideRules.State.LOCKED, rules.view(state, ALICE, START, key("press")).state());
+
+        // start melter stage 0
+        ops.advanceTask(state, ALICE, key("melter"), 0, 0, 1);
+        assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, START, key("melter")).state());
+
+        // complete melter stage 0 -> doneOnce=TRUE -> press should be OPEN
+        ops.completeStage(state, ALICE, START, key("melter"), LOW);
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("press")).state());
+    }
 }

@@ -212,8 +212,8 @@ public final class GuideRules {
                 }
                 int done = doneStages(item, state, actor, now);
                 int min = leaf.min() == null ? 1 : leaf.min();
-                // RC5: when min<=1 and no max specified, use doneOnce so repeats don't re-lock dependents
-                if (min <= 1 && leaf.max() == null) {
+                // RC5: when min==1 and no max specified, use doneOnce so repeats don't re-lock dependents
+                if (min == 1 && leaf.max() == null) {
                     yield doneOnce(item, state, actor) ? Truth.TRUE : Truth.FALSE;
                 }
                 yield done >= min && (leaf.max() == null || done <= leaf.max()) ? Truth.TRUE : Truth.FALSE;
