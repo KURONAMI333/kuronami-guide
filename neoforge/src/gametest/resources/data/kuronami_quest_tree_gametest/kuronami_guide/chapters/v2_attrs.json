@@ -1,0 +1,25 @@
+{
+  "points": {
+    "start": 1
+  },
+  "icon": {
+    "id": "minecraft:golden_apple"
+  },
+  "layout": "tree",
+  "items": {
+    "skill": {
+      "x": 0, "y": 0, "icon": {"id": "minecraft:diamond_sword"},
+      "cost": [{"type": "value", "value": "kuronami_quest_tree_gametest:v2_attrs", "amount": 1}],
+      "rewards": [
+        {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition"}
+      ]
+    },
+    "gift": {
+      "x": 1, "y": 0, "icon": {"id": "minecraft:golden_apple"},
+      "tasks": [{"type": "checkmark"}],
+      "rewards": [
+        {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition"}
+      ]
+    }
+  }
+}

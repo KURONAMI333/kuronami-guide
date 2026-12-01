@@ -29,7 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.UUID;
 
-/** Uses the test data pack under {@code data/kuronami_quest_tree_gametest/progression/}. */
+/** Uses the test data pack under {@code data/kuronami_quest_tree_gametest/kuronami_guide/}. */
 @GameTestHolder("kuronami_quest_tree")
 @PrefixGameTestTemplate(false)
 public final class QuestTreeGameTests {
@@ -38,6 +38,7 @@ public final class QuestTreeGameTests {
     private static final String S = "kuronami_quest_tree_gametest:skills";
     private static final String HELD = "kuronami_quest_tree_gametest:held/logs";
     private static final String T = "kuronami_quest_tree_gametest:types/";
+    private static final String A = "kuronami_quest_tree_gametest:v2_attrs/";
     private static final BlockPos POS = new BlockPos(1, 1, 1);
 
     /**
@@ -492,6 +493,50 @@ public final class QuestTreeGameTests {
         p.moveTo(abs.getX() + 0.5, abs.getY() - 1.12, abs.getZ() + 1.5, 0.0F, 0.0F);
         ProgressService.checkNow(p);
         helper.assertTrue(pr.task(T + "observe_reset_q", 0) == 0, "a miss should start the run over, was " + pr.task(T + "observe_reset_q", 0));
+        helper.succeed();
+    }
+
+    private static double maxHealth(ServerPlayer p) {
+        return p.getAttributeValue(Attributes.MAX_HEALTH);
+    }
+
+    /** A v2 skill's attribute reward comes on take, survives a reapply, goes on respec and comes back on a retake. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2SkillAttributeFollowsTakeAndRespec(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        helper.assertTrue(maxHealth(p) == 20, "base max health should be 20, was " + maxHealth(p));
+        act(p, "take", A + "skill", 0);
+        helper.assertTrue(maxHealth(p) == 22, "take did not add 2 max health, was " + maxHealth(p));
+        CommonClass.onRespawn(p, false);
+        helper.assertTrue(maxHealth(p) == 22, "reapply after take lost or doubled it: " + maxHealth(p));
+        cmd(p, "quest_tree respec @s kuronami_quest_tree_gametest:v2_attrs");
+        helper.assertTrue(maxHealth(p) == 20, "respec left the attribute: " + maxHealth(p));
+        act(p, "take", A + "skill", 0);
+        helper.assertTrue(maxHealth(p) == 22, "retake did not add it again: " + maxHealth(p));
+        helper.succeed();
+    }
+
+    /** A v2 claim's attribute reward comes on the claim, and a reapply keeps exactly one copy. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2ClaimAttributeFollowsClaim(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        act(p, "check", A + "gift", 0);
+        act(p, "claim", A + "gift", -1);
+        helper.assertTrue(maxHealth(p) == 22, "claim did not add 2 max health, was " + maxHealth(p));
+        CommonClass.onRespawn(p, false);
+        helper.assertTrue(maxHealth(p) == 22, "reapply after claim lost or doubled it: " + maxHealth(p));
+        helper.succeed();
+    }
+
+    /** Resetting one v2 item runs without an error and takes its attribute reward back. */
+    @GameTest(template = "empty3x3x3")
+    public static void v2ResetAttributeGoesBack(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        act(p, "check", A + "gift", 0);
+        act(p, "claim", A + "gift", -1);
+        helper.assertTrue(maxHealth(p) == 22, "claim did not add 2 max health, was " + maxHealth(p));
+        cmd(p, "quest_tree reset @s " + A + "gift");
+        helper.assertTrue(maxHealth(p) == 20, "reset left the attribute: " + maxHealth(p));
         helper.succeed();
     }
 
