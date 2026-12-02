@@ -2,6 +2,7 @@
 // neoforge/src/main/java/net/createmod/catnip/impl/client/render/model/BakedModelBuffererImpl.java and UniversalMeshEmitter.java,
 // rewritten against the vanilla block renderer so that neither Flywheel nor loader model data is needed.
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
+// Parts originate from Flywheel (https://github.com/Engine-Room/Flywheel), Copyright (c) 2021-2024 Jozufozu, MIT License, see licenses/flywheel/LICENSE.
 package com.kuronami.guide.scene.catnip.impl.client.render.model;
 
 import java.util.Iterator;

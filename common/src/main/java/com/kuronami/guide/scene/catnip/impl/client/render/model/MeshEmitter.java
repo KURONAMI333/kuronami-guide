@@ -1,5 +1,6 @@
 // Copied and adapted from Ponder (https://github.com/Creators-of-Create/Ponder) 1.21.1 branch, commit 43a97d7, common/src/main/java/net/createmod/catnip/impl/client/render/model/MeshEmitter.java.
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
+// Parts originate from Flywheel (https://github.com/Engine-Room/Flywheel), Copyright (c) 2021-2024 Jozufozu, MIT License, see licenses/flywheel/LICENSE.
 package com.kuronami.guide.scene.catnip.impl.client.render.model;
 
 import org.jetbrains.annotations.UnknownNullability;
