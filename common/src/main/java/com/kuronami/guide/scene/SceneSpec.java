@@ -29,6 +29,8 @@ import java.util.Set;
  * }</pre>
  */
 public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps) {
+    /** Blocks are placed on the render thread when the page first draws, so a careless fill must not freeze the game. */
+    public static final int MAX_BLOCKS = 8192;
 
     /** Frame height on the page when the scene does not give one. */
     public static final int DEFAULT_HEIGHT = 170;
@@ -136,6 +138,7 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
         String title = string(o, "title", "");
         List<Fill> blocks = new ArrayList<>();
         JsonArray arr = array(o, "blocks");
+        long placed = 0;
         for (int i = 0; i < arr.size(); i++) {
             String where = "blocks[" + i + "]";
             if (!arr.get(i).isJsonObject()) {
@@ -150,6 +153,13 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 continue;
             }
             if (area != null) {
+                long cells = (long) (area.max().x() - area.min().x() + 1)
+                        * (area.max().y() - area.min().y() + 1) * (area.max().z() - area.min().z() + 1);
+                if (placed + cells > MAX_BLOCKS) {
+                    errors.add(where + ": the scene would place more than " + MAX_BLOCKS + " blocks");
+                    continue;
+                }
+                placed += cells;
                 blocks.add(new Fill(area, state));
             }
         }

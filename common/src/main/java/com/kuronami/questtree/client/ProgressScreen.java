@@ -4313,6 +4313,11 @@ public class ProgressScreen extends Screen {
             int cx = x;
             boolean lastImage = false;
             for (FtbText.Token token : line.tokens()) {
+                if (token.kind() == FtbText.Token.Kind.SCENE) {
+                    // scenes play only on the guide page; the quest's detail pane leaves no gap for them
+                    lastImage = true;
+                    continue;
+                }
                 if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED) {
                     if (cx > x) {
                         y += 12;

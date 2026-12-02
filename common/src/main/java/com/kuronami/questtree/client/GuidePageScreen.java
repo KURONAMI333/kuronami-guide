@@ -233,7 +233,16 @@ public final class GuidePageScreen extends Screen {
         }
         GuideScene scene = loaded.get();
         boolean shown = GuideScroll.visible(y, scene.height(), contentTop, contentBottom);
-        for (GuideScene.Hit hit : scene.render(g, font, x, y, w, mouseX, mouseY, partialTick, shown)) {
+        java.util.List<GuideScene.Hit> hits;
+        try {
+            hits = scene.render(g, font, x, y, w, mouseX, mouseY, partialTick, shown);
+        } catch (RuntimeException e) {
+            // a block that cannot draw in the scene's level must not take the game down: show the id from now on
+            com.mojang.logging.LogUtils.getLogger().warn("Guide scene {} failed to draw; hiding it", token.target(), e);
+            scenes.put(index, Optional.empty());
+            return scene.height() + 6;
+        }
+        for (GuideScene.Hit hit : hits) {
             Runnable action = switch (hit.control()) {
                 case BACK -> scene::back;
                 case REPLAY -> scene::replay;
@@ -242,6 +251,13 @@ public final class GuidePageScreen extends Screen {
             addClick(hit.x(), hit.y(), hit.w(), hit.h(), action, ItemStack.EMPTY);
         }
         return scene.height() + 6;
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        // let the scenes' levels go with the screen; a reopened page reads its scenes again (picks up a resource reload)
+        scenes.clear();
     }
 
     @Override

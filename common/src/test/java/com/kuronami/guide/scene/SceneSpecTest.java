@@ -100,4 +100,25 @@ class SceneSpecTest {
         assertEquals(new SceneSpec.Pos(1, 0, 0), a.min());
         assertEquals(new SceneSpec.Pos(3, 2, 4), a.max());
     }
+
+    @Test
+    void refusesAFillThatWouldPlaceTooManyBlocks() {
+        SceneSpec.Result r = SceneSpec.parse("""
+                {"blocks": [
+                  {"from": [0,0,0], "to": [4,0,4], "state": "minecraft:stone"},
+                  {"from": [0,0,0], "to": [64,64,64], "state": "minecraft:dirt"}
+                ]}
+                """);
+        assertTrue(r.ok(), "the small fill still makes a scene");
+        assertEquals(1, r.spec().blocks().size(), "the huge fill is dropped");
+        assertTrue(r.errors().stream().anyMatch(e -> e.startsWith("blocks[1]") && e.contains("" + SceneSpec.MAX_BLOCKS)),
+                r.errors().toString());
+    }
+
+    @Test
+    void anEmptyOrNonObjectFileIsRefusedWithoutThrowing() {
+        assertFalse(SceneSpec.parse("").ok());
+        assertFalse(SceneSpec.parse("null").ok());
+        assertFalse(SceneSpec.parse("{\"blocks\": 3}").ok());
+    }
 }
