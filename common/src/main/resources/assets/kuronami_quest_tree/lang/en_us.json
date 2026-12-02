@@ -17,7 +17,7 @@
   "commands.kuronami_quest_tree.import.puffish.missing": "No Pufferfish's Skills categories found",
   "commands.kuronami_quest_tree.import.failed": "Import failed: %s",
   "commands.kuronami_quest_tree.import.overlap": "Warning: %s chapters (%s quests) are already loaded from namespace %s, so they will show twice. Remove one copy.",
-  "commands.kuronami_quest_tree.import.done":"Imported %s chapters with %s nodes into the data pack \"quest_tree_import\" (namespace %s). Reloading.",
+  "commands.kuronami_quest_tree.import.done": "Imported %s chapters with %s nodes into the data pack \"quest_tree_import\" (namespace %s). Reloading.",
   "commands.kuronami_quest_tree.import.unmapped": "%s settings could not be carried over:",
   "commands.kuronami_quest_tree.import.namespace": "%s is not a valid resource namespace",
   "commands.kuronami_quest_tree.edit.player_only": "Only a player can turn editing mode on or off",
@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "Used by",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(unused)",
   "screen.kuronami_quest_tree.editor.field.table_title": "Table title",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward",
+  "screen.kuronami_quest_tree.band.state.locked": "Locked",
+  "screen.kuronami_quest_tree.band.state.open": "Open",
+  "screen.kuronami_quest_tree.band.state.skill_open": "Not unlocked",
+  "screen.kuronami_quest_tree.band.state.progress": "In progress",
+  "screen.kuronami_quest_tree.band.state.claim": "Reward ready",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "Can unlock",
+  "screen.kuronami_quest_tree.band.state.done": "Done",
+  "screen.kuronami_quest_tree.band.state.excluded": "Not chosen",
+  "screen.kuronami_quest_tree.band.more": "+%s more"
 }

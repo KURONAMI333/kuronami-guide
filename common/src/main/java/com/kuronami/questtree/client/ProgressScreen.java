@@ -2,7 +2,6 @@ package com.kuronami.questtree.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.kuronami.questtree.api.client.QuestTreeClientApi;
 import com.kuronami.questtree.client.edit.EditorClipboard;
 import com.kuronami.questtree.client.edit.EditorSelection;
 import com.kuronami.questtree.client.edit.GridSnap;
@@ -15,7 +14,6 @@ import com.kuronami.questtree.network.EditorReplies;
 import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
 import com.kuronami.questtree.progress.ProgressRules.State;
-import com.kuronami.questtree.team.TeamStatus;
 import com.kuronami.questtree.team.TeamView;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
@@ -487,7 +485,29 @@ public class ProgressScreen extends Screen {
     private int chapterIndex = lastChapter;
     /** Selected node, global key. */
     private String selected;
-    private int choicePick = -1;
+    /** The shared quest band (state, tasks, rewards, claim) drawn in the sheet. */
+    private final QuestBand band = new QuestBand();
+    private final QuestBand.Host bandHost = new QuestBand.Host() {
+        @Override
+        public void click(int x, int y, int w, int h, Runnable run) {
+            buttons.add(new Button(x, y, w, h, run));
+        }
+
+        @Override
+        public void hover(ItemStack stack) {
+            hoverStack = stack;
+        }
+
+        @Override
+        public void goTo(String key) {
+            ProgressScreen.this.goTo(key);
+        }
+
+        @Override
+        public void claimed(String key) {
+            flashes.put(key, Util.getMillis());
+        }
+    };
     /** Chapter list scroll in GUI px: shown value easing to the target the wheel sets. */
     private float railScroll;
     private float railScrollTarget;
@@ -534,8 +554,6 @@ public class ProgressScreen extends Screen {
     private double viewBottom;
     /** The belts of one frame, reused so a chapter of hundreds of lines does not build a list every frame. */
     private final List<LineDraw> lineBuf = new ArrayList<>();
-    /** Reward names a display addon gives for the open quest, one row each, reused like the belt list. */
-    private final List<Component> rewardNames = new ArrayList<>();
 
     // ------------------------------------------------------------------ editing (phase 2)
     private enum EditDrag { NONE, MOVE, BOX, LINK }
@@ -2279,25 +2297,6 @@ public class ProgressScreen extends Screen {
         return Component.translatable(n == 1 ? "screen.kuronami_quest_tree.points_one" : "screen.kuronami_quest_tree.points", n);
     }
 
-    private static Component teamMarkLabel(TeamStatus.Mark mark) {
-        return switch (mark) {
-            case REWARDS_WAITING -> Component.translatable("screen.kuronami_quest_tree.team.rewards_waiting");
-            case YOU_CLAIMED -> Component.translatable("screen.kuronami_quest_tree.team.you_claimed");
-            case TEAM_CLAIMED -> Component.translatable("screen.kuronami_quest_tree.team.team_claimed");
-            case TEAM_COMPLETED -> Component.translatable("screen.kuronami_quest_tree.team.completed");
-            case NONE -> Component.empty();
-        };
-    }
-
-    private static int teamMarkColor(TeamStatus.Mark mark) {
-        return switch (mark) {
-            case REWARDS_WAITING -> Tiles.GOLD;
-            case YOU_CLAIMED, TEAM_COMPLETED -> Tiles.GREEN_TEXT;
-            case TEAM_CLAIMED -> Ui.DIM;
-            case NONE -> Ui.DIM;
-        };
-    }
-
     /** Right edge of the rail as currently drawn (it opens to railOpenW on hover). */
     private int railRight() {
         return railWidth() + 4;
@@ -2376,15 +2375,6 @@ public class ProgressScreen extends Screen {
                 y += 10;
             }
         }
-        if (n.repeatable) {
-            int done = ClientProgress.completions(n.key);
-            if (done >= 1) {
-                // compact repeat count, under the subtitle: a repeated quest must not look untouched (2026-10-20)
-                y += 2;
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.times_done", done), x, y, Ui.DIM);
-                y += 10;
-            }
-        }
         PlayerProgress p = ClientProgress.progress();
         if (showIds || minecraft != null && minecraft.getDebugOverlay().showDebugScreen()) {
             // F1 or F3: the node's id and when the player finished it, for bug reports and pack work (2026-10-22)
@@ -2411,13 +2401,6 @@ public class ProgressScreen extends Screen {
         int pageW = Math.min(w, Ui.textWidth(font, page) + 2 * Ui.S2);
         button(g, page, x, y, pageW, 0, true, mouseX, mouseY, () -> GuidePageScreen.open(this, n.key));
         y += BTN + 4;
-        TeamStatus.Mark mark = TeamStatus.mark(ClientTeam.view().inTeam(), state, p, n.key);
-        if (mark != TeamStatus.Mark.NONE) {
-            // one short line, not a sentence: the shared quest says who holds it (2026-10-21)
-            y += 2;
-            Ui.text(g, font, teamMarkLabel(mark), x, y, teamMarkColor(mark));
-            y += 10;
-        }
         // the content scrolls between the header and the fixed action row; the scissor clips it to the sheet
         int contentTop = Math.max(y + 4, Ui.S1 + Ui.S2);
         int contentBottom = height - BTN - 2 * Ui.S2;
@@ -2508,152 +2491,10 @@ public class ProgressScreen extends Screen {
                 }
             }
         }
-        boolean anyTask = false;
-        for (ClientModel.Task t : n.tasks) {
-            if (!t.skipped) {
-                anyTask = true;
-                break;
-            }
-        }
-        if (anyTask && details) {
-            y += 8;
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.tasks"), x, y, Ui.DIM);
-            y += 12;
-            for (int i = 0; i < n.tasks.size(); i++) {
-                ClientModel.Task t = n.tasks.get(i);
-                if (t.skipped) {
-                    // kept for a mod that is not here: the server does not count it, so the row is not drawn
-                    continue;
-                }
-                long raw = p.task(n.key, i);
-                long have = Math.min(raw, t.count);
-                boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
-                boolean open = met || ClientProgress.taskOpen(n.key, i);
-                // a registered type may say how its row looks (api/client); without one the row is the built-in one
-                QuestTreeClientApi.Display look = QuestTreeClientApi.taskDisplay(t.type, t.json(), raw, t.count);
-                Ui.divider(g, x, y - 2, w);
-                ItemStack shownItem = t.shown();
-                if (!shownItem.isEmpty() && lastMouseX >= x && lastMouseX < x + 16 && lastMouseY >= y + 2 && lastMouseY < y + 18) {
-                    hoverStack = shownItem;
-                    RecipeViewer viewer = RecipeViewer.Holder.get();
-                    if (viewer != null) {
-                        ItemStack it = shownItem;
-                        buttons.add(new Button(x, y + 2, 16, 16, () -> viewer.showRecipes(it)));
-                    }
-                }
-                ItemStack taskIcon = look == null || look.icon().isEmpty() ? t.icon() : look.icon();
-                if (!taskIcon.isEmpty()) {
-                    g.renderItem(taskIcon, x, y + 2);
-                } else if (t.type.equals("checkmark")) {
-                    Tiles.icon(g, "tick", x + 3, y + 5, 11, met ? Tiles.GREEN_TEXT : Ui.MUTED);
-                }
-                if (t.optional) {
-                    // optional tasks: the same broken outline as optional quests on the map
-                    dashedOutline(g, x - 1, y + 1, 18, 18, Ui.OPTIONAL_OUTLINE);
-                }
-                if (!open) {
-                    // a task waiting for the one before it (require_sequential_tasks): the lock mark says why it is dim
-                    g.pose().pushPose();
-                    g.pose().translate(0, 0, OVERLAY_Z);
-                    Tiles.icon(g, "lock", x + 9, y + 9, 7, Ui.MUTED);
-                    g.pose().popPose();
-                }
-                g.pose().pushPose();
-                g.pose().translate(0, 0, OVERLAY_Z);
-                Component cnt = look == null || look.progress() == null
-                        ? Component.literal((met ? t.count : have) + "/" + t.count) : look.progress();
-                int right = x + w;
-                if (open && !met && working && (t.consume || t.type.equals("checkmark")) && y + 20 > contentTop && y < contentBottom) {
-                    Component label = Component.translatable(t.type.equals("checkmark") ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
-                    int bw = Ui.textWidth(font, label) + 2 * Ui.S2;
-                    int index = i;
-                    button(g, label, right - bw, y + 1, bw, 0, true, mouseX, mouseY, () -> {
-                        ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
-                        ProgressFeedback.click();
-                    });
-                    right -= bw + Ui.S1;
-                }
-                float bump = Motion.progress(Motion.SUBMITTED, n.key + "#" + i, 200);
-                if (bump >= 0) {
-                    // hand-in: the count turns green and bumps (200ms)
-                    float k = 1 + 0.35f * (1 - bump);
-                    g.pose().pushPose();
-                    g.pose().translate(right - Ui.textWidth(font, cnt) / 2f, y + 10, 0);
-                    g.pose().scale(k, k, 1);
-                    Ui.text(g, font, cnt, -Ui.textWidth(font, cnt) / 2, -4, Tiles.GREEN_TEXT);
-                    g.pose().popPose();
-                } else {
-                    Ui.textRight(g, font, cnt, right, y + 6, met ? Tiles.GREEN_TEXT : Ui.DIM);
-                }
-                Component taskLabel = look == null || look.name() == null ? ProgressFeedback.taskLine(t) : look.name();
-                Ui.text(g, font, trim(taskLabel.getString(), right - Ui.textWidth(font, cnt) - x - 26), x + 20, y + 6,
-                        met || t.optional || !open ? Ui.DIM : Ui.TEXT);
-                g.pose().popPose();
-                y += 20;
-            }
-        }
-        if ((!n.rewards.isEmpty() || !n.rewardLines.isEmpty()) && details) {
-            y += 8;
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.rewards"), x, y, Ui.DIM);
-            y += 12;
-            int rx = x;
-            rewardNames.clear();
-            for (int i = 0; i < n.rewards.size(); i++) {
-                ItemStack r = n.rewards.get(i);
-                int index = i < n.rewardIndices.size() ? n.rewardIndices.get(i) : i;
-                boolean taken = ClientProgress.rewardClaimed(n.key, index);
-                boolean canTake = state == State.CLAIM && !taken
-                        && (!n.needsChoice() || choicePick >= 0);
-                // a registered reward type may say what its icon and name are (api/client); else the built-in ones apply
-                QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, i), n.rewardJson(i));
-                slot(g, look == null || look.icon().isEmpty() ? r : look.icon(), rx, y, false, taken);
-                if (look != null && look.name() != null) {
-                    rewardNames.add(look.name());
-                }
-                if (canTake && y + 22 > contentTop && y < contentBottom) {
-                    buttons.add(new Button(rx, y, 22, 22, () -> {
-                        ClientProgress.send("claim_reward", n.key, index, n.needsChoice() ? choicePick : -1);
-                        flashes.put(n.key, Util.getMillis());
-                    }));
-                }
-                rx += 28;
-                if (rx + 22 > x + w) {
-                    break;
-                }
-            }
-            if (!n.rewards.isEmpty()) {
-                y += 30;
-            }
-            for (int i = 0; i < rewardNames.size(); i++) {
-                Ui.text(g, font, trim(rewardNames.get(i).getString(), w), x, y, Ui.TEXT);
-                y += 10;
-            }
-            for (String line : n.rewardLines) {
-                Ui.text(g, font, line, x, y, Ui.TEXT);
-                y += 10;
-            }
-        }
-        if (!n.choice.isEmpty() && details) {
-            y += 8;
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.choose"), x, y, Ui.DIM);
-            y += 12;
-            int rx = x;
-            for (int i = 0; i < n.choice.size(); i++) {
-                int index = i;
-                boolean pickable = state == State.CLAIM;
-                slot(g, n.choice.get(i), rx, y, index == choicePick);
-                if (pickable && y + 22 > contentTop && y < contentBottom) {
-                    buttons.add(new Button(rx, y, 22, 22, () -> {
-                        choicePick = index;
-                        ProgressFeedback.click();
-                    }));
-                }
-                rx += 28;
-                if (rx + 22 > x + w) {
-                    rx = x;
-                    y += 28;
-                }
-            }
+        if (details && QuestBand.has(n, ch)) {
+            // the item's current stage as the shared band (the page draws the same one under its title)
+            y = band.render(g, bandHost, m, n, x, y + 8, w, mouseX, mouseY, Integer.MAX_VALUE, false,
+                    contentTop, contentBottom);
         }
         g.disableScissor();
         int contentEnd = y + scroll;
@@ -2668,100 +2509,37 @@ public class ProgressScreen extends Screen {
         renderActions(g, n, ch, state, x, actionsTop, w, mouseX, mouseY);
     }
 
-    // the registered type of a reward slot, used to let a mod replace its icon and name (api/client)
-    private static String rewardType(ClientModel.Node n, int index) {
-        JsonObject json = n.rewardJson(index);
-        if (json == null || !json.has("type")) {
-            return "";
-        }
-        return json.get("type").getAsString();
-    }
-
+    /**
+     * The sheet's bottom row: only a skill chapter's "unlock the way there" now. The claim, the single unlock and the
+     * reward pick live in the quest band; the pin is hidden while the tracker is on hold (2026-12-03).
+     */
     private void renderActions(GuiGraphics g, ClientModel.Node n, ClientModel.Chapter ch, State state, int x, int y, int w, int mouseX, int mouseY) {
-        int bx = x;
-        if (ch.skills && n.tasks.isEmpty()) {
-            if (state == State.CLAIM) {
-                Component take = n.cost > 0 ? Component.translatable("screen.kuronami_quest_tree.unlock_cost", n.cost)
-                        : Component.translatable("screen.kuronami_quest_tree.unlock");
-                int bw = Ui.textWidth(font, take) + 2 * Ui.S2;
-                button(g, take, bx, y, bw, Ui.ACCENT, true, mouseX, mouseY, () -> {
-                    ClientProgress.send("take", n.key, 0);
-                    flashes.put(n.key, Util.getMillis());
-                });
-            } else {
-                PathFinder.Path p = path();
-                int points = ClientProgress.points(ch.id);
-                if (p.nodes().size() > 1 && p.batchable() > 0) {
-                    // the way there in one go (stops before an exclusive choice, which stays the player's pick)
-                    Component all = Component.translatable("screen.kuronami_quest_tree.unlock_path", p.batchable(), p.batchCost());
-                    int bw = Ui.textWidth(font, all) + 2 * Ui.S2;
-                    boolean afford = points >= p.batchCost();
-                    List<String> batch = p.nodes().subList(0, p.batchable());
-                    button(g, all, bx, y, bw, Ui.ACCENT, afford, mouseX, mouseY, () -> {
-                        long t = Util.getMillis();
-                        int i = 0;
-                        for (String k : batch) {
-                            ClientProgress.send("take", k, 0);
-                            flashes.put(k, t + 110L * i++);
-                        }
-                    });
-                    if (!afford) {
-                        String need = p.batchCost() + "";
-                        Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", need), bx + bw + Ui.S2, y + (BTN - 8) / 2, Ui.DIM);
-                    }
-                } else if (state == State.OPEN && n.cost > 0) {
-                    Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", n.cost), bx, y + (BTN - 8) / 2, Ui.DIM);
-                }
-            }
+        if (!ch.skills || !n.tasks.isEmpty() || state == State.CLAIM) {
             return;
         }
-        if (state == State.CLAIM) {
-            boolean ready = !n.needsChoice() || choicePick >= 0;
-            Component claim = Component.translatable("screen.kuronami_quest_tree.claim");
-            int bw = Ui.textWidth(font, claim) + 2 * Ui.S2;
-            button(g, claim, bx, y, bw, Tiles.GOLD, ready, mouseX, mouseY, () -> {
-                ClientProgress.send("claim", n.key, n.needsChoice() ? choicePick : -1);
-                flashes.put(n.key, Util.getMillis());
-                choicePick = -1;
+        int bx = x;
+        PathFinder.Path p = path();
+        int points = ClientProgress.points(ch.id);
+        if (p.nodes().size() > 1 && p.batchable() > 0) {
+            // the way there in one go (stops before an exclusive choice, which stays the player's pick)
+            Component all = Component.translatable("screen.kuronami_quest_tree.unlock_path", p.batchable(), p.batchCost());
+            int bw = Ui.textWidth(font, all) + 2 * Ui.S2;
+            boolean afford = points >= p.batchCost();
+            List<String> batch = p.nodes().subList(0, p.batchable());
+            button(g, all, bx, y, bw, Ui.ACCENT, afford, mouseX, mouseY, () -> {
+                long t = Util.getMillis();
+                int i = 0;
+                for (String k : batch) {
+                    ClientProgress.send("take", k, 0);
+                    flashes.put(k, t + 110L * i++);
+                }
             });
-            bx += bw + Ui.S2;
-        }
-        if (state != State.DONE && state != State.EXCLUDED) {
-            // a pin mark instead of the word; gold while pinned, the name in a tooltip
-            boolean pinned = Pins.has(n.key);
-            boolean hover = mouseX >= bx && mouseX < bx + BTN && mouseY >= y && mouseY < y + BTN;
-            Ui.surface(g, bx, y, BTN, BTN, Ui.R2, pinned || hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-            Ui.outline(g, bx, y, BTN, BTN, Ui.R2, Ui.HAIRLINE);
-            Tiles.icon(g, "pin", bx + (BTN - 12) / 2, y + (BTN - 12) / 2, 12, pinned ? Tiles.GOLD : Ui.MUTED);
-            buttons.add(new Button(bx, y, BTN, BTN, () -> {
-                Pins.toggle(n.key);
-                ProgressFeedback.click();
-                cachedFor = null;
-            }));
-            if (hover) {
-                pendingTip = List.of(Component.translatable(pinned ? "screen.kuronami_quest_tree.pinned" : "screen.kuronami_quest_tree.pin"));
+            if (!afford) {
+                String need = p.batchCost() + "";
+                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", need), bx + bw + Ui.S2, y + (BTN - 8) / 2, Ui.DIM);
             }
-        }
-    }
-
-    private void slot(GuiGraphics g, ItemStack r, int x, int y, boolean picked) {
-        slot(g, r, x, y, picked, false);
-    }
-
-    private void slot(GuiGraphics g, ItemStack r, int x, int y, boolean picked, boolean taken) {
-        if (lastMouseX >= x && lastMouseX < x + 22 && lastMouseY >= y && lastMouseY < y + 22) {
-            hoverStack = r;
-        }
-        Ui.surface(g, x, y, 22, 22, Ui.R2, picked ? Ui.OVERLAY_3 : Ui.OVERLAY_1);
-        if (picked) {
-            Ui.outline(g, x, y, 22, 22, Ui.R2, Ui.SELECTION);
-        }
-        g.renderItem(r, x + 3, y + 3);
-        g.renderItemDecorations(font, r, x + 3, y + 3);
-        if (taken) {
-            // dimmed with a tick: this reward is already in the player's hands
-            Ui.surface(g, x, y, 22, 22, Ui.R2, 0x99000000);
-            Tiles.icon(g, "tick", x + 13, y + 13, 9, Tiles.GREEN_TEXT);
+        } else if (state == State.OPEN && n.cost > 0) {
+            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", n.cost), bx, y + (BTN - 8) / 2, Ui.DIM);
         }
     }
 
@@ -4564,17 +4342,6 @@ public class ProgressScreen extends Screen {
         selected = key;
     }
 
-    private static void dashedOutline(GuiGraphics g, int x, int y, int w, int h, int argb) {
-        for (int i = 0; i < w; i += 4) {
-            g.fill(x + i, y, x + Math.min(i + 2, w), y + 1, argb);
-            g.fill(x + i, y + h - 1, x + Math.min(i + 2, w), y + h, argb);
-        }
-        for (int i = 0; i < h; i += 4) {
-            g.fill(x, y + i, x + 1, y + Math.min(i + 2, h), argb);
-            g.fill(x + w - 1, y + i, x + w, y + Math.min(i + 2, h), argb);
-        }
-    }
-
     private void select(int index) {
         railOnly = false;
         ClientModel m = model();
@@ -4595,7 +4362,6 @@ public class ProgressScreen extends Screen {
         chapterIndex = index;
         lastChapter = index;
         selected = null;
-        choicePick = -1;
         sheetT = 0;
         editSelection.clear();
         cancelEditGestures();
@@ -4605,7 +4371,6 @@ public class ProgressScreen extends Screen {
     private void back() {
         if (!nodeHistory.isEmpty()) {
             selected = nodeHistory.removeFirst();
-            choicePick = -1;
             sheetScrollFor = null;
             ProgressFeedback.click();
             return;
@@ -4790,7 +4555,6 @@ public class ProgressScreen extends Screen {
                 if (selected != null) {
                     nodeHistory.addFirst(selected);
                 }
-                choicePick = -1;
             }
             selected = key;
             if (hit != null) {

@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "Used by",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(unused)",
   "screen.kuronami_quest_tree.editor.field.table_title": "Table title",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward",
+  "screen.kuronami_quest_tree.band.state.locked": "Закрыто",
+  "screen.kuronami_quest_tree.band.state.open": "Доступно",
+  "screen.kuronami_quest_tree.band.state.skill_open": "Не открыто",
+  "screen.kuronami_quest_tree.band.state.progress": "В процессе",
+  "screen.kuronami_quest_tree.band.state.claim": "Награда ждёт",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "Можно открыть",
+  "screen.kuronami_quest_tree.band.state.done": "Готово",
+  "screen.kuronami_quest_tree.band.state.excluded": "Не выбрано",
+  "screen.kuronami_quest_tree.band.more": "ещё %s"
 }

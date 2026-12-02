@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "Used by",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(unused)",
   "screen.kuronami_quest_tree.editor.field.table_title": "Table title",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward",
+  "screen.kuronami_quest_tree.band.state.locked": "已锁定",
+  "screen.kuronami_quest_tree.band.state.open": "可进行",
+  "screen.kuronami_quest_tree.band.state.skill_open": "未解锁",
+  "screen.kuronami_quest_tree.band.state.progress": "进行中",
+  "screen.kuronami_quest_tree.band.state.claim": "奖励待领取",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "可解锁",
+  "screen.kuronami_quest_tree.band.state.done": "已完成",
+  "screen.kuronami_quest_tree.band.state.excluded": "未选择",
+  "screen.kuronami_quest_tree.band.more": "另 %s 项"
 }

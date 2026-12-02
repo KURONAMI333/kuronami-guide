@@ -46,6 +46,25 @@ public final class GuidePageScreen extends Screen {
     /** Height of the header's button and of a scene's control buttons. */
     private static final int BTN = 16;
 
+    /** The quest band drawn under the title; clicks go into this page's click list. */
+    private final QuestBand band = new QuestBand();
+    private final QuestBand.Host bandHost = new QuestBand.Host() {
+        @Override
+        public void click(int x, int y, int w, int h, Runnable run) {
+            addClick(x, y, w, h, run, ItemStack.EMPTY);
+        }
+
+        @Override
+        public void hover(ItemStack stack) {
+            hoverStack = stack;
+        }
+
+        @Override
+        public void goTo(String key) {
+            open(parent, key);
+        }
+    };
+
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
     }
 
@@ -147,6 +166,11 @@ public final class GuidePageScreen extends Screen {
         int x = pageX + 8;
         int w = pageW - 16;
         int y = startY;
+        ClientModel m = ClientProgress.model();
+        if (m != null && QuestBand.has(node, m.chapterOf.get(nodeKey))) {
+            // the quest band under the title: the same block as the tree's card (UI_PLAN step 1)
+            y = band.render(g, bandHost, m, node, x, y, w, mouseX, mouseY, 6, true, contentTop, contentBottom) + 8;
+        }
         int sceneIndex = 0;
         for (FtbText.Line line : node.description) {
             if (line.blank()) {

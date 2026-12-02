@@ -17,7 +17,7 @@
   "commands.kuronami_quest_tree.import.puffish.missing": "Pufferfish's Skills のカテゴリが見つかりません",
   "commands.kuronami_quest_tree.import.failed": "インポートに失敗しました: %s",
   "commands.kuronami_quest_tree.import.overlap": "警告: %s 章（クエスト %s 個）が名前空間 %s から既に読み込まれているため、二重に表示されます。どちらかを外してください。",
-  "commands.kuronami_quest_tree.import.done":"%s 章・%s 個をデータパック「quest_tree_import」（名前空間 %s）に取り込みました。再読み込みします。",
+  "commands.kuronami_quest_tree.import.done": "%s 章・%s 個をデータパック「quest_tree_import」（名前空間 %s）に取り込みました。再読み込みします。",
   "commands.kuronami_quest_tree.import.unmapped": "移せなかった設定が %s 種類あります:",
   "commands.kuronami_quest_tree.import.namespace": "%s は名前空間として使えません",
   "commands.kuronami_quest_tree.edit.player_only": "編集モードを切り替えられるのはプレイヤーだけです",
@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "使用先",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(未使用)",
   "screen.kuronami_quest_tree.editor.field.table_title": "テーブル名",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "報酬でテーブル名を隠す"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "報酬でテーブル名を隠す",
+  "screen.kuronami_quest_tree.band.state.locked": "ロック中",
+  "screen.kuronami_quest_tree.band.state.open": "受付中",
+  "screen.kuronami_quest_tree.band.state.skill_open": "未解放",
+  "screen.kuronami_quest_tree.band.state.progress": "進行中",
+  "screen.kuronami_quest_tree.band.state.claim": "受け取り待ち",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "解放できる",
+  "screen.kuronami_quest_tree.band.state.done": "完了",
+  "screen.kuronami_quest_tree.band.state.excluded": "選択外",
+  "screen.kuronami_quest_tree.band.more": "ほか %s"
 }

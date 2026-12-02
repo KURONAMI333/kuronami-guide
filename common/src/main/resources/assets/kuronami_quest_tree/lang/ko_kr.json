@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "Used by",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(unused)",
   "screen.kuronami_quest_tree.editor.field.table_title": "Table title",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward",
+  "screen.kuronami_quest_tree.band.state.locked": "잠김",
+  "screen.kuronami_quest_tree.band.state.open": "진행 가능",
+  "screen.kuronami_quest_tree.band.state.skill_open": "미해금",
+  "screen.kuronami_quest_tree.band.state.progress": "진행 중",
+  "screen.kuronami_quest_tree.band.state.claim": "보상 대기",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "해금 가능",
+  "screen.kuronami_quest_tree.band.state.done": "완료",
+  "screen.kuronami_quest_tree.band.state.excluded": "선택 안 됨",
+  "screen.kuronami_quest_tree.band.more": "외 %s"
 }

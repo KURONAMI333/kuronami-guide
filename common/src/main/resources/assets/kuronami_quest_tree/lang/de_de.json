@@ -705,5 +705,14 @@
   "screen.kuronami_quest_tree.editor.table.used_in": "Used by",
   "screen.kuronami_quest_tree.editor.table.used_in.none": "(unused)",
   "screen.kuronami_quest_tree.editor.field.table_title": "Table title",
-  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward"
+  "screen.kuronami_quest_tree.editor.field.hide_tooltip": "Hide table title on the reward",
+  "screen.kuronami_quest_tree.band.state.locked": "Gesperrt",
+  "screen.kuronami_quest_tree.band.state.open": "Offen",
+  "screen.kuronami_quest_tree.band.state.skill_open": "Nicht freigeschaltet",
+  "screen.kuronami_quest_tree.band.state.progress": "In Arbeit",
+  "screen.kuronami_quest_tree.band.state.claim": "Belohnung bereit",
+  "screen.kuronami_quest_tree.band.state.skill_claim": "Freischaltbar",
+  "screen.kuronami_quest_tree.band.state.done": "Erledigt",
+  "screen.kuronami_quest_tree.band.state.excluded": "Nicht gewählt",
+  "screen.kuronami_quest_tree.band.more": "+%s weitere"
 }
