@@ -18,6 +18,18 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Scene clock and the shared drawing helpers that Ponder kept as statics on PonderUI. */
 public final class SceneUi {
+	/** Paints the box behind a scene's label; {@code x, y, w, h} is the text's area. */
+	@FunctionalInterface
+	public interface LabelBox {
+		void draw(GuiGraphics graphics, int x, int y, int w, int h);
+	}
+
+	/**
+	 * The box behind labels, set by the screen that shows scenes so labels wear that screen's look; null keeps
+	 * Ponder's own box.
+	 */
+	public static LabelBox labelBox;
+
 	public static final Color BACKGROUND_FLAT = new Color(0xff_000000, true);
 	public static final Couple<Color> COLOR_IDLE = Couple.create(
 		new Color(0x40_ffeedd, true),

@@ -480,6 +480,11 @@ public class PonderScene {
 		return scaleFactor;
 	}
 
+	/** Changes the view scale after building: the guide shrinks a scene whose frame has to be made smaller. */
+	public void setScaleFactor(float scaleFactor) {
+		this.scaleFactor = scaleFactor;
+	}
+
 	public float getYOffset() {
 		return yOffset;
 	}

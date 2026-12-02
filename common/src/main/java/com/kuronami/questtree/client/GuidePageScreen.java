@@ -2,7 +2,6 @@ package com.kuronami.questtree.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -41,8 +40,19 @@ public final class GuidePageScreen extends Screen {
     /** Scenes of this page by their place in the text, built the first time they are drawn; empty when unreadable. */
     private final Map<Integer, Optional<GuideScene>> scenes = new HashMap<>();
     private float partialTick;
+    private int treeX;
+    private int treeY;
+    private int treeW;
+    /** Height of the header's button and of a scene's control buttons. */
+    private static final int BTN = 16;
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
+    }
+
+    static {
+        // scene labels wear the book's floating card instead of Ponder's black box
+        com.kuronami.guide.scene.SceneUi.labelBox = (g, x, y, w, h) ->
+                Ui.frame(g, x - 4, y - 4, w + 8, h + 7, Ui.R2, Ui.HAIRLINE, Ui.HAIRLINE, Ui.FLOATING);
     }
 
     private GuidePageScreen(Screen parent, String nodeKey) {
@@ -78,10 +88,9 @@ public final class GuidePageScreen extends Screen {
         pageY = 20;
         contentTop = pageY + 40;
         contentBottom = pageY + pageH - 12;
-        int bw = Ui.textWidth(font, Component.translatable("screen.kuronami_quest_tree.page_tree")) + 2 * Ui.S2;
-        addRenderableWidget(Button.builder(Component.translatable("screen.kuronami_quest_tree.page_tree"),
-                b -> back())
-                .bounds(pageX + pageW - bw - 8, pageY + 8, bw, 16).build());
+        treeW = Ui.textWidth(font, Component.translatable("screen.kuronami_quest_tree.page_tree")) + 2 * Ui.S2;
+        treeX = pageX + pageW - treeW - Ui.S2;
+        treeY = pageY + Ui.S2;
     }
 
     /** The tree button and Escape both return the way the page was opened, keeping the tree's search word. */
@@ -101,14 +110,25 @@ public final class GuidePageScreen extends Screen {
         hoverStack = ItemStack.EMPTY;
         clicks.clear();
         this.partialTick = partialTick;
-        renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(pageX, pageY, pageX + pageW, pageY + pageH, 0xee1b1b20);
-        g.fill(pageX, pageY, pageX + pageW, pageY + 1, 0xff777777);
-        g.fill(pageX, pageY + pageH - 1, pageX + pageW, pageY + pageH, 0xff777777);
-        Ui.text(g, font, node == null ? Component.literal(nodeKey) : node.title, pageX + 8, pageY + 9, Ui.TEXT);
+        // the book's blur, ground and sheet, so the page reads as part of the book (and follows its theme and packs)
+        renderBlurredBackground(partialTick);
+        Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        if (GlassPanel.on()) {
+            GlassPanel.render(g, GlassPanel.SHEET, GlassPanel.Kind.REGULAR, pageX, pageY, pageW, pageH, Ui.R4,
+                    mouseX, mouseY);
+        } else {
+            Ui.floating(g, pageX, pageY, pageW, pageH, Ui.PANEL);
+        }
+        Ui.text(g, font, node == null ? Component.literal(nodeKey) : node.title, pageX + 8, pageY + 9, Ui.BRIGHT);
         if (!chapterTitle.isEmpty()) {
             Ui.text(g, font, chapterTitle, pageX + 8, pageY + 22, Ui.DIM);
         }
+        boolean overTree = hit(mouseX, mouseY, treeX, treeY, treeW, BTN);
+        Ui.surface(g, treeX, treeY, treeW, BTN, Ui.R2, overTree ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+        Ui.outline(g, treeX, treeY, treeW, BTN, Ui.R2, Ui.HAIRLINE);
+        Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.page_tree"), treeX + treeW / 2,
+                treeY + (BTN - 8) / 2, Ui.TEXT);
+        Ui.divider(g, pageX + 8, contentTop - 5, pageW - 16);
         g.enableScissor(contentTop > 0 ? pageX + 2 : 0, contentTop, pageX + pageW - 2, contentBottom);
         int y = drawBody(g, mouseX, mouseY, contentTop - scroll);
         g.disableScissor();
@@ -224,33 +244,54 @@ public final class GuidePageScreen extends Screen {
         return Math.max(16, GuideRecipeLayout.height(model, 16, 2)) + 4;
     }
 
-    /** Draws one embedded scene with its controls; a scene that cannot be read shows its id instead. */
+    /** Draws one embedded scene with its controls; a scene that cannot be read or drawn takes no room (the log says why). */
     private int scene(GuiGraphics g, FtbText.Token token, int index, int x, int y, int w, int mouseX, int mouseY) {
         Optional<GuideScene> loaded = scenes.computeIfAbsent(index, i -> GuideScene.load(token.target()));
         if (loaded.isEmpty()) {
-            Ui.text(g, font, token.target(), x, y, Ui.DIM);
-            return 16;
+            return 0;
         }
         GuideScene scene = loaded.get();
+        // y + scroll is where the scene starts with the page at its start; -2 keeps the control row off the edge
+        scene.fitTo(contentBottom - (y + scroll) - 2, contentBottom - contentTop - 2);
         boolean shown = GuideScroll.visible(y, scene.height(), contentTop, contentBottom);
-        java.util.List<GuideScene.Hit> hits;
+        int fh = scene.frameHeight();
+        Ui.frame(g, x, y, w, fh, Ui.R2, Ui.HAIRLINE, Ui.HAIRLINE, Ui.RAIL_CLOSED);
         try {
-            hits = scene.render(g, font, x, y, w, mouseX, mouseY, partialTick, shown);
+            scene.renderView(g, font, x, y, w, partialTick, shown);
         } catch (RuntimeException e) {
-            // a block that cannot draw in the scene's level must not take the game down: show the id from now on
+            // a block that cannot draw in the scene's level must not take the game down: hide the scene from now on
             com.mojang.logging.LogUtils.getLogger().warn("Guide scene {} failed to draw; hiding it", token.target(), e);
             scenes.put(index, Optional.empty());
-            return scene.height() + 6;
+            return 0;
         }
-        for (GuideScene.Hit hit : hits) {
-            Runnable action = switch (hit.control()) {
-                case BACK -> scene::back;
-                case REPLAY -> scene::replay;
-                case NEXT -> scene::next;
-            };
-            addClick(hit.x(), hit.y(), hit.w(), hit.h(), action, ItemStack.EMPTY);
-        }
+        sceneControls(g, scene, x, y + fh + (GuideScene.CONTROLS - BTN) / 2, w, mouseX, mouseY);
         return scene.height() + 6;
+    }
+
+    /** The row under a scene: back, replay and next as the book's icon buttons, then how far the scene has played. */
+    private void sceneControls(GuiGraphics g, GuideScene scene, int x, int y, int w, int mouseX, int mouseY) {
+        String[] icons = {"scene_back", "scene_replay", "scene_next"};
+        Runnable[] actions = {scene::back, scene::replay, scene::next};
+        int cx = x;
+        for (int i = 0; i < icons.length; i++) {
+            boolean over = hit(mouseX, mouseY, cx, y, BTN, BTN);
+            Ui.surface(g, cx, y, BTN, BTN, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+            Tiles.icon(g, icons[i], cx + 3, y + 3, 10, over ? Ui.BRIGHT : Ui.TEXT);
+            addClick(cx, y, BTN, BTN, actions[i], ItemStack.EMPTY);
+            cx += BTN + Ui.S1;
+        }
+        int barX = cx + Ui.S2;
+        int barW = Math.max(10, x + w - barX);
+        int barY = y + BTN / 2 - 1;
+        Ui.surface(g, barX, barY, barW, 3, 1, Ui.HAIRLINE);
+        int done = Math.round(barW * scene.progress());
+        if (done > 0) {
+            Ui.surface(g, barX, barY, done, 3, 1, Tiles.BLUE);
+        }
+        for (float k : scene.keyframes()) {
+            int kx = barX + Math.round(barW * k);
+            g.fill(kx, barY - 2, kx + 1, barY + 5, Ui.MUTED);
+        }
     }
 
     @Override
@@ -258,6 +299,8 @@ public final class GuidePageScreen extends Screen {
         super.removed();
         // let the scenes' levels go with the screen; a reopened page reads its scenes again (picks up a resource reload)
         scenes.clear();
+        // the baked block buffers are only swept when the cache is next read, so free them with the screen
+        com.kuronami.guide.scene.ponder.foundation.element.WorldSectionElementImpl.releaseBuffers();
     }
 
     @Override
@@ -332,6 +375,10 @@ public final class GuidePageScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (button == 0 && hit((int) mouseX, (int) mouseY, treeX, treeY, treeW, BTN)) {
+            back();
             return true;
         }
         if (button != 0 || mouseY < contentTop || mouseY >= contentBottom) {

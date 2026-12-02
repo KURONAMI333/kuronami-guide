@@ -59,6 +59,17 @@ public class WorldSectionElementImpl extends AnimatedSceneElementBase implements
 
 	public static final Compartment<Pair<Integer, Integer>> PONDER_WORLD_SECTION = new Compartment<>();
 
+	static {
+		// Ponder registers this from PonderClient at start-up; the guide has no such entry point, so the element that
+		// owns the compartment registers it once on first use (2026-12-02: an unregistered compartment threw on draw)
+		SuperByteBufferCache.getInstance().registerCompartment(PONDER_WORLD_SECTION, 20);
+	}
+
+	/** Frees every baked scene buffer; the guide calls it when its page closes. */
+	public static void releaseBuffers() {
+		SuperByteBufferCache.getInstance().invalidate(PONDER_WORLD_SECTION);
+	}
+
 	private static final ThreadLocal<ThreadLocalObjects> THREAD_LOCAL_OBJECTS = ThreadLocal.withInitial(ThreadLocalObjects::new);
 
 	@Nullable

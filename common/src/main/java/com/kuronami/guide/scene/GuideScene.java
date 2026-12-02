@@ -9,7 +9,6 @@ import com.kuronami.guide.scene.ponder.api.scene.Selection;
 import com.kuronami.guide.scene.ponder.api.scene.SceneBuilder;
 import com.kuronami.guide.scene.ponder.api.scene.SceneBuildingUtil;
 import com.kuronami.guide.scene.ponder.api.element.TextElementBuilder;
-import com.kuronami.guide.scene.ponder.enums.PonderGuiTextures;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -53,23 +52,36 @@ public final class GuideScene {
 
     /** Height of the control row under the frame. */
     public static final int CONTROLS = 20;
-    private static final int ICON = 16;
 
-    /** A control the reader can press: which one and where it was drawn this frame. */
-    public enum Control { BACK, REPLAY, NEXT }
-
-    public record Hit(Control control, int x, int y, int w, int h) {
-    }
+    /** The smallest frame a page may squeeze a scene into; below this the blocks are too small to read. */
+    public static final int MIN_FRAME = 60;
 
     private final String id;
     private final PonderScene scene;
     private final int frameHeight;
+    private final float viewScale;
+    private int shownHeight;
     private boolean visible;
 
-    private GuideScene(String id, PonderScene scene, int frameHeight) {
+    private GuideScene(String id, PonderScene scene, int frameHeight, float viewScale) {
         this.id = id;
         this.scene = scene;
         this.frameHeight = frameHeight;
+        this.viewScale = viewScale;
+        this.shownHeight = frameHeight;
+    }
+
+    /**
+     * Fits the frame and its controls to the page, so the controls are on screen when the window is small or the GUI
+     * scale large. {@code below} is the room under the scene's top with the page scrolled to the start, {@code view}
+     * the whole visible height. A scene that starts in the upper half of the first view takes the room under it, so
+     * the frame and its controls show without scrolling; one further down fits the whole view and is reached by
+     * scrolling. The view is scaled down by the same ratio, and the frame never grows past the height the scene asks
+     * for.
+     */
+    public void fitTo(int below, int view) {
+        int room = below * 2 >= view ? below : view;
+        shownHeight = Math.max(MIN_FRAME, Math.min(frameHeight, room - CONTROLS));
     }
 
     /** The scene's id as written in the page ({@code ns:path}). */
@@ -79,7 +91,7 @@ public final class GuideScene {
 
     /** Height the scene takes on the page: the frame and the control row. */
     public int height() {
-        return frameHeight + CONTROLS;
+        return shownHeight + CONTROLS;
     }
 
     /**
@@ -157,7 +169,7 @@ public final class GuideScene {
         }
         builder.markAsFinished();
         scene.begin();
-        return new GuideScene(target, scene, spec.height());
+        return new GuideScene(target, scene, spec.height(), fit * spec.scale());
     }
 
     private static void add(String target, SceneBuilder b, SceneBuildingUtil util, SceneSpec.Step step) {
@@ -281,57 +293,54 @@ public final class GuideScene {
     }
 
     /**
-     * Draws the frame at {@code x, y} {@code w} wide, and the controls under it. {@code shown} says whether any of it is
-     * inside the page's visible area (only then does the scene keep playing). Returns the controls drawn.
+     * Draws the scene into its frame at {@code x, y}, {@code w} wide and {@link #frameHeight()} tall. The frame's
+     * panel and the controls under it belong to the page, which draws them in the book's own look. {@code shown} says
+     * whether any of the scene is inside the page's visible area (only then does it keep playing).
      */
-    public List<Hit> render(GuiGraphics g, Font font, int x, int y, int w, int mouseX, int mouseY, float partialTicks,
-                            boolean shown) {
+    public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown) {
         visible = shown;
-        List<Hit> hits = new ArrayList<>();
-        int h = frameHeight;
-        g.fill(x, y, x + w, y + h, 0xff0f0f12);
-        g.fill(x, y, x + w, y + 1, 0xff3a3a44);
-        g.fill(x, y + h - 1, x + w, y + h, 0xff3a3a44);
-        if (shown) {
-            float pt = scene.isFinished() ? 0 : partialTicks;
-            SceneUi.scenePartialTicks = pt;
-            g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        int h = shownHeight;
+        // the frame's height can change with the window, so the view's scale follows it on every frame
+        scene.setScaleFactor(viewScale * h / frameHeight);
+        if (!shown) {
+            return;
+        }
+        float pt = scene.isFinished() ? 0 : partialTicks;
+        SceneUi.scenePartialTicks = pt;
+        g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        try {
+            drawScene(g, x, y, w, h, pt);
+            g.pose().pushPose();
             try {
-                drawScene(g, x, y, w, h, pt);
-                g.pose().pushPose();
                 g.pose().translate(x, y, 0);
                 scene.renderOverlay(frame(font, w, h), g, pt);
-                g.pose().popPose();
             } finally {
-                g.disableScissor();
-                SceneUi.scenePartialTicks = -1;
+                g.pose().popPose();
             }
+        } finally {
+            g.disableScissor();
+            SceneUi.scenePartialTicks = -1;
         }
+    }
 
-        int cy = y + h + 2;
-        Control[] order = {Control.BACK, Control.REPLAY, Control.NEXT};
-        PonderGuiTextures[] icons = {PonderGuiTextures.ICON_CONFIG_PREV, PonderGuiTextures.ICON_PONDER_REPLAY,
-                PonderGuiTextures.ICON_CONFIG_NEXT};
-        int cx = x;
-        for (int i = 0; i < order.length; i++) {
-            boolean hover = mouseX >= cx && mouseX < cx + ICON && mouseY >= cy && mouseY < cy + ICON;
-            g.fill(cx, cy, cx + ICON, cy + ICON, hover ? 0x60ffffff : 0x30ffffff);
-            icons[i].render(g, cx, cy);
-            hits.add(new Hit(order[i], cx, cy, ICON, ICON));
-            cx += ICON + 3;
-        }
-        int barX = cx + 4;
-        int barW = Math.max(10, x + w - barX);
-        int barY = cy + ICON / 2 - 1;
-        g.fill(barX, barY, barX + barW, barY + 2, 0x40ffffff);
+    /** Height of the frame the scene is drawn into, after {@link #fitTo}. */
+    public int frameHeight() {
+        return shownHeight;
+    }
+
+    /** How far the scene has played, from 0 to 1. */
+    public float progress() {
+        return Math.min(1f, scene.getCurrentTime() / (float) Math.max(1, scene.getTotalTime()));
+    }
+
+    /** Where each key frame sits along the scene, from 0 to 1. */
+    public float[] keyframes() {
         int total = Math.max(1, scene.getTotalTime());
-        int done = (int) (barW * Math.min(1f, scene.getCurrentTime() / (float) total));
-        g.fill(barX, barY, barX + done, barY + 2, 0xffc6ffc9);
-        for (int i = 0; i < scene.getKeyframeCount(); i++) {
-            int kx = barX + (int) (barW * Math.min(1f, scene.getKeyframeTime(i) / (float) total));
-            g.fill(kx, barY - 2, kx + 1, barY + 4, 0xffffffff);
+        float[] out = new float[scene.getKeyframeCount()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = Math.min(1f, scene.getKeyframeTime(i) / (float) total);
         }
-        return hits;
+        return out;
     }
 
     private SceneScreen frame(Font font, int w, int h) {

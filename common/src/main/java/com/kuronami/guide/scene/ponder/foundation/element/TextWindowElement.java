@@ -165,12 +165,19 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 		poseStack.pushPose();
 		poseStack.translate(0, pY, 400);
 
-		new BoxElement()
-			.withBackground(SceneUi.BACKGROUND_FLAT)
-			.gradientBorder(COLOR_WINDOW_BORDER)
-			.at(targetX - 10, 3, -101)
-			.withBounds(boxWidth, boxHeight - 1)
-			.render(graphics);
+		if (SceneUi.labelBox != null) {
+			poseStack.pushPose();
+			poseStack.translate(0, 0, -101);
+			SceneUi.labelBox.draw(graphics, (int) (targetX - 10), 3, boxWidth, boxHeight - 1);
+			poseStack.popPose();
+		} else {
+			new BoxElement()
+				.withBackground(SceneUi.BACKGROUND_FLAT)
+				.gradientBorder(COLOR_WINDOW_BORDER)
+				.at(targetX - 10, 3, -101)
+				.withBounds(boxWidth, boxHeight - 1)
+				.render(graphics);
+		}
 
 		Color brighter = palette.getColorObject().mixWith(new Color(0xff_ffffdd), 0.5f).setImmutable();
 		Color c1 = new Color(0xff_494949);
