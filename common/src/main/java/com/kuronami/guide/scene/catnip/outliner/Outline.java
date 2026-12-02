@@ -2,7 +2,7 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.outliner;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -13,7 +13,6 @@ import org.joml.Vector4f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
-import dev.engine_room.flywheel.lib.transform.TransformStack;
 import com.kuronami.guide.scene.catnip.math.AngleHelper;
 import com.kuronami.guide.scene.catnip.render.BindableTexture;
 import com.kuronami.guide.scene.catnip.render.SuperRenderTypeBuffer;
@@ -59,10 +58,9 @@ public abstract class Outline {
 		float vAngle = AngleHelper.deg(Mth.atan2(hDistance, diff.y())) - 90;
 
 		poseStack.pushPose();
-		TransformStack.of(poseStack)
-			.translate(start.x - camera.x, start.y - camera.y, start.z - camera.z)
-			.rotateYDegrees(hAngle)
-			.rotateXDegrees(vAngle);
+		poseStack.translate(start.x - camera.x, start.y - camera.y, start.z - camera.z);
+		poseStack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(hAngle));
+		poseStack.mulPose(com.mojang.math.Axis.XP.rotationDegrees(vAngle));
 		bufferCuboidLine(poseStack.last(), consumer, new Vector3f(), Direction.SOUTH, length, width, color, lightmap,
 			disableNormals);
 		poseStack.popPose();

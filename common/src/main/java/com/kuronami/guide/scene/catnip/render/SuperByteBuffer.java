@@ -2,19 +2,45 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.render;
 
+import org.joml.Matrix3fc;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
-import dev.engine_room.flywheel.lib.transform.TransformStack;
 import com.kuronami.guide.scene.catnip.theme.Color;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockAndTintGetter;
 
 @SuppressWarnings({"UnusedReturnValue", "unused", "unchecked"})
-public interface SuperByteBuffer extends TransformStack<SuperByteBuffer> {
+public interface SuperByteBuffer {
+
+	// Transform operations (Ponder took these from Flywheel's TransformStack; declared here so Flywheel is not needed).
+	SuperByteBuffer scale(float factorX, float factorY, float factorZ);
+
+	SuperByteBuffer rotate(Quaternionfc quaternion);
+
+	SuperByteBuffer translate(float x, float y, float z);
+
+	SuperByteBuffer mulPose(Matrix4fc pose);
+
+	SuperByteBuffer mulNormal(Matrix3fc normal);
+
+	SuperByteBuffer pushPose();
+
+	SuperByteBuffer popPose();
+
+	default SuperByteBuffer rotate(float radians, Direction.Axis axis) {
+		return switch (axis) {
+			case X -> rotate(new Quaternionf().rotationX(radians));
+			case Y -> rotate(new Quaternionf().rotationY(radians));
+			case Z -> rotate(new Quaternionf().rotationZ(radians));
+		};
+	}
 
 	static int maxLight(int packedLight1, int packedLight2) {
 		int blockLight1 = LightTexture.block(packedLight1);

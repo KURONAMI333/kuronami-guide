@@ -9,14 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import com.kuronami.guide.scene.catnip.levelWrappers.SchematicLevel;
 import com.kuronami.guide.scene.catnip.levelWrappers.WrappedClientLevel;
-import com.kuronami.guide.scene.catnip.platform.CatnipClientServices;
 import com.kuronami.guide.scene.catnip.render.SuperRenderTypeBuffer;
 import com.kuronami.guide.scene.ponder.api.VirtualBlockEntity;
 import com.kuronami.guide.scene.ponder.api.element.WorldSectionElement;
@@ -242,7 +241,8 @@ public class PonderLevel extends SchematicLevel {
 	@Nullable
 	private <T extends ParticleOptions> Particle makeParticle(T data, double x, double y, double z, double mx, double my,
 															  double mz) {
-		return CatnipClientServices.CLIENT_HOOKS.createParticleFromData(data, asClientWorld.get(), x, y, z, mx, my, mz);
+		// Particle providers are private to ParticleEngine; scene particles are not drawn yet.
+		return null;
 	}
 
 	@Override

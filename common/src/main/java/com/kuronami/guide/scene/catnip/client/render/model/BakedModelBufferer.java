@@ -8,7 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 
-import com.kuronami.guide.scene.catnip.platform.CatnipClientServices;
+import com.kuronami.guide.scene.catnip.impl.client.render.model.VanillaModelBufferer;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockAndTintGetter;
@@ -19,18 +19,18 @@ public final class BakedModelBufferer {
 	}
 
 	public static void bufferModel(BakedModel model, BlockPos pos, BlockAndTintGetter level, BlockState state, @Nullable PoseStack poseStack, ShadeSeparatedBufferSource bufferSource) {
-		CatnipClientServices.CLIENT_HOOKS.bufferModel(model, pos, level, state, poseStack, bufferSource);
+		VanillaModelBufferer.bufferModel(model, pos, level, state, poseStack, bufferSource);
 	}
 
 	public static void bufferModel(BakedModel model, BlockPos pos, BlockAndTintGetter level, BlockState state, @Nullable PoseStack poseStack, ShadeSeparatedResultConsumer resultConsumer) {
-		CatnipClientServices.CLIENT_HOOKS.bufferModel(model, pos, level, state, poseStack, resultConsumer);
+		VanillaModelBufferer.bufferModel(model, pos, level, state, poseStack, resultConsumer);
 	}
 
 	public static void bufferBlocks(Iterator<BlockPos> posIterator, BlockAndTintGetter level, @Nullable PoseStack poseStack, boolean renderFluids, ShadeSeparatedBufferSource bufferSource) {
-		CatnipClientServices.CLIENT_HOOKS.bufferBlocks(posIterator, level, poseStack, renderFluids, bufferSource);
+		VanillaModelBufferer.bufferBlocks(posIterator, level, poseStack, renderFluids, bufferSource);
 	}
 
 	public static void bufferBlocks(Iterator<BlockPos> posIterator, BlockAndTintGetter level, @Nullable PoseStack poseStack, boolean renderFluids, ShadeSeparatedResultConsumer resultConsumer) {
-		CatnipClientServices.CLIENT_HOOKS.bufferBlocks(posIterator, level, poseStack, renderFluids, resultConsumer);
+		VanillaModelBufferer.bufferBlocks(posIterator, level, poseStack, renderFluids, resultConsumer);
 	}
 }

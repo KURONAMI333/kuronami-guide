@@ -142,7 +142,7 @@ public class PonderSceneBuilder implements SceneBuilder {
 	@Override
 	public void title(String sceneId, String title) {
 		scene.sceneId = ResourceLocation.fromNamespaceAndPath(scene.getNamespace(), sceneId);
-		scene.localization.registerSpecific(scene.sceneId, PonderScene.TITLE_KEY, title);
+		scene.setTitle(title);
 	}
 
 	@Override

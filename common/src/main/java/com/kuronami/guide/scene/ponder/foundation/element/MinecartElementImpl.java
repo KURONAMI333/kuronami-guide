@@ -2,7 +2,7 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.ponder.foundation.element;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;

@@ -2,7 +2,7 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.math;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;

@@ -9,14 +9,13 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.function.Consumer;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
-import dev.engine_room.flywheel.lib.transform.TransformStack;
 import com.kuronami.guide.scene.catnip.animation.AnimationTickHolder;
 import com.kuronami.guide.scene.catnip.client.render.model.BakedModelBufferer;
 import com.kuronami.guide.scene.catnip.client.render.model.ShadeSeparatedResultConsumer;
@@ -245,20 +244,18 @@ public class WorldSectionElementImpl extends AnimatedSceneElementBase implements
 			double rotZ = Mth.lerp(pt, prevAnimatedRotation.z, animatedRotation.z);
 			double rotY = Mth.lerp(pt, prevAnimatedRotation.y, animatedRotation.y);
 
-			TransformStack.of(ms)
-				.translate(centerOfRotation)
-				.rotateXDegrees((float) rotX)
-				.rotateYDegrees((float) rotY)
-				.rotateZDegrees((float) rotZ)
-				.translateBack(centerOfRotation);
+			ms.translate(centerOfRotation.x, centerOfRotation.y, centerOfRotation.z);
+			ms.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float) rotX));
+			ms.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float) rotY));
+			ms.mulPose(com.mojang.math.Axis.ZP.rotationDegrees((float) rotZ));
+			ms.translate(-centerOfRotation.x, -centerOfRotation.y, -centerOfRotation.z);
 
 			if (stabilizationAnchor != null) {
-				TransformStack.of(ms)
-					.translate(stabilizationAnchor)
-					.rotateXDegrees((float) -rotX)
-					.rotateYDegrees((float) -rotY)
-					.rotateZDegrees((float) -rotZ)
-					.translateBack(stabilizationAnchor);
+				ms.translate(stabilizationAnchor.x, stabilizationAnchor.y, stabilizationAnchor.z);
+				ms.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float) -rotX));
+				ms.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float) -rotY));
+				ms.mulPose(com.mojang.math.Axis.ZP.rotationDegrees((float) -rotZ));
+				ms.translate(-stabilizationAnchor.x, -stabilizationAnchor.y, -stabilizationAnchor.z);
 			}
 		}
 	}

@@ -5,7 +5,7 @@ package com.kuronami.guide.scene.ponder.foundation.instruction;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.kuronami.guide.scene.ponder.api.element.WorldSectionElement;
 import com.kuronami.guide.scene.ponder.api.scene.Selection;

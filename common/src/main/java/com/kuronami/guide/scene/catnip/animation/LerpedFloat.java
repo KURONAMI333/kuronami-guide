@@ -2,7 +2,7 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.animation;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.kuronami.guide.scene.catnip.math.AngleHelper;
 import net.minecraft.nbt.CompoundTag;

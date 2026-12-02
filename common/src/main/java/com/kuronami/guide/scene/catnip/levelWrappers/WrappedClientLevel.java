@@ -4,7 +4,7 @@ package com.kuronami.guide.scene.catnip.levelWrappers;
 
 import java.util.List;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.kuronami.guide.scene.ponder.mixin.accessor.BiomeManagerAccessor;
 import com.kuronami.guide.scene.ponder.mixin.client.accessor.ClientPacketListenerAccessor;

@@ -2,7 +2,6 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.render;
 
-import javax.annotation.ParametersAreNonnullByDefault;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
@@ -17,7 +16,6 @@ import org.joml.Vector4f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
-import dev.engine_room.flywheel.lib.util.ShadersModHelper;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import com.kuronami.guide.scene.catnip.theme.Color;
@@ -30,7 +28,6 @@ import net.minecraft.world.level.BlockAndTintGetter;
 
 @SuppressWarnings("unchecked")
 @MethodsReturnNonnullByDefault
-@ParametersAreNonnullByDefault
 public class ShadeSeparatingSuperByteBuffer implements SuperByteBuffer {
 	private static final Long2IntMap WORLD_LIGHT_CACHE = new Long2IntOpenHashMap();
 
@@ -115,7 +112,7 @@ public class ShadeSeparatingSuperByteBuffer implements SuperByteBuffer {
 		Vector3f lightDir1 = this.lightDir1;
 		Vector4f lightPos = this.lightPos;
 
-		boolean applyDiffuse = !disableDiffuse && !ShadersModHelper.isShaderPackInUse();
+		boolean applyDiffuse = !disableDiffuse;
 		boolean shaded = true;
 		int shadeSwapIndex = 0;
 		int nextShadeSwapVertex = shadeSwapIndex < shadeSwapVertices.length ? shadeSwapVertices[shadeSwapIndex] : -1;

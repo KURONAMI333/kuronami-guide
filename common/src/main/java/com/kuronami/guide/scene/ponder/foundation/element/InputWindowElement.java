@@ -2,12 +2,11 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.ponder.foundation.element;
 
-import javax.annotation.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
-import com.kuronami.guide.scene.catnip.gui.element.GuiGameElement;
 import com.kuronami.guide.scene.catnip.gui.element.ScreenElement;
 import com.kuronami.guide.scene.catnip.math.Pointing;
 import com.kuronami.guide.scene.ponder.Ponder;
@@ -147,10 +146,11 @@ public class InputWindowElement extends AnimatedOverlayElementBase {
 		}
 
 		if (hasItem) {
-			GuiGameElement.of(item)
-				.<GuiGameElement.GuiRenderBuilder>at(keyWidth + (hasIcon ? 24 : 0), 0)
-				.scale(1.5)
-				.render(graphics);
+			poseStack.pushPose();
+			poseStack.translate(keyWidth + (hasIcon ? 24 : 0), 0, 0);
+			poseStack.scale(1.5f, 1.5f, 1.5f);
+			graphics.renderItem(item, 0, 0);
+			poseStack.popPose();
 			RenderSystem.disableDepthTest();
 		}
 
