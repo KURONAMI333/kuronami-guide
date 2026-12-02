@@ -750,4 +750,17 @@ public final class QuestTreeGameTests {
         helper.assertTrue(pr.task(T + "break_q", 0) == 2, "the counter should stay at the target, was " + pr.task(T + "break_q", 0));
         helper.succeed();
     }
+
+    /**
+     * A joining player is marked for the first send even though the data pack sync that runs the join check comes
+     * before the player is in the player list (2026-12-02: the book was empty right after joining until some later
+     * change, because the team lookup found nobody to mark).
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void joinMarksThePlayerForTheFirstView(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        long marks = ProgressService.revision(p.getUUID());
+        helper.assertTrue(marks > 0, "the join should mark the player for sending, marks were " + marks);
+        helper.succeed();
+    }
 }

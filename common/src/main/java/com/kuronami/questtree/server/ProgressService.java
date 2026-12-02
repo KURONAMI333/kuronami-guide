@@ -546,6 +546,10 @@ public final class ProgressService {
         giveBookOnce(player, p);
         markDirty(player);
         flush(player);
+        // the join check runs before the player list has the player, so the party rows built now show them offline,
+        // to themselves and to their teammates; send the views again once the login has finished
+        net.minecraft.server.MinecraftServer server = player.server;
+        server.execute(() -> TeamSync.broadcast(server));
     }
 
     /**
@@ -929,7 +933,11 @@ public final class ProgressService {
 
         @Override
         public int partySize() {
-            return TeamResolver.onlineMembers(player.server, player.getUUID()).size();
+            // the player counts even at login, before the player list has them (the join check runs there)
+            java.util.Set<ServerPlayer> members = new java.util.LinkedHashSet<>(
+                    TeamResolver.onlineMembers(player.server, player.getUUID()));
+            members.add(player);
+            return members.size();
         }
     }
 
@@ -1977,15 +1985,26 @@ public final class ProgressService {
 
     /** Marks every online member of the player's team, because the change was to shared progress. */
     static void markDirty(ServerPlayer player) {
-        for (ServerPlayer member : TeamResolver.onlineMembers(player.server, player.getUUID())) {
+        // the player itself is always marked: at login it is not in the player list yet, so the team lookup misses it
+        // and the first view would never be sent until some later change (2026-12-02, empty book right after joining)
+        java.util.Set<ServerPlayer> members = new java.util.LinkedHashSet<>(
+                TeamResolver.onlineMembers(player.server, player.getUUID()));
+        if (player.connection != null) {
+            // a call after logout must not bring back the entries onLogout dropped
+            members.add(player);
+        }
+        for (ServerPlayer member : members) {
             DIRTY.put(member.getUUID(), true);
             REVISIONS.merge(member.getUUID(), 1L, Long::sum);
             BARRIERS.clear(member.getUUID());
         }
     }
 
-    /** How many times this player's progress changed, for the restriction check's equipment cache. */
-    static long revision(UUID player) {
+    /**
+     * How many times this player's progress was marked for sending: the restriction check's equipment cache keys on
+     * it, and the GameTests read it to see that a joining player is marked for the first view.
+     */
+    public static long revision(UUID player) {
         return REVISIONS.getOrDefault(player, 0L);
     }
 
