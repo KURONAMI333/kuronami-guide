@@ -148,7 +148,7 @@
   "screen.kuronami_quest_tree.open_guide": "Ouvrir le guide",
   "screen.kuronami_quest_tree.guide_missing": "Aucune page de guide pour cette quête",
   "screen.kuronami_quest_tree.open_page": "Lire la page",
-  "screen.kuronami_quest_tree.page_tree": "Retour à l'arbre",
+  "screen.kuronami_quest_tree.page_tree": "Retour",
   "screen.kuronami_quest_tree.open_recipe_viewer": "Ouvrir dans le visualiseur de recettes",
   "screen.kuronami_quest_tree.recipe_arrow": "→",
   "screen.kuronami_quest_tree.settings.notifications": "Avis d'achèvement",

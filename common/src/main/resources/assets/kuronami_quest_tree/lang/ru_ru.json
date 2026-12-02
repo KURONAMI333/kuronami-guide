@@ -148,7 +148,7 @@
   "screen.kuronami_quest_tree.open_guide": "Открыть руководство",
   "screen.kuronami_quest_tree.guide_missing": "Нет страницы руководства для этого задания",
   "screen.kuronami_quest_tree.open_page": "Читать страницу",
-  "screen.kuronami_quest_tree.page_tree": "Вернуться к дереву",
+  "screen.kuronami_quest_tree.page_tree": "Назад",
   "screen.kuronami_quest_tree.open_recipe_viewer": "Открыть в просмотрщике рецептов",
   "screen.kuronami_quest_tree.recipe_arrow": "→",
   "screen.kuronami_quest_tree.settings.notifications": "Уведомление о выполнении",

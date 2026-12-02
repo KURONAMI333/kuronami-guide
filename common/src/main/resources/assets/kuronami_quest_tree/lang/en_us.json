@@ -148,7 +148,7 @@
   "screen.kuronami_quest_tree.open_guide": "Open guide",
   "screen.kuronami_quest_tree.guide_missing": "No guide page for this quest",
   "screen.kuronami_quest_tree.open_page": "Read page",
-  "screen.kuronami_quest_tree.page_tree": "Back to tree",
+  "screen.kuronami_quest_tree.page_tree": "Back",
   "screen.kuronami_quest_tree.open_recipe_viewer": "Open in recipe viewer",
   "screen.kuronami_quest_tree.recipe_arrow": "→",
   "screen.kuronami_quest_tree.settings.notifications": "Completion notice",
