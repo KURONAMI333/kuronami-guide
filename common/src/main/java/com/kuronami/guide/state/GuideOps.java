@@ -108,12 +108,10 @@ public final class GuideOps {
         if (paid) {
             claimReward(state, actor, payout.itemKey(), payout.stage(), payout.index());
             clearPending(state, actor, payout);
-            // Track v2 repeatable attribute rewards paid per player (for team:false rewards on shared items)
-            Item item = data.item(payout.itemKey());
+            // an attribute stays on after a new round clears the claim marks; the game side puts back only what was
+            // paid, kept in the bucket the reward was paid to (a team:false reward of a shared item: the player's own)
             JsonObject reward = payout.reward();
-            String rewardType = reward.has("type") ? reward.get("type").getAsString() : "";
-            if (item != null && "attribute".equals(rewardType)
-                    && rules.rewardScope(item, reward) == GuideState.Scope.PLAYER) {
+            if (reward.has("type") && "attribute".equals(reward.get("type").getAsString())) {
                 state.markPaidV2RepeatableReward(actor, payout.itemKey(), payout.scope(), payout.key());
             }
         } else {

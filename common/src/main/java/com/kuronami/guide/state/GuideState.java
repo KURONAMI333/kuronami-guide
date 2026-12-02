@@ -970,6 +970,7 @@ public final class GuideState {
         p.pendingRewards.clear();
         p.owedThisRound.clear();
         p.rewardRolls.clear();
+        p.paidV2RepeatableRewards.clear();
         p.completions = 0;
         p.lastCompletionTicks.clear();
     }
