@@ -34,7 +34,7 @@ final class FtbText {
      */
     record Token(Kind kind, String text, String target, int width, int height, int count) {
         enum Kind {
-            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED
+            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE
         }
 
         static Token text(String text) {
@@ -61,6 +61,11 @@ final class FtbText {
         static Token embed(String target) {
             return new Token(Kind.RECIPE_EMBED, "", target, 0, 0, 1);
         }
+
+        /** An embedded scene: {@code target} names {@code assets/<ns>/kuronami_guide/scenes/<scene>.json}. */
+        static Token scene(String target) {
+            return new Token(Kind.SCENE, "", target, 0, 0, 1);
+        }
     }
 
     /** One source line. A blank line is a paragraph break, not an empty drawing line. */
@@ -69,6 +74,7 @@ final class FtbText {
             for (Token t : tokens) {
                 if (t.kind() == Token.Kind.IMAGE || t.kind() == Token.Kind.ITEM
                         || t.kind() == Token.Kind.ENTITY || t.kind() == Token.Kind.RECIPE_EMBED
+                        || t.kind() == Token.Kind.SCENE
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -432,6 +438,10 @@ final class FtbText {
         if (body.startsWith("embed:")) {
             String id = body.substring("embed:".length()).strip();
             return ITEM_TARGET.matcher(id).matches() ? Token.embed(id) : null;
+        }
+        if (body.startsWith("scene:")) {
+            String id = body.substring("scene:".length()).strip();
+            return ITEM_TARGET.matcher(id).matches() ? Token.scene(id) : null;
         }
         return null;
     }

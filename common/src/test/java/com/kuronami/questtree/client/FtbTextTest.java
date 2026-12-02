@@ -75,6 +75,19 @@ class FtbTextTest {
     }
 
     @Test
+    void aSceneTokenNamesItsFileAndStandsAlone() {
+        List<FtbText.Line> lines = FtbText.descriptionLines("{scene:test:machines/press}");
+        assertFalse(lines.get(0).blank(), "a line with only a scene is not a paragraph break");
+        FtbText.Token scene = lines.get(0).tokens().stream()
+                .filter(v -> v.kind() == FtbText.Token.Kind.SCENE).findFirst().orElseThrow();
+        assertEquals("test:machines/press", scene.target());
+        for (String bad : List.of("{scene:}", "{scene:Test:Press}", "{scene:https://example.com/x}")) {
+            assertTrue(tokens("x " + bad + " y").stream().noneMatch(v -> v.kind() == FtbText.Token.Kind.SCENE),
+                    "not a scene: " + bad);
+        }
+    }
+
+    @Test
     void anItemTokenCarriesItsIdAndCount() {
         List<FtbText.Token> t = tokens("bring {item:minecraft:diamond} and {item:minecraft:iron_ingot 4} or {item:coal x8}");
         assertEquals(FtbText.Token.Kind.ITEM, t.get(1).kind());

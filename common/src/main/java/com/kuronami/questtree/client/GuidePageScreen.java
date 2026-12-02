@@ -10,7 +10,12 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import com.kuronami.guide.scene.GuideScene;
 
 /**
  * The guidebook's page view: one node's description drawn as a readable page, with embedded recipes and the same links
@@ -33,6 +38,9 @@ public final class GuidePageScreen extends Screen {
     private int contentBottom;
     private ItemStack hoverStack = ItemStack.EMPTY;
     private final List<Click> clicks = new ArrayList<>();
+    /** Scenes of this page by their place in the text, built the first time they are drawn; empty when unreadable. */
+    private final Map<Integer, Optional<GuideScene>> scenes = new HashMap<>();
+    private float partialTick;
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
     }
@@ -92,6 +100,7 @@ public final class GuidePageScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         hoverStack = ItemStack.EMPTY;
         clicks.clear();
+        this.partialTick = partialTick;
         renderBackground(g, mouseX, mouseY, partialTick);
         g.fill(pageX, pageY, pageX + pageW, pageY + pageH, 0xee1b1b20);
         g.fill(pageX, pageY, pageX + pageW, pageY + 1, 0xff777777);
@@ -118,6 +127,7 @@ public final class GuidePageScreen extends Screen {
         int x = pageX + 8;
         int w = pageW - 16;
         int y = startY;
+        int sceneIndex = 0;
         for (FtbText.Line line : node.description) {
             if (line.blank()) {
                 y += 6;
@@ -132,6 +142,15 @@ public final class GuidePageScreen extends Screen {
                         cx = x;
                     }
                     y += embed(g, token, x, y, mouseX, mouseY);
+                    block = true;
+                    continue;
+                }
+                if (token.kind() == FtbText.Token.Kind.SCENE) {
+                    if (cx > x) {
+                        y += 12;
+                        cx = x;
+                    }
+                    y += scene(g, token, sceneIndex++, x, y, w, mouseX, mouseY);
                     block = true;
                     continue;
                 }
@@ -203,6 +222,34 @@ public final class GuidePageScreen extends Screen {
             }
         }
         return Math.max(16, GuideRecipeLayout.height(model, 16, 2)) + 4;
+    }
+
+    /** Draws one embedded scene with its controls; a scene that cannot be read shows its id instead. */
+    private int scene(GuiGraphics g, FtbText.Token token, int index, int x, int y, int w, int mouseX, int mouseY) {
+        Optional<GuideScene> loaded = scenes.computeIfAbsent(index, i -> GuideScene.load(token.target()));
+        if (loaded.isEmpty()) {
+            Ui.text(g, font, token.target(), x, y, Ui.DIM);
+            return 16;
+        }
+        GuideScene scene = loaded.get();
+        boolean shown = GuideScroll.visible(y, scene.height(), contentTop, contentBottom);
+        for (GuideScene.Hit hit : scene.render(g, font, x, y, w, mouseX, mouseY, partialTick, shown)) {
+            Runnable action = switch (hit.control()) {
+                case BACK -> scene::back;
+                case REPLAY -> scene::replay;
+                case NEXT -> scene::next;
+            };
+            addClick(hit.x(), hit.y(), hit.w(), hit.h(), action, ItemStack.EMPTY);
+        }
+        return scene.height() + 6;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        for (Optional<GuideScene> scene : scenes.values()) {
+            scene.ifPresent(GuideScene::tick);
+        }
     }
 
     private static boolean hit(int mx, int my, int x, int y, int w, int h) {

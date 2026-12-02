@@ -1,0 +1,313 @@
+package com.kuronami.guide.scene;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * A guide scene as written in {@code assets/<ns>/kuronami_guide/scenes/<scene>.json}: the blocks of the stage and the
+ * steps that play on it. Parsing only checks the shape; block states, sounds and colours are resolved when the scene
+ * is built on the client, where the registries exist.
+ *
+ * <pre>{@code
+ * {
+ *   "title": "...", "size": 5, "scale": 1.0, "height": 170,
+ *   "blocks": [ {"pos": [2,1,2], "state": "minecraft:piston[facing=up]"},
+ *               {"from": [0,0,0], "to": [4,0,4], "state": "minecraft:smooth_stone"} ],
+ *   "steps": [ {"type": "show_base"}, {"type": "wait", "ticks": 10},
+ *              {"type": "show", "from": [2,1,2], "to": [2,1,2], "side": "down"},
+ *              {"type": "text", "text": "...", "at": [2,1,2], "ticks": 60, "keyframe": true},
+ *              {"type": "sound", "sound": "minecraft:block.piston.extend"} ]
+ * }
+ * }</pre>
+ */
+public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps) {
+
+    /** Frame height on the page when the scene does not give one. */
+    public static final int DEFAULT_HEIGHT = 170;
+    public static final int MIN_HEIGHT = 80;
+    public static final int MAX_HEIGHT = 320;
+
+    /** A block coordinate in the scene, the base plate's corner at 0,0,0. */
+    public record Pos(int x, int y, int z) {
+    }
+
+    /** A box of blocks, {@code from} and {@code to} inclusive in any order. One block is a box of one. */
+    public record Area(Pos from, Pos to) {
+        public Pos min() {
+            return new Pos(Math.min(from.x, to.x), Math.min(from.y, to.y), Math.min(from.z, to.z));
+        }
+
+        public Pos max() {
+            return new Pos(Math.max(from.x, to.x), Math.max(from.y, to.y), Math.max(from.z, to.z));
+        }
+    }
+
+    /** The stage's blocks before the scene plays: {@code state} is a block state string. */
+    public record Fill(Area area, String state) {
+    }
+
+    /** One step of the scene, played in order. */
+    public sealed interface Step permits ShowBase, Show, Hide, Wait, Text, Keyframe, RotateCamera, SetBlock, Sound,
+            Outline, Redstone {
+    }
+
+    /** The base plate rises into view (layer y=0 across the plate). */
+    public record ShowBase() implements Step {
+    }
+
+    /** Blocks of {@code area} fade in, sliding from {@code side}. */
+    public record Show(Area area, String side) implements Step {
+    }
+
+    /** Blocks of {@code area} fade out toward {@code side}. */
+    public record Hide(Area area, String side) implements Step {
+    }
+
+    /** Nothing new happens for {@code ticks}; the steps after it wait. */
+    public record Wait(int ticks) implements Step {
+    }
+
+    /**
+     * A caption for {@code ticks}. With {@code at} it points at that block, otherwise it floats at the top. The text is
+     * a translation key when one exists, otherwise shown as written. Starting a caption does not hold the steps after it.
+     */
+    public record Text(String text, int ticks, Pos at, String color, boolean keyframe) implements Step {
+    }
+
+    /** A point the back and next buttons jump to. */
+    public record Keyframe() implements Step {
+    }
+
+    /** The camera turns around the stage by {@code degrees}. */
+    public record RotateCamera(float degrees) implements Step {
+    }
+
+    /** Blocks of {@code area} change to {@code state} in place. */
+    public record SetBlock(Area area, String state) implements Step {
+    }
+
+    /** A sound plays to the reader (not placed in the scene). */
+    public record Sound(String sound, float volume, float pitch) implements Step {
+    }
+
+    /** A coloured outline around {@code area} for {@code ticks}. */
+    public record Outline(Area area, String color, int ticks) implements Step {
+    }
+
+    /** Redstone power of the blocks in {@code area} flips (levers, lamps, pistons' sources and the like). */
+    public record Redstone(Area area) implements Step {
+    }
+
+    static final Set<String> SIDES = Set.of("down", "up", "north", "south", "west", "east");
+
+    /** What a parse found: the scene, or why it could not be read. */
+    public record Result(SceneSpec spec, List<String> errors) {
+        public boolean ok() {
+            return spec != null;
+        }
+    }
+
+    public static Result parse(String json) {
+        try {
+            JsonElement root = JsonParser.parseString(json);
+            if (!root.isJsonObject()) {
+                return new Result(null, List.of("the scene must be a JSON object"));
+            }
+            return parse(root.getAsJsonObject());
+        } catch (JsonParseException | IllegalStateException e) {
+            return new Result(null, List.of("not valid JSON: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * Reads a scene. A broken block or step is reported and left out so the rest still plays; the scene itself is
+     * refused only when nothing would be drawn.
+     */
+    public static Result parse(JsonObject o) {
+        List<String> errors = new ArrayList<>();
+        String title = string(o, "title", "");
+        List<Fill> blocks = new ArrayList<>();
+        JsonArray arr = array(o, "blocks");
+        for (int i = 0; i < arr.size(); i++) {
+            String where = "blocks[" + i + "]";
+            if (!arr.get(i).isJsonObject()) {
+                errors.add(where + ": not an object");
+                continue;
+            }
+            JsonObject b = arr.get(i).getAsJsonObject();
+            Area area = area(b, where, errors);
+            String state = string(b, "state", "");
+            if (state.isEmpty()) {
+                errors.add(where + ": missing state");
+                continue;
+            }
+            if (area != null) {
+                blocks.add(new Fill(area, state));
+            }
+        }
+        if (blocks.isEmpty()) {
+            errors.add("the scene has no blocks");
+            return new Result(null, errors);
+        }
+        int maxX = 0;
+        int maxZ = 0;
+        for (Fill f : blocks) {
+            maxX = Math.max(maxX, f.area().max().x());
+            maxZ = Math.max(maxZ, f.area().max().z());
+        }
+        int size = clampInt(o, "size", Math.max(maxX, maxZ) + 1, 1, 64);
+        float scale = (float) Math.max(0.1, Math.min(4.0, number(o, "scale", 1.0)));
+        int height = clampInt(o, "height", DEFAULT_HEIGHT, MIN_HEIGHT, MAX_HEIGHT);
+
+        List<Step> steps = new ArrayList<>();
+        JsonArray st = array(o, "steps");
+        for (int i = 0; i < st.size(); i++) {
+            String where = "steps[" + i + "]";
+            if (!st.get(i).isJsonObject()) {
+                errors.add(where + ": not an object");
+                continue;
+            }
+            Step step = step(st.get(i).getAsJsonObject(), where, errors);
+            if (step != null) {
+                steps.add(step);
+            }
+        }
+        return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps)), errors);
+    }
+
+    private static Step step(JsonObject s, String where, List<String> errors) {
+        String type = string(s, "type", "").toLowerCase(Locale.ROOT);
+        switch (type) {
+            case "show_base":
+                return new ShowBase();
+            case "show": {
+                Area a = area(s, where, errors);
+                return a == null ? null : new Show(a, side(s, "down", where, errors));
+            }
+            case "hide": {
+                Area a = area(s, where, errors);
+                return a == null ? null : new Hide(a, side(s, "up", where, errors));
+            }
+            case "wait":
+                return new Wait(clampInt(s, "ticks", 20, 0, 20 * 60));
+            case "text": {
+                String text = string(s, "text", "");
+                if (text.isEmpty()) {
+                    errors.add(where + ": text without text");
+                    return null;
+                }
+                Pos at = s.has("at") ? pos(s.get("at"), where + ".at", errors) : null;
+                return new Text(text, clampInt(s, "ticks", 60, 1, 20 * 60), at, string(s, "color", "white"),
+                        s.has("keyframe") && s.get("keyframe").isJsonPrimitive() && s.get("keyframe").getAsBoolean());
+            }
+            case "keyframe":
+                return new Keyframe();
+            case "rotate_camera":
+                return new RotateCamera((float) number(s, "degrees", 90));
+            case "set_block": {
+                Area a = area(s, where, errors);
+                String state = string(s, "state", "");
+                if (state.isEmpty()) {
+                    errors.add(where + ": missing state");
+                    return null;
+                }
+                return a == null ? null : new SetBlock(a, state);
+            }
+            case "sound": {
+                String sound = string(s, "sound", "");
+                if (sound.isEmpty()) {
+                    errors.add(where + ": missing sound");
+                    return null;
+                }
+                return new Sound(sound, (float) Math.max(0, Math.min(4, number(s, "volume", 1))),
+                        (float) Math.max(0.5, Math.min(2, number(s, "pitch", 1))));
+            }
+            case "outline": {
+                Area a = area(s, where, errors);
+                return a == null ? null : new Outline(a, string(s, "color", "green"), clampInt(s, "ticks", 60, 1, 20 * 60));
+            }
+            case "redstone": {
+                Area a = area(s, where, errors);
+                return a == null ? null : new Redstone(a);
+            }
+            default:
+                errors.add(where + ": unknown type '" + type + "'");
+                return null;
+        }
+    }
+
+    /** {@code pos} for one block, or {@code from} and {@code to} for a box. */
+    private static Area area(JsonObject o, String where, List<String> errors) {
+        if (o.has("pos")) {
+            Pos p = pos(o.get("pos"), where + ".pos", errors);
+            return p == null ? null : new Area(p, p);
+        }
+        if (o.has("from") && o.has("to")) {
+            Pos a = pos(o.get("from"), where + ".from", errors);
+            Pos b = pos(o.get("to"), where + ".to", errors);
+            return a == null || b == null ? null : new Area(a, b);
+        }
+        errors.add(where + ": needs pos, or from and to");
+        return null;
+    }
+
+    private static Pos pos(JsonElement e, String where, List<String> errors) {
+        if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() != 3) {
+            errors.add(where + ": must be [x, y, z]");
+            return null;
+        }
+        JsonArray a = e.getAsJsonArray();
+        try {
+            int x = a.get(0).getAsInt();
+            int y = a.get(1).getAsInt();
+            int z = a.get(2).getAsInt();
+            if (Math.abs(x) > 64 || Math.abs(z) > 64 || y < 0 || y > 64) {
+                errors.add(where + ": outside the stage (x and z within 64, y 0 to 64)");
+                return null;
+            }
+            return new Pos(x, y, z);
+        } catch (NumberFormatException | UnsupportedOperationException | IllegalStateException notInt) {
+            errors.add(where + ": must be whole numbers");
+            return null;
+        }
+    }
+
+    private static String side(JsonObject o, String fallback, String where, List<String> errors) {
+        String side = string(o, "side", fallback).toLowerCase(Locale.ROOT);
+        if (!SIDES.contains(side)) {
+            errors.add(where + ": side must be one of " + SIDES);
+            return fallback;
+        }
+        return side;
+    }
+
+    private static JsonArray array(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        return e != null && e.isJsonArray() ? e.getAsJsonArray() : new JsonArray();
+    }
+
+    private static String string(JsonObject o, String key, String fallback) {
+        JsonElement e = o.get(key);
+        return e != null && e.isJsonPrimitive() ? e.getAsString() : fallback;
+    }
+
+    private static double number(JsonObject o, String key, double fallback) {
+        JsonElement e = o.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return fallback;
+        }
+        return e.getAsDouble();
+    }
+
+    private static int clampInt(JsonObject o, String key, int fallback, int min, int max) {
+        return (int) Math.max(min, Math.min(max, Math.round(number(o, key, fallback))));
+    }
+}
