@@ -101,6 +101,23 @@ class GuideStateOperationsTest {
         assertEquals(4, back.task(ALICE, KEY, GuideState.Scope.PLAYER, 0, 0));
     }
 
+    /** An attribute paid in an earlier round goes with the record when a player joins or leaves a team. */
+    @Test
+    void changedTeamKeepsPaidAttributeRecords() {
+        GuideState state = new GuideState();
+        state.changedTeam("alice", "alice");
+        state.markPaidV2RepeatableReward(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0");
+
+        assertTrue(state.changedTeam("alice", "team1", Set.of()));
+        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#0#0"),
+                "joining folds the record into the team");
+        state.markPaidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#1#0");
+
+        assertTrue(state.changedTeam("alice", "alice", Set.of()));
+        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#1#0"),
+                "leaving copies the team's record out");
+    }
+
     /** A bad record is skipped field by field, including the new flags and reward maps. */
     @Test
     void brokenRecordsDoNotThrow() {

@@ -1128,6 +1128,7 @@ public final class GuideState {
         to.claimed.addAll(from.claimed);
         to.claimedRewards.addAll(from.claimedRewards);
         to.paidSkillRewards.addAll(from.paidSkillRewards);
+        to.paidV2RepeatableRewards.addAll(from.paidV2RepeatableRewards);
         from.pendingRewards.forEach((k, v) -> to.pendingRewards.merge(k, v, Math::max));
         to.owedThisRound.addAll(from.owedThisRound);
         from.rewardRolls.forEach((k, v) -> to.rewardRolls.putIfAbsent(k, v));
