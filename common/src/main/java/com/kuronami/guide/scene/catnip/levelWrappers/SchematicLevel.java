@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import com.kuronami.guide.scene.catnip.components.ComponentProcessors;
 import com.kuronami.guide.scene.catnip.math.BBHelper;
 import com.kuronami.guide.scene.ponder.Ponder;
 import net.minecraft.core.BlockPos;
@@ -75,11 +74,11 @@ public class SchematicLevel extends WrappedLevel implements ServerLevelAccessor,
 	@Override
 	public boolean addFreshEntity(Entity entityIn) {
 		if (entityIn instanceof ItemFrame itemFrame)
-			itemFrame.setItem(ComponentProcessors.withUnsafeComponentsDiscarded(itemFrame.getItem()));
+			itemFrame.setItem(itemFrame.getItem());
 		if (entityIn instanceof ArmorStand armorStand)
 			for (EquipmentSlot equipmentSlot : EquipmentSlot.values())
 				armorStand.setItemSlot(equipmentSlot,
-					ComponentProcessors.withUnsafeComponentsDiscarded(armorStand.getItemBySlot(equipmentSlot)));
+					armorStand.getItemBySlot(equipmentSlot));
 
 		return entities.add(entityIn);
 	}

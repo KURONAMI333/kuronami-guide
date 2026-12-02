@@ -14,10 +14,10 @@ import com.kuronami.guide.scene.catnip.gui.element.BoxElement;
 import com.kuronami.guide.scene.catnip.theme.Color;
 import com.kuronami.guide.scene.ponder.api.PonderPalette;
 import com.kuronami.guide.scene.ponder.api.element.TextElementBuilder;
-import com.kuronami.guide.scene.ponder.foundation.PonderIndex;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene.SceneTransform;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
@@ -90,13 +90,13 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 
 		@Override
 		public Builder sharedText(ResourceLocation key) {
-			textGetter = () -> PonderIndex.getLangAccess().getShared(key);
+			textGetter = () -> SceneUi.sharedText(key);
 			return this;
 		}
 
 		@Override
 		public TextElementBuilder sharedText(ResourceLocation key, Object... params) {
-			textGetter = () -> PonderIndex.getLangAccess().getShared(key, params);
+			textGetter = () -> SceneUi.sharedText(key, params);
 			return this;
 		}
 
@@ -125,7 +125,7 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 	}
 
 	@Override
-	public void render(PonderScene scene, PonderUI screen, GuiGraphics graphics, float partialTicks, float fade) {
+	public void render(PonderScene scene, SceneScreen screen, GuiGraphics graphics, float partialTicks, float fade) {
 		if (bakedText == null)
 			bakedText = textGetter.get();
 
@@ -133,13 +133,13 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 			return;
 		SceneTransform transform = scene.getTransform();
 		Vec2 sceneToScreen = vec != null ? transform.sceneToScreen(vec, partialTicks)
-			: new Vec2(screen.width / 2f, (screen.height - 200) / 2f + y - 8);
+			: new Vec2(screen.width() / 2f, (screen.height() - 200) / 2f + y - 8);
 
 		boolean settled = transform.xRotation.settled() && transform.yRotation.settled();
 		float pY = settled ? (int) sceneToScreen.y : sceneToScreen.y;
 
-		float yDiff = (screen.height / 2f - sceneToScreen.y - 10) / 100f;
-		float targetX = (screen.width * Mth.lerp(yDiff * yDiff, 6f / 8, 5f / 8));
+		float yDiff = (screen.height() / 2f - sceneToScreen.y - 10) / 100f;
+		float targetX = (screen.width() * Mth.lerp(yDiff * yDiff, 6f / 8, 5f / 8));
 
 		if (nearScene)
 			targetX = Math.min(targetX, sceneToScreen.x + 50);
@@ -147,7 +147,7 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 		if (settled)
 			targetX = (int) targetX;
 
-		int textWidth = (int) Math.min(screen.width - targetX, 180);
+		int textWidth = (int) Math.min(screen.width() - targetX, 180);
 
 		List<FormattedText> lines = screen.getFontRenderer()
 			.getSplitter()
@@ -166,7 +166,7 @@ public class TextWindowElement extends AnimatedOverlayElementBase {
 		poseStack.translate(0, pY, 400);
 
 		new BoxElement()
-			.withBackground(PonderUI.BACKGROUND_FLAT)
+			.withBackground(SceneUi.BACKGROUND_FLAT)
 			.gradientBorder(COLOR_WINDOW_BORDER)
 			.at(targetX - 10, 3, -101)
 			.withBounds(boxWidth, boxHeight - 1)

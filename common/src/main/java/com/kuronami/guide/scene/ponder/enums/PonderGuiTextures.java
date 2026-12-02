@@ -72,7 +72,7 @@ public enum PonderGuiTextures implements TextureSheetSegment, ScreenElement, Col
 	}
 
 	PonderGuiTextures(String namespace, String location, int startX, int startY, int width, int height, int sheetWidth, int sheetHeight) {
-		this.location = ResourceLocation.fromNamespaceAndPath(namespace, "textures/gui/" + location + ".png");
+		this.location = ResourceLocation.fromNamespaceAndPath(namespace, "textures/gui/scene/" + location + ".png");
 		this.width = width;
 		this.height = height;
 		this.startX = startX;

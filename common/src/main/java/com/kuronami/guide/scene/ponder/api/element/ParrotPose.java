@@ -8,7 +8,8 @@ import com.kuronami.guide.scene.catnip.math.AngleHelper;
 import com.kuronami.guide.scene.ponder.Ponder;
 import com.kuronami.guide.scene.ponder.api.level.PonderLevel;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -60,7 +61,7 @@ public abstract class ParrotPose {
 				.length();
 			entity.setOnGround(false);
 			double phase = Math.min(length * 15, 8);
-			float f = (float) ((PonderUI.ponderTicks % 100) * phase);
+			float f = (float) ((SceneUi.sceneTicks % 100) * phase);
 			entity.flapSpeed = Mth.sin(f) + 1;
 			if (length == 0)
 				entity.flapSpeed = 0;

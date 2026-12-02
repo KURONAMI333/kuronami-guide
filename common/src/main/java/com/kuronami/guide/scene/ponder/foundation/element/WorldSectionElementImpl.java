@@ -23,7 +23,6 @@ import com.kuronami.guide.scene.catnip.client.render.model.ShadeSeparatedResultC
 import com.kuronami.guide.scene.catnip.data.Pair;
 import com.kuronami.guide.scene.catnip.math.VecHelper;
 import com.kuronami.guide.scene.catnip.outliner.AABBOutline;
-import com.kuronami.guide.scene.catnip.registry.RegisteredObjectsHelper;
 import com.kuronami.guide.scene.catnip.render.SuperByteBuffer;
 import com.kuronami.guide.scene.catnip.render.SuperByteBufferBuilder;
 import com.kuronami.guide.scene.catnip.render.SuperByteBufferCache;
@@ -433,7 +432,7 @@ public class WorldSectionElementImpl extends AnimatedSceneElementBase implements
 
 			} catch (Exception e) {
 				iterator.remove();
-				String message = "BlockEntity " + RegisteredObjectsHelper.getKeyOrThrow(tile.getType()) + " could not be rendered virtually.";
+				String message = "BlockEntity " + net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(tile.getType()) + " could not be rendered virtually.";
 				Ponder.LOGGER.error(message, e);
 			}
 

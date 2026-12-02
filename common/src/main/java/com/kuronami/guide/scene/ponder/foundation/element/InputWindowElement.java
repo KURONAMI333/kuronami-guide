@@ -14,9 +14,9 @@ import com.kuronami.guide.scene.ponder.Ponder;
 import com.kuronami.guide.scene.ponder.api.PonderPalette;
 import com.kuronami.guide.scene.ponder.api.element.InputElementBuilder;
 import com.kuronami.guide.scene.ponder.enums.PonderGuiTextures;
-import com.kuronami.guide.scene.ponder.foundation.PonderIndex;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
@@ -90,7 +90,7 @@ public class InputWindowElement extends AnimatedOverlayElementBase {
 	}
 
 	@Override
-	public void render(PonderScene scene, PonderUI screen, GuiGraphics graphics, float partialTicks, float fade) {
+	public void render(PonderScene scene, SceneScreen screen, GuiGraphics graphics, float partialTicks, float fade) {
 		Font font = screen.getFontRenderer();
 		int width = 0;
 		int height = 0;
@@ -104,7 +104,7 @@ public class InputWindowElement extends AnimatedOverlayElementBase {
 		boolean hasText = key != null;
 		boolean hasIcon = icon != null;
 		int keyWidth = 0;
-		String text = hasText ? PonderIndex.getLangAccess().getShared(key) : "";
+		String text = hasText ? SceneUi.sharedText(key) : "";
 
 		if (fade < 1 / 16f)
 			return;
@@ -130,7 +130,7 @@ public class InputWindowElement extends AnimatedOverlayElementBase {
 		poseStack.pushPose();
 		poseStack.translate(sceneToScreen.x + xFade, sceneToScreen.y + yFade, 400);
 
-		PonderUI.renderSpeechBox(graphics, 0, 0, width, height, false, direction, true);
+		SceneUi.renderSpeechBox(graphics, 0, 0, width, height, false, direction, true);
 
 		poseStack.translate(0, 0, 100);
 

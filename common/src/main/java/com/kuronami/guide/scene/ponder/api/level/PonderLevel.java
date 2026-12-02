@@ -21,7 +21,6 @@ import com.kuronami.guide.scene.catnip.render.SuperRenderTypeBuffer;
 import com.kuronami.guide.scene.ponder.api.VirtualBlockEntity;
 import com.kuronami.guide.scene.ponder.api.element.WorldSectionElement;
 import com.kuronami.guide.scene.ponder.api.scene.Selection;
-import com.kuronami.guide.scene.ponder.foundation.PonderIndex;
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
 import com.kuronami.guide.scene.ponder.foundation.PonderWorldParticles;
 import net.minecraft.client.Camera;
@@ -111,7 +110,6 @@ public class PonderLevel extends SchematicLevel {
 		});
 		particles.clearEffects();
 
-		PonderIndex.forEachPlugin(plugin -> plugin.onPonderLevelRestore(this));
 	}
 
 	public void restoreBlocks(Selection selection) {

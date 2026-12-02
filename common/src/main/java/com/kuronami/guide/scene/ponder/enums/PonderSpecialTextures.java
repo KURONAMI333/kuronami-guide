@@ -14,7 +14,7 @@ public enum PonderSpecialTextures implements BindableTexture {
 
 	;
 
-	public static final String ASSET_PATH = "textures/special/";
+	public static final String ASSET_PATH = "textures/gui/scene/special/";
 	private final ResourceLocation location;
 
 	PonderSpecialTextures(String filename) {

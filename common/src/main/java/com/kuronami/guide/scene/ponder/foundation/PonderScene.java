@@ -2,7 +2,6 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.ponder.foundation;
 
-import static com.kuronami.guide.scene.ponder.api.registration.StoryBoardEntry.SceneOrderingEntry;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,7 +34,6 @@ import com.kuronami.guide.scene.catnip.data.Pair;
 import com.kuronami.guide.scene.catnip.gui.UIRenderHelper;
 import com.kuronami.guide.scene.catnip.math.VecHelper;
 import com.kuronami.guide.scene.catnip.outliner.Outliner;
-import com.kuronami.guide.scene.catnip.platform.CatnipServices;
 import com.kuronami.guide.scene.catnip.render.SuperRenderTypeBuffer;
 import com.kuronami.guide.scene.ponder.api.element.ElementLink;
 import com.kuronami.guide.scene.ponder.api.element.PonderElement;
@@ -48,10 +46,11 @@ import com.kuronami.guide.scene.ponder.api.scene.SceneBuildingUtil;
 import com.kuronami.guide.scene.ponder.foundation.element.WorldSectionElementImpl;
 import com.kuronami.guide.scene.ponder.foundation.instruction.HideAllInstruction;
 import com.kuronami.guide.scene.ponder.foundation.instruction.PonderInstruction;
-import com.kuronami.guide.scene.ponder.foundation.registration.PonderLocalization;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
@@ -72,7 +71,7 @@ public class PonderScene {
 
 	public static final String TITLE_KEY = "header";
 
-	final PonderLocalization localization;
+	private String title = "";
 
 	private boolean finished;
 	//	private int sceneIndex;
@@ -85,8 +84,6 @@ public class PonderScene {
 	private final List<PonderInstruction> activeSchedule;
 	private final Map<UUID, PonderElement> linkedElements;
 	private final Set<PonderElement> elements;
-	private final List<PonderTag> tags;
-	private final List<SceneOrderingEntry> orderingEntries;
 
 	private final PonderLevel world;
 	private final String namespace;
@@ -114,15 +111,12 @@ public class PonderScene {
 	private int currentTime;
 	private boolean nextUpEnabled = true;
 
-	public PonderScene(@Nullable PonderLevel world, PonderLocalization localization, String namespace,
-					   ResourceLocation location, Collection<ResourceLocation> tags,
-					   Collection<SceneOrderingEntry> orderingEntries) {
+	public PonderScene(@Nullable PonderLevel world, String namespace, ResourceLocation location) {
 		if (world != null) {
 			world.scene = this;
 		}
 		this.world = world;
 
-		this.localization = localization;
 
 		pointOfInterest = Vec3.ZERO;
 		textIndex = 1;
@@ -135,8 +129,6 @@ public class PonderScene {
 		outliner = new Outliner();
 		elements = new HashSet<>();
 		linkedElements = new HashMap<>();
-		this.tags = tags.stream().map(PonderIndex.getTagAccess()::getRegisteredTag).toList();
-		this.orderingEntries = new ArrayList<>(orderingEntries);
 		schedule = new ArrayList<>();
 		activeSchedule = new ArrayList<>();
 		transform = new SceneTransform();
@@ -192,10 +184,6 @@ public class PonderScene {
 			return Pair.of(ItemStack.EMPTY, null);
 		if (BoundingBox.fromCorners(origin, origin.offset(new Vec3i(basePlateSize - 1, 0, basePlateSize - 1)))
 			.isInside(selectedPos)) {
-			if (PonderIndex.editingModeActive())
-				nearestHit.getValue()
-					.getFirst()
-					.selectBlock(selectedPos);
 			return Pair.of(ItemStack.EMPTY, selectedPos);
 		}
 
@@ -207,13 +195,7 @@ public class PonderScene {
 		Direction direction = selectedHit.getSecond().getDirection();
 		Vec3 location = selectedHit.getSecond().getLocation();
 
-		ItemStack pickBlock = CatnipServices.HOOKS.getCloneItemFromBlockstate(
-			blockState,
-			new BlockHitResult(location, direction, selectedPos, true),
-			world,
-			selectedPos,
-			Minecraft.getInstance().player
-		);
+		ItemStack pickBlock = blockState.getBlock().getCloneItemStack(world, selectedPos, blockState);
 
 		return Pair.of(pickBlock, selectedPos);
 	}
@@ -282,7 +264,7 @@ public class PonderScene {
 		ms.popPose();
 	}
 
-	public void renderOverlay(PonderUI screen, GuiGraphics graphics, float partialTicks) {
+	public void renderOverlay(SceneScreen screen, GuiGraphics graphics, float partialTicks) {
 		graphics.pose().pushPose();
 		forEachVisible(PonderOverlayElement.class, e -> e.render(this, screen, graphics, partialTicks));
 		graphics.pose().popPose();
@@ -403,20 +385,19 @@ public class PonderScene {
 		}
 	}
 
-	public Supplier<String> registerText(String defaultText) {
-		final String key = "text_" + textIndex;
-		localization.registerSpecific(sceneId, key, defaultText);
-		Supplier<String> supplier = () -> localization.getSpecific(sceneId, key);
+	/** Scene text is a translation key when one exists, otherwise the literal text from the scene data. */
+	public Supplier<String> registerText(String text) {
 		textIndex++;
-		return supplier;
+		return () -> I18n.exists(text) ? I18n.get(text) : text;
 	}
 
-	public Supplier<String> registerText(String defaultText, Object... params) {
-		final String key = "text_" + textIndex;
-		localization.registerSpecific(sceneId, key, defaultText);
-		Supplier<String> supplier = () -> localization.getSpecific(sceneId, key, params);
+	public Supplier<String> registerText(String text, Object... params) {
 		textIndex++;
-		return supplier;
+		return () -> I18n.exists(text) ? I18n.get(text, params) : String.format(text, params);
+	}
+
+	public void setTitle(String title) {
+		this.title = title;
 	}
 
 	public SceneBuilder builder() {
@@ -428,11 +409,7 @@ public class PonderScene {
 	}
 
 	public String getTitle() {
-		return getString(TITLE_KEY);
-	}
-
-	public String getString(String key) {
-		return localization.getSpecific(sceneId, key);
+		return I18n.exists(title) ? I18n.get(title) : title;
 	}
 
 	public PonderLevel getWorld() {
@@ -449,14 +426,6 @@ public class PonderScene {
 
 	public int getKeyframeTime(int index) {
 		return keyframeTimes.getInt(index);
-	}
-
-	public List<PonderTag> getTags() {
-		return tags;
-	}
-
-	public List<SceneOrderingEntry> getOrderingEntries() {
-		return orderingEntries;
 	}
 
 	public ResourceLocation getLocation() {

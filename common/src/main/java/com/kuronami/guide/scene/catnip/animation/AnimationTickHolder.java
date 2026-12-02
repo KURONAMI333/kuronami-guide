@@ -4,7 +4,8 @@ package com.kuronami.guide.scene.catnip.animation;
 
 import com.kuronami.guide.scene.catnip.levelWrappers.WrappedClientLevel;
 import com.kuronami.guide.scene.ponder.api.level.PonderLevel;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import com.kuronami.guide.scene.ponder.mixin.accessor.TimerAccessor;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -40,11 +41,11 @@ public class AnimationTickHolder {
 	public static int getTicks(LevelAccessor level) {
 		if (level instanceof WrappedClientLevel)
 			return getTicks(((WrappedClientLevel) level).getWrappedLevel());
-		return level instanceof PonderLevel ? PonderUI.ponderTicks : getTicks();
+		return level instanceof PonderLevel ? SceneUi.sceneTicks : getTicks();
 	}
 
 	public static float getPartialTicks(LevelAccessor level) {
-		return level instanceof PonderLevel ? PonderUI.getPartialTicks() : getPartialTicks();
+		return level instanceof PonderLevel ? SceneUi.getPartialTicks() : getPartialTicks();
 	}
 
 	public static float getRenderTime() {

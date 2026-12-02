@@ -3,11 +3,12 @@
 package com.kuronami.guide.scene.ponder.api.element;
 
 import com.kuronami.guide.scene.ponder.foundation.PonderScene;
-import com.kuronami.guide.scene.ponder.foundation.ui.PonderUI;
+import com.kuronami.guide.scene.SceneScreen;
+import com.kuronami.guide.scene.SceneUi;
 import net.minecraft.client.gui.GuiGraphics;
 
 public interface PonderOverlayElement extends PonderElement {
 
-	void render(PonderScene scene, PonderUI screen, GuiGraphics graphics, float partialTicks);
+	void render(PonderScene scene, SceneScreen screen, GuiGraphics graphics, float partialTicks);
 
 }

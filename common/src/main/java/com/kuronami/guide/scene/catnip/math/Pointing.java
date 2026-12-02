@@ -2,7 +2,6 @@
 // Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
 package com.kuronami.guide.scene.catnip.math;
 
-import com.kuronami.guide.scene.catnip.lang.Lang;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.Direction.AxisDirection;
@@ -19,7 +18,7 @@ public enum Pointing implements StringRepresentable {
 
 	@Override
 	public String getSerializedName() {
-		return Lang.asId(name());
+		return name().toLowerCase(java.util.Locale.ROOT);
 	}
 
 	public int getXRotation() {
