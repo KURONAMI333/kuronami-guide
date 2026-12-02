@@ -3,8 +3,6 @@ package com.kuronami.questtree.server;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kuronami.guide.data.GuideData;
-import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.questtree.importer.FtbQuestsImporter;
 import com.kuronami.questtree.importer.ImportOutput;
 import com.kuronami.questtree.importer.PuffishImporter;
@@ -16,7 +14,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1135,34 +1132,20 @@ class ProgressValidatorTest {
         assertEquals(List.of(), r.problems);
     }
 
-    /** v2 items have rewards in ranks[0].rewards; the validator should skip ranks[0] to avoid duplicate checks. */
+    /** A v2 item's ranks[0] repeats the node's own stage-0 rewards (GuideBundleMapper), so its problems are reported once. */
     @Test
-    void v2ItemSkipsRankZeroRewardsInValidator() {
-        // Create a guide data with an item (v2 item)
-        GuideData guide = GuideDataReader.read("test", Map.of("books/main.json", "{}"),
-                Map.of("chapters/basics.json", """
-                        {"id": "basics", "items": {"myitem": {"id": "myitem", "rewards": [{"type": "xp", "amount": 10}]}}}"""));
-
-        // Validate a bundle where the node has both rewards (v1 style) and ranks[0].rewards (v2 style)
-        // For v2 items, rewards should be in ranks[0].rewards, and the validator should skip ranks[0]
-        // Pass guideData directly to avoid loading ProgressData (which requires Minecraft classes)
-        // Use consistent namespace "test" so chapter ID is "test:basics" and item key is "test:basics/myitem"
-        String bundleJson = """
+    void v2NodeStageRankIsNotCheckedTwice() {
+        String node = """
                 {"chapters": {"test:basics": {"id": "basics", "nodes": {
-                  "myitem": {"id": "myitem", "tasks": [{"type": "checkmark"}],
-                           "rewards": [{"type": "xp", "amount": 10}],
-                           "ranks": [{"rewards": [{"type": "xp", "amount": 10}]}]}}}},
-                  "reward_tables": {}}""";
-
-        ProgressValidator.Result r = ProgressValidator.validate(
-                JsonParser.parseString(bundleJson).getAsJsonObject(), Map.of(), ProgressValidator.Registry.NONE, Set.of(), guide);
-
-        // The validator should process the node's rewards but skip ranks[0] for v2 items
-        // So there should be no duplicate warnings about the same reward
-        // The test verifies that the validator runs without errors and doesn't double-process
-        assertEquals(0, errors(r), "v2 item should not produce validation errors: " + r.problems);
-
-        // Verify that the item was recognized as a v2 item
-        assertTrue(guide.item("test:basics/myitem") != null, "guide should contain the item");
+                  "myitem": {"tasks": [{"type": "checkmark"}],
+                    "rewards": [{"type": "bogus"}],
+                    "ranks": [{"%s": true, "rewards": [{"type": "bogus"}]}, {"rewards": []}]}}}}}
+                """;
+        ProgressValidator.Result marked = validate(node.formatted("node_stage"));
+        assertEquals(1, marked.problems.stream().filter(p -> p.message().contains("unknown reward type")).count(),
+                "stage 0's reward is checked on the node only: " + marked.problems);
+        ProgressValidator.Result plain = validate(node.formatted("other"));
+        assertEquals(2, plain.problems.stream().filter(p -> p.message().contains("unknown reward type")).count(),
+                "a v1 rank 0 is still checked: " + plain.problems);
     }
 }

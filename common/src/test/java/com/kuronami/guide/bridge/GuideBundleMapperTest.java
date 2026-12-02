@@ -186,6 +186,7 @@ class GuideBundleMapperTest {
         assertEquals(a.get("rewards"), rank0.get("rewards"), "rank 0 pays what stage 0 pays");
         assertFalse(rank0.has("page"));
         assertFalse(rank0.has("tasks"), "stage 0's tasks stay on the node only");
+        assertTrue(rank0.get(GuideBundleMapper.NODE_STAGE).getAsBoolean(), "rank 0 is marked as the node's own stage");
         // ranks[1] = stage 1 (cost + rewards only, unsupported fields warned)
         JsonObject rank1 = a.getAsJsonArray("ranks").get(1).getAsJsonObject();
         assertEquals(0, rank1.get("cost").getAsInt());

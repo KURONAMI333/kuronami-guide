@@ -32,6 +32,9 @@ import java.util.Set;
  * the server's unlock check and the client's reachability check fail closed.
  */
 public final class GuideBundleMapper {
+    /** Marks ranks[0] of a staged item: it repeats the node's own stage-0 cost and rewards for v1's rank lookups. */
+    public static final String NODE_STAGE = "node_stage";
+
 
     /** A mod id nothing loads: the client's reachability check fails closed on it. */
     public static final String UNKNOWN_GATE_MOD = "kuronami_guide:unsupported_condition";
@@ -168,6 +171,11 @@ public final class GuideBundleMapper {
                         path + ".stages[" + i + "].cost"));
                 rank.add("rewards", rewards(stage.rewards(), problems, file,
                         path + ".stages[" + i + "].rewards"));
+                if (i == 0) {
+                    // the node itself already holds stage 0's cost and rewards; the validator and the editor's
+                    // reward list skip a rank marked so, or they would show those rewards twice
+                    rank.addProperty(NODE_STAGE, true);
+                }
                 if (i > 0) {
                     List<String> unsupported = new ArrayList<>();
                     for (String key : List.of("opens", "tasks", "page", "summary", "lifetime")) {

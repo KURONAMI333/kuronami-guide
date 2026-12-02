@@ -3,7 +3,6 @@ package com.kuronami.questtree.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.kuronami.guide.data.GuideData;
 import com.kuronami.questtree.api.QuestTreeApi;
 import com.kuronami.questtree.points.Expression;
 import com.kuronami.questtree.progress.BuildTaskRules;
@@ -154,15 +153,11 @@ public final class ProgressValidator {
     }
 
     public static Result validate(JsonObject bundle, Map<String, Source> sources) {
-        return validate(bundle, sources, Registry.NONE, Set.of(), null);
+        return validate(bundle, sources, Registry.NONE, Set.of());
     }
 
     public static Result validate(JsonObject bundle, Map<String, Source> sources, Registry registry) {
-        return validate(bundle, sources, registry, Set.of(), null);
-    }
-
-    public static Result validate(JsonObject bundle, Map<String, Source> sources, Registry registry, Set<String> unreadable) {
-        return validate(bundle, sources, registry, unreadable, null);
+        return validate(bundle, sources, registry, Set.of());
     }
 
     /**
@@ -171,9 +166,8 @@ public final class ProgressValidator {
      * @param registry   the running game's ids, or {@link Registry#NONE}
      * @param unreadable chapter ids ({@code <ns>:<name>}) whose file would not parse: a reference into one of those is
      *                   reported as a warning, because whether the node is there cannot be known
-     * @param guideData  optional guide data for v2 item detection; if null, uses {@link ProgressData#guide()} (production)
      */
-    public static Result validate(JsonObject bundle, Map<String, Source> sources, Registry registry, Set<String> unreadable, GuideData guideData) {
+    public static Result validate(JsonObject bundle, Map<String, Source> sources, Registry registry, Set<String> unreadable) {
         Result out = new Result();
         JsonObject chapters = obj(bundle, "chapters");
         JsonObject tables = obj(bundle, "reward_tables");
@@ -239,7 +233,7 @@ public final class ProgressValidator {
             String key = e.getKey();
             String chapter = nodeChapter.get(key);
             int before = out.problems.size();
-            checkNode(out, refs.get(chapter), nodePath(chapter, key), key, e.getValue(), tables, registry, guideData);
+            checkNode(out, refs.get(chapter), nodePath(chapter, key), e.getValue(), tables, registry);
             if (countErrors(out, before) > 0) {
                 out.droppedNodes.add(key);
             }
@@ -756,8 +750,14 @@ public final class ProgressValidator {
         }
     }
 
-    private static void checkNode(Result out, ChapterRef ref, String nodePath, String key, JsonObject node,
-                                  JsonObject tables, Registry registry, GuideData guideData) {
+    /** A v2 item's ranks[0], which only repeats the node's own stage-0 cost and rewards (GuideBundleMapper). */
+    static boolean isNodeStage(JsonObject rank) {
+        JsonElement e = rank.get(com.kuronami.guide.bridge.GuideBundleMapper.NODE_STAGE);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
+    }
+
+    private static void checkNode(Result out, ChapterRef ref, String nodePath, JsonObject node,
+                                  JsonObject tables, Registry registry) {
         // what the node itself is made of. A wrong shape here throws while ProgressModel reads the chapter, or quietly
         // takes the tasks away, which would open the node the moment the pack loads
         JsonElement tasks = node.get("tasks");
@@ -785,18 +785,17 @@ public final class ProgressValidator {
                 }
             }
         }
-        // v2 items have their rewards in ranks[0].rewards, so skip ranks[0] to avoid duplicate validation
-        // If guideData is provided, use it; otherwise treat as non-v2 (v1 behavior: check all ranks)
-        boolean isV2Item = guideData != null && guideData.item(key) != null;
         JsonArray ranks = arr(node, "ranks");
         if (node.has("ranks") && !node.get("ranks").isJsonArray()) {
             problem(out, Severity.WARNING, ref, nodePath, "\"ranks\" is not an array, so it is not read");
         }
-        int startRank = isV2Item ? 1 : 0;
-        for (int i = startRank; i < ranks.size(); i++) {
+        for (int i = 0; i < ranks.size(); i++) {
             if (!ranks.get(i).isJsonObject()) {
                 problem(out, Severity.WARNING, ref, nodePath + ".ranks[" + i + "]", "rank is not an object, so it is skipped");
                 continue;
+            }
+            if (isNodeStage(ranks.get(i).getAsJsonObject())) {
+                continue; // a v2 item's ranks[0] repeats the node's own cost and rewards, which were checked above
             }
             for (JsonElement rw : arr(ranks.get(i).getAsJsonObject(), "rewards")) {
                 if (rw.isJsonObject()) {
