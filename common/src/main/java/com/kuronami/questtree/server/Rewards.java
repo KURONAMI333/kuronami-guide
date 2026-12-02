@@ -488,7 +488,8 @@ public final class Rewards {
             }
             if (parsed.v2()) {
                 // a v2 reward was gated when it was paid; its stage and position come from the mark itself
-                if (ProgressData.guide().item(n.key) != null) {
+                if (ProgressData.guide().item(n.key) != null
+                        && ProgressRules.chapterUnlocked(p, n.chapter)) {
                     reapplyV2Mark(player, n, parsed);
                 }
                 continue;

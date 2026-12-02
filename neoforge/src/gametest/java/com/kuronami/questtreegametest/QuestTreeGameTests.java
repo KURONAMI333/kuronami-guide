@@ -39,6 +39,7 @@ public final class QuestTreeGameTests {
     private static final String HELD = "kuronami_quest_tree_gametest:held/logs";
     private static final String T = "kuronami_quest_tree_gametest:types/";
     private static final String A = "kuronami_quest_tree_gametest:v2_attrs/";
+    private static final String LA = "kuronami_quest_tree_gametest:locked_attrs/";
     private static final BlockPos POS = new BlockPos(1, 1, 1);
 
     /**
@@ -667,6 +668,28 @@ public final class QuestTreeGameTests {
         helper.assertTrue(maxHealth(p) == 20, "reset left the attribute: " + maxHealth(p));
         CommonClass.onRespawn(p, false);
         helper.assertTrue(maxHealth(p) == 20, "putting back after a reset gave " + maxHealth(p));
+        helper.succeed();
+    }
+
+    /** A locked chapter does not reapply v2 attribute rewards on respawn/login (中2). */
+    @GameTest(template = "empty3x3x3")
+    public static void v2LockedChapterDoesNotReapplyAttribute(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        helper.assertTrue(maxHealth(p) == 20, "base max health should be 20, was " + maxHealth(p));
+        // Unlock the chapter first (it starts locked by default)
+        cmd(p, "quest_tree unlock @s kuronami_quest_tree_gametest:locked_attrs");
+        // Take the skill to get the attribute
+        act(p, "take", LA + "locked_skill", 0);
+        helper.assertTrue(maxHealth(p) == 22, "take did not add 2 max health, was " + maxHealth(p));
+        // Lock the chapter again - this should revoke the attribute
+        cmd(p, "quest_tree lock @s kuronami_quest_tree_gametest:locked_attrs");
+        helper.assertTrue(maxHealth(p) == 20, "lock did not remove the attribute, was " + maxHealth(p));
+        // Respawn should NOT reapply the attribute because the chapter is locked
+        CommonClass.onRespawn(p, false);
+        helper.assertTrue(maxHealth(p) == 20, "reapply after lock gave attribute back: " + maxHealth(p));
+        // Unlock again should reapply the attribute
+        cmd(p, "quest_tree unlock @s kuronami_quest_tree_gametest:locked_attrs");
+        helper.assertTrue(maxHealth(p) == 22, "unlock did not reapply the attribute: " + maxHealth(p));
         helper.succeed();
     }
 
