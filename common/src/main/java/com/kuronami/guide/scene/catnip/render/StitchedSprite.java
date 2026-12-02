@@ -1,0 +1,58 @@
+// Copied and adapted from Ponder (https://github.com/Creators-of-Create/Ponder) 1.21.1 branch, commit 43a97d7, common/src/main/java/net/createmod/catnip/render/StitchedSprite.java.
+// Copyright (c) 2022 The Create Team. MIT License, see licenses/ponder/LICENSE.
+package com.kuronami.guide.scene.catnip.render;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.InventoryMenu;
+
+public class StitchedSprite {
+	private static final Map<ResourceLocation, List<StitchedSprite>> ALL = new ConcurrentHashMap<>();
+
+	protected final ResourceLocation atlasLocation;
+	protected final ResourceLocation location;
+	protected TextureAtlasSprite sprite;
+
+	public StitchedSprite(ResourceLocation atlas, ResourceLocation location) {
+		atlasLocation = atlas;
+		this.location = location;
+		ALL.computeIfAbsent(atlasLocation, $ -> Collections.synchronizedList(new ArrayList<>())).add(this);
+	}
+
+	public StitchedSprite(ResourceLocation location) {
+		this(InventoryMenu.BLOCK_ATLAS, location);
+	}
+
+	public static void onTextureStitchPost(TextureAtlas atlas) {
+		ResourceLocation atlasLocation = atlas.location();
+		List<StitchedSprite> sprites = ALL.get(atlasLocation);
+		if (sprites != null) {
+			for (StitchedSprite sprite : sprites) {
+				sprite.loadSprite(atlas);
+			}
+		}
+	}
+
+	protected void loadSprite(TextureAtlas atlas) {
+		sprite = atlas.getSprite(location);
+	}
+
+	public ResourceLocation getAtlasLocation() {
+		return atlasLocation;
+	}
+
+	public ResourceLocation getLocation() {
+		return location;
+	}
+
+	public TextureAtlasSprite get() {
+		return sprite;
+	}
+}
