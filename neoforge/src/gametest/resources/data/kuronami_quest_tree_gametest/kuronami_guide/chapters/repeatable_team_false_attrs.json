@@ -1,0 +1,20 @@
+{
+  "points": {
+    "start": 1
+  },
+  "icon": {
+    "id": "minecraft:nether_star"
+  },
+  "layout": "tree",
+  "items": {
+    "shared_repeat_attr": {
+      "shared": true,
+      "x": 0, "y": 0, "icon": {"id": "minecraft:nether_star"},
+      "tasks": [{"type": "checkmark"}],
+      "rewards": [
+        {"type": "attribute", "attribute": "minecraft:generic.max_health", "value": 2, "operation": "addition", "team": false}
+      ],
+      "lifetime": {"reset_after": 1}
+    }
+  }
+}

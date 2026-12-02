@@ -97,6 +97,8 @@ public final class GuideState {
         private final Map<String, String> rewardRolls = new LinkedHashMap<>();
         private final Map<String, Integer> pity = new LinkedHashMap<>();
         private final Set<String> paidSkillRewards = new LinkedHashSet<>();
+        /** v2 repeatable attribute rewards paid in completed rounds, keyed by {@code item#stage#index}. */
+        private final Set<String> paidV2RepeatableRewards = new LinkedHashSet<>();
         private int repeats;
         private int completions;
         private final Map<Integer, Long> lastCompletionTicks = new LinkedHashMap<>();
@@ -107,6 +109,7 @@ public final class GuideState {
                     && claimed.isEmpty() && claimedRewards.isEmpty() && pendingRewards.isEmpty()
                     && owedThisRound.isEmpty()
                     && rewardRolls.isEmpty() && pity.isEmpty() && paidSkillRewards.isEmpty()
+                    && paidV2RepeatableRewards.isEmpty()
                     && repeats == 0 && completions == 0 && lastCompletionTicks.isEmpty();
         }
 
@@ -144,6 +147,10 @@ public final class GuideState {
 
         public Set<String> paidSkillRewards() {
             return Collections.unmodifiableSet(paidSkillRewards);
+        }
+
+        public Set<String> paidV2RepeatableRewards() {
+            return Collections.unmodifiableSet(paidV2RepeatableRewards);
         }
 
         public int repeats() {
@@ -781,6 +788,29 @@ public final class GuideState {
         return p == null ? Set.of() : p.paidSkillRewards();
     }
 
+    /**
+     * A v2 repeatable attribute reward actually paid in a completed round. Keyed by {@code item#stage#index}.
+     * Persists across round restarts; cleared by admin reset.
+     */
+    public boolean paidV2RepeatableReward(Actor actor, String itemKey, Scope scope, String key) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.paidV2RepeatableRewards.contains(key);
+    }
+
+    public void markPaidV2RepeatableReward(Actor actor, String itemKey, Scope scope, String key) {
+        progress(actor, itemKey, scope).paidV2RepeatableRewards.add(key);
+    }
+
+    public boolean clearPaidV2RepeatableReward(Actor actor, String itemKey, Scope scope, String key) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p != null && p.paidV2RepeatableRewards.remove(key);
+    }
+
+    public Set<String> paidV2RepeatableRewards(Actor actor, String itemKey, Scope scope) {
+        ItemProgress p = peekProgress(actor, itemKey, scope);
+        return p == null ? Set.of() : p.paidV2RepeatableRewards();
+    }
+
     /** Absolute epoch millis until which a repeated stage rests. */
     public long cooldown(Actor actor, String itemKey, Scope scope, int stage) {
         ItemProgress p = peekProgress(actor, itemKey, scope);
@@ -956,7 +986,10 @@ public final class GuideState {
                 p.repeats = 0;
             }
         }
-        progress(actor, itemKey, scope).paidSkillRewards.clear();
+        for (Scope s : Scope.values()) {
+            progress(actor, itemKey, s).paidSkillRewards.clear();
+            progress(actor, itemKey, s).paidV2RepeatableRewards.clear();
+        }
     }
 
     // ---------------------------------------------------------------- team membership
@@ -1216,6 +1249,9 @@ public final class GuideState {
                 JsonArray paid = new JsonArray();
                 p.paidSkillRewards.forEach(paid::add);
                 item.add("paid", paid);
+                JsonArray paidV2Repeatable = new JsonArray();
+                p.paidV2RepeatableRewards.forEach(paidV2Repeatable::add);
+                item.add("paid_v2_repeatable", paidV2Repeatable);
                 item.addProperty("repeats", p.repeats);
                 item.addProperty("completions", p.completions);
                 JsonObject lastTicks = new JsonObject();
@@ -1381,6 +1417,7 @@ public final class GuideState {
                     readText(item.get("rolls"), p.rewardRolls);
                     readCounts(item.get("pity"), p.pity);
                     readStrings(item.get("paid"), p.paidSkillRewards);
+                    readStrings(item.get("paid_v2_repeatable"), p.paidV2RepeatableRewards);
                     p.repeats = (int) Math.max(0, longOr(item.get("repeats"), 0L));
                     p.completions = (int) Math.max(0, longOr(item.get("completions"), 0L));
                     JsonObject lastTicks = obj(item.get("last_ticks"));

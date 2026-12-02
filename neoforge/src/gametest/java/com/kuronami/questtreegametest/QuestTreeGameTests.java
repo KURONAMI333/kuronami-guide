@@ -693,6 +693,39 @@ public final class QuestTreeGameTests {
         helper.succeed();
     }
 
+    /** A shared repeating v2 item with team:false attribute only reapplies for players who claimed it (推測4). */
+    @GameTest(template = "empty3x3x3")
+    public static void v2RepeatableTeamFalseAttributePerPlayer(GameTestHelper helper) {
+        ServerPlayer p1 = player(helper);
+        ServerPlayer p2 = player(helper);
+        String chapter = "kuronami_quest_tree_gametest:repeatable_team_false_attrs";
+        String item = chapter + "/shared_repeat_attr";
+        helper.assertTrue(maxHealth(p1) == 20, "p1 base max health should be 20, was " + maxHealth(p1));
+        helper.assertTrue(maxHealth(p2) == 20, "p2 base max health should be 20, was " + maxHealth(p2));
+        // p1 claims the reward, p2 does not
+        act(p1, "check", item, 0);
+        act(p1, "claim", item, -1);
+        helper.assertTrue(maxHealth(p1) == 22, "p1 claim did not add 2 max health: " + maxHealth(p1));
+        helper.assertTrue(maxHealth(p2) == 20, "p2 should not have the attribute yet: " + maxHealth(p2));
+        // Next round starts (p1's claim advances the shared repeat count)
+        int rounds = ProgressService.progress(p1).repeats.getOrDefault(item, 0);
+        helper.assertTrue(rounds >= 1, "the claim did not start the next round: " + rounds);
+        // Respawn - only p1 should get the attribute reapplied
+        CommonClass.onRespawn(p1, false);
+        CommonClass.onRespawn(p2, false);
+        helper.assertTrue(maxHealth(p1) == 22, "p1 reapply lost the attribute: " + maxHealth(p1));
+        helper.assertTrue(maxHealth(p2) == 20, "p2 should not get attribute they didn't claim: " + maxHealth(p2));
+        // Admin reset clears both
+        cmd(p1, "quest_tree reset @s " + item);
+        helper.assertTrue(maxHealth(p1) == 20, "reset left p1's attribute: " + maxHealth(p1));
+        helper.assertTrue(maxHealth(p2) == 20, "p2 should still be at base: " + maxHealth(p2));
+        CommonClass.onRespawn(p1, false);
+        CommonClass.onRespawn(p2, false);
+        helper.assertTrue(maxHealth(p1) == 20, "p1 reapply after reset gave attribute: " + maxHealth(p1));
+        helper.assertTrue(maxHealth(p2) == 20, "p2 reapply after reset gave attribute: " + maxHealth(p2));
+        helper.succeed();
+    }
+
     /** A break task counts blocks broken in the real game path, and stops at its target. */
     @GameTest(template = "empty3x3x3")
     public static void breakTask(GameTestHelper helper) {

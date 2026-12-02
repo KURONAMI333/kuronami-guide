@@ -532,6 +532,12 @@ public final class Rewards {
                                     com.kuronami.guide.state.GuideOps.pendingKey(key, stage, i)) > 0) {
                         continue;
                     }
+                    // Per-player tracking for repeatable attribute rewards: only reapply if this player
+                    // actually received it in a completed round (cleared by admin reset, not round restart)
+                    String rewardKey = com.kuronami.guide.state.GuideOps.pendingKey(key, stage, i);
+                    if (!state.paidV2RepeatableReward(actor, key, ops.rewardScope(key, rw), rewardKey)) {
+                        continue;
+                    }
                     attribute(player, n.key, v2AttributeSlot(stage, i), rw);
                 }
             }

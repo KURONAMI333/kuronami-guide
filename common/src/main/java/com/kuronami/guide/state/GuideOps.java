@@ -108,6 +108,14 @@ public final class GuideOps {
         if (paid) {
             claimReward(state, actor, payout.itemKey(), payout.stage(), payout.index());
             clearPending(state, actor, payout);
+            // Track v2 repeatable attribute rewards paid per player (for team:false rewards on shared items)
+            Item item = data.item(payout.itemKey());
+            JsonObject reward = payout.reward();
+            String rewardType = reward.has("type") ? reward.get("type").getAsString() : "";
+            if (item != null && "attribute".equals(rewardType)
+                    && rules.rewardScope(item, reward) == GuideState.Scope.PLAYER) {
+                state.markPaidV2RepeatableReward(actor, payout.itemKey(), payout.scope(), payout.key());
+            }
         } else {
             defer(state, actor, payout);
         }
