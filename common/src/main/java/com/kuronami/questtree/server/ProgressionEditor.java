@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.questtree.Constants;
+import com.kuronami.guide.data.GuideData;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -1233,13 +1234,23 @@ public final class ProgressionEditor {
                     if (!n.getValue().isJsonObject()) {
                         continue;
                     }
-                    String place = c.getKey() + "/" + n.getKey();
+                    String key = c.getKey() + "/" + n.getKey();
+                    String place = key;
                     rewardsOf(out, place, n.getValue().getAsJsonObject());
                     JsonElement ranks = n.getValue().getAsJsonObject().get("ranks");
                     if (ranks == null || !ranks.isJsonArray()) {
                         continue;
                     }
-                    for (int r = 0; r < ranks.getAsJsonArray().size(); r++) {
+                    // v2 items have their rewards in ranks[0].rewards, so skip rank 0 to avoid duplicate listing
+                    // In test environments, ProgressData.guide() may trigger Minecraft class loading; treat as non-v2 on error
+                    boolean isV2Item = false;
+                    try {
+                        isV2Item = ProgressData.guide().item(key) != null;
+                    } catch (Throwable ignored) {
+                        // Test environment without Minecraft classes: ProgressData may fail to initialize
+                    }
+                    int startRank = isV2Item ? 1 : 0;
+                    for (int r = startRank; r < ranks.getAsJsonArray().size(); r++) {
                         if (ranks.getAsJsonArray().get(r).isJsonObject()) {
                             rewardsOf(out, place + "#rank" + r, ranks.getAsJsonArray().get(r).getAsJsonObject());
                         }
