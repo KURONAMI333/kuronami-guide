@@ -545,6 +545,7 @@
   "screen.kuronami_quest_tree.settings.theme.default": "기본",
   "screen.kuronami_quest_tree.settings.theme.paper": "종이",
   "screen.kuronami_quest_tree.settings.theme.pixel": "도트",
+  "screen.kuronami_quest_tree.settings.theme.pixel_grey": "도트 (회색)",
   "screen.kuronami_quest_tree.settings.keys": "키",
   "screen.kuronami_quest_tree.settings.wiki": "위키",
   "screen.kuronami_quest_tree.settings.guide": "가이드",

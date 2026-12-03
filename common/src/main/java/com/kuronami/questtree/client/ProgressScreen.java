@@ -2104,6 +2104,7 @@ public class ProgressScreen extends Screen {
             GlassPanel.render(g, GlassPanel.SEARCH, GlassPanel.Kind.REGULAR, x, y, w, h, Ui.CORNER, mouseX, mouseY);
         } else {
             Ui.surface(g, x, y, w, h, Ui.CORNER, Ui.PANEL_TRANSLUCENT);
+            Ui.sunken(g, x, y, w, h);
         }
         if (searchBox.isFocused()) {
             Ui.outline(g, x, y, w, h, Ui.CORNER, Ui.FOCUS);

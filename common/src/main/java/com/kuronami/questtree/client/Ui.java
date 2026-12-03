@@ -869,10 +869,12 @@ final class Ui {
             return;
         }
         ring(g, x, y, w, h, true, PIXEL_RIM);
-        g.fill(x + 1, y + 1, x + w - 2, y + 2, PIXEL_LIGHT);
-        g.fill(x + 1, y + 2, x + 2, y + h - 2, PIXEL_LIGHT);
-        g.fill(x + 2, y + h - 2, x + w - 1, y + h - 1, PIXEL_SHADE);
-        g.fill(x + w - 2, y + 1, x + w - 1, y + h - 2, PIXEL_SHADE);
+        // panels get a two-pixel bevel, as vanilla's containers do; buttons and chips keep one
+        int b = Math.min(w, h) >= 40 ? 2 : 1;
+        g.fill(x + 1, y + 1, x + w - 1 - b, y + 1 + b, PIXEL_LIGHT);
+        g.fill(x + 1, y + 1 + b, x + 1 + b, y + h - 1 - b, PIXEL_LIGHT);
+        g.fill(x + 1 + b, y + h - 1 - b, x + w - 1, y + h - 1, PIXEL_SHADE);
+        g.fill(x + w - 1 - b, y + 1, x + w - 1, y + h - 1 - b, PIXEL_SHADE);
     }
 
     /** Pixel art only: the box is sunk in (a slot, a well): shaded along the top and left, lit along the bottom and right. */

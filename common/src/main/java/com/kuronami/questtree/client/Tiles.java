@@ -289,6 +289,13 @@ final class Tiles {
     /** A mark (textures/gui/icon): tick, cross, lock, link, plus, minus, center, head, dot, pin. */
     static void icon(GuiGraphics g, String name, float x, float y, float size, int argb) {
         ResourceLocation tex = guiTexture("icon/" + name);
+        if (Ui.PIXEL && size < 9.5f) {
+            // pixel marks come in two grids: 12px for buttons and the rail, a smaller one for the small marks
+            ResourceLocation small = guiTexture("icon/small/" + name);
+            if (optionalSize(small)[0] > 0) {
+                tex = small;
+            }
+        }
         if (Ui.PIXEL) {
             // a pixel mark is drawn at whole multiples of its own grid, centred in the box asked for, so its pixels
             // stay square and match the font's
