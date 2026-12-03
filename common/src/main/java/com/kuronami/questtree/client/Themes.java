@@ -24,7 +24,7 @@ final class Themes {
     static final String DEFAULT = "default";
 
     /** The ids the settings screen offers, in order. */
-    private static final List<String> IDS = List.of(DEFAULT, "paper");
+    private static final List<String> IDS = List.of(DEFAULT, "paper", "pixel");
 
     private Themes() {
     }

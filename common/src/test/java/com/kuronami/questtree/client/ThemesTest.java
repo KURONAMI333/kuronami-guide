@@ -29,7 +29,8 @@ class ThemesTest {
     @Test
     void theSettingsListWrapsRound() {
         assertEquals("paper", Themes.next("default"));
-        assertEquals("default", Themes.next("paper"));
+        assertEquals("pixel", Themes.next("paper"));
+        assertEquals("default", Themes.next("pixel"));
         assertEquals("paper", Themes.next("no_such_theme"));
     }
 

@@ -453,6 +453,7 @@ final class QuestBand {
             host.hover(r);
         }
         Ui.surface(g, x, y, SLOT, SLOT, Ui.R2, picked ? Ui.OVERLAY_3 : Ui.OVERLAY_1);
+        Ui.sunken(g, x, y, SLOT, SLOT);
         if (picked) {
             Ui.outline(g, x, y, SLOT, SLOT, Ui.R2, Ui.SELECTION);
         }
@@ -475,6 +476,7 @@ final class QuestBand {
         boolean hover = enabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         if (primary) {
             Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? lerp(accent, 0xFFFFFFFF, 0.25f) : accent) : Ui.DISABLED);
+            Ui.raised(g, x, y, w, BTN);
         } else {
             Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1) : Ui.DISABLED);
             Ui.outline(g, x, y, w, BTN, Ui.R2, Ui.HAIRLINE);

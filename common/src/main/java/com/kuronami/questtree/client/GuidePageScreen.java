@@ -300,6 +300,7 @@ public final class GuidePageScreen extends Screen {
         for (int i = 0; i < icons.length; i++) {
             boolean over = hit(mouseX, mouseY, cx, y, BTN, BTN);
             Ui.surface(g, cx, y, BTN, BTN, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+            Ui.raised(g, cx, y, BTN, BTN);
             Tiles.icon(g, icons[i], cx + 3, y + 3, 10, over ? Ui.BRIGHT : Ui.TEXT);
             addClick(cx, y, BTN, BTN, actions[i], ItemStack.EMPTY);
             cx += BTN + Ui.S1;
@@ -308,6 +309,7 @@ public final class GuidePageScreen extends Screen {
         int barW = Math.max(10, x + w - barX);
         int barY = y + BTN / 2 - 1;
         Ui.surface(g, barX, barY, barW, 3, 1, Ui.HAIRLINE);
+        Ui.sunken(g, barX, barY, barW, 3);
         int done = Math.round(barW * scene.progress());
         if (done > 0) {
             Ui.surface(g, barX, barY, done, 3, 1, Tiles.BLUE);

@@ -125,6 +125,18 @@ final class Ui {
     static int TOAST_FILL = 0xFF212121;
     static int TOAST_EDGE = 0xFF555555;
 
+    /**
+     * Pixel-art chrome (2026-12-03, the player: the screen read as an app, not as Minecraft; draw everything as pixel
+     * art and keep the layout). Set by {@code pixel_style} in the palette, so the pixel theme or a pack turns it on.
+     * Panels and buttons stand out with a dark rim, a lit top-left and a shaded bottom-right, as vanilla's widgets do;
+     * wells (the quest band, slots, the scene) are sunk the other way; corners lose one pixel instead of rounding;
+     * text keeps vanilla's drop shadow.
+     */
+    static boolean PIXEL = false;
+    static int PIXEL_RIM = 0xFF000000;
+    static int PIXEL_LIGHT = 0x47FFFFFF;
+    static int PIXEL_SHADE = 0x80000000;
+
     /** Screen text scale, separate from Minecraft's GUI scale (2026-10-22). */
     static float textScale = 1f;
 
@@ -256,6 +268,10 @@ final class Ui {
         TOAST_FILL = color(o, "toast_fill", TOAST_FILL);
         TOAST_EDGE = color(o, "toast_edge", TOAST_EDGE);
         applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
+        PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
+        PIXEL_RIM = color(o, "pixel_rim", PIXEL_RIM);
+        PIXEL_LIGHT = color(o, "pixel_light", PIXEL_LIGHT);
+        PIXEL_SHADE = color(o, "pixel_shade", PIXEL_SHADE);
         if (ClientConfig.highContrast()) {
             // readability over the pack's palette: white text on a near-black ground, and a warmer selection
             TEXT = 0xFFFFFFFF;
@@ -646,6 +662,10 @@ final class Ui {
         if (w <= 0 || h <= 0) {
             return;
         }
+        if (PIXEL) {
+            block(g, x, y, w, h, radius > 0, argb);
+            return;
+        }
         int r = Math.min(Math.min(radius, Math.min(w, h) / 2), FILL_CORNER);
         if (r < 1) {
             g.fill(x, y, x + w, y + h, argb);
@@ -673,6 +693,15 @@ final class Ui {
      */
     static void outline(GuiGraphics g, int x, int y, int w, int h, int radius, int argb) {
         if (w <= 2 || h <= 2) {
+            return;
+        }
+        if (PIXEL) {
+            // the hairline is what every panel, chip and button wears: in pixel art that edge is the raised bevel
+            if (argb == HAIRLINE) {
+                raised(g, x, y, w, h);
+            } else {
+                ring(g, x, y, w, h, radius > 0, argb);
+            }
             return;
         }
         int r = Math.min(Math.min(radius, Math.min(w, h) / 2), EDGE_CORNER);
@@ -705,6 +734,11 @@ final class Ui {
      */
     static void frame(GuiGraphics g, int x, int y, int w, int h, int radius, int edge, int edgeBottom, int fill) {
         if (w <= 2 || h <= 2) {
+            return;
+        }
+        if (PIXEL && edge == HAIRLINE) {
+            block(g, x, y, w, h, radius > 0, fill);
+            sunken(g, x, y, w, h);
             return;
         }
         int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
@@ -797,7 +831,59 @@ final class Ui {
 
     /** A 1px separator inside a panel. */
     static void divider(GuiGraphics g, int x, int y, int w) {
+        if (PIXEL) {
+            // a groove: a shaded line with a lit one under it
+            g.fill(x, y, x + w, y + 1, PIXEL_SHADE);
+            g.fill(x, y + 1, x + w, y + 2, PIXEL_LIGHT);
+            return;
+        }
         g.fill(x, y, x + w, y + 1, DIVIDER);
+    }
+
+    /** A filled box; {@code notch} leaves out the four corner pixels, pixel art's rounding. */
+    private static void block(GuiGraphics g, int x, int y, int w, int h, boolean notch, int argb) {
+        if (!notch || w <= 2 || h <= 2) {
+            g.fill(x, y, x + w, y + h, argb);
+            return;
+        }
+        g.fill(x + 1, y, x + w - 1, y + 1, argb);
+        g.fill(x, y + 1, x + w, y + h - 1, argb);
+        g.fill(x + 1, y + h - 1, x + w - 1, y + h, argb);
+    }
+
+    /** A 1px line just inside the box, corners notched when {@code notch}. */
+    private static void ring(GuiGraphics g, int x, int y, int w, int h, boolean notch, int argb) {
+        int n = notch ? 1 : 0;
+        g.fill(x + n, y, x + w - n, y + 1, argb);
+        g.fill(x + n, y + h - 1, x + w - n, y + h, argb);
+        g.fill(x, y + 1, x + 1, y + h - 1, argb);
+        g.fill(x + w - 1, y + 1, x + w, y + h - 1, argb);
+    }
+
+    /**
+     * Pixel art only: the box stands out of what is behind it, a dark rim with the inside lit along its top and left
+     * and shaded along its bottom and right (vanilla's button and container). Nothing in the smooth look.
+     */
+    static void raised(GuiGraphics g, int x, int y, int w, int h) {
+        if (!PIXEL || w <= 4 || h <= 4) {
+            return;
+        }
+        ring(g, x, y, w, h, true, PIXEL_RIM);
+        g.fill(x + 1, y + 1, x + w - 2, y + 2, PIXEL_LIGHT);
+        g.fill(x + 1, y + 2, x + 2, y + h - 2, PIXEL_LIGHT);
+        g.fill(x + 2, y + h - 2, x + w - 1, y + h - 1, PIXEL_SHADE);
+        g.fill(x + w - 2, y + 1, x + w - 1, y + h - 2, PIXEL_SHADE);
+    }
+
+    /** Pixel art only: the box is sunk in (a slot, a well): shaded along the top and left, lit along the bottom and right. */
+    static void sunken(GuiGraphics g, int x, int y, int w, int h) {
+        if (!PIXEL || w <= 2 || h <= 2) {
+            return;
+        }
+        g.fill(x, y, x + w - 1, y + 1, PIXEL_SHADE);
+        g.fill(x, y + 1, x + 1, y + h - 1, PIXEL_SHADE);
+        g.fill(x + 1, y + h - 1, x + w, y + h, PIXEL_LIGHT);
+        g.fill(x + w - 1, y, x + w, y + h - 1, PIXEL_LIGHT);
     }
 
     /** A string's width on screen at the current text scale. */
@@ -824,7 +910,7 @@ final class Ui {
             drawLight(g, font, readable(c), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, c, 0, 0, argb, false));
+        scaled(g, x, y, () -> g.drawString(font, c, 0, 0, argb, PIXEL));
     }
 
     static void text(GuiGraphics g, Font font, String s, int x, int y, int argb) {
@@ -832,7 +918,7 @@ final class Ui {
             drawLight(g, font, readable(s), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, false));
+        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, PIXEL));
     }
 
     static void text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int argb) {
@@ -840,13 +926,13 @@ final class Ui {
             drawLight(g, font, readable(s), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, false));
+        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, PIXEL));
     }
 
     /** Already made readable; over a chapter's own picture any fixed colour (the points gold) is judged against it. */
     private static void drawLight(GuiGraphics g, Font font, FormattedCharSequence shown, int x, int y, int argb) {
         int colour = surfaceOverride != 0 ? ink(surfaceOverride, argb) : argb;
-        scaled(g, x, y, () -> g.drawString(font, shown, 0, 0, colour, false));
+        scaled(g, x, y, () -> g.drawString(font, shown, 0, 0, colour, PIXEL));
     }
 
     private static void scaled(GuiGraphics g, int x, int y, Runnable draw) {

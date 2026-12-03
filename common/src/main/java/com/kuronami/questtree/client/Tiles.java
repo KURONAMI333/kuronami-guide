@@ -273,7 +273,7 @@ final class Tiles {
 
     /** The shape's outline only (the reward rim, selection), same bounds as {@link #shape}. */
     static void ring(GuiGraphics g, String shape, int x, int y, int w, int h, int argb) {
-        tinted(g, texture("shape/" + shapeOf(shape) + "_ring"), x, y, w, h, 0, 1, argb);
+        tinted(g, guiTexture("shape/" + shapeOf(shape) + "_ring"), x, y, w, h, 0, 1, argb);
     }
 
     /** Draws the bottom {@code part} (0..1) of a shape, so fills stay inside round and diamond outlines. */
@@ -283,15 +283,27 @@ final class Tiles {
 
     /** Draws the horizontal band of a shape between {@code from} and {@code to} (0 = top, 1 = bottom). */
     static void shapeBand(GuiGraphics g, String shape, int x, int y, int w, int h, double from, double to, int argb) {
-        tinted(g, texture("shape/" + shapeOf(shape)), x, y, w, h, from, to, argb);
+        tinted(g, guiTexture("shape/" + shapeOf(shape)), x, y, w, h, from, to, argb);
     }
 
     /** A mark (textures/gui/icon): tick, cross, lock, link, plus, minus, center, head, dot, pin. */
     static void icon(GuiGraphics g, String name, float x, float y, float size, int argb) {
+        ResourceLocation tex = guiTexture("icon/" + name);
+        if (Ui.PIXEL) {
+            // a pixel mark is drawn at whole multiples of its own grid, centred in the box asked for, so its pixels
+            // stay square and match the font's
+            int n = textureSize(tex)[0];
+            if (n > 0) {
+                float drawn = n * Math.max(1, Math.round(size / n));
+                x = Math.round(x + (size - drawn) / 2f);
+                y = Math.round(y + (size - drawn) / 2f);
+                size = drawn;
+            }
+        }
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         g.pose().scale(size / 16f, size / 16f, 1);
-        tinted(g, texture("icon/" + name), 0, 0, 16, 16, 0, 1, argb);
+        tinted(g, tex, 0, 0, 16, 16, 0, 1, argb);
         g.pose().popPose();
     }
 
@@ -308,7 +320,7 @@ final class Tiles {
         if (to - from <= 0.01f || w <= 0) {
             return;
         }
-        ResourceLocation tex = texture("line/belt");
+        ResourceLocation tex = guiTexture("line/belt");
         prepareRepeat(tex);
         float len = to - from;
         float period = w / 2f;
@@ -332,7 +344,7 @@ final class Tiles {
             return;
         }
         var t = net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(tex);
-        t.setFilter(true, false);
+        t.setFilter(!Ui.PIXEL, false);
         t.bind();
         com.mojang.blaze3d.platform.GlStateManager._texParameter(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_S,
                 org.lwjgl.opengl.GL11.GL_REPEAT);
@@ -372,7 +384,7 @@ final class Tiles {
             return;
         }
         var t = net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(tex);
-        t.setFilter(true, false);
+        t.setFilter(!Ui.PIXEL, false);
         t.bind();
         com.mojang.blaze3d.platform.GlStateManager._texParameter(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_WRAP_S,
                 org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE);
@@ -720,7 +732,7 @@ final class Tiles {
 
         private Metrics(String shape) {
             java.util.Arrays.fill(edge, 0.5f);
-            ResourceLocation src = texture("shape/" + shape);
+            ResourceLocation src = guiTexture("shape/" + shape);
             face = src;
             pattern = src;
             light = src;
