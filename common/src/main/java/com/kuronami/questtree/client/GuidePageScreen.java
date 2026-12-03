@@ -61,12 +61,16 @@ public final class GuidePageScreen extends Screen {
 
         @Override
         public void goTo(String key) {
-            open(parent, key);
+            // page to page: back comes here again, so a chain of pages unwinds one at a time (UI_PLAN step 2)
+            open(GuidePageScreen.this, key);
         }
     };
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
     }
+
+    /** The header's recipe and usage buttons, outside the scrolled body; rebuilt every frame. */
+    private final List<Click> headerClicks = new ArrayList<>();
 
     static {
         // scene labels wear the book's floating card instead of Ponder's black box
@@ -138,15 +142,33 @@ public final class GuidePageScreen extends Screen {
         } else {
             Ui.floating(g, pageX, pageY, pageW, pageH, Ui.PANEL);
         }
-        Ui.text(g, font, node == null ? Component.literal(nodeKey) : node.title, pageX + 8, pageY + 9, Ui.BRIGHT);
+        headerClicks.clear();
+        // the header: the item's own icon, its title and chapter, then the recipe viewer's R and U and the way back
+        ItemStack icon = node == null ? ItemStack.EMPTY : node.icon;
+        int titleX = pageX + 8;
+        if (!icon.isEmpty()) {
+            g.renderItem(icon, pageX + 8, pageY + 9);
+            if (hit(mouseX, mouseY, pageX + 8, pageY + 9, 16, 16)) {
+                hoverStack = icon;
+            }
+            titleX += 22;
+        }
+        Ui.text(g, font, node == null ? Component.literal(nodeKey) : node.title, titleX, pageY + 9, Ui.BRIGHT);
         if (!chapterTitle.isEmpty()) {
-            Ui.text(g, font, chapterTitle, pageX + 8, pageY + 22, Ui.DIM);
+            Ui.text(g, font, chapterTitle, titleX, pageY + 22, Ui.DIM);
         }
         boolean overTree = hit(mouseX, mouseY, treeX, treeY, treeW, BTN);
         Ui.surface(g, treeX, treeY, treeW, BTN, Ui.R2, overTree ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
         Ui.outline(g, treeX, treeY, treeW, BTN, Ui.R2, Ui.HAIRLINE);
         Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.page_tree"), treeX + treeW / 2,
                 treeY + (BTN - 8) / 2, Ui.TEXT);
+        RecipeViewer viewer = RecipeViewer.Holder.get();
+        if (viewer != null && !icon.isEmpty()) {
+            // JEI's own keys: R for how it is made, U for what it is used in; without a viewer there is nothing to open
+            int bx = treeX - Ui.S1 - BTN;
+            headerButton(g, "U", bx, treeY, mouseX, mouseY, () -> viewer.showUses(icon.copy()));
+            headerButton(g, "R", bx - 2 - BTN, treeY, mouseX, mouseY, () -> viewer.showRecipes(icon.copy()));
+        }
         Ui.divider(g, pageX + 8, contentTop - 5, pageW - 16);
         g.enableScissor(contentTop > 0 ? pageX + 2 : 0, contentTop, pageX + pageW - 2, contentBottom);
         int y = drawBody(g, mouseX, mouseY, contentTop - scroll);
@@ -156,6 +178,14 @@ public final class GuidePageScreen extends Screen {
         if (hoverStack != null && !hoverStack.isEmpty()) {
             g.renderTooltip(font, hoverStack, mouseX, mouseY);
         }
+    }
+
+    private void headerButton(GuiGraphics g, String label, int x, int y, int mouseX, int mouseY, Runnable run) {
+        boolean over = hit(mouseX, mouseY, x, y, BTN, BTN);
+        Ui.surface(g, x, y, BTN, BTN, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+        Ui.outline(g, x, y, BTN, BTN, Ui.R2, Ui.HAIRLINE);
+        Ui.textCenter(g, font, Component.literal(label), x + BTN / 2 + 1, y + (BTN - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
+        headerClicks.add(new Click(x, y, BTN, BTN, run, ItemStack.EMPTY));
     }
 
     /** Draws tokens and records click areas; returns the y just below the last line. */
@@ -216,6 +246,13 @@ public final class GuidePageScreen extends Screen {
                 }
                 boolean link = token.kind() != FtbText.Token.Kind.TEXT;
                 String text = token.text();
+                if (token.kind() == FtbText.Token.Kind.RECIPE && text.equals(token.target())) {
+                    // a recipe link without a label reads as the item's name, not its id
+                    ItemStack named = itemStack(token.target());
+                    if (!named.isEmpty()) {
+                        text = named.getHoverName().getString();
+                    }
+                }
                 int room = Math.max(1, x + w - cx);
                 List<net.minecraft.util.FormattedCharSequence> parts = font.split(Component.literal(text), room);
                 for (int i = 0; i < parts.size(); i++) {
@@ -241,31 +278,34 @@ public final class GuidePageScreen extends Screen {
         return y;
     }
 
+    /**
+     * A {@code {recipe:}} in the text: the recipe is not drawn in the book (the player, 2026-12-03: recipes belong to
+     * JEI, REI or EMI), only a row with the result's icon and name that opens the viewer on it.
+     */
     private int embed(GuiGraphics g, FtbText.Token token, int x, int y, int mouseX, int mouseY) {
-        ResourceLocation id = ResourceLocation.tryParse(token.target());
-        GuideRecipe model = id == null ? null : GuideRecipeView.resolve(id).orElse(null);
-        if (model == null) {
-            Ui.text(g, font, token.target(), x, y, Ui.ACCENT);
-            addClick(x, y - 1, Math.max(1, Ui.textWidth(font, token.target())), 11,
-                    () -> activate(FtbText.Token.Kind.RECIPE, token.target()), ItemStack.EMPTY);
-            return 16;
+        ItemStack stack = itemStack(token.target());
+        if (stack.isEmpty()) {
+            ResourceLocation id = ResourceLocation.tryParse(token.target());
+            GuideRecipe model = id == null ? null : GuideRecipeView.resolve(id).orElse(null);
+            stack = model == null ? ItemStack.EMPTY : itemStack(model.result());
         }
-        for (GuideRecipeView.Hit hit : GuideRecipeView.draw(g, font, model, x, y, 16,
-                mouseX, mouseY, contentTop, contentBottom)) {
-            if (hit.viewer()) {
-                ItemStack stack = itemStack(hit.item());
-                if (!stack.isEmpty()) {
-                    hover(mouseX, mouseY, hit.x(), hit.y(), hit.w(), hit.h(), stack);
-                    ItemStack it = stack;
-                    addClick(hit.x(), hit.y(), hit.w(), hit.h(), () -> showRecipes(it), stack);
-                }
-            } else {
-                String recipe = hit.recipe();
-                addClick(hit.x(), hit.y(), hit.w(), hit.h(),
-                        () -> activate(FtbText.Token.Kind.RECIPE, recipe), ItemStack.EMPTY);
-            }
+        if (stack.isEmpty()) {
+            return 0;
         }
-        return Math.max(16, GuideRecipeLayout.height(model, 16, 2)) + 4;
+        Component name = stack.getHoverName();
+        int w = 4 + 16 + 4 + Ui.textWidth(font, name) + 8;
+        int h = 22;
+        RecipeViewer viewer = RecipeViewer.Holder.get();
+        boolean over = viewer != null && hit(mouseX, mouseY, x, y, w, h) && GuideScroll.visible(y, h, contentTop, contentBottom);
+        Ui.surface(g, x, y, w, h, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+        if (viewer != null) {
+            Ui.outline(g, x, y, w, h, Ui.R2, Ui.HAIRLINE);
+            ItemStack it = stack;
+            addClick(x, y, w, h, () -> showRecipes(it), stack);
+        }
+        g.renderItem(stack, x + 4, y + 3);
+        Ui.text(g, font, name, x + 24, y + 7, over ? Ui.BRIGHT : Ui.TEXT);
+        return h + 4;
     }
 
     /** Draws one embedded scene with its controls; a scene that cannot be read or drawn takes no room (the log says why). */
@@ -406,6 +446,14 @@ public final class GuidePageScreen extends Screen {
         if (button == 0 && hit((int) mouseX, (int) mouseY, treeX, treeY, treeW, BTN)) {
             back();
             return true;
+        }
+        if (button == 0) {
+            for (Click click : headerClicks) {
+                if (hit((int) mouseX, (int) mouseY, click.x(), click.y(), click.w(), click.h())) {
+                    click.action().run();
+                    return true;
+                }
+            }
         }
         if (button != 0 || mouseY < contentTop || mouseY >= contentBottom) {
             return false;
