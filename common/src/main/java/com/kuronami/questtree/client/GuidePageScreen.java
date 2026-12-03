@@ -33,6 +33,7 @@ public final class GuidePageScreen extends Screen {
     private int pageY;
     private int pageW;
     private int pageH;
+    private int bodyH = -1;
     private int contentTop;
     private int contentBottom;
     private ItemStack hoverStack = ItemStack.EMPTY;
@@ -98,6 +99,7 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = KgFont.get();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
         if (node != null) {
@@ -106,13 +108,23 @@ public final class GuidePageScreen extends Screen {
             chapterId = chapter == null ? "" : chapter.id;
         }
         pageW = Math.min(460, width - 40);
-        pageH = height - 48;
         pageX = (width - pageW) / 2;
-        pageY = 20;
-        contentTop = pageY + 40;
-        contentBottom = pageY + pageH - 12;
+        fit();
         treeW = Ui.textWidth(font, Component.translatable("screen.kuronami_quest_tree.page_tree")) + 2 * Ui.S2;
         treeX = pageX + pageW - treeW - Ui.S2;
+        treeY = pageY + Ui.S2;
+    }
+
+    /**
+     * The sheet is as tall as its page, up to the screen: a short page is a short sheet in the middle, not a tall one
+     * with its lower part empty. The body's height is the last frame's; before the first frame the sheet is full height.
+     */
+    private void fit() {
+        int full = height - 48;
+        pageH = bodyH < 0 ? full : Mth.clamp(40 + bodyH + 12, 100, full);
+        pageY = 20 + (full - pageH) / 2;
+        contentTop = pageY + 40;
+        contentBottom = pageY + pageH - 12;
         treeY = pageY + Ui.S2;
     }
 
@@ -133,6 +145,7 @@ public final class GuidePageScreen extends Screen {
         hoverStack = ItemStack.EMPTY;
         clicks.clear();
         this.partialTick = partialTick;
+        fit();
         // the book's blur, ground and sheet, so the page reads as part of the book (and follows its theme and packs)
         renderBlurredBackground(partialTick);
         Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
@@ -166,13 +179,14 @@ public final class GuidePageScreen extends Screen {
         if (viewer != null && !icon.isEmpty()) {
             // JEI's own keys: R for how it is made, U for what it is used in; without a viewer there is nothing to open
             int bx = treeX - Ui.S1 - BTN;
-            headerButton(g, "U", bx, treeY, mouseX, mouseY, () -> viewer.showUses(icon.copy()));
-            headerButton(g, "R", bx - 2 - BTN, treeY, mouseX, mouseY, () -> viewer.showRecipes(icon.copy()));
+            headerButton(g, "uses", bx, treeY, mouseX, mouseY, () -> viewer.showUses(icon.copy()));
+            headerButton(g, "recipe", bx - 2 - BTN, treeY, mouseX, mouseY, () -> viewer.showRecipes(icon.copy()));
         }
         Ui.divider(g, pageX + 8, contentTop - 5, pageW - 16);
         g.enableScissor(contentTop > 0 ? pageX + 2 : 0, contentTop, pageX + pageW - 2, contentBottom);
         int y = drawBody(g, mouseX, mouseY, contentTop - scroll);
         g.disableScissor();
+        bodyH = y - (contentTop - scroll);
         maxScroll = GuideScroll.maxScroll(y, scroll, contentBottom);
         scroll = Mth.clamp(scroll, 0, maxScroll);
         if (hoverStack != null && !hoverStack.isEmpty()) {
@@ -180,11 +194,11 @@ public final class GuidePageScreen extends Screen {
         }
     }
 
-    private void headerButton(GuiGraphics g, String label, int x, int y, int mouseX, int mouseY, Runnable run) {
+    private void headerButton(GuiGraphics g, String mark, int x, int y, int mouseX, int mouseY, Runnable run) {
         boolean over = hit(mouseX, mouseY, x, y, BTN, BTN);
         Ui.surface(g, x, y, BTN, BTN, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
         Ui.outline(g, x, y, BTN, BTN, Ui.R2, Ui.HAIRLINE);
-        Ui.textCenter(g, font, Component.literal(label), x + BTN / 2 + 1, y + (BTN - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
+        Tiles.icon(g, mark, x + 2, y + 2, BTN - 4, over ? Ui.BRIGHT : Ui.TEXT);
         headerClicks.add(new Click(x, y, BTN, BTN, run, ItemStack.EMPTY));
     }
 
@@ -212,7 +226,7 @@ public final class GuidePageScreen extends Screen {
             for (FtbText.Token token : line.tokens()) {
                 if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED) {
                     if (cx > x) {
-                        y += 12;
+                        y += 12 + Ui.GAP;
                         cx = x;
                     }
                     y += embed(g, token, x, y, mouseX, mouseY);
@@ -221,7 +235,7 @@ public final class GuidePageScreen extends Screen {
                 }
                 if (token.kind() == FtbText.Token.Kind.SCENE) {
                     if (cx > x) {
-                        y += 12;
+                        y += 12 + Ui.GAP;
                         cx = x;
                     }
                     y += scene(g, token, sceneIndex++, x, y, w, mouseX, mouseY);
@@ -234,7 +248,7 @@ public final class GuidePageScreen extends Screen {
                     if (!stack.isEmpty()) {
                         if (cx + 18 > x + w) {
                             cx = x;
-                            y += 12;
+                            y += 12 + Ui.GAP;
                         }
                         g.renderItem(stack, cx, y);
                         hover(mouseX, mouseY, cx, y, 16, 16, stack);
@@ -258,7 +272,7 @@ public final class GuidePageScreen extends Screen {
                 for (int i = 0; i < parts.size(); i++) {
                     if (i > 0) {
                         cx = x;
-                        y += 12;
+                        y += 12 + Ui.GAP;
                     }
                     int tw = font.width(parts.get(i));
                     Ui.text(g, font, parts.get(i), cx, y, link ? Ui.ACCENT : Ui.TEXT);
@@ -272,7 +286,7 @@ public final class GuidePageScreen extends Screen {
                 }
             }
             if (!block) {
-                y += 12;
+                y += 12 + Ui.GAP;
             }
         }
         return y;

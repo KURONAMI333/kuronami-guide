@@ -73,7 +73,7 @@ final class QuestBand {
      */
     int render(GuiGraphics g, Host host, ClientModel m, ClientModel.Node n, int x, int y, int w, int mouseX, int mouseY,
                int maxTasks, boolean requirements, int clipTop, int clipBottom) {
-        Font font = Minecraft.getInstance().font;
+        Font font = KgFont.get();
         ClientModel.Chapter ch = m.chapterOf.get(n.key);
         State state = ClientProgress.state(n.key);
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
@@ -240,7 +240,7 @@ final class QuestBand {
         }
         if (hidden > 0) {
             Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.more", hidden), x + 20, y + 2, Ui.DIM);
-            y += 12;
+            y += 12 + Ui.GAP;
         }
         return y;
     }
@@ -328,11 +328,11 @@ final class QuestBand {
         int ly = row ? ry + SLOT + 2 : ry;
         for (Component name : rewardNames(n)) {
             Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
-            ly += 10;
+            ly += 10 + Ui.GAP;
         }
         for (String line : n.rewardLines) {
             Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
-            ly += 10;
+            ly += 10 + Ui.GAP;
         }
     }
 
@@ -358,7 +358,7 @@ final class QuestBand {
                         hidden++;
                     }
                 }
-                h += rows * ROW + (hidden > 0 ? 12 : 0);
+                h += rows * ROW + (hidden > 0 ? 12 + Ui.GAP : 0);
             }
             boolean slots = !n.rewards.isEmpty() || !n.choice.isEmpty();
             boolean claim = state == State.CLAIM;
@@ -367,7 +367,7 @@ final class QuestBand {
             } else if (!n.rewardLines.isEmpty()) {
                 h += 2;
             }
-            h += (rewardNames(n).size() + n.rewardLines.size()) * 10;
+            h += (rewardNames(n).size() + n.rewardLines.size()) * (10 + Ui.GAP);
         }
         return h + PAD - 2;
     }

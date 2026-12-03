@@ -32,6 +32,11 @@ public final class SettingsScreen extends Screen {
         void click();
     }
 
+    @Override
+    protected void init() {
+        this.font = KgFont.get();
+    }
+
     public SettingsScreen(Screen parent) {
         super(Component.translatable("screen.kuronami_quest_tree.settings"));
         this.parent = parent;

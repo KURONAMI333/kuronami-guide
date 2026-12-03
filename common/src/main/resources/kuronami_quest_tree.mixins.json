@@ -28,6 +28,7 @@
     ],
     "client": [
         "AbstractContainerScreenAccessor",
+        "FontAccessor",
         "ToastInstanceMixin"
     ],
     "server": [],

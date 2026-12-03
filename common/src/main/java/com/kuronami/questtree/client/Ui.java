@@ -133,6 +133,8 @@ final class Ui {
      * text keeps vanilla's drop shadow.
      */
     static boolean PIXEL = false;
+    /** Extra room between lines of text: the pixel theme's Japanese glyphs are taller than the vanilla ones. */
+    static int GAP = 0;
     static int PIXEL_RIM = 0xFF000000;
     static int PIXEL_LIGHT = 0x47FFFFFF;
     static int PIXEL_SHADE = 0x80000000;
@@ -269,6 +271,7 @@ final class Ui {
         TOAST_EDGE = color(o, "toast_edge", TOAST_EDGE);
         applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
         PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
+        GAP = PIXEL ? 3 : 0;
         PIXEL_RIM = color(o, "pixel_rim", PIXEL_RIM);
         PIXEL_LIGHT = color(o, "pixel_light", PIXEL_LIGHT);
         PIXEL_SHADE = color(o, "pixel_shade", PIXEL_SHADE);
@@ -912,7 +915,7 @@ final class Ui {
             drawLight(g, font, readable(c), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, c, 0, 0, argb, PIXEL));
+        scaled(g, x, y, () -> g.drawString(font, c, 0, 0, argb, false));
     }
 
     static void text(GuiGraphics g, Font font, String s, int x, int y, int argb) {
@@ -920,7 +923,7 @@ final class Ui {
             drawLight(g, font, readable(s), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, PIXEL));
+        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, false));
     }
 
     static void text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int argb) {
@@ -928,13 +931,13 @@ final class Ui {
             drawLight(g, font, readable(s), x, y, argb);
             return;
         }
-        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, PIXEL));
+        scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, false));
     }
 
     /** Already made readable; over a chapter's own picture any fixed colour (the points gold) is judged against it. */
     private static void drawLight(GuiGraphics g, Font font, FormattedCharSequence shown, int x, int y, int argb) {
         int colour = surfaceOverride != 0 ? ink(surfaceOverride, argb) : argb;
-        scaled(g, x, y, () -> g.drawString(font, shown, 0, 0, colour, PIXEL));
+        scaled(g, x, y, () -> g.drawString(font, shown, 0, 0, colour, false));
     }
 
     private static void scaled(GuiGraphics g, int x, int y, Runnable draw) {
@@ -1009,7 +1012,7 @@ final class Ui {
     }
 
     private static int tooltipLineH() {
-        return Math.max(10, (int) Math.ceil(10 * ClientConfig.textScale()));
+        return Math.max(10, (int) Math.ceil(10 * ClientConfig.textScale())) + GAP;
     }
 
     private static void drawTooltip(GuiGraphics g, Font font, List<Component> lines, int x, int y, int w, int h, int lineH) {

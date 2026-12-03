@@ -44,6 +44,7 @@ final class EditPickerScreen extends Screen {
 
     @Override
     protected void init() {
+        this.font = KgFont.get();
         pw = Math.min(width - 16, 300);
         ph = height - 16;
         px = (width - pw) / 2;
