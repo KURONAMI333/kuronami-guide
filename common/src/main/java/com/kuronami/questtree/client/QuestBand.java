@@ -73,7 +73,7 @@ final class QuestBand {
      */
     int render(GuiGraphics g, Host host, ClientModel m, ClientModel.Node n, int x, int y, int w, int mouseX, int mouseY,
                int maxTasks, boolean requirements, int clipTop, int clipBottom) {
-        Font font = KgFont.get();
+        Font font = Minecraft.getInstance().font;
         ClientModel.Chapter ch = m.chapterOf.get(n.key);
         State state = ClientProgress.state(n.key);
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
@@ -95,6 +95,217 @@ final class QuestBand {
         }
         rewards(g, host, font, n, state, skill, ix, cy, iw, mouseX, mouseY, clipTop, clipBottom);
         return y + height;
+    }
+
+    static final int LINE = 26;
+
+    /**
+     * The band as one line under a page's title (layout A, the player 2026-12-03): the page is for reading, so the
+     * quest is a single row of tasks, rewards and the claim. The state word shows only when there is no button to
+     * say it. Text rewards (reward lines, named reward types) follow under the row. Returns the y under it.
+     */
+    int renderLine(GuiGraphics g, Host host, ClientModel m, ClientModel.Node n, int x, int y, int w, int mouseX,
+                   int mouseY, int clipTop, int clipBottom) {
+        Font font = Minecraft.getInstance().font;
+        ClientModel.Chapter ch = m.chapterOf.get(n.key);
+        State state = ClientProgress.state(n.key);
+        boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
+        boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
+        boolean live = y + LINE > clipTop && y < clipBottom;
+        Ui.surface(g, x, y, w, LINE, Ui.R2, Ui.OVERLAY_1);
+        int iy = y + (LINE - 16) / 2;
+        int ty = y + (LINE - 8) / 2;
+        int right = x + w - 3;
+        if (details) {
+            right = lineRewards(g, host, font, n, state, skill, x + w / 2, right, y + (LINE - SLOT) / 2, mouseX, mouseY,
+                    live);
+        }
+        int lx = x + 6;
+        if (state != State.CLAIM || !details) {
+            int color = stateColor(state);
+            g.fill(lx, ty + 2, lx + 4, ty + 6, color);
+            Component label = stateLabel(state, skill);
+            Ui.text(g, font, label, lx + 8, ty, color);
+            lx += 8 + Ui.textWidth(font, label) + 3 * Ui.S2;
+        }
+        if (details) {
+            List<String> missing = state == State.LOCKED ? missingRequirements(m, n) : List.of();
+            if (!missing.isEmpty()) {
+                String first = missing.get(0);
+                ClientModel.Node req = m.nodesByKey.get(first);
+                boolean named = req != null && namedRequirement(m, first);
+                Component needs = Component.translatable("screen.kuronami_quest_tree.needs");
+                Ui.text(g, font, needs, lx, ty, Ui.DIM);
+                int tx = lx + Ui.textWidth(font, needs) + Ui.S2;
+                String more = missing.size() > 1
+                        ? Component.translatable("screen.kuronami_quest_tree.band.more", missing.size() - 1).getString() : "";
+                String title = trim(font, named ? req.title.getString() : "???",
+                        right - tx - Ui.S2 - (more.isEmpty() ? 0 : Ui.textWidth(font, more) + Ui.S2));
+                Ui.text(g, font, title, tx, ty, Ui.TEXT);
+                if (!more.isEmpty()) {
+                    Ui.text(g, font, more, tx + Ui.textWidth(font, title) + Ui.S2, ty, Ui.DIM);
+                }
+                if (named && live) {
+                    host.click(lx, y, tx + Ui.textWidth(font, title) - lx, LINE, () -> host.goTo(first));
+                }
+            } else if (!skill) {
+                lineTasks(g, host, font, n, state, lx, iy, right - Ui.S2, mouseX, mouseY, live);
+            }
+        }
+        int ly = y + LINE + 3;
+        if (details) {
+            for (Component name : rewardNames(n)) {
+                Ui.text(g, font, trim(font, name.getString(), w), x + 6, ly, Ui.TEXT);
+                ly += 10;
+            }
+            for (String line : n.rewardLines) {
+                Ui.text(g, font, trim(font, line, w), x + 6, ly, Ui.TEXT);
+                ly += 10;
+            }
+        }
+        return ly == y + LINE + 3 ? y + LINE : ly;
+    }
+
+    /** The line's tasks: one task with its name, several as icons with their counts. */
+    private void lineTasks(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, int x, int iy, int right,
+                           int mouseX, int mouseY, boolean live) {
+        PlayerProgress p = ClientProgress.progress();
+        boolean working = state == State.OPEN || state == State.PROGRESS;
+        List<Integer> shown = new java.util.ArrayList<>();
+        for (int i = 0; i < n.tasks.size(); i++) {
+            if (!n.tasks.get(i).skipped) {
+                shown.add(i);
+            }
+        }
+        boolean single = shown.size() == 1;
+        int cx = x;
+        int hidden = 0;
+        for (int k = 0; k < shown.size(); k++) {
+            int i = shown.get(k);
+            ClientModel.Task t = n.tasks.get(i);
+            long raw = p.task(n.key, i);
+            long have = Math.min(raw, t.count);
+            boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
+            boolean open = met || ClientProgress.taskOpen(n.key, i);
+            QuestTreeClientApi.Display look = QuestTreeClientApi.taskDisplay(t.type, t.json(), raw, t.count);
+            Component cnt = look == null || look.progress() == null
+                    ? Component.literal((met ? t.count : have) + "/" + t.count) : look.progress();
+            Component name = look == null || look.name() == null ? ProgressFeedback.taskLine(t) : look.name();
+            boolean act = open && !met && working && (t.consume || t.type.equals("checkmark"));
+            Component actLabel = Component.translatable(t.type.equals("checkmark")
+                    ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
+            int actW = act ? Ui.textWidth(font, actLabel) + 2 * Ui.S2 : 0;
+            int need = 18 + Ui.textWidth(font, cnt) + (act ? Ui.S1 + actW : 0);
+            int moreW = Ui.textWidth(font, "+" + (shown.size() - k));
+            if (cx + need > right - (k < shown.size() - 1 ? moreW + Ui.S2 : 0)) {
+                hidden = shown.size() - k;
+                break;
+            }
+            ItemStack icon = look == null || look.icon().isEmpty() ? t.icon() : look.icon();
+            if (!icon.isEmpty()) {
+                g.renderItem(icon, cx, iy);
+            } else if (t.type.equals("checkmark")) {
+                Tiles.icon(g, "tick", cx + 3, iy + 3, 11, met ? Tiles.GREEN_TEXT : Ui.MUTED);
+            }
+            ItemStack hoverItem = t.shown();
+            if (!hoverItem.isEmpty() && mouseX >= cx && mouseX < cx + 16 && mouseY >= iy && mouseY < iy + 16) {
+                host.hover(hoverItem);
+            }
+            g.pose().pushPose();
+            g.pose().translate(0, 0, Tiles.OVERLAY_Z);
+            if (!open) {
+                Tiles.icon(g, "lock", cx + 9, iy + 7, 7, Ui.MUTED);
+            }
+            int tx = cx + 20;
+            int ty = iy + 4;
+            if (single) {
+                int nameRoom = right - tx - Ui.textWidth(font, cnt) - Ui.S2 - (act ? actW + Ui.S1 : 0);
+                String label = trim(font, name.getString(), nameRoom);
+                Ui.text(g, font, label, tx, ty, met || t.optional || !open ? Ui.DIM : Ui.TEXT);
+                tx += Ui.textWidth(font, label) + Ui.S2;
+            }
+            Ui.text(g, font, cnt, tx, ty, met ? Tiles.GREEN_TEXT : Ui.DIM);
+            tx += Ui.textWidth(font, cnt);
+            g.pose().popPose();
+            if (act && live) {
+                int index = i;
+                button(g, host, font, actLabel, tx + Ui.S1, iy - 1, actW, 0, true, mouseX, mouseY, () -> {
+                    ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
+                    ProgressFeedback.click();
+                });
+                tx += Ui.S1 + actW;
+            }
+            cx = tx + 3 * Ui.S2;
+        }
+        if (hidden > 0) {
+            Ui.text(g, font, "+" + hidden, cx, iy + 4, Ui.DIM);
+        }
+    }
+
+    /** The line's right end: reward slots then the claim; returns the x left of them. */
+    private int lineRewards(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
+                            int limit, int right, int sy, int mouseX, int mouseY, boolean live) {
+        boolean claim = state == State.CLAIM;
+        if (claim) {
+            Component action;
+            int accent;
+            if (skill) {
+                action = n.cost > 0 ? Component.translatable("screen.kuronami_quest_tree.unlock_cost", n.cost)
+                        : Component.translatable("screen.kuronami_quest_tree.unlock");
+                accent = Ui.ACCENT;
+            } else {
+                action = Component.translatable("screen.kuronami_quest_tree.claim");
+                accent = Tiles.GOLD;
+            }
+            int aw = Ui.textWidth(font, action) + 2 * Ui.S2;
+            int pick = pick(n.key);
+            boolean ready = skill || !n.needsChoice() || pick >= 0;
+            if (live) {
+                button(g, host, font, action, right - aw, sy + (SLOT - BTN) / 2, aw, accent, ready, mouseX, mouseY, () -> {
+                    if (skill) {
+                        ClientProgress.send("take", n.key, 0);
+                    } else {
+                        ClientProgress.send("claim", n.key, n.needsChoice() ? pick : -1);
+                        picks.remove(n.key);
+                    }
+                    host.claimed(n.key);
+                });
+            }
+            right -= aw + Ui.S2;
+        }
+        int count = n.rewards.size() + n.choice.size();
+        int room = Math.max(0, (right - limit) / (SLOT + 2));
+        int drawn = Math.min(count, room);
+        int rx = right - drawn * (SLOT + 2) + 2;
+        int left = rx - Ui.S2;
+        int pick = pick(n.key);
+        for (int k = 0; k < drawn; k++) {
+            if (k < n.rewards.size()) {
+                ItemStack r = n.rewards.get(k);
+                int index = k < n.rewardIndices.size() ? n.rewardIndices.get(k) : k;
+                boolean taken = ClientProgress.rewardClaimed(n.key, index);
+                QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, k), n.rewardJson(k));
+                slot(g, host, font, look == null || look.icon().isEmpty() ? r : look.icon(), rx, sy, false, taken,
+                        mouseX, mouseY);
+                if (claim && !skill && !taken && (!n.needsChoice() || pick >= 0) && live) {
+                    host.click(rx, sy, SLOT, SLOT, () -> {
+                        ClientProgress.send("claim_reward", n.key, index, n.needsChoice() ? pick(n.key) : -1);
+                        host.claimed(n.key);
+                    });
+                }
+            } else {
+                int index = k - n.rewards.size();
+                slot(g, host, font, n.choice.get(index), rx, sy, index == pick, false, mouseX, mouseY);
+                if (claim && live) {
+                    host.click(rx, sy, SLOT, SLOT, () -> {
+                        picks.put(n.key, index);
+                        ProgressFeedback.click();
+                    });
+                }
+            }
+            rx += SLOT + 2;
+        }
+        return left;
     }
 
     // ------------------------------------------------------------------ parts
@@ -240,7 +451,7 @@ final class QuestBand {
         }
         if (hidden > 0) {
             Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.more", hidden), x + 20, y + 2, Ui.DIM);
-            y += 12 + Ui.GAP;
+            y += 12;
         }
         return y;
     }
@@ -328,11 +539,11 @@ final class QuestBand {
         int ly = row ? ry + SLOT + 2 : ry;
         for (Component name : rewardNames(n)) {
             Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
-            ly += 10 + Ui.GAP;
+            ly += 10;
         }
         for (String line : n.rewardLines) {
             Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
-            ly += 10 + Ui.GAP;
+            ly += 10;
         }
     }
 
@@ -358,7 +569,7 @@ final class QuestBand {
                         hidden++;
                     }
                 }
-                h += rows * ROW + (hidden > 0 ? 12 + Ui.GAP : 0);
+                h += rows * ROW + (hidden > 0 ? 12 : 0);
             }
             boolean slots = !n.rewards.isEmpty() || !n.choice.isEmpty();
             boolean claim = state == State.CLAIM;
@@ -367,7 +578,7 @@ final class QuestBand {
             } else if (!n.rewardLines.isEmpty()) {
                 h += 2;
             }
-            h += (rewardNames(n).size() + n.rewardLines.size()) * (10 + Ui.GAP);
+            h += (rewardNames(n).size() + n.rewardLines.size()) * (10);
         }
         return h + PAD - 2;
     }
@@ -453,7 +664,6 @@ final class QuestBand {
             host.hover(r);
         }
         Ui.surface(g, x, y, SLOT, SLOT, Ui.R2, picked ? Ui.OVERLAY_3 : Ui.OVERLAY_1);
-        Ui.sunken(g, x, y, SLOT, SLOT);
         if (picked) {
             Ui.outline(g, x, y, SLOT, SLOT, Ui.R2, Ui.SELECTION);
         }
@@ -476,7 +686,6 @@ final class QuestBand {
         boolean hover = enabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         if (primary) {
             Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? lerp(accent, 0xFFFFFFFF, 0.25f) : accent) : Ui.DISABLED);
-            Ui.raised(g, x, y, w, BTN);
         } else {
             Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1) : Ui.DISABLED);
             Ui.outline(g, x, y, w, BTN, Ui.R2, Ui.HAIRLINE);

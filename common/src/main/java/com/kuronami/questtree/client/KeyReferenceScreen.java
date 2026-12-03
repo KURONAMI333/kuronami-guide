@@ -23,11 +23,6 @@ public final class KeyReferenceScreen extends Screen {
     private float scroll;
     private float scrollTarget;
 
-    @Override
-    protected void init() {
-        this.font = KgFont.get();
-    }
-
     public KeyReferenceScreen(Screen parent) {
         super(Component.translatable("screen.kuronami_quest_tree.keys"));
         this.parent = parent;

@@ -157,7 +157,6 @@ public class ProgressScreen extends Screen {
 
     @Override
     protected void init() {
-        this.font = KgFont.get();
         Ui.loadPalette(net.minecraft.client.Minecraft.getInstance().getResourceManager());
         Ui.textScale = ClientConfig.textScale();
         // a resource reload calls init on the open screen: shapes a pack replaced are measured again (only then, not on
@@ -967,7 +966,7 @@ public class ProgressScreen extends Screen {
         int panelW = Math.min(width - 2 * Ui.S3, 280);
         int inner = panelW - 2 * Ui.S3;
         List<FormattedCharSequence> lines = font.split(confirmPrompt, Ui.textRoom(inner));
-        int panelH = Ui.S3 + Math.max(10, lines.size() * (10 + Ui.GAP)) + Ui.S2 + BTN + Ui.S3;
+        int panelH = Ui.S3 + Math.max(10, lines.size() * 10) + Ui.S2 + BTN + Ui.S3;
         int x = (width - panelW) / 2;
         int y = (height - panelH) / 2;
         if (GlassPanel.on()) {
@@ -2105,7 +2104,6 @@ public class ProgressScreen extends Screen {
             GlassPanel.render(g, GlassPanel.SEARCH, GlassPanel.Kind.REGULAR, x, y, w, h, Ui.CORNER, mouseX, mouseY);
         } else {
             Ui.surface(g, x, y, w, h, Ui.CORNER, Ui.PANEL_TRANSLUCENT);
-            Ui.sunken(g, x, y, w, h);
         }
         if (searchBox.isFocused()) {
             Ui.outline(g, x, y, w, h, Ui.CORNER, Ui.FOCUS);
@@ -2363,18 +2361,18 @@ public class ProgressScreen extends Screen {
         Tiles.icon(g, "cross", x0 + pw - 15, 9, 7, Ui.MUTED);
         buttons.add(new Button(x0 + pw - 20, 4, 18, 18, () -> selected = null));
         Ui.text(g, font, trim(ch.title.getString(), w - 16), x, y, Ui.DIM);
-        y += 12 + Ui.GAP;
+        y += 12;
         // the title at the font's own size, like the chapter header (drawn twice as large it crowded the sheet)
         for (FormattedCharSequence line : font.split(n.title, Ui.textRoom(w))) {
             Ui.text(g, font, line, x, y, Ui.TEXT);
-            y += 10 + Ui.GAP;
+            y += 10;
         }
         if (n.subtitle != null) {
             // the pack's subtitle, one step under the title, two lines at most
             List<FormattedCharSequence> sub = font.split(n.subtitle, Ui.textRoom(w));
             for (int i = 0; i < sub.size() && i < 2; i++) {
                 Ui.text(g, font, sub.get(i), x, y, Ui.MUTED);
-                y += 10 + Ui.GAP;
+                y += 10;
             }
         }
         PlayerProgress p = ClientProgress.progress();
@@ -2382,14 +2380,14 @@ public class ProgressScreen extends Screen {
             // F1 or F3: the node's id and when the player finished it, for bug reports and pack work (2026-10-22)
             y += 2;
             Ui.text(g, font, "ID: " + n.key, x, y, Ui.DIM);
-            y += 10 + Ui.GAP;
+            y += 10;
             Long at = p.completedAt.get(n.key);
             if (at != null) {
                 Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.debug_completed",
                         java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                                 .withZone(java.time.ZoneId.systemDefault())
                                 .format(java.time.Instant.ofEpochMilli(at))).getString(), x, y, Ui.DIM);
-                y += 10 + Ui.GAP;
+                y += 10;
             }
         }
         if (!n.guidePage.isBlank()) {
@@ -2420,7 +2418,7 @@ public class ProgressScreen extends Screen {
         if (!n.requires.isEmpty() && state == State.LOCKED) {
             y += 8;
             Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.needs"), x, y, Ui.DIM);
-            y += 12 + Ui.GAP;
+            y += 12;
             for (String r : n.requireKeys) {
                 ClientModel.Node req = m.nodesByKey.get(r);
                 if (req == null) {
@@ -2470,7 +2468,7 @@ public class ProgressScreen extends Screen {
             if (!leads.isEmpty()) {
                 y += 8;
                 Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.leads_to"), x, y, Ui.DIM);
-                y += 12 + Ui.GAP;
+                y += 12;
                 for (ClientModel.Node d : leads) {
                     Tiles.tile(g, d.shape, x, y, 16, ClientProgress.look(d.key), ClientProgress.fraction(d.key), ClientProgress.glyphFor(d), 1, false, d.key);
                     g.pose().pushPose();
@@ -3034,7 +3032,7 @@ public class ProgressScreen extends Screen {
                 }
             }
         }
-        int y = height - 24 - lines.size() * (11 + Ui.GAP);
+        int y = height - 24 - lines.size() * 11;
         g.pose().pushPose();
         g.pose().translate(0, 0, OVERLAY_Z + 280);
         for (int i = 0; i < lines.size(); i++) {
@@ -4100,7 +4098,7 @@ public class ProgressScreen extends Screen {
                 }
                 if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED) {
                     if (cx > x) {
-                        y += 12 + Ui.GAP;
+                        y += 12;
                         cx = x;
                     }
                     y += embeddedRecipe(g, token, x, y, w, contentTop, contentBottom);
@@ -4110,7 +4108,7 @@ public class ProgressScreen extends Screen {
                 }
                 if (token.kind() == FtbText.Token.Kind.IMAGE) {
                     if (cx > x) {
-                        y += 12 + Ui.GAP;
+                        y += 12;
                         cx = x;
                     }
                     int iw = token.width() > 0 ? token.width() : token.height() > 0 ? token.height() : 64;
@@ -4135,7 +4133,7 @@ public class ProgressScreen extends Screen {
                         int total = ITEM_ICON + countW;
                         if (cx > x && cx + total > x + w) {
                             cx = x;
-                            y += 12 + Ui.GAP;
+                            y += 12;
                         }
                         int top = y - 1;
                         boolean visible = top + ITEM_ICON > contentTop && top < contentBottom;
@@ -4173,14 +4171,14 @@ public class ProgressScreen extends Screen {
                 int room = Math.max(1, x + w - cx);
                 if (FtbText.movesFirstWordDown(cx - x, text, w, s -> Ui.textWidth(font, s))) {
                     cx = x;
-                    y += 12 + Ui.GAP;
+                    y += 12;
                     room = w;
                 }
                 List<String> parts = FtbText.wrap(text, room, w, s -> Ui.textWidth(font, s));
                 for (int part = 0; part < parts.size(); part++) {
                     if (part > 0) {
                         cx = x;
-                        y += 12 + Ui.GAP;
+                        y += 12;
                     }
                     String words = parts.get(part);
                     int partW = Ui.textWidth(font, words);
@@ -4202,7 +4200,7 @@ public class ProgressScreen extends Screen {
                 lastImage = false;
             }
             if (!lastImage) {
-                y += 12 + Ui.GAP;
+                y += 12;
             }
         }
         return y;

@@ -109,7 +109,6 @@ abstract class EditorScreen extends Screen {
 
     @Override
     protected void init() {
-        this.font = KgFont.get();
         pw = Math.min(width - 16, PANEL_MAX);
         ph = height - 16;
         px = (width - pw) / 2;

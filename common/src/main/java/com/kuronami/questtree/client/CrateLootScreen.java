@@ -26,11 +26,6 @@ public final class CrateLootScreen extends Screen {
 
     private final List<Entry> entries;
 
-    @Override
-    protected void init() {
-        this.font = KgFont.get();
-    }
-
     public CrateLootScreen(List<ItemStack> items, String tableId) {
         super(Component.translatable("screen.kuronami_quest_tree.crate_loot"));
         this.entries = group(items, tableId);

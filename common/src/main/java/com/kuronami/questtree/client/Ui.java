@@ -126,18 +126,11 @@ final class Ui {
     static int TOAST_EDGE = 0xFF555555;
 
     /**
-     * Pixel-art chrome (2026-12-03, the player: the screen read as an app, not as Minecraft; draw everything as pixel
-     * art and keep the layout). Set by {@code pixel_style} in the palette, so the pixel theme or a pack turns it on.
-     * Panels and buttons stand out with a dark rim, a lit top-left and a shaded bottom-right, as vanilla's widgets do;
-     * wells (the quest band, slots, the scene) are sunk the other way; corners lose one pixel instead of rounding;
-     * text keeps vanilla's drop shadow.
+     * The pixel look (2026-12-03, the player: "the same look as before, only the lines in pixels"). Set by
+     * {@code pixel_style} in the palette. Colours, text and layout stay the theme's; rounded fills and borders are cut
+     * in whole-pixel steps, and the marks and tile shapes come from the theme's pixel-art pictures with no smoothing.
      */
     static boolean PIXEL = false;
-    /** Extra room between lines of text: the pixel theme's Japanese glyphs are taller than the vanilla ones. */
-    static int GAP = 0;
-    static int PIXEL_RIM = 0xFF000000;
-    static int PIXEL_LIGHT = 0x47FFFFFF;
-    static int PIXEL_SHADE = 0x80000000;
 
     /** Screen text scale, separate from Minecraft's GUI scale (2026-10-22). */
     static float textScale = 1f;
@@ -271,10 +264,6 @@ final class Ui {
         TOAST_EDGE = color(o, "toast_edge", TOAST_EDGE);
         applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
         PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
-        GAP = PIXEL ? 3 : 0;
-        PIXEL_RIM = color(o, "pixel_rim", PIXEL_RIM);
-        PIXEL_LIGHT = color(o, "pixel_light", PIXEL_LIGHT);
-        PIXEL_SHADE = color(o, "pixel_shade", PIXEL_SHADE);
         if (ClientConfig.highContrast()) {
             // readability over the pack's palette: white text on a near-black ground, and a warmer selection
             TEXT = 0xFFFFFFFF;
@@ -666,7 +655,7 @@ final class Ui {
             return;
         }
         if (PIXEL) {
-            block(g, x, y, w, h, radius > 0, argb);
+            steppedFill(g, x, y, w, h, radius, argb);
             return;
         }
         int r = Math.min(Math.min(radius, Math.min(w, h) / 2), FILL_CORNER);
@@ -699,12 +688,7 @@ final class Ui {
             return;
         }
         if (PIXEL) {
-            // the hairline is what every panel, chip and button wears: in pixel art that edge is the raised bevel
-            if (argb == HAIRLINE) {
-                raised(g, x, y, w, h);
-            } else {
-                ring(g, x, y, w, h, radius > 0, argb);
-            }
+            steppedRing(g, x, y, w, h, radius, argb);
             return;
         }
         int r = Math.min(Math.min(radius, Math.min(w, h) / 2), EDGE_CORNER);
@@ -737,11 +721,6 @@ final class Ui {
      */
     static void frame(GuiGraphics g, int x, int y, int w, int h, int radius, int edge, int edgeBottom, int fill) {
         if (w <= 2 || h <= 2) {
-            return;
-        }
-        if (PIXEL && edge == HAIRLINE) {
-            block(g, x, y, w, h, radius > 0, fill);
-            sunken(g, x, y, w, h);
             return;
         }
         int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
@@ -834,61 +813,45 @@ final class Ui {
 
     /** A 1px separator inside a panel. */
     static void divider(GuiGraphics g, int x, int y, int w) {
-        if (PIXEL) {
-            // a groove: a shaded line with a lit one under it
-            g.fill(x, y, x + w, y + 1, PIXEL_SHADE);
-            g.fill(x, y + 1, x + w, y + 2, PIXEL_LIGHT);
-            return;
-        }
         g.fill(x, y, x + w, y + 1, DIVIDER);
     }
 
-    /** A filled box; {@code notch} leaves out the four corner pixels, pixel art's rounding. */
-    private static void block(GuiGraphics g, int x, int y, int w, int h, boolean notch, int argb) {
-        if (!notch || w <= 2 || h <= 2) {
-            g.fill(x, y, x + w, y + h, argb);
-            return;
-        }
-        g.fill(x + 1, y, x + w - 1, y + 1, argb);
-        g.fill(x, y + 1, x + w, y + h - 1, argb);
-        g.fill(x + 1, y + h - 1, x + w - 1, y + h, argb);
-    }
-
-    /** A 1px line just inside the box, corners notched when {@code notch}. */
-    private static void ring(GuiGraphics g, int x, int y, int w, int h, boolean notch, int argb) {
-        int n = notch ? 1 : 0;
-        g.fill(x + n, y, x + w - n, y + 1, argb);
-        g.fill(x + n, y + h - 1, x + w - n, y + h, argb);
-        g.fill(x, y + 1, x + 1, y + h - 1, argb);
-        g.fill(x + w - 1, y + 1, x + w, y + h - 1, argb);
-    }
-
     /**
-     * Pixel art only: the box stands out of what is behind it, a dark rim with the inside lit along its top and left
-     * and shaded along its bottom and right (vanilla's button and container). Nothing in the smooth look.
+     * The pixel look's fill (2026-12-03, the player: the same screen as before, only its lines in pixels): the rounded
+     * box is cut row by row with {@link #cornerInset}, so a corner is whole-pixel steps instead of a smoothed curve.
      */
-    static void raised(GuiGraphics g, int x, int y, int w, int h) {
-        if (!PIXEL || w <= 4 || h <= 4) {
-            return;
+    private static void steppedFill(GuiGraphics g, int x, int y, int w, int h, int radius, int argb) {
+        int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+        for (int i = 0; i < r; i++) {
+            int in = cornerInset(r, i, h);
+            g.fill(x + in, y + i, x + w - in, y + i + 1, argb);
+            g.fill(x + in, y + h - 1 - i, x + w - in, y + h - i, argb);
         }
-        ring(g, x, y, w, h, true, PIXEL_RIM);
-        // panels get a two-pixel bevel, as vanilla's containers do; buttons and chips keep one
-        int b = Math.min(w, h) >= 40 ? 2 : 1;
-        g.fill(x + 1, y + 1, x + w - 1 - b, y + 1 + b, PIXEL_LIGHT);
-        g.fill(x + 1, y + 1 + b, x + 1 + b, y + h - 1 - b, PIXEL_LIGHT);
-        g.fill(x + 1 + b, y + h - 1 - b, x + w - 1, y + h - 1, PIXEL_SHADE);
-        g.fill(x + w - 1 - b, y + 1, x + w - 1, y + h - 1 - b, PIXEL_SHADE);
+        g.fill(x, y + r, x + w, y + h - r, argb);
     }
 
-    /** Pixel art only: the box is sunk in (a slot, a well): shaded along the top and left, lit along the bottom and right. */
-    static void sunken(GuiGraphics g, int x, int y, int w, int h) {
-        if (!PIXEL || w <= 2 || h <= 2) {
-            return;
+    /** The pixel look's 1px border on {@link #steppedFill}'s outline: the sides widen where a corner steps in. */
+    private static void steppedRing(GuiGraphics g, int x, int y, int w, int h, int radius, int argb) {
+        int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+        for (int k = 0; k <= r && k < h; k++) {
+            for (int i : new int[]{k, h - 1 - k}) {
+                int in = cornerInset(r, i, h);
+                if (i == 0 || i == h - 1) {
+                    g.fill(x + in, y + i, x + w - in, y + i + 1, argb);
+                    continue;
+                }
+                int side = Math.max(1, Math.max(cornerInset(r, i - 1, h), cornerInset(r, i + 1, h)) - in);
+                g.fill(x + in, y + i, x + in + side, y + i + 1, argb);
+                g.fill(x + w - in - side, y + i, x + w - in, y + i + 1, argb);
+                if (i == h - 1 - k) {
+                    break;
+                }
+            }
         }
-        g.fill(x, y, x + w - 1, y + 1, PIXEL_SHADE);
-        g.fill(x, y + 1, x + 1, y + h - 1, PIXEL_SHADE);
-        g.fill(x + 1, y + h - 1, x + w, y + h, PIXEL_LIGHT);
-        g.fill(x + w - 1, y, x + w, y + h - 1, PIXEL_LIGHT);
+        if (h - 2 * (r + 1) > 0) {
+            g.fill(x, y + r + 1, x + 1, y + h - r - 1, argb);
+            g.fill(x + w - 1, y + r + 1, x + w, y + h - r - 1, argb);
+        }
     }
 
     /** A string's width on screen at the current text scale. */
@@ -1012,7 +975,7 @@ final class Ui {
     }
 
     private static int tooltipLineH() {
-        return Math.max(10, (int) Math.ceil(10 * ClientConfig.textScale())) + GAP;
+        return Math.max(10, (int) Math.ceil(10 * ClientConfig.textScale()));
     }
 
     private static void drawTooltip(GuiGraphics g, Font font, List<Component> lines, int x, int y, int w, int h, int lineH) {

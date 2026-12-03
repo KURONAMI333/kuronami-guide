@@ -111,7 +111,7 @@ public final class GlassPanel {
 
     /** The glass is on unless the player turned it off; off draws the flat panels instead. */
     static boolean on() {
-        // pixel art draws its panels as bevelled blocks; frosted glass is the smooth look's
+        // the pixel look keeps its edges in whole pixels; the glass bends and smooths what is behind its rim
         return ClientConfig.glass() && !Ui.PIXEL;
     }
 

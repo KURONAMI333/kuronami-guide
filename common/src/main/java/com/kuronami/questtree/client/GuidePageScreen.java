@@ -99,7 +99,6 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     protected void init() {
-        this.font = KgFont.get();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
         if (node != null) {
@@ -226,7 +225,7 @@ public final class GuidePageScreen extends Screen {
             for (FtbText.Token token : line.tokens()) {
                 if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED) {
                     if (cx > x) {
-                        y += 12 + Ui.GAP;
+                        y += 12;
                         cx = x;
                     }
                     y += embed(g, token, x, y, mouseX, mouseY);
@@ -235,7 +234,7 @@ public final class GuidePageScreen extends Screen {
                 }
                 if (token.kind() == FtbText.Token.Kind.SCENE) {
                     if (cx > x) {
-                        y += 12 + Ui.GAP;
+                        y += 12;
                         cx = x;
                     }
                     y += scene(g, token, sceneIndex++, x, y, w, mouseX, mouseY);
@@ -248,7 +247,7 @@ public final class GuidePageScreen extends Screen {
                     if (!stack.isEmpty()) {
                         if (cx + 18 > x + w) {
                             cx = x;
-                            y += 12 + Ui.GAP;
+                            y += 12;
                         }
                         g.renderItem(stack, cx, y);
                         hover(mouseX, mouseY, cx, y, 16, 16, stack);
@@ -272,7 +271,7 @@ public final class GuidePageScreen extends Screen {
                 for (int i = 0; i < parts.size(); i++) {
                     if (i > 0) {
                         cx = x;
-                        y += 12 + Ui.GAP;
+                        y += 12;
                     }
                     int tw = font.width(parts.get(i));
                     Ui.text(g, font, parts.get(i), cx, y, link ? Ui.ACCENT : Ui.TEXT);
@@ -286,7 +285,7 @@ public final class GuidePageScreen extends Screen {
                 }
             }
             if (!block) {
-                y += 12 + Ui.GAP;
+                y += 12;
             }
         }
         return y;
@@ -354,7 +353,6 @@ public final class GuidePageScreen extends Screen {
         for (int i = 0; i < icons.length; i++) {
             boolean over = hit(mouseX, mouseY, cx, y, BTN, BTN);
             Ui.surface(g, cx, y, BTN, BTN, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-            Ui.raised(g, cx, y, BTN, BTN);
             Tiles.icon(g, icons[i], cx + 3, y + 3, 10, over ? Ui.BRIGHT : Ui.TEXT);
             addClick(cx, y, BTN, BTN, actions[i], ItemStack.EMPTY);
             cx += BTN + Ui.S1;
@@ -363,7 +361,6 @@ public final class GuidePageScreen extends Screen {
         int barW = Math.max(10, x + w - barX);
         int barY = y + BTN / 2 - 1;
         Ui.surface(g, barX, barY, barW, 3, 1, Ui.HAIRLINE);
-        Ui.sunken(g, barX, barY, barW, 3);
         int done = Math.round(barW * scene.progress());
         if (done > 0) {
             Ui.surface(g, barX, barY, done, 3, 1, Tiles.BLUE);

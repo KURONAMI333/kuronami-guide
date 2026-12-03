@@ -32,11 +32,6 @@ public final class PartyScreen extends Screen {
         }
     }
 
-    @Override
-    protected void init() {
-        this.font = KgFont.get();
-    }
-
     public PartyScreen(Screen parent) {
         super(Component.translatable("screen.kuronami_quest_tree.party.title"));
         this.parent = parent;
