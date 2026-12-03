@@ -108,8 +108,11 @@ public final class ClientConfig {
     public static float textScale = 1f;
     /** White-on-black text and stronger marks over any resource pack palette (2026-10-22). */
     public static boolean highContrast = false;
-    /** The named look theme ({@link Themes}); an unknown saved id reads as {@code default} (2026-10-31). */
-    public static String theme = Themes.DEFAULT;
+    /**
+     * The named look theme ({@link Themes}); an unknown saved id reads as {@code default} (2026-10-31). A new player
+     * starts on the pixel look (2026-12-03, the player chose it over the smooth one: neutral greys, pixel bevels).
+     */
+    public static String theme = Themes.PIXEL;
 
     /** Chapters kept at the top of the chapter list, in pin order. Not per world: it follows the player. */
     public static final List<String> railPinned = new ArrayList<>();

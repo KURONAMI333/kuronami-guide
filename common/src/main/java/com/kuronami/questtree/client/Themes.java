@@ -23,8 +23,11 @@ final class Themes {
     /** No theme layer: the mod's own files and the resource pack's, exactly as before 2026-10-31. */
     static final String DEFAULT = "default";
 
+    /** The pixel-art look, which a new player starts on (2026-12-03). */
+    static final String PIXEL = "pixel";
+
     /** The ids the settings screen offers, in order. */
-    private static final List<String> IDS = List.of(DEFAULT, "paper", "pixel", "pixel_grey");
+    private static final List<String> IDS = List.of(DEFAULT, "paper", "pixel");
 
     private Themes() {
     }
