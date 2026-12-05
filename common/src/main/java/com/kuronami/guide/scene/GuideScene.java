@@ -419,7 +419,7 @@ public final class GuideScene {
             scene.renderScene(buffer, g, pt);
             buffer.draw();
 
-            if (!scene.shouldHidePlatformShadow()) {
+            if (hasPlayback() && !scene.shouldHidePlatformShadow()) {
                 RenderSystem.enableCull();
                 poseStack.pushPose();
                 poseStack.translate(scene.getBasePlateOffsetX(), 0, scene.getBasePlateOffsetZ());

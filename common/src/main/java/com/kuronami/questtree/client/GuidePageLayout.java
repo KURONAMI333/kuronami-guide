@@ -32,9 +32,9 @@ final class GuidePageLayout {
     static final int PILL_ICON = 14;
     static final int PILL_STATUS = 8;
     static final int PILL_CHEVRON = 7;
-    static final int PILL_PAD = 6;
+    static final int PILL_PAD = 4;
     static final int SCENE_GAP = 10;
-    static final int STRIP_GAP = 16;
+    static final int STRIP_GAP = 25;
 
     private GuidePageLayout() {
     }
@@ -290,16 +290,17 @@ final class GuidePageLayout {
                     int blockH = heightOf(lines, y);
                     int lineH = measurer.lineHeight(1f);
                     int dotY = y + Math.max(0, lineH / 2 - 1);
-                    placed.add(new PlacedBullet(textX, y, contentW - 10, blockH, contentX + 2, dotY, lines));
+                    placed.add(new PlacedBullet(textX, y, contentW - 10, blockH, contentX + 3, dotY, lines));
                     y += blockH;
                 }
                 case PageDoc.Callout c -> {
-                    y += first ? 0 : 10;
-                    int textX = contentX + 10;
-                    int textW = Math.max(40, contentW - 20);
+                    y += first ? 0 : 12;
+                    int inset = c.warning() ? 16 : 0;
+                    int textX = contentX + inset;
+                    int textW = Math.max(40, contentW - inset);
                     int lineH = measurer.lineHeight(1f);
                     int advance = lineH + 4;
-                    int cursor = y + 8;
+                    int cursor = y + 9;
                     List<List<FtbText.Token>> source = c.lines();
                     List<Line> lines = new ArrayList<>();
                     for (int i = 0; i < source.size(); i++) {
@@ -309,10 +310,10 @@ final class GuidePageLayout {
                                 ? (one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance)
                                 : cursor;
                     }
-                    int textH = heightOf(lines, y + 8);
-                    int blockH = Math.max(lineH, textH) + 16;
+                    int textH = heightOf(lines, y + 9);
+                    int blockH = Math.max(lineH, textH) + 18;
                     placed.add(new PlacedCallout(c.warning(), contentX, y, contentW, blockH, textX, contentX, lines));
-                    y += blockH;
+                    y += blockH + 2;
                 }
                 case PageDoc.Rule ignored -> {
                     y += first ? 0 : 10;

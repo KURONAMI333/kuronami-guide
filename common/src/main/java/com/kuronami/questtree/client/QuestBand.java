@@ -312,16 +312,20 @@ final class QuestBand {
     // ------------------------------------------------------------------ strip (the page's band)
 
     /**
-     * The quests strip the page draws under its header (2026-12-05): one quiet band with no frame, only the left state
-     * bar. A single task stays one 28px row; several tasks or a pick-one reward unfold in place. Fixed rewards are bare
-     * item icons, never the boxed slots the card uses.
+     * The quests strip the page draws under its header: flush with the column, no box and no left accent bar unless a
+     * resource pack sets {@link Ui#PAGE_STRIP}. A single task stays one compact row; several tasks or a pick-one
+     * reward unfold in place. Fixed rewards are bare item icons; choice rewards sit in thin neutral slot outlines.
      */
-    static final int STRIP_H = 28;
-    static final int STRIP_DONE_H = 24;
-    static final int STRIP_PAD = 8;
+    static final int STRIP_H = 22;
+    static final int STRIP_DONE_H = 18;
+    static final int STRIP_PAD_Y = 2;
     static final int STRIP_ROW = 20;
     static final int STRIP_ICON = 16;
     static final int STRIP_MAX_TASKS = 6;
+
+    private static int stripPadX() {
+        return (Ui.PAGE_STRIP >>> 24) > 0 ? 8 : 0;
+    }
 
     private record StripPlan(int height, boolean done, boolean locked, boolean expanded,
                              List<Integer> tasks, int hidden, boolean rewardRow, int textLines) {
@@ -353,14 +357,14 @@ final class QuestBand {
         int rows = Math.min(tasks.size(), STRIP_MAX_TASKS);
         int hidden = tasks.size() - rows;
         boolean rewardRow = state == State.CLAIM || !n.rewards.isEmpty() || !n.choice.isEmpty();
-        int h = 2 * STRIP_PAD + rows * STRIP_ROW + (hidden > 0 ? 12 : 0)
+        int h = 2 * STRIP_PAD_Y + rows * STRIP_ROW + (hidden > 0 ? 12 : 0)
                 + (rewardRow ? 6 + STRIP_ROW : 0) + textLines * 12;
         return new StripPlan(h, false, false, true, tasks, hidden, rewardRow, textLines);
     }
 
     /**
-     * Draws the page's strip and returns the y under it. Nothing is outlined: the band is a flat {@link Ui#PAGE_STRIP}
-     * with a 2px state bar. Clicks are only registered between {@code clipTop} and {@code clipBottom}.
+     * Draws the page's strip and returns the y under it. Transparent by default so the band sits straight on the page
+     * surface with no nested card or accent bar. Clicks are only registered between {@code clipTop} and {@code clipBottom}.
      */
     int renderStrip(GuiGraphics g, Host host, ClientModel m, ClientModel.Node n, int x, int y, int w,
                     int mouseX, int mouseY, int clipTop, int clipBottom) {
@@ -371,8 +375,9 @@ final class QuestBand {
         boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
         StripPlan plan = plan(n);
         int h = plan.height();
-        Ui.surface(g, x, y, w, h, Ui.R2, Ui.PAGE_STRIP);
-        g.fill(x, y + 2, x + 2, y + h - 2, stateColor(state));
+        if ((Ui.PAGE_STRIP >>> 24) > 0) {
+            Ui.surface(g, x, y, w, h, Ui.R2, Ui.PAGE_STRIP);
+        }
         if (plan.done()) {
             stripDone(g, font, n, x, y, w);
         } else if (plan.locked()) {
@@ -389,8 +394,9 @@ final class QuestBand {
     private void stripSingle(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
                              boolean details, StripPlan plan, int x, int y, int w, int mouseX, int mouseY,
                              int clipTop, int clipBottom) {
-        int sx = x + STRIP_PAD;
-        int right = x + w - STRIP_PAD;
+        int padX = stripPadX();
+        int sx = x + padX;
+        int right = x + w - padX;
         int iconY = y + (STRIP_H - STRIP_ICON) / 2;
         int labelY = y + (STRIP_H - 8) / 2;
         int textRight = right;
@@ -437,15 +443,16 @@ final class QuestBand {
             stripTask(g, host, font, n, state, plan.tasks().get(0), sx, iconY, labelY, textRight, 0, mouseX, mouseY,
                     clipTop, clipBottom);
         }
-        stripTextRewards(g, font, n, sx, y + STRIP_H, w - 2 * STRIP_PAD, plan.textLines());
+        stripTextRewards(g, font, n, sx, y + STRIP_H, w - 2 * padX, plan.textLines());
     }
 
     /** Several tasks or a pick-one reward: the strip unfolds into task rows, a reward row and any text rewards. */
     private void stripExpanded(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
                                StripPlan plan, int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom) {
-        int sx = x + STRIP_PAD;
-        int right = x + w - STRIP_PAD;
-        int cy = y + STRIP_PAD;
+        int padX = stripPadX();
+        int sx = x + padX;
+        int right = x + w - padX;
+        int cy = y + STRIP_PAD_Y;
         for (int k = 0; k < plan.tasks().size() && k < STRIP_MAX_TASKS; k++) {
             stripTask(g, host, font, n, state, plan.tasks().get(k), sx, cy + 2, cy + 6, right, STRIP_ROW, mouseX, mouseY,
                     clipTop, clipBottom);
@@ -457,12 +464,12 @@ final class QuestBand {
             cy += 12;
         }
         if (plan.rewardRow()) {
-            Ui.divider(g, sx, cy + 2, w - 2 * STRIP_PAD);
+            Ui.divider(g, sx, cy + 2, w - 2 * padX);
             cy += 6;
             stripRewardRow(g, host, font, n, state, skill, x, cy, w, mouseX, mouseY, clipTop, clipBottom);
             cy += STRIP_ROW;
         }
-        stripTextRewards(g, font, n, sx, cy, w - 2 * STRIP_PAD, plan.textLines());
+        stripTextRewards(g, font, n, sx, cy, w - 2 * padX, plan.textLines());
     }
 
     /** One task in a strip row: its icon, name, count and a quiet action; no boxed slots anywhere. */
@@ -530,7 +537,8 @@ final class QuestBand {
                                 int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom) {
         boolean claim = state == State.CLAIM;
         boolean ready = skill || !n.needsChoice() || pick(n.key) >= 0;
-        int right = x + w - STRIP_PAD;
+        int padX = stripPadX();
+        int right = x + w - padX;
         int iy = y + (STRIP_ROW - STRIP_ICON) / 2;
         if (claim) {
             Component action = skill
@@ -543,7 +551,7 @@ final class QuestBand {
                     () -> claim(host, n, skill));
             right -= aw + 8;
         }
-        int ix = x + STRIP_PAD;
+        int ix = x + padX;
         for (int k = 0; k < n.rewards.size(); k++) {
             if (ix + STRIP_ICON > right) {
                 break;
@@ -584,10 +592,10 @@ final class QuestBand {
                 ItemStack stack = n.choice.get(k);
                 boolean selected = k == chosen;
                 boolean over = mouseX >= ix - 2 && mouseX < ix + 18 && mouseY >= iy - 2 && mouseY < iy + 18;
-                Ui.surface(g, ix - 2, iy - 2, 20, 20, Ui.R2, selected || over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-                if (selected) {
-                    Ui.outline(g, ix - 2, iy - 2, 20, 20, Ui.R2, Ui.SELECTION);
+                if (selected || over) {
+                    Ui.surface(g, ix - 2, iy - 2, 20, 20, Ui.R2, selected ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
                 }
+                Ui.outline(g, ix - 2, iy - 2, 20, 20, Ui.R2, selected ? Ui.SELECTION : Ui.DIM);
                 g.renderItem(stack, ix, iy);
                 g.renderItemDecorations(font, stack, ix, iy);
                 if (over) {
@@ -634,14 +642,15 @@ final class QuestBand {
         }
     }
 
-    /** A finished quest's quiet 24px band: a green tick, the word and any repeat count or team mark. */
+    /** A finished quest's quiet row: a green tick, the word and any repeat count or team mark. */
     private void stripDone(GuiGraphics g, Font font, ClientModel.Node n, int x, int y, int w) {
-        int sx = x + STRIP_PAD;
+        int padX = stripPadX();
+        int sx = x + padX;
         int ly = y + (STRIP_DONE_H - 8) / 2;
         Tiles.icon(g, "tick", sx, y + (STRIP_DONE_H - 11) / 2, 11, Tiles.GREEN_TEXT);
         Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.state.done"), sx + 16, ly,
                 Tiles.GREEN_TEXT);
-        int right = x + w - STRIP_PAD;
+        int right = x + w - padX;
         if (n.repeatable) {
             int done = ClientProgress.completions(n.key);
             if (done >= 1) {
@@ -659,8 +668,9 @@ final class QuestBand {
     /** A locked quest: the lock, "needs" and the first prerequisite as a link that opens its page. */
     private void stripLocked(GuiGraphics g, Host host, Font font, ClientModel m, ClientModel.Node n, int x, int y,
                              int w, boolean details, int mouseX, int mouseY, int clipTop, int clipBottom) {
-        int sx = x + STRIP_PAD;
-        int right = x + w - STRIP_PAD;
+        int padX = stripPadX();
+        int sx = x + padX;
+        int right = x + w - padX;
         int ly = y + (STRIP_H - 8) / 2;
         Tiles.icon(g, "lock", sx + 2, y + (STRIP_H - 10) / 2, 10, Ui.MUTED);
         if (!details) {
@@ -684,7 +694,7 @@ final class QuestBand {
         int moreW = more.isEmpty() ? 0 : Ui.textWidth(font, more) + 6;
         int chevW = named ? 13 : 0;
         String title = named ? req.title.getString() : "???";
-        boolean overLink = named && mouseX >= x + STRIP_PAD && mouseX < x + w - STRIP_PAD
+        boolean overLink = named && mouseX >= sx && mouseX < right
                 && mouseY >= y && mouseY < y + STRIP_H;
         if (named && !req.icon.isEmpty()) {
             g.renderItem(req.icon, tx, y + (STRIP_H - 16) / 2);
@@ -702,7 +712,7 @@ final class QuestBand {
             Tiles.icon(g, "chevron_right", end + 4, y + (STRIP_H - 8) / 2, 8, overLink ? Ui.BRIGHT : Ui.ACCENT);
         }
         if (named && stripInside(y, STRIP_H, clipTop, clipBottom)) {
-            host.click(x + STRIP_PAD, y, w - 2 * STRIP_PAD, STRIP_H, () -> host.goTo(first));
+            host.click(sx, y, right - sx, STRIP_H, () -> host.goTo(first));
         }
     }
 

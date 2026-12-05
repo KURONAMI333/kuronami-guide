@@ -28,14 +28,14 @@ final class Ui {
      * quiet ink-slate with a cyan accent, warm gold for rewards and a muted green for what is done: a reference book
      * read at night, not a chat app.
      */
-    static int TEXT = 0xFFD6DAE0;
-    static int MUTED = 0xFF98A0AD;
-    static int DIM = 0xFF6E7685;
+    static int TEXT = 0xFFDCDCDC;
+    static int MUTED = 0xFF969696;
+    static int DIM = 0xFF6C6C6C;
     /** Text on a selected row, one step brighter than {@link #TEXT}. */
-    static int BRIGHT = 0xFFF4F5F7;
+    static int BRIGHT = 0xFFF4F4F4;
 
-    /** The map's ground: the Codex's ink-slate. */
-    static int GROUND = 0xFF181A20;
+    /** The map's ground: neutral dark charcoal. */
+    static int GROUND = 0xFF141414;
     /**
      * The map's ground as it is drawn: the same tone, but see-through, so the world shows behind the book (2026-11-02,
      * the player: the map area read as its own app, not as something laid over where they were standing). 0xA6 is 65%
@@ -43,40 +43,40 @@ final class Ui {
      * worked out from {@link #GROUND} when the palette is read, so a theme or pack that only recolours the ground keeps
      * its own hue.
      */
-    static int GROUND_SCRIM = 0xA616181D;
-    /** Sidebars and the detail sheet sit one step below the ground. */
-    static int PANEL = 0xFF1B1E24;
+    static int GROUND_SCRIM = 0xA6101010;
+    /** Sidebars and the detail sheet sit on neutral charcoal. */
+    static int PANEL = 0xF21C1C1C;
     /** Nearly opaque: the world behind only tints the panel, it must not show through as texture. */
-    static int PANEL_TRANSLUCENT = 0xF01B1E24;
+    static int PANEL_TRANSLUCENT = 0xE61C1C1C;
     /** The closed icon rail: the darkest layer. */
-    static int RAIL_CLOSED = 0xF214161B;
+    static int RAIL_CLOSED = 0xF2161616;
     /** Floating surfaces (tooltips) go darkest, so they read over anything they land on. */
-    static int FLOATING = 0xF5111318;
-    /** The one saturated colour of the chrome: selection marks, focus and the spend action. */
-    static int ACCENT = 0xFF5CB8D6;
+    static int FLOATING = 0xF5161616;
+    /** Restrained interactive link colour. */
+    static int ACCENT = 0xFF7EB4CF;
     /**
      * Notification badges: a solid round chip, as on a phone's app icon. The digits are dark, not white: white on this
      * yellow reads at about 1.6:1 (2026-10-18, the player found it hard to read); the dark grey gives about 10:1.
      */
-    static int BADGE = 0xFFE8B838;
-    static int BADGE_TEXT = 0xFF181A1E;
+    static int BADGE = 0xFFE0B038;
+    static int BADGE_TEXT = 0xFF1A1A1A;
 
-    /** Overlays laid on whatever is behind them: rows, cards, hover and selection. */
-    static int OVERLAY_1 = 0x4D5E697A;
-    static int OVERLAY_2 = 0x806B778A;
-    static int OVERLAY_3 = 0xB3788599;
+    /** Overlays laid on whatever is behind them: rows, hover and selection. */
+    static int OVERLAY_1 = 0x22FFFFFF;
+    static int OVERLAY_2 = 0x38FFFFFF;
+    static int OVERLAY_3 = 0x4FFFFFFF;
     static int HAIRLINE = 0x24FFFFFF;
-    static int DIVIDER = 0x16FFFFFF;
+    static int DIVIDER = 0x18FFFFFF;
 
     /**
-     * The page's own tones (2026-12-05, the one-column page): the quest strip, the callout panels, the warning bar and
-     * the scene stage. They are semantic tokens rather than one-off colours so a pack can restyle the page alone.
+     * Optional pack-skinnable fills for the page's sub-regions; transparent by default so the page stays one continuous
+     * surface without nested cards.
      */
-    static int PAGE_STRIP = 0xFF22262F;
-    static int PAGE_CALLOUT = 0xFF21262E;
-    static int PAGE_CALLOUT_WARN = 0xFF29241B;
-    static int CALLOUT_WARN = 0xFFE0A43B;
-    static int PAGE_STAGE = 0xFF13151A;
+    static int PAGE_STRIP = 0x00000000;
+    static int PAGE_CALLOUT = 0x00000000;
+    static int PAGE_CALLOUT_WARN = 0x00000000;
+    static int CALLOUT_WARN = 0xFFD6993A;
+    static int PAGE_STAGE = 0x00000000;
     /** The focused field: white, not the accent, so the accent stays on two things (selection and the spend action). */
     static int FOCUS = 0x66FFFFFF;
     /** Whatever is switched off (a disabled button), and the fade where a list runs under its edge: the panel's own hue. */
@@ -296,11 +296,11 @@ final class Ui {
             DIVIDER = 0x33FFFFFF;
             ACCENT = 0xFFFFC400;
             SELECTION = 0xFFFFFFFF;
-            PAGE_STRIP = 0xFF1E2026;
-            PAGE_CALLOUT = 0xFF1D222A;
-            PAGE_CALLOUT_WARN = 0xFF2A2212;
+            PAGE_STRIP = 0x00000000;
+            PAGE_CALLOUT = 0x00000000;
+            PAGE_CALLOUT_WARN = 0x00000000;
             CALLOUT_WARN = 0xFFFFC400;
-            PAGE_STAGE = 0xFF0A0B0E;
+            PAGE_STAGE = 0x00000000;
             HUD_TEXT = 0xFFFFFFFF;
             HUD_MUTED = 0xFFE0E0E0;
             HUD_TRACKER = 0xFA0B0C0E;
@@ -310,6 +310,13 @@ final class Ui {
         light = TextContrast.luminance(paletteBackground()) >= TextContrast.LIGHT_BACKGROUND;
         INK.clear();
         ProgressScreen.paletteChanged();
+    }
+
+    public static void reloadPalette() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.getResourceManager() != null) {
+            loadPalette(mc.getResourceManager());
+        }
     }
 
     /** The colours as compiled, so switching from a pack to one that sets fewer keys does not keep the first pack's. */
@@ -717,7 +724,7 @@ final class Ui {
             return;
         }
         int r = Math.min(Math.min(radius, Math.min(w, h) / 2), EDGE_CORNER);
-        if (r < 1) {
+        if (r <= 1) {
             g.renderOutline(x, y, w, h, argb);
             return;
         }

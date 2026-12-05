@@ -102,6 +102,7 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     protected void init() {
+        Ui.reloadPalette();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
         if (node != null) {
@@ -191,6 +192,7 @@ public final class GuidePageScreen extends Screen {
             GuidePageLayout.Rect strip = current.questStrip();
             band.renderStrip(g, bandHost, m, node, strip.x(), strip.y() + off, strip.w(), mouseX, mouseY,
                     current.contentTop(), current.contentBottom());
+            Ui.divider(g, strip.x(), strip.y() + strip.h() + 10 + off, strip.w());
         }
         for (GuidePageLayout.Placed placed : current.blocks()) {
             drawBlock(g, placed, off, mouseX, mouseY);
@@ -228,9 +230,11 @@ public final class GuidePageScreen extends Screen {
         }
         GuidePageLayout.Rect back = h.back();
         boolean overBack = back.contains(mouseX, mouseY);
-        Ui.surface(g, back.x(), back.y(), back.w(), back.h(), Ui.R2, overBack ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-        Tiles.icon(g, "back", back.x() + 4, back.y() + (back.h() - 9) / 2f, 9, overBack ? Ui.BRIGHT : Ui.TEXT);
-        Ui.text(g, font, backLabel, back.x() + 16, back.y() + (back.h() - 8) / 2, overBack ? Ui.BRIGHT : Ui.TEXT);
+        if (overBack) {
+            Ui.surface(g, back.x(), back.y(), back.w(), back.h(), Ui.R2, Ui.OVERLAY_1);
+        }
+        Tiles.icon(g, "back", back.x() + 4, back.y() + (back.h() - 9) / 2f, 9, overBack ? Ui.BRIGHT : Ui.MUTED);
+        Ui.text(g, font, backLabel, back.x() + 16, back.y() + (back.h() - 8) / 2, overBack ? Ui.BRIGHT : Ui.MUTED);
         if (overBack) {
             hoverTip = List.of(Component.translatable("screen.kuronami_quest_tree.page.back_tip"));
         }
@@ -286,15 +290,21 @@ public final class GuidePageScreen extends Screen {
             case GuidePageLayout.PlacedParagraph p ->
                     drawLines(g, p.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
             case GuidePageLayout.PlacedBullet b -> {
-                g.fill(b.dotX(), b.dotY() + off, b.dotX() + 3, b.dotY() + off + 3, Ui.ACCENT);
+                g.fill(b.dotX(), b.dotY() + off, b.dotX() + 2, b.dotY() + off + 2, Ui.DIM);
                 drawLines(g, b.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedCallout c -> {
-                Ui.surface(g, c.x(), c.y() + off, c.w(), c.h(), Ui.R2,
-                        c.warning() ? Ui.PAGE_CALLOUT_WARN : Ui.PAGE_CALLOUT);
-                g.fill(c.barX(), c.y() + off, c.barX() + 2, c.y() + off + c.h(),
-                        c.warning() ? Ui.CALLOUT_WARN : Ui.ACCENT);
-                drawLines(g, c.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
+                int cy = c.y() + off;
+                int bg = c.warning() ? Ui.PAGE_CALLOUT_WARN : Ui.PAGE_CALLOUT;
+                if ((bg >>> 24) > 0) {
+                    Ui.surface(g, c.x(), cy, c.w(), c.h(), Ui.R2, bg);
+                }
+                Ui.divider(g, c.x(), cy, c.w());
+                Ui.divider(g, c.x(), cy + c.h() - 1, c.w());
+                if (c.warning()) {
+                    Tiles.icon(g, "warn", c.x(), cy + 8, 10, Ui.CALLOUT_WARN);
+                }
+                drawLines(g, c.lines(), off, 1f, c.warning() ? Ui.TEXT : Ui.MUTED, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedRule r -> Ui.divider(g, r.x(), r.y() + off, r.w());
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
@@ -399,7 +409,9 @@ public final class GuidePageScreen extends Screen {
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
         int y = s.y() + off;
         boolean shown = inBody(y, s.h());
-        Ui.surface(g, s.x(), y, s.w(), s.h(), Ui.R2, Ui.PAGE_STAGE);
+        if ((Ui.PAGE_STAGE >>> 24) > 0) {
+            Ui.surface(g, s.x(), y, s.w(), s.h(), Ui.R2, Ui.PAGE_STAGE);
+        }
         Optional<GuideScene> loaded = scene(s.target());
         if (loaded.isEmpty()) {
             return;
@@ -466,7 +478,9 @@ public final class GuidePageScreen extends Screen {
         for (GuidePageLayout.Pill pill : pills) {
             int y = pill.y() + off;
             boolean over = hit(mouseX, mouseY, pill.x(), y, pill.w(), pill.h()) && inBody(y, pill.h());
-            Ui.surface(g, pill.x(), y, pill.w(), pill.h(), Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+            if (over) {
+                Ui.surface(g, pill.x(), y, pill.w(), pill.h(), Ui.R2, Ui.OVERLAY_1);
+            }
             ClientModel.Node dep = m == null ? null : m.nodesByKey.get(pill.key());
             if (dep != null && !dep.icon.isEmpty()) {
                 drawItem(g, dep.icon, pill.x() + PILL_PAD, y + (PILL_H - PILL_ICON) / 2, PILL_ICON);
