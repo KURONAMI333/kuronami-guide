@@ -97,11 +97,15 @@ public final class GuidePageScreen extends Screen {
         if (ProgressScreen.refused()) {
             return;
         }
+        // moving between book screens is not closing the book: the page we leave must not flush the queued toasts
+        PendingToasts.suspendOnce();
         Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey));
     }
 
     @Override
     protected void init() {
+        // settle a suspension a refused hop left behind (see ProgressScreen.init)
+        PendingToasts.clearSuspend();
         Ui.reloadPalette();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
@@ -120,11 +124,15 @@ public final class GuidePageScreen extends Screen {
     /** The tree button and Escape both return the way the page was opened, keeping the tree's search word. */
     private void back() {
         if (parent != null) {
+            if (parent instanceof ProgressScreen) {
+                PendingToasts.suspendOnce();
+            }
             Minecraft.getInstance().setScreen(parent);
         } else if (ProgressScreen.refused()) {
             // The book was locked while this page was open: leave instead of staying stuck on the page.
             Minecraft.getInstance().setScreen(null);
         } else {
+            PendingToasts.suspendOnce();
             ProgressScreen.openAt(GuideLinks.pageTarget(nodeKey));
         }
     }
@@ -219,6 +227,7 @@ public final class GuidePageScreen extends Screen {
             boolean over = crumb.contains(mouseX, mouseY);
             Ui.text(g, font, chapterTitle, crumb.x(), crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
+                    // openChapterAt suspends the toasts itself once the book is known not to refuse the hop
                     () -> ProgressScreen.openChapterAt(chapterId), ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
@@ -651,6 +660,7 @@ public final class GuidePageScreen extends Screen {
             case RECIPE -> showRecipes(recipeStack(token.target()));
             case OPEN_URL -> {
                 if (token.target().startsWith("http://") || token.target().startsWith("https://")) {
+                    PendingToasts.suspendOnce();
                     net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, token.target());
                 }
             }
@@ -849,6 +859,12 @@ public final class GuidePageScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        // the book is closed for good only when no transition suspended the flush (see PendingToasts)
+        PendingToasts.flushIfNotSuspended(() -> {
+            QuestToast.flushPending();
+            ExperienceToast.flushPending();
+            RewardToast.flushPending();
+        });
         scenes.clear();
         // the baked block buffers are only swept when the cache is next read, so free them with the screen
         com.kuronami.guide.scene.ponder.foundation.element.WorldSectionElementImpl.releaseBuffers();

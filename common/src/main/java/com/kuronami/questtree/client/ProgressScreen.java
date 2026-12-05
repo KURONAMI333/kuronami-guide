@@ -1,16 +1,9 @@
 package com.kuronami.questtree.client;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.kuronami.questtree.client.edit.EditorClipboard;
-import com.kuronami.questtree.client.edit.EditorSelection;
 import com.kuronami.questtree.client.edit.GridSnap;
-import com.kuronami.questtree.client.edit.MoveBatch;
-import com.kuronami.questtree.client.editor.ContentSchema;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.giver.GiverOpen;
 import com.kuronami.questtree.giver.GiverTarget;
-import com.kuronami.questtree.network.EditorReplies;
 import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
 import com.kuronami.questtree.progress.ProgressRules.State;
@@ -59,16 +52,8 @@ public class ProgressScreen extends Screen {
     /** What a node the search does not match wears, so it sinks into the ground instead of going dark. */
     private static int SINK = 0xC0000000 | (Ui.GROUND & 0xFFFFFF);
 
-    private static final int UNIT = 24;      // GUI px per grid unit (FTB Quests positions)
-    private static final int NODE = 20;      // GUI px of a size-1 node
-    /** An inline item in a description, near the 9px text's own height. */
-    private static final int ITEM_ICON = 10;
-    /** Closed width of the chapter list: one column of icons. */
-    private static final int RAIL = 24;
-    private static final int RAIL_OPEN_MIN = 150;
-    /** Open width of the chapter list: as wide as its longest name needs (ATM10's names were cut to "Chapter 2:..."). */
-    private int railOpenW = RAIL_OPEN_MIN;
-    private int railWidest;
+    static final int UNIT = 24;      // GUI px per grid unit (FTB Quests positions)
+    static final int NODE = 20;      // GUI px of a size-1 node
     /** Height of a flat control (the search field, the zoom buttons). */
     private static final int BTN = 28;
     /** Side of the title row's icon buttons (pin, search) and glyphs inside them. */
@@ -78,18 +63,6 @@ public class ProgressScreen extends Screen {
     private static final int SEARCH_FIELD_W = 160;
     /** Height of the search field's EditBox; its box is drawn taller around it. */
     private static final int EDIT_H = 9;
-    /**
-     * Height of a chapter row (rows touch, so it is also the pitch). 26 until 2026-10-20 fitted 8 rows on a 1080p screen
-     * at GUI scale 4, where FTB Quests' list fits 18 and cut no names (the player): 14 fits 16 and the names get the
-     * room the pin slot and the big icons took.
-     */
-    private static final int RAIL_ROW = 14;
-    /** A rail row whose chapter name needs two lines. */
-    /** Icon size in a row: 0.75 of an item, whole screen pixels per item pixel at GUI scale 4. */
-    private static final int RAIL_ICON = 12;
-    /** Left edge of a row's icon and of its label. */
-    private static final int RAIL_ICON_X = 10;
-    private static final int RAIL_TEXT_X = RAIL_ICON_X + RAIL_ICON + 6;
     /** The smallest zoom a chapter opens at: a size-1 tile is 9 GUI px, still a readable icon. */
     private static final float FIT_MIN = 0.45f;
     private static final float FAR = 0.6f;   // below this zoom, optional outlines are left out (icons stay)
@@ -110,7 +83,7 @@ public class ProgressScreen extends Screen {
         VIEWS.clear();
         lastChapter = -1;
         query = "";
-        railQuery = "";
+        ChapterRail.filter = "";
     }
 
     // ------------------------------------------------------------------ search (EXTERNAL_REFERENCES 1-1)
@@ -130,20 +103,6 @@ public class ProgressScreen extends Screen {
     /** The quest search field's clear cross, drawn only while it has text; width 0 means it is not there. */
     private int[] searchClearRect = new int[4];
     /**
-     * The chapter list's own filter (2026-10-20, the player: the field at the top of the list looked like it searched
-     * the list, so it now does). Kept apart from the quest search: it only narrows the rows shown there.
-     */
-    private static String railQuery = "";
-    private net.minecraft.client.gui.components.EditBox railBox;
-    /** The rail field's hit area (x, y, w, h), set every frame by {@link #renderRailField}. */
-    private int[] railRect = new int[4];
-    /** The rail field's clear cross, drawn only while it has text; width 0 means it is not there. */
-    private int[] railClearRect = new int[4];
-    /** The chapters the rail lists after its filter (all of them when the field is empty). */
-    private final List<ClientModel.Chapter> railShown = new ArrayList<>();
-    /** The filter text the rows were last built for, part of the rebuild key. */
-    private String railBuiltFilter = "";
-    /**
      * Chapter decorations (FTB Quests' chapter images) name a texture from the pack they came from, so a pack used
      * without that pack's resource pack draws the magenta "missing texture" across the map. Record what this client
      * can actually load. This is worked out once per screen and dropped in {@link #init()}, which a resource reload
@@ -157,6 +116,9 @@ public class ProgressScreen extends Screen {
 
     @Override
     protected void init() {
+        // a hop that was refused never left its screen, so its suspension would otherwise linger and swallow
+        // the flush of the next real close; opening a book screen settles it (the hop's own removed() ran first)
+        PendingToasts.clearSuspend();
         Ui.loadPalette(net.minecraft.client.Minecraft.getInstance().getResourceManager());
         Ui.textScale = ClientConfig.textScale();
         // a resource reload calls init on the open screen: shapes a pack replaced are measured again (only then, not on
@@ -175,24 +137,14 @@ public class ProgressScreen extends Screen {
         });
         // input only: drawn by render() above the scrim
         addWidget(searchBox);
-        railBox = new net.minecraft.client.gui.components.EditBox(font, 0, 8, 120 - 2 * Ui.S2, EDIT_H,
-                Component.translatable("screen.kuronami_quest_tree.find_chapter"));
-        railBox.setBordered(false);
-        railBox.setHint(Component.translatable("screen.kuronami_quest_tree.find_chapter").withStyle(net.minecraft.ChatFormatting.GRAY));
-        railBox.setMaxLength(64);
-        railBox.setValue(railQuery);
-        railBox.setResponder(v -> {
-            railQuery = v;
-            railScrollTarget = 0;
-        });
-        addWidget(railBox);
+        addWidget(rail.initFilterBox(font));
         if (pendingGoTo != null && model() != null) {
             goTo(pendingGoTo);
             pendingGoTo = null;
         }
         if (model() != null) {
             if (pendingRail) {
-                railOnly = true;
+                rail.setOnly(true);
                 pendingRail = false;
             } else if (pendingChapter != null) {
                 openChapter(pendingChapter);
@@ -254,6 +206,9 @@ public class ProgressScreen extends Screen {
         if (refused()) {
             return;
         }
+        // only a hop that actually leaves suspends: the page we leave must not flush its queued toasts, and a
+        // refusal above leaves none behind
+        PendingToasts.suspendOnce();
         ProgressScreen screen = new ProgressScreen();
         screen.pendingChapter = chapterId;
         query = "";
@@ -317,7 +272,7 @@ public class ProgressScreen extends Screen {
                 continue;
             }
             if (ClientProgress.chapterLocked(id)) {
-                railOnly = true;
+                rail.setOnly(true);
             } else {
                 select(i);
                 focusAutofocus(m.chapters.get(i));
@@ -337,7 +292,7 @@ public class ProgressScreen extends Screen {
         }
         float[] v = view(ch);
         float z = v[2];
-        v[0] = (float) ((width - sheetWidth()) / 2.0 - n.x * UNIT * z);
+        v[0] = (float) ((width - cardWidthNow()) / 2.0 - n.x * UNIT * z);
         v[1] = (float) (height / 2.0 - n.y * UNIT * z);
     }
 
@@ -482,23 +437,12 @@ public class ProgressScreen extends Screen {
         }
     }
 
-    /**
-     * A rail entry: a group's header (title while open, a divider while closed) or a chapter row. {@code chapter} is
-     * null on a header, and {@code fold} is the key a click on the header folds the group under, as FTB Quests' chapter
-     * list does (2026-10-20, the player). Mixed heights (chapter rows RAIL_ROW, headers HEADER_H) keep groups readable.
-     */
-    private record RailRow(ClientModel.Chapter chapter, Component header, String fold) {
-        boolean isHeader() {
-            return chapter == null;
-        }
-    }
 
     private int chapterIndex = lastChapter;
     /** Selected node, global key. */
     private String selected;
-    /** The shared quest band (state, tasks, rewards, claim) drawn in the sheet. */
-    private final QuestBand band = new QuestBand();
-    private final QuestBand.Host bandHost = new QuestBand.Host() {
+    /** What the short card reports back: its clicks join this screen's list, and its page opens from here. */
+    private final NodeQuickCard.Host cardHost = new NodeQuickCard.Host() {
         @Override
         public void click(int x, int y, int w, int h, Runnable run) {
             buttons.add(new Button(x, y, w, h, run));
@@ -518,31 +462,192 @@ public class ProgressScreen extends Screen {
         public void claimed(String key) {
             flashes.put(key, Util.getMillis());
         }
+
+        @Override
+        public void close() {
+            selected = null;
+        }
+
+        @Override
+        public void openPage(String key) {
+            GuidePageScreen.open(ProgressScreen.this, key);
+        }
+
+        @Override
+        public void openGuide(String page) {
+            // a web guide asks through the vanilla confirm screen first; that hop must not flush the queued toasts
+            if (page != null && (page.trim().startsWith("http://") || page.trim().startsWith("https://"))) {
+                PendingToasts.suspendOnce();
+            }
+            GuidePages.open(ProgressScreen.this, page);
+        }
+
+        @Override
+        public int unlockPathHeight(ClientModel.Node n, ClientModel.Chapter ch) {
+            return unlockPathHeightOf(n, ch);
+        }
+
+        @Override
+        public void drawUnlockPath(GuiGraphics g, ClientModel.Node n, ClientModel.Chapter ch, int x, int y, int w,
+                                   int mouseX, int mouseY, int clipTop, int clipBottom) {
+            drawUnlockPathRow(g, n, ch, x, y, w, mouseX, mouseY, clipTop, clipBottom);
+        }
     };
-    /** Chapter list scroll in GUI px: shown value easing to the target the wheel sets. */
-    private float railScroll;
-    private float railScrollTarget;
-    private float railT;
-    private float sheetT;
-    /** Details sheet scroll: the shown value easing to the wheel's target, and the max of the last drawn frame. */
-    private float sheetScroll;
-    private float sheetScrollTarget;
-    private int sheetContentMax;
-    /** The node the current scroll belongs to; a new node starts at the top. */
-    private String sheetScrollFor;
+    /** The short detail card for the selected quest; the old full-height sheet is gone. */
+    private final NodeQuickCard quickCard = new NodeQuickCard(cardHost);
+    /** What the chapter rail asks of this screen (see {@link ChapterRail}). */
+    private final ChapterRail.Host railHost = new ChapterRail.Host() {
+        @Override
+        public ClientModel model() {
+            return ProgressScreen.this.model();
+        }
+
+        @Override
+        public int chapterIndex() {
+            return chapterIndex;
+        }
+
+        @Override
+        public boolean searching() {
+            return ProgressScreen.this.searching();
+        }
+
+        @Override
+        public int matchHits(String chapterId) {
+            return matchCount.getOrDefault(chapterId, 0);
+        }
+
+        @Override
+        public void selectChapter(int index) {
+            ProgressScreen.this.select(index);
+        }
+
+        @Override
+        public void addButton(int x, int y, int w, int h, Runnable run) {
+            buttons.add(new Button(x, y, w, h, run));
+        }
+
+        @Override
+        public String trim(String s, int w) {
+            return ProgressScreen.this.trim(s, w);
+        }
+
+        @Override
+        public net.minecraft.client.gui.Font font() {
+            return font;
+        }
+
+        @Override
+        public ProgressScreen screen() {
+            return ProgressScreen.this;
+        }
+
+        @Override
+        public int width() {
+            return width;
+        }
+
+        @Override
+        public int height() {
+            return height;
+        }
+
+        @Override
+        public boolean tourRailOpen() {
+            return tourRailOpen;
+        }
+
+        @Override
+        public void blurSearchBox() {
+            if (searchBox != null) {
+                searchBox.setFocused(false);
+            }
+        }
+
+        @Override
+        public void focusFilterBox() {
+            var box = rail.filterBox();
+            if (box != null) {
+                ProgressScreen.this.setFocused(box);
+                box.setFocused(true);
+            }
+        }
+    };
+    /** The chapter rail: the list on the left edge, its filter, scroll and slide. */
+    private final ChapterRail rail = new ChapterRail(railHost);
+    /** What the editor overlay asks of this screen (see {@link ProgressEditorOverlay}). */
+    private final ProgressEditorOverlay.Host editorHost = new ProgressEditorOverlay.Host() {
+        @Override
+        public ClientModel model() {
+            return ProgressScreen.this.model();
+        }
+
+        @Override
+        public ClientModel.Chapter chapter() {
+            return ProgressScreen.this.chapter();
+        }
+
+        @Override
+        public float[] view(ClientModel.Chapter ch) {
+            return ProgressScreen.this.view(ch);
+        }
+
+        @Override
+        public boolean overMap(double mx, double my) {
+            return ProgressScreen.this.overMap(mx, my);
+        }
+
+        @Override
+        public ProgressScreen screen() {
+            return ProgressScreen.this;
+        }
+
+        @Override
+        public void clearSelectedNode() {
+            selected = null;
+        }
+
+        @Override
+        public net.minecraft.client.gui.Font font() {
+            return font;
+        }
+
+        @Override
+        public int width() {
+            return width;
+        }
+
+        @Override
+        public int height() {
+            return height;
+        }
+
+        @Override
+        public int lastMouseX() {
+            return lastMouseX;
+        }
+
+        @Override
+        public int lastMouseY() {
+            return lastMouseY;
+        }
+    };
+    /** The editor overlay: selection, drags, menus, notices and the screens they open. */
+    private final ProgressEditorOverlay editor = new ProgressEditorOverlay(editorHost);
+    private float cardT;
+    /** The node the short card shows last, so it can slide back out after the selection clears. */
+    private String cardNodeKey;
+    /** A plain click on a node and when, for the double click that opens its page outside edit mode. */
+    private String pageClickKey;
+    private long pageClickAt;
     private long lastFrame;
     /** Tooltip lines asked for while drawing (icon buttons), drawn last so nothing covers it. */
     private List<Component> pendingTip;
-    /** The locked-chapter hint: drawn beside the rail row, not at the pointer, so it never covers the name. */
-    private List<Component> railTip;
-    private int railTipX;
-    private int railTipY;
     /** The node under the mouse last frame; lines are drawn before nodes, so they use this one. */
     private String hoveredNode;
     /** Per node, how far its hover growth has run (0..1). */
     private final Map<String, Float> hoverGrow = new HashMap<>();
-    private static final float RAIL_MS = 180;
-    private static final float SHEET_MS = 200;
+    private static final float CARD_MS = 200;
     private static final float HOVER_MS = 120;
     private boolean dragging;
     private boolean moved;
@@ -566,61 +671,10 @@ public class ProgressScreen extends Screen {
     /** The belts of one frame, reused so a chapter of hundreds of lines does not build a list every frame. */
     private final List<LineDraw> lineBuf = new ArrayList<>();
 
-    // ------------------------------------------------------------------ editing (phase 2)
-    private enum EditDrag { NONE, MOVE, BOX, LINK }
-
-    private final EditorSelection editSelection = new EditorSelection();
-    private EditDrag editDrag = EditDrag.NONE;
-    private double editStartMx;
-    private double editStartMy;
-    private boolean editAdditive;
-    /** Original positions of the nodes in the current drag, by global key. */
-    private Map<String, double[]> editOriginal;
-    private boolean editMoved;
-    /** A press on an already picked node: the pick is narrowed to it on release unless the pointer moved (group drag). */
-    private String editPressedKey;
-    /** The node of the previous plain click and when it happened, for a double-click that opens the editor. */
-    private String editClickKey;
-    private long editClickAt;
-    private double editBoxX0;
-    private double editBoxY0;
-    private double editBoxX1;
-    private double editBoxY1;
-    private String linkFrom;
-    private boolean linkKeyHeld;
-    private boolean linkArmed;
-    private EditorMenu editorMenu;
-
-    /** One row of the right-click menu. */
-    private record EditorMenuEntry(Component label, boolean enabled, Runnable run) {
-    }
-
-    private static final class EditorMenu {
-        final int x;
-        final int y;
-        final int w;
-        final int h;
-        final List<EditorMenuEntry> entries;
-
-        EditorMenu(int x, int y, int w, List<EditorMenuEntry> entries) {
-            this.x = x;
-            this.y = y;
-            this.w = w;
-            this.h = entries.size() * MENU_ROW + 2 * Ui.S1;
-            this.entries = entries;
-        }
-    }
-
-    private static final int MENU_ROW = 18;
-    private static final int EDIT_NOTICE_MS = 4000;
 
     // derived from the progress; rebuilt when a new progress object arrives
     private PlayerProgress cachedFor;
     private ClientModel cachedModel;
-    /** Pin version the rows were built from: pinning reorders them without any progress changing. */
-    private int railPins = -1;
-    /** Whether the rows were built while searching: a search opens every folded group so its matches show. */
-    private boolean railBuiltSearching;
     /** The item under the pointer in the detail panel (a task or a reward), for the recipe viewer's keys. */
     private ItemStack hoverStack = ItemStack.EMPTY;
     /** F1 (rebindable) or the vanilla debug overlay: the selected quest's id and completion time. */
@@ -633,21 +687,9 @@ public class ProgressScreen extends Screen {
     private String pendingChapter;
     /** Open at the chapter list only, with no chapter entered (a locked chapter's hint is read in the rail). */
     private boolean pendingRail;
-    private boolean railOnly;
     /** Back through the quests and chapters looked at, newest first (Backspace, 2026-10-20). */
     private final Deque<String> nodeHistory = new ArrayDeque<>();
     private final Deque<Integer> chapterHistory = new ArrayDeque<>();
-    private final Map<String, Integer> badges = new LinkedHashMap<>();
-    /** done, visible, hidden node counts per chapter. */
-    private final Map<String, int[]> chapterCounts = new LinkedHashMap<>();
-    /** Chapters listed in the rail (chapters hidden as a whole are left out). */
-    private final List<ClientModel.Chapter> railChapters = new ArrayList<>();
-    /** The rail's rows: a header before the first chapter of each titled group, then the chapter rows. */
-    private final List<RailRow> railRows = new ArrayList<>();
-    /** Per chapter, quests "claim all" would take: rewards waiting, no choice to make, not excluded by the pack. */
-    private final Map<String, Integer> claimable = new HashMap<>();
-    private int doneTotal;
-    private int questTotal;
 
     public ProgressScreen() {
         super(Component.translatable("screen.kuronami_quest_tree.title"));
@@ -677,172 +719,12 @@ public class ProgressScreen extends Screen {
     private void refresh(ClientModel m) {
         GridSnap.step(m.file.gridScale);
         PlayerProgress p = ClientProgress.progress();
-        if (p == cachedFor && m == cachedModel && railPins == ClientConfig.railPinVersion() && railBuiltSearching == searching()
-                && railBuiltFilter.equals(railQuery)) {
+        if (p == cachedFor && m == cachedModel && rail.isCurrent(p, m, searching())) {
             return;
         }
         cachedFor = p;
         cachedModel = m;
-        railPins = ClientConfig.railPinVersion();
-        railBuiltSearching = searching();
-        railBuiltFilter = railQuery;
-        badges.clear();
-        chapterCounts.clear();
-        claimable.clear();
-        doneTotal = 0;
-        questTotal = 0;
-        railChapters.clear();
-        railRows.clear();
-        railWidest = 0;
-        for (ClientModel.Chapter c : m.chapters) {
-            boolean locked = ClientProgress.chapterLocked(c.id);
-            if (!ClientProgress.chapterAlwaysHidden(c.id)) {
-                // a locked chapter stays in the list, greyed with the pack's hint, instead of vanishing
-                railChapters.add(c);
-            }
-            int done = 0;
-            int badge = 0;
-            int shown = 0;
-            int hidden = 0;
-            for (ClientModel.Node n : c.nodes.values()) {
-                if (!ClientProgress.visible(n.key)) {
-                    hidden++;
-                    continue;
-                }
-                shown++;
-                State s = ClientProgress.state(n.key);
-                if (s == State.DONE || s == State.CLAIM) {
-                    // completed, rewards waiting or not
-                    done++;
-                }
-                if (c.skills) {
-                    continue;
-                }
-                if (!locked && !n.optional) {
-                    questTotal++;
-                    if (s == State.DONE || s == State.CLAIM) {
-                        doneTotal++;
-                    }
-                }
-                if (!locked && s == State.CLAIM) {
-                    badge++;
-                    if (!n.needsChoice() && !n.excludeFromClaimAll) {
-                        claimable.merge(c.id, 1, Integer::sum);
-                    }
-                }
-            }
-            if (c.skills) {
-                badge = ClientProgress.points(c.id);
-                if (badge <= 0 || !hasTakeable(c)) {
-                    badge = 0;
-                }
-            }
-            if (locked) {
-                badge = 0;
-            }
-            badges.put(c.id, badge);
-            chapterCounts.put(c.id, new int[]{done, shown, hidden});
-            if (!ClientProgress.chapterAlwaysHidden(c.id)) {
-                // the name and what sits right of it in its row (a count like "12/127", or a badge): the open list is
-                // as wide as the widest of these, so a name is cut only when the list hits its limit
-                int right = badge > 0 ? Math.max(Ui.BADGE_H, Ui.textWidth(font, String.valueOf(badge)) + 4) + 4
-                        : Ui.textWidth(font, done + "/" + shown) + 6;
-                railWidest = Math.max(railWidest, Ui.textWidth(font, c.title) + right);
-            }
-        }
-        // the rail's filter: a chapter stays when its own name or its group's name contains the text; a group with no
-        // chapter left simply never gets its header, and while filtering no group is folded shut (the player)
-        railShown.clear();
-        String filter = railQuery.toLowerCase(java.util.Locale.ROOT).trim();
-        for (ClientModel.Chapter c : railChapters) {
-            if (filter.isEmpty() || chapterMatchesFilter(m, c, filter)) {
-                railShown.add(c);
-            }
-        }
-        // pinned chapters form their own block at the top, in pin order: quick access to the few a player works in
-        List<ClientModel.Chapter> pinnedRail = new ArrayList<>();
-        for (String id : ClientConfig.railPinned()) {
-            for (ClientModel.Chapter c : railShown) {
-                if (c.id.equals(id)) {
-                    pinnedRail.add(c);
-                    break;
-                }
-            }
-        }
-        if (!pinnedRail.isEmpty()) {
-            railRows.add(new RailRow(null, Component.translatable("screen.kuronami_quest_tree.pin"), PINNED_FOLD));
-            if (!folded(PINNED_FOLD)) {
-                for (ClientModel.Chapter c : pinnedRail) {
-                    railRows.add(new RailRow(c, null, null));
-                }
-            }
-        }
-        // chapters are sorted by group order, so a group's chapters are contiguous: drop its header before the first.
-        // A group without a title (or chapters with no group) simply gets no header, keeping the old rail.
-        String lastGroup = null;
-        boolean shut = false;
-        for (ClientModel.Chapter c : railShown) {
-            if (ClientConfig.railPinned(c.id)) {
-                continue;
-            }
-            if (c.group != null && !c.group.equals(lastGroup)) {
-                Component header = m.groupTitle(c);
-                shut = header != null && folded(c.group);
-                if (header != null) {
-                    railRows.add(new RailRow(null, header, c.group));
-                }
-            } else if (c.group == null) {
-                shut = false;
-            }
-            lastGroup = c.group;
-            if (!shut) {
-                railRows.add(new RailRow(c, null, null));
-            }
-        }
-    }
-
-    /** Fold key of the pinned block (group ids come from the pack and never start with '#'). */
-    private static final String PINNED_FOLD = "#pinned";
-
-    /** A group stays open while searching, so every match can be seen; a filter also shows its matching chapters. */
-    private boolean folded(String fold) {
-        return !searching() && !railFiltering() && ClientConfig.railFolded(fold);
-    }
-
-    private boolean railFiltering() {
-        return !railQuery.isBlank();
-    }
-
-    /** Whether a chapter stays listed for a lower-cased filter: its own title or its group's title contains it. */
-    private boolean chapterMatchesFilter(ClientModel m, ClientModel.Chapter c, String filter) {
-        if (c.title.getString().toLowerCase(java.util.Locale.ROOT).contains(filter)) {
-            return true;
-        }
-        Component group = c.group == null ? null : m.groupTitle(c);
-        return group != null && group.getString().toLowerCase(java.util.Locale.ROOT).contains(filter);
-    }
-
-    /** Enter in the rail field: open the first chapter the filter leaves listed. */
-    private void openFirstRailMatch() {
-        ClientModel m = model();
-        if (!railFiltering() || m == null || railShown.isEmpty()) {
-            return;
-        }
-        for (ClientModel.Chapter c : railShown) {
-            if (!ClientProgress.chapterLocked(c.id)) {
-                select(m.chapters.indexOf(c));
-                return;
-            }
-        }
-    }
-
-    private static boolean hasTakeable(ClientModel.Chapter c) {
-        for (ClientModel.Node n : c.nodes.values()) {
-            if (ClientProgress.state(n.key) == State.CLAIM) {
-                return true;
-            }
-        }
-        return false;
+        rail.rebuild(m, font, searching());
     }
 
     // ------------------------------------------------------------------ rendering
@@ -864,7 +746,7 @@ public class ProgressScreen extends Screen {
         Tiles.ground(g, width, height, SCRIM);
         buttons.clear();
         pendingTip = null;
-        railTip = null;
+        rail.clearTip();
         Motion.tick();
         // claim animations of tiles that were never drawn (scrolled away) end here, so their tiles leave the list
         long nowMs = Util.getMillis();
@@ -878,22 +760,15 @@ public class ProgressScreen extends Screen {
         }
         refresh(m);
         refreshMatches(m);
-        EditorSession.pruneOptimistic(m, editDrag == EditDrag.MOVE && editOriginal != null
-                ? editOriginal.keySet() : Set.of());
-        if (!EditorSession.active() && (editorMenu != null || editDrag != EditDrag.NONE || linkFrom != null
-                || !editSelection.isEmpty())) {
-            // the server turned editing off under an open map: leave no half-finished gesture behind
-            editSelection.clear();
-            cancelEditGestures();
-        }
+        editor.prune(m);
         // icon, gaps and a count like "12/127" beside the longest name, within half the screen: names stay on one
         // line, so the list widens for them instead (2026-11-02, the player: wrapped names made the rows uneven)
-        railOpenW = Mth.clamp(railWidest + RAIL_TEXT_X + Ui.S1 + Ui.S2, RAIL_OPEN_MIN, Math.max(RAIL_OPEN_MIN, width / 2));
+        rail.prepare(width);
         ClientModel.Chapter ch = chapter();
-        if (!railOnly && (ch == null || ClientProgress.chapterLocked(ch.id))) {
+        if (!rail.only() && (ch == null || ClientProgress.chapterLocked(ch.id))) {
             // no overview screen any more: open on the last chapter, or the first one the player may enter
             ClientModel.Chapter first = null;
-            for (ClientModel.Chapter c : railChapters) {
+            for (ClientModel.Chapter c : rail.chapters()) {
                 if (!ClientProgress.chapterLocked(c.id)) {
                     first = c;
                     break;
@@ -906,17 +781,14 @@ public class ProgressScreen extends Screen {
             select(m.chapters.indexOf(first));
             ch = chapter();
         }
-        if (ch == null && !railOnly) {
+        if (ch == null && !rail.only()) {
             return;
         }
-        boolean overRail = mouseX < (railT > 0.5f ? railOpenW : RAIL) + 8;
-        // timed, not stepped per frame: the same smooth 180ms slide at any frame rate (it jumped in 4 frames before)
         float dt = lastFrame == 0 ? 0 : Math.min(100, nowMs - lastFrame);
         lastFrame = nowMs;
         // a giver that opens at a locked chapter keeps the list open, so the pack's hint can be read there
-        railT = railOnly || tourRailOpen || ClientConfig.keepRailOpen() ? 1
-                : Mth.clamp(railT + (overRail || (railBox != null && railBox.isFocused()) ? dt : -dt) / RAIL_MS, 0, 1);
-        sheetT = Mth.clamp(sheetT + (selected != null ? dt : -dt) / SHEET_MS, 0, 1);
+        rail.tick(mouseX, mouseY, dt);
+        cardT = Mth.clamp(cardT + (selected != null ? dt : -dt) / CARD_MS, 0, 1);
         hoverGrow.replaceAll((k, t) -> Mth.clamp(t + (k.equals(hoveredNode) ? dt : -dt) / HOVER_MS, 0, 1));
         hoverGrow.values().removeIf(t -> t <= 0);
 
@@ -924,19 +796,31 @@ public class ProgressScreen extends Screen {
             renderChapter(g, ch, mouseX, mouseY, partialTick);
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 50);
-            if (sheetT > 0) {
-                renderSheet(g, m, mouseX, mouseY, dt);
+            if (cardT > 0) {
+                ClientModel.Node cardNode = m.nodesByKey.get(selected != null ? selected : cardNodeKey);
+                if (cardNode != null) {
+                    cardNodeKey = cardNode.key;
+                    // while the card slides out it is no longer the selected node's: draw it, but register no clicks
+                    boolean interactive = selected != null && selected.equals(cardNode.key);
+                    quickCard.render(g, m, cardNode, m.chapterOf.get(cardNode.key), width, height, cardT,
+                            mouseX, mouseY, dt,
+                            showIds || (minecraft != null && minecraft.getDebugOverlay().showDebugScreen()),
+                            interactive);
+                } else {
+                    quickCard.clear();
+                }
+            } else {
+                quickCard.clear();
             }
             g.pose().popPose();
         }
         g.pose().pushPose();
         g.pose().translate(0, 0, OVERLAY_Z + 100);
-        renderRail(g, m, mouseX, mouseY, dt);
-        renderRailField(g, mouseX, mouseY, partialTick);
+        rail.render(g, m, mouseX, mouseY, partialTick, dt);
         g.pose().popPose();
-        renderEditorNotices(g);
-        renderEditorChangelog(g);
-        renderEditorMenu(g, mouseX, mouseY);
+        editor.renderEditorNotices(g);
+        editor.renderEditorChangelog(g);
+        editor.renderEditorMenu(g, mouseX, mouseY);
         // above the editor's menu (+320) and notices (+280), and still under the confirm card (+400): a tip that opened
         // under either of them was unreadable
         if (pendingTip != null && confirmPrompt == null) {
@@ -945,15 +829,15 @@ public class ProgressScreen extends Screen {
             Ui.tooltip(g, font, pendingTip, mouseX, mouseY);
             g.pose().popPose();
         }
-        if (railTip != null && confirmPrompt == null) {
+        if (rail.tip() != null && confirmPrompt == null) {
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 340);
-            Ui.tooltipAt(g, font, railTip, railTipX, railTipY);
+            Ui.tooltipAt(g, font, rail.tip(), rail.tipX(), rail.tipY());
             g.pose().popPose();
         }
-        if (!hoverStack.isEmpty() && pendingTip == null && railTip == null && confirmPrompt == null) {
-            // the vanilla item tooltip (name, line, mod name) at the vanilla position, for every item icon and inline
-            // item in the sheet; it replaces no text: the rows already say what the item is for
+        if (!hoverStack.isEmpty() && pendingTip == null && rail.tip() == null && confirmPrompt == null) {
+            // the vanilla item tooltip (name, line, mod name) at the vanilla position, for every item icon on the
+            // card; it replaces no text: the rows already say what the item is for
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 340);
             g.renderTooltip(font, hoverStack, lastMouseX, lastMouseY);
@@ -973,7 +857,7 @@ public class ProgressScreen extends Screen {
         }
         g.pose().pushPose();
         g.pose().translate(0, 0, OVERLAY_Z + 400);
-        g.fill(0, 0, width, height, 0x99000000);
+        g.fill(0, 0, width, height, Ui.GROUND_SCRIM);
         int panelW = Math.min(width - 2 * Ui.S3, 280);
         int inner = panelW - 2 * Ui.S3;
         List<FormattedCharSequence> lines = font.split(confirmPrompt, Ui.textRoom(inner));
@@ -1030,71 +914,6 @@ public class ProgressScreen extends Screen {
         ProgressFeedback.click();
     }
 
-    /**
-     * The field at the top of the chapter list now filters the list itself (2026-10-20, the player: it looked like a
-     * list search, so it is one). Closed, one magnifier in the icon column; open, a rounded field over the list's width.
-     * The EditBox is placed every frame so it fits the drawn rail. The matches are not counted here: a count in the field
-     * read as part of what was typed, so the only thing at its right edge is the cross that empties it (2026-11-02).
-     */
-    private void renderRailField(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int w = railWidth();
-        int y = RAIL_TOP;
-        boolean open = railT > 0.6f;
-        if (!open) {
-            boolean hover = mouseX >= 4 && mouseX < 4 + w && mouseY >= y && mouseY < y + SEARCH_H;
-            Tiles.icon(g, "search", RAIL_ICON_X, y + (SEARCH_H - RAIL_ICON) / 2f, RAIL_ICON,
-                    railFiltering() ? Ui.ACCENT : hover ? Ui.TEXT : Ui.DIM);
-            // the box is hidden with the open rail, but stays where a click can reach it without jumping
-            railBox.setX(RAIL_ICON_X);
-            railBox.setY(y + (SEARCH_H - EDIT_H) / 2);
-            railBox.setWidth(RAIL_ICON);
-            railRect = new int[]{4, y, w, SEARCH_H};
-            railClearRect[2] = 0;
-            return;
-        }
-        int fx = 4 + Ui.S1;
-        int fw = w - 2 * Ui.S1;
-        Ui.surface(g, fx, y, fw, SEARCH_H, Ui.CORNER, Ui.OVERLAY_1);
-        if (railBox.isFocused()) {
-            Ui.outline(g, fx, y, fw, SEARCH_H, Ui.CORNER, Ui.FOCUS);
-        }
-        int ix = fx + Ui.S1;
-        Tiles.icon(g, "search", ix, y + (SEARCH_H - RAIL_ICON) / 2f, RAIL_ICON,
-                railBox.isFocused() ? Ui.TEXT : Ui.MUTED);
-        int ex = ix + RAIL_ICON + Ui.S1;
-        int room = fx + fw - Ui.S2;
-        if (railFiltering()) {
-            room = clearButton(g, room, y, SEARCH_H, mouseX, mouseY, railClearRect);
-        } else {
-            railClearRect[2] = 0;
-        }
-        railBox.setX(ex);
-        railBox.setY(y + (SEARCH_H - EDIT_H) / 2);
-        railBox.setWidth(Math.max(10, room - ex));
-        railBox.render(g, mouseX, mouseY, partialTick);
-        railRect = new int[]{fx, y, fw, SEARCH_H};
-    }
-
-    /** Width of the cross that empties a field, and of the room it is given at the field's right edge. */
-    private static final int FIELD_CLEAR = 12;
-
-    /**
-     * The cross that empties a search field, at the field's right edge ({@code right} is the field's inner right edge),
-     * only while there is text to empty. Returns where the text may run to.
-     */
-    private int clearButton(GuiGraphics g, int right, int y, int h, int mouseX, int mouseY, int[] rect) {
-        int bx = right - FIELD_CLEAR;
-        boolean hover = mouseX >= bx && mouseX < right && mouseY >= y && mouseY < y + h;
-        if (hover) {
-            Ui.surface(g, bx, y + 1, FIELD_CLEAR, h - 2, Ui.CORNER, Ui.OVERLAY_1);
-        }
-        Tiles.icon(g, "cross", bx + (FIELD_CLEAR - 8) / 2f, y + (h - 8) / 2f, 8, hover ? Ui.TEXT : Ui.MUTED);
-        rect[0] = bx;
-        rect[1] = y;
-        rect[2] = FIELD_CLEAR;
-        rect[3] = h;
-        return bx - Ui.S1;
-    }
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -1102,368 +921,6 @@ public class ProgressScreen extends Screen {
         this.renderBlurredBackground(partialTick);
     }
 
-    /** Top of the search row: inside the rail's panel (which starts at 4) by the same inset as the rows' sides. */
-    private static final int RAIL_TOP = 8;
-    /** The rail's first row is the search; the chapter list starts under it. */
-    private static final int SEARCH_H = 18;
-    private static final int RAIL_LIST_TOP = RAIL_TOP + SEARCH_H + Ui.S1;
-    /** Height of a group header row in the rail; chapter rows are {@link #RAIL_ROW}. */
-    private static final int HEADER_H = 14;
-
-    /** The divider above the footer rows. */
-    private static final int RAIL_FOOT_SEP = Ui.S1;
-
-    private int railFootRows() {
-        return (partyRow() ? 3 : 2) + (emergencyRow() ? 1 : 0);
-    }
-
-    /** The pack defined emergency items, so the book shows their button (2026-10-22). */
-    private boolean emergencyRow() {
-        ClientModel m = model();
-        return m != null && !m.emergencyItems.isEmpty();
-    }
-
-    /** Built-in solo players can open the party screen to create their first party; FTB Teams solo needs no row. */
-    private boolean partyRow() {
-        TeamView team = ClientTeam.view();
-        return team.active() || (!team.ftbManaged() && !team.id().isBlank());
-    }
-
-    private int railFootH() {
-        // one stack of rows in both states, at the chapter rows' own height, so the buttons keep their places
-        return RAIL_FOOT_SEP + railFootRows() * RAIL_ROW;
-    }
-
-    private int railListBottom() {
-        return height - 8 - railFootH();
-    }
-
-    private float railMaxScroll() {
-        return Math.max(0, railContentHeight() - (railListBottom() - RAIL_LIST_TOP) + 4);
-    }
-
-    private int railContentHeight() {
-        int content = 0;
-        for (RailRow row : railRows) {
-            content += railRowHeight(row);
-        }
-        return content;
-    }
-
-    /**
-     * Height of a rail row. Every chapter name is one line, as FTB Quests shows it (2026-11-02, the player: from
-     * 2026-10-22 a long name wrapped to two lines and the rows lost their even height); a name wider than half the
-     * screen is cut and shown whole beside the row on hover.
-     */
-    private int railRowHeight(RailRow row) {
-        return row.isHeader() ? HEADER_H : RAIL_ROW;
-    }
-
-    /**
-     * The scroll as drawn: rounded to whole screen pixels. Every row sits at a whole GUI pixel inside the list and the
-     * list moves as one, so rows never round on their own. Until 2026-10-20 each row rounded its own fractional
-     * position (the pitch was stretched to cut the last row in half), so the gaps changed by a pixel while scrolling and
-     * the names shook (the player).
-     */
-    private float railScrollShown() {
-        double gs = net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale();
-        return (float) (Math.round(railScroll * gs) / gs);
-    }
-
-    private void renderRail(GuiGraphics g, ClientModel m, int mouseX, int mouseY, float dt) {
-        int w = railWidth();
-        int bg = railT > 0.01f ? lerpColor(Ui.RAIL_CLOSED, Ui.PANEL_TRANSLUCENT, railT) : Ui.RAIL_CLOSED;
-        if (GlassPanel.on()) {
-            // the glass's lit rim is its edge; a hairline on top would draw it twice
-            GlassPanel.render(g, GlassPanel.RAIL, GlassPanel.Kind.REGULAR, 4, 4, w, height - 8, Ui.R4, mouseX, mouseY);
-        } else {
-            Ui.surface(g, 4, 4, w, height - 8, Ui.R4, bg);
-            Ui.outline(g, 4, 4, w, height - 8, Ui.R4, Ui.HAIRLINE);
-        }
-        float max = railMaxScroll();
-        railScrollTarget = Mth.clamp(railScrollTarget, 0, max);
-        railScroll = Mth.clamp(railScroll + (railScrollTarget - railScroll) * Math.min(1, dt / 70f), 0, max);
-        float shown = railScrollShown();
-        int top = RAIL_LIST_TOP;
-        int bottom = railListBottom();
-        g.enableScissor(4, top, 4 + w, bottom);
-        g.pose().pushPose();
-        g.pose().translate(0, top - shown, 0);
-        int my = mouseY >= top && mouseY < bottom ? (int) Math.floor(mouseY - top + shown) : Integer.MIN_VALUE;
-        int ry = 0;
-        for (RailRow row : railRows) {
-            int hgt = railRowHeight(row);
-            if (ry - shown >= bottom - top) {
-                break;
-            }
-            if (ry + hgt - shown > 0) {
-                if (row.isHeader()) {
-                    boolean hover = !searching() && !railFiltering() && mouseX >= 4 && mouseX < 4 + w && my >= ry && my < ry + HEADER_H;
-                    drawRailHeader(g, ry, row.header(), w, hover, folded(row.fold()));
-                } else {
-                    ClientModel.Chapter c = row.chapter();
-                    boolean locked = ClientProgress.chapterLocked(c.id);
-                    int[] cnt = chapterCounts.getOrDefault(c.id, new int[]{0, 0, 0});
-                    String right = c.skills ? Component.translatable("screen.kuronami_quest_tree.level_short",
-                            ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0)).getString() : cnt[0] + "/" + cnt[1];
-                    boolean hover = mouseX >= 4 && mouseX < 4 + w && my >= ry && my < ry + hgt;
-                    if (hover && locked) {
-                        // the pack's own words for why it is closed; the row itself stays a row
-                        Component hint = c.lockHint != null ? c.lockHint
-                                : Component.translatable("screen.kuronami_quest_tree.chapter_locked");
-                        // beside the rail, level with the row: at the pointer it covered the chapter's own name
-                        railTip = List.of(c.title, hint);
-                        railTipX = 4 + w + 4;
-                        railTipY = Math.round(top - shown + ry);
-                    }
-                    boolean cut;
-                    if (searching()) {
-                        // while searching, the rail shows where the matches are instead
-                        int hits = matchCount.getOrDefault(c.id, 0);
-                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked);
-                    } else {
-                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, badges.getOrDefault(c.id, 0),
-                                !c.skills && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked);
-                    }
-                    if (hover && cut && !locked) {
-                        // the name is cut in its row: the whole of it beside the rail, level with the row
-                        railTip = List.of(c.title);
-                        railTipX = 4 + w + 4;
-                        railTipY = Math.round(top - shown + ry);
-                    }
-                }
-            }
-            ry += hgt;
-        }
-        g.pose().popPose();
-        if (max > 0) {
-            g.pose().pushPose();
-            g.pose().translate(0, 0, OVERLAY_Z + 1);
-            // soft edges where rows run under, so rows leaving the list fade instead of being cut; no scrollbar: it
-            // could not be grabbed, and a bar that does not move under the pointer promises a drag it cannot do
-            // (2026-11-02). The wheel still scrolls the list.
-            if (railScroll > 1) {
-                g.fillGradient(4, top, 4 + w, top + 8, 0xCC000000 | (Ui.PANEL & 0xFFFFFF), Ui.PANEL & 0xFFFFFF);
-            }
-            if (railScroll < max - 1) {
-                g.fillGradient(4, bottom - 10, 4 + w, bottom, Ui.PANEL & 0xFFFFFF, 0xCC000000 | (Ui.PANEL & 0xFFFFFF));
-            }
-            g.pose().popPose();
-        }
-        g.disableScissor();
-        renderRailFooter(g, mouseX, mouseY);
-    }
-
-    /** One footer button. The tip is a label (and, for the emergency, the items it hands out). */
-    private record RailFoot(String icon, List<Component> tip, int color, int badge, boolean dot,
-                            boolean clickable, Runnable action) {
-
-        /** The row's own name: the first of its tip's lines, written beside the icon while the list is open. */
-        Component label() {
-            return tip.isEmpty() ? Component.empty() : tip.get(0);
-        }
-    }
-
-    /**
-     * The fixed buttons under the chapter list: collect every claimable reward, the party while it is relevant, the
-     * pack's emergency items, and the client settings (2026-10-20/21). One stack of rows in both states, at the same x
-     * and with the same row height as the chapter rows above, so the buttons never move sideways when the list opens
-     * or closes: folded, the marks and their dots are all that shows; open, each row adds its name and the count sits at
-     * the row's right edge, as the chapter rows do (2026-11-02, the player: open, the four icons spread across the
-     * list's width and the two most used ones left their places). A folded row's tip opens beside the rail, so it never
-     * covers the icon it explains; open rows carry their name, so they have none.
-     */
-    private void renderRailFooter(GuiGraphics g, int mouseX, int mouseY) {
-        int w = railWidth();
-        int left = 4 + Ui.S1;
-        int rowW = w - 2 * Ui.S1;
-        int top = height - 8 - railFootH();
-        boolean open = railT > 0.6f;
-        int alpha = (int) (255 * Mth.clamp((railT - 0.6f) / 0.4f, 0, 1)) << 24;
-        int waiting = ClientProgress.claimableCount();
-        int invites = ClientTeam.view().activeInvites(System.currentTimeMillis()).size();
-
-        List<RailFoot> feet = new ArrayList<>(4);
-        feet.add(new RailFoot("gift", List.of(Component.translatable("screen.kuronami_quest_tree.collect_all")),
-                waiting > 0 ? Tiles.GOLD : Ui.DIM, waiting, waiting > 0, waiting > 0, () -> {
-                    ClientProgress.send("claim_all", "", -1);
-                    ProgressFeedback.click();
-                }));
-        if (partyRow()) {
-            feet.add(new RailFoot("team", List.of(ClientTeam.title()), invites > 0 ? Tiles.GOLD : Ui.DIM, invites, false,
-                    true, () -> {
-                        if (minecraft != null) {
-                            minecraft.setScreen(new PartyScreen(this));
-                        }
-                    }));
-        }
-        long until = ClientProgress.progress().emergencyReadyAt();
-        long leftMs = Math.max(0, until - System.currentTimeMillis());
-        boolean ready = leftMs <= 0;
-        if (emergencyRow()) {
-            java.util.List<Component> tip = new java.util.ArrayList<>();
-            tip.add(Component.translatable("screen.kuronami_quest_tree.emergency"));
-            if (!ready) {
-                tip.add(Component.literal(Math.max(1, (leftMs + 59_999) / 60_000) + "m"));
-            }
-            ClientModel m = model();
-            m.emergencyItems.forEach(it -> tip.add(it.getHoverName()));
-            feet.add(new RailFoot("plus", tip, ready ? Tiles.GOLD : Ui.DIM, 0, false, ready, () -> {
-                ClientProgress.send("emergency", "", -1);
-                ProgressFeedback.click();
-            }));
-        }
-        feet.add(new RailFoot("gear", List.of(Component.translatable("screen.kuronami_quest_tree.settings")),
-                Ui.DIM, 0, false, true, () -> {
-                    if (minecraft != null) {
-                        minecraft.setScreen(new SettingsScreen(this));
-                    }
-                }));
-
-        Ui.divider(g, left, top, rowW);
-        int y = top + RAIL_FOOT_SEP;
-        for (RailFoot foot : feet) {
-            boolean hover = mouseX >= 4 && mouseX < 4 + w && mouseY >= y && mouseY < y + RAIL_ROW;
-            if (hover && foot.clickable()) {
-                Ui.surface(g, left, y, rowW, RAIL_ROW, Ui.CORNER, Ui.OVERLAY_1);
-            }
-            Tiles.icon(g, foot.icon(), RAIL_ICON_X, y + (RAIL_ROW - RAIL_ICON) / 2f, RAIL_ICON,
-                    hover && foot.clickable() ? Ui.TEXT : foot.color());
-            if (!open) {
-                // folded, the 24px rail has no room for a count beside the mark: a dot, as the rows above use
-                if (foot.badge() > 0 || foot.dot()) {
-                    Tiles.icon(g, "dot", RAIL_ICON_X + RAIL_ICON, y + (RAIL_ROW - 6) / 2, 6, Tiles.GOLD);
-                }
-            } else {
-                int edge = w - Ui.S2;
-                int rightW = 0;
-                if (foot.badge() > 0) {
-                    rightW = Ui.badge(g, font, String.valueOf(foot.badge()), edge + 2,
-                            y + (RAIL_ROW - Ui.BADGE_H) / 2) + 4;
-                }
-                int color = hover && foot.clickable() ? Ui.TEXT : foot.clickable() ? Ui.MUTED : Ui.DIM;
-                Ui.text(g, font, trim(foot.label().getString(), w - RAIL_TEXT_X - Ui.S1 - rightW), RAIL_TEXT_X,
-                        y + (RAIL_ROW - 8) / 2, (color & 0xFFFFFF) | alpha);
-            }
-            if (foot.clickable()) {
-                buttons.add(new Button(left, y, rowW, RAIL_ROW, foot.action()));
-            }
-            if (hover && !open) {
-                // beside the rail, level with the row: at the pointer it covered the mark it belongs to
-                railTip = foot.tip();
-                railTipX = 4 + w + 4;
-                railTipY = y;
-            }
-            y += RAIL_ROW;
-        }
-    }
-
-    /**
-     * One rail row at list position {@code y}. {@code badge} > 0 shows a yellow count (claimable quests, points to
-     * spend); otherwise {@code right} is a grey count, and an empty string means the chapter is complete (a tick). The
-     * open chapter is one solid accent pill with bright text, the one mark of selection (2026-10-20, the player: the pale
-     * grey box together with a blue bar on the left read cheap and said the same thing twice); hover is a faint pill.
-     */
-    private boolean rowRail(GuiGraphics g, int y, int hgt, int index, ItemStack icon, ResourceLocation iconTexture, Component label, int w, boolean hover, int badge,
-                            String right, boolean locked) {
-        boolean cut = false;
-        boolean on = index == chapterIndex;
-        if ((on || hover) && !locked) {
-            Ui.surface(g, 4 + Ui.S1, y, w - 2 * Ui.S1, hgt, Ui.CORNER, on ? Ui.ACCENT : Ui.OVERLAY_1);
-        } else if (hover) {
-            Ui.surface(g, 4 + Ui.S1, y, w - 2 * Ui.S1, hgt, Ui.CORNER, Ui.OVERLAY_1);
-        }
-        g.pose().pushPose();
-        g.pose().translate(RAIL_ICON_X, y + (hgt - RAIL_ICON) / 2f, 0);
-        g.pose().scale(RAIL_ICON / 16f, RAIL_ICON / 16f, 1);
-        if (iconTexture != null) {
-            g.setColor(1, 1, 1, locked ? 0.45f : 1f);
-            Tiles.textureIcon(g, iconTexture, 0, 0, 16);
-            g.setColor(1, 1, 1, 1);
-        } else {
-            if (locked) {
-                g.setColor(1, 1, 1, 0.45f);
-            }
-            g.renderItem(icon, 0, 0);
-            g.setColor(1, 1, 1, 1);
-        }
-        g.pose().popPose();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, OVERLAY_Z);
-        if (railT <= 0.6f && locked) {
-            // closed rail: only icons, so the lock sits on the icon's corner
-            Tiles.icon(g, "lock", RAIL_ICON_X + RAIL_ICON - 7, y + hgt - 8, 7, Ui.DIM);
-        } else if (railT <= 0.6f && badge > 0) {
-            // closed rail: a dot on the icon's corner
-            Tiles.icon(g, "dot", RAIL_ICON_X + RAIL_ICON - 4, y, 6, Tiles.GOLD);
-        }
-        if (railT > 0.6f) {
-            int alpha = (int) (255 * Mth.clamp((railT - 0.6f) / 0.4f, 0, 1)) << 24;
-            int edge = w - Ui.S2;
-            int rightW = 0;
-            int ty = y + (hgt - 8) / 2;
-            if (locked) {
-                rightW = 12;
-                Tiles.icon(g, "lock", edge - 8, y + (hgt - 8) / 2f, 8, (Ui.DIM & 0xFFFFFF) | alpha);
-            } else if (badge > 0) {
-                rightW = Ui.badge(g, font, String.valueOf(badge), edge + 2, y + (hgt - Ui.BADGE_H) / 2) + 4;
-            } else if (right != null && right.isEmpty()) {
-                rightW = 12;
-                Tiles.icon(g, "tick", edge - 8, y + (hgt - 8) / 2f, 8, ((on ? Ui.BRIGHT : Tiles.GREEN_TEXT) & 0xFFFFFF) | alpha);
-            } else if (right != null) {
-                rightW = Ui.textWidth(font, right) + 6;
-                Ui.textRight(g, font, right, edge, ty, ((on ? Ui.BRIGHT : Ui.DIM) & 0xFFFFFF) | alpha);
-            }
-            int color = locked ? Ui.DIM : on ? Ui.BRIGHT : Ui.MUTED;
-            int labelW = w - RAIL_TEXT_X - Ui.S1 - rightW;
-            cut = Ui.textWidth(font, label.getString()) > labelW;
-            Ui.text(g, font, trim(label.getString(), labelW), RAIL_TEXT_X, ty, (color & 0xFFFFFF) | alpha);
-        }
-        g.pose().popPose();
-        return cut;
-    }
-
-    /**
-     * A group header. Open rail: a fold mark (pointing down while open, right while folded) and the title in grey, at
-     * the same fade the chapter labels use; hover is the chapter rows' faint pill, since a click folds the group.
-     * Closed rail: a thin divider so the groups still read as separate blocks while only icons are shown, with the
-     * fold mark on it while the group is folded, so a group whose chapters are hidden is not mistaken for an empty one.
-     */
-    private void drawRailHeader(GuiGraphics g, int y, Component title, int w, boolean hover, boolean shut) {
-        if (railT > 0.6f) {
-            int alpha = (int) (255 * Mth.clamp((railT - 0.6f) / 0.4f, 0, 1)) << 24;
-            if (hover) {
-                Ui.surface(g, 4 + Ui.S1, y, w - 2 * Ui.S1, HEADER_H, Ui.CORNER, Ui.OVERLAY_1);
-            }
-            int color = ((hover ? Ui.TEXT : Ui.DIM) & 0xFFFFFF) | alpha;
-            foldMark(g, RAIL_ICON_X + (RAIL_ICON - FOLD) / 2f, y + (HEADER_H - FOLD) / 2f, shut, color);
-            String s = trim(title.getString(), w - RAIL_TEXT_X - Ui.S2);
-            // the same row centre as the fold mark and as a chapter row's label: both are at y + (row - 8) / 2
-            Ui.text(g, font, s, RAIL_TEXT_X, y + (HEADER_H - 8) / 2, color);
-        } else {
-            int my = y + HEADER_H / 2;
-            if (shut) {
-                g.fill(8, my, RAIL_ICON_X, my + 1, Ui.HAIRLINE);
-                foldMark(g, RAIL_ICON_X + (RAIL_ICON - FOLD) / 2f, y + (HEADER_H - FOLD) / 2f, true, Ui.DIM);
-                g.fill(RAIL_ICON_X + RAIL_ICON, my, 4 + w - 4, my + 1, Ui.HAIRLINE);
-            } else {
-                g.fill(8, my, 4 + w - 4, my + 1, Ui.HAIRLINE);
-            }
-        }
-    }
-
-    private static final int FOLD = 6;
-
-    /** The fold mark ({@code icon/fold}, drawn pointing right), turned to point down while the group is open. */
-    private static void foldMark(GuiGraphics g, float x, float y, boolean shut, int argb) {
-        g.pose().pushPose();
-        g.pose().translate(x + FOLD / 2f, y + FOLD / 2f, 0);
-        if (!shut) {
-            g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(90));
-        }
-        Tiles.icon(g, "fold", -FOLD / 2f, -FOLD / 2f, FOLD, argb);
-        g.pose().popPose();
-    }
 
     // ------------------------------------------------------------------ map
 
@@ -1480,7 +937,7 @@ public class ProgressScreen extends Screen {
      */
     private float[] fitView(ClientModel.Chapter ch) {
         double[] b = bounds(ch);
-        float left = RAIL + 4 + Ui.S3;
+        float left = ChapterRail.CLOSED_WIDTH + 4 + Ui.S3;
         float top = Ui.S2 + BTN + Ui.S2;
         float right = width - Ui.S3;
         float bottom = height - BTN - Ui.S2 - Ui.S2;
@@ -1718,8 +1175,8 @@ public class ProgressScreen extends Screen {
                 continue;
             }
             int s = (int) Math.round(NODE * n.size);
-            int x = (int) Math.round(editX(n) * UNIT) - s / 2 + shake(n.key, now);
-            int y = (int) Math.round(editY(n) * UNIT) - s / 2;
+            int x = (int) Math.round(editor.editX(n) * UNIT) - s / 2 + shake(n.key, now);
+            int y = (int) Math.round(editor.editY(n) * UNIT) - s / 2;
             // the tile, its hover growth, the selection and optional rings and the reward icons rising out of a claim
             // all fit inside this, so a quest outside it would draw nothing on screen
             double pad = s + 16;
@@ -1736,7 +1193,7 @@ public class ProgressScreen extends Screen {
                 int ro = (rs - s) / 2;
                 Tiles.ring(g, shape, x - ro - 3, y - ro - 3, rs + 6, rs + 6, Ui.SELECTION);
             }
-            if (editActive() && editSelection.contains(n.key)) {
+            if (editActive() && editor.selected(n.key)) {
                 // the editor's own selection: the same ring shape, in the one accent the chrome uses
                 int rs = Tiles.drawnSize(shape, s + grow);
                 int ro = (rs - s) / 2;
@@ -1781,8 +1238,8 @@ public class ProgressScreen extends Screen {
                 Tiles.shape(g, shape, x - 1, y - 1, s + 2, s + 2, SINK);
                 g.pose().popPose();
             }
-            double sx = v[0] + editX(n) * UNIT * v[2];
-            double sy = v[1] + editY(n) * UNIT * v[2];
+            double sx = v[0] + editor.editX(n) * UNIT * v[2];
+            double sy = v[1] + editor.editY(n) * UNIT * v[2];
             if (Math.abs(mouseX - sx) < s * v[2] / 2 && Math.abs(mouseY - sy) < s * v[2] / 2 && overMap(mouseX, mouseY)) {
                 hovered = n.key;
             }
@@ -1817,11 +1274,11 @@ public class ProgressScreen extends Screen {
             }
         }
         g.pose().popPose();
-        renderEditorMapOverlay(g, ch, v, mouseX, mouseY);
+        editor.renderEditorMapOverlay(g, ch, v, mouseX, mouseY);
         if (tourHoverKey != null) {
             hovered = tourHoverKey;
         }
-        hoveredNode = dragging || editDrag == EditDrag.MOVE ? null : hovered;
+        hoveredNode = dragging || editor.moveDrag() ? null : hovered;
         if (hoveredNode != null) {
             hoverGrow.putIfAbsent(hoveredNode, 0f);
         }
@@ -1852,9 +1309,12 @@ public class ProgressScreen extends Screen {
         }
     }
 
-    /** Whether the pointer is over the map itself, not over the chapter list, the details sheet or the title row. */
+    /**
+     * Whether the pointer is over the map itself, not over the chapter list, the card as drawn or the title row.
+     * The card is only as tall as its content, so the map below a short card stays hoverable.
+     */
     private boolean overMap(double mx, double my) {
-        return mx > railRight() && mx < (sheetT > 0 ? sheetLeft() : width) && !overHeader(mx, my);
+        return mx > railRight() && !quickCard.contains(mx, my) && !overHeader(mx, my);
     }
 
     /** The title+pin and claim button areas (x, y, w, h): clicks on either must not reach the map under them. */
@@ -1891,9 +1351,9 @@ public class ProgressScreen extends Screen {
         int editBtn = canEdit ? TITLE_BTN : 0;
         int icon = 12;
         int ty = Ui.S2 + 6;
-        int left = RAIL + 4;
+        int left = ChapterRail.CLOSED_WIDTH + 4;
         int avail = width - left;
-        int waiting = claimable.getOrDefault(ch.id, 0);
+        int waiting = rail.claimableOf(ch.id);
         Component claimLabel = Component.translatable("screen.kuronami_quest_tree.claim_all");
         String waitingText = String.valueOf(waiting);
         // the chapter's claim is one more control on the title's plate, a gold gift with its count, the size of the pin
@@ -1937,9 +1397,9 @@ public class ProgressScreen extends Screen {
         // the whole plate takes the clicks, up to where the details sheet covers it: a click on its padding or between
         // the controls must not reach the map under it
         int plateEnd = (ch.skills ? skillX + skillHeaderWidth(ch) : cx + claimW) + Ui.S1;
-        titleRect = new int[]{x - Ui.S2, py, Math.max(0, Math.min(plateEnd, sheetT > 0 ? sheetLeft() : width) - (x - Ui.S2)), pin};
+        titleRect = new int[]{x - Ui.S2, py, Math.max(0, Math.min(plateEnd, cardLeft()) - (x - Ui.S2)), pin};
         // the details sheet slides over the row: whatever it covers neither lights up nor takes clicks
-        int open = sheetT > 0 ? sheetLeft() : width;
+        int open = cardLeft();
         // Depth, from the caller's OVERLAY_Z (the map's tiles and overlays reach up to it): scrim +10, title and its
         // controls +20, the chapter icon ends about +35, so all of it stays under the details sheet (+50) and rail (+100)
         g.pose().pushPose();
@@ -1973,7 +1433,7 @@ public class ProgressScreen extends Screen {
             searchRect = new int[]{tx, py, contentW, pin};
         } else {
             // the component itself, shadowed: FTB Quests titles carry their own colours
-            g.drawString(font, Ui.readable(title), tx, ty, Ui.BRIGHT, true);
+            Ui.text(g, font, title, tx, ty, Ui.BRIGHT);
             boolean sover = mouseX >= sx && mouseX < sx + pin && mouseY >= py && mouseY < py + pin && mouseX < open;
             if (sover) {
                 Ui.surface(g, sx, py, pin, pin, Ui.CORNER, Ui.OVERLAY_1);
@@ -2000,7 +1460,7 @@ public class ProgressScreen extends Screen {
             Tiles.icon(g, "gear", ex + (pin - TITLE_GLYPH) / 2f, py + (pin - TITLE_GLYPH) / 2f, TITLE_GLYPH,
                     on ? Ui.ACCENT : eover ? Ui.TEXT : Ui.DIM);
             if (ex + pin <= open) {
-                buttons.add(new Button(ex, py, pin, pin, this::toggleEditor));
+                buttons.add(new Button(ex, py, pin, pin, editor::toggleEditor));
             }
         }
         if (ch.skills) {
@@ -2064,36 +1524,17 @@ public class ProgressScreen extends Screen {
             setFocused(searchBox);
             searchBox.setFocused(true);
         }
-        if (railBox != null) {
-            railBox.setFocused(false);
-        }
+        rail.setFilterFocused(false);
         ProgressFeedback.click();
     }
 
-    /** Empties the chapter list's own filter, which puts every chapter back in the list at its top. */
-    private void clearRailFilter() {
-        railQuery = "";
-        railScroll = 0;
-        railScrollTarget = 0;
-        if (railBox != null) {
-            railBox.setValue("");
-            setFocused(railBox);
-            railBox.setFocused(true);
-        }
-        if (searchBox != null) {
-            searchBox.setFocused(false);
-        }
-        ProgressFeedback.click();
-    }
 
     /** Give the quest search the keyboard, and put the chapter list's field away. */
     private void focusSearch() {
         if (searchBox != null) {
             setFocused(searchBox);
             searchBox.setFocused(true);
-            if (railBox != null) {
-                railBox.setFocused(false);
-            }
+            rail.setFilterFocused(false);
         }
     }
 
@@ -2125,7 +1566,7 @@ public class ProgressScreen extends Screen {
         int ex = ix + TITLE_GLYPH + Ui.S1;
         int room = x + w - Ui.S2;
         if (searching()) {
-            room = clearButton(g, room, y, h, mouseX, mouseY, searchClearRect);
+            room = rail.clearButton(g, room, y, h, mouseX, mouseY, searchClearRect);
         } else {
             searchClearRect[2] = 0;
         }
@@ -2308,271 +1749,79 @@ public class ProgressScreen extends Screen {
         return Component.translatable(n == 1 ? "screen.kuronami_quest_tree.points_one" : "screen.kuronami_quest_tree.points", n);
     }
 
-    /** Right edge of the rail as currently drawn (it opens to railOpenW on hover). */
+    /** Right edge of the rail as currently drawn (it opens to the rail's open width on hover). */
     private int railRight() {
-        return railWidth() + 4;
+        return rail.railRight();
     }
+
+    /** The short card's width at this screen size (see {@link TreeLayout}). */
+    private int cardWidthNow() {
+        return TreeLayout.cardWidth(width, ChapterRail.CLOSED_WIDTH);
+    }
+
+    /** Left edge of the short card as now drawn (it slides in from the right); the screen's edge while none shows. */
+    private int cardLeft() {
+        return cardT > 0 ? TreeLayout.quickCard(width, height, ChapterRail.CLOSED_WIDTH, 0, 0, 0, cardT).bounds().x() : width;
+    }
+
+    // ------------------------------------------------------------------ short detail card
+
 
     /**
-     * The rail's drawn width, following the hover slide. Drawing and hit tests share this, so the pin slot at a row's
-     * right end is where it looks, also mid-slide.
+     * The skill chapter's "unlock the way there" row under the card's band: the batch unlock when the path to the
+     * selected node can be taken in one go, else the node's cost while it is open. Height 0 when neither applies.
      */
-    private int railWidth() {
-        return (int) Mth.lerp(ease(railT), RAIL, railOpenW);
-    }
-
-    private int sheetWidth() {
-        // wider than before (ATM10's texts need the room), but never narrower than the old width on small screens
-        // (GUI scale 4 on 1080p is 480 wide), where the map still needs most of the room
-        int before = Math.min(200, Math.max(150, (int) (width * 0.34f)));
-        int w = Math.max(before, Math.min(280, (int) (width * 0.4f)));
-        ClientModel.Node n = selected == null || model() == null ? null : model().nodesByKey.get(selected);
-        if (n != null && n.detailWidth > 0) {
-            // FTB Quests' min_width: the author asked for at least this many GUI pixels, still leaving the map room
-            w = Math.max(w, Math.min(n.detailWidth, Math.max(150, width - 2 * Ui.S3)));
+    private int unlockPathHeightOf(ClientModel.Node n, ClientModel.Chapter ch) {
+        if (ch == null || !ch.skills || !n.tasks.isEmpty() || ClientProgress.state(n.key) == State.CLAIM) {
+            return 0;
         }
-        return w;
-    }
-
-    private int sheetLeft() {
-        return width - (int) (sheetWidth() * ease(sheetT));
-    }
-
-    // ------------------------------------------------------------------ details sheet
-
-    private void renderSheet(GuiGraphics g, ClientModel m, int mouseX, int mouseY, float dt) {
-        int sw = sheetWidth();
-        int x0 = sheetLeft();
-        // a panel inset from the screen's edges, so the sheet floats over the map instead of walling off its side
-        int pw = Math.min(sw, width - Ui.S1 - x0);
-        if (pw <= 0) {
-            return;
-        }
-        if (GlassPanel.on()) {
-            GlassPanel.render(g, GlassPanel.SHEET, GlassPanel.Kind.REGULAR, x0, Ui.S1, pw, height - 2 * Ui.S1, Ui.R4, mouseX, mouseY);
-        } else {
-            Ui.floating(g, x0, Ui.S1, pw, height - 2 * Ui.S1, Ui.PANEL_TRANSLUCENT);
-        }
-        ClientModel.Node n = selected == null ? null : m.nodesByKey.get(selected);
-        if (n == null) {
-            return;
-        }
-        if (!n.key.equals(sheetScrollFor)) {
-            // a newly selected quest starts at its top (the content's height is only known after it is drawn)
-            sheetScrollFor = n.key;
-            sheetScroll = 0;
-            sheetScrollTarget = 0;
-        }
-        ClientModel.Chapter ch = m.chapterOf.get(n.key);
-        State state = ClientProgress.state(n.key);
-        boolean working = state == State.OPEN || state == State.PROGRESS;
-        int x = x0 + Ui.S3;
-        int w = pw - 2 * Ui.S3;
-        int y = 14;
-        Tiles.icon(g, "cross", x0 + pw - 15, 9, 7, Ui.MUTED);
-        buttons.add(new Button(x0 + pw - 20, 4, 18, 18, () -> selected = null));
-        Ui.text(g, font, trim(ch.title.getString(), w - 16), x, y, Ui.DIM);
-        y += 12;
-        // the title at the font's own size, like the chapter header (drawn twice as large it crowded the sheet)
-        for (FormattedCharSequence line : font.split(n.title, Ui.textRoom(w))) {
-            Ui.text(g, font, line, x, y, Ui.TEXT);
-            y += 10;
-        }
-        if (n.subtitle != null) {
-            // the pack's subtitle, one step under the title, two lines at most
-            List<FormattedCharSequence> sub = font.split(n.subtitle, Ui.textRoom(w));
-            for (int i = 0; i < sub.size() && i < 2; i++) {
-                Ui.text(g, font, sub.get(i), x, y, Ui.MUTED);
-                y += 10;
-            }
-        }
-        PlayerProgress p = ClientProgress.progress();
-        if (showIds || minecraft != null && minecraft.getDebugOverlay().showDebugScreen()) {
-            // F1 or F3: the node's id and when the player finished it, for bug reports and pack work (2026-10-22)
-            y += 2;
-            Ui.text(g, font, "ID: " + n.key, x, y, Ui.DIM);
-            y += 10;
-            Long at = p.completedAt.get(n.key);
-            if (at != null) {
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.debug_completed",
-                        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-                                .withZone(java.time.ZoneId.systemDefault())
-                                .format(java.time.Instant.ofEpochMilli(at))).getString(), x, y, Ui.DIM);
-                y += 10;
-            }
-        }
-        if (!n.guidePage.isBlank()) {
-            // FTB Quests' guide_page: only shown when the pack set one; the label is a command, not an explanation
-            Component label = Component.translatable("screen.kuronami_quest_tree.open_guide");
-            int bw = Math.min(w, Ui.textWidth(font, label) + 2 * Ui.S2);
-            button(g, label, x, y, bw, 0, true, mouseX, mouseY, () -> GuidePages.open(this, n.guidePage));
-            y += BTN + 4;
-        }
-        Component page = Component.translatable("screen.kuronami_quest_tree.open_page");
-        int pageW = Math.min(w, Ui.textWidth(font, page) + 2 * Ui.S2);
-        button(g, page, x, y, pageW, 0, true, mouseX, mouseY, () -> GuidePageScreen.open(this, n.key));
-        y += BTN + 4;
-        // the content scrolls between the header and the fixed action row; the scissor clips it to the sheet
-        int contentTop = Math.max(y + 4, Ui.S1 + Ui.S2);
-        int contentBottom = height - BTN - 2 * Ui.S2;
-        sheetScrollTarget = Mth.clamp(sheetScrollTarget, 0, sheetContentMax);
-        sheetScroll = Mth.clamp(sheetScroll + (sheetScrollTarget - sheetScroll) * Math.min(1, dt / 70f), 0, sheetContentMax);
-        int scroll = Math.round(sheetScroll);
-        y = contentTop - scroll;
-        g.enableScissor(x0, contentTop, x0 + sw, contentBottom);
-        // pack authors can keep a quest's details secret until it can be started, and its text until it is done
-        boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
-        boolean text = details && !(n.hideTextUntilComplete && state != State.DONE && state != State.CLAIM);
-        if (text) {
-            y = description(g, n.description, x, y, w, contentTop, contentBottom);
-        }
-        if (!n.requires.isEmpty() && state == State.LOCKED) {
-            y += 8;
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.needs"), x, y, Ui.DIM);
-            y += 12;
-            for (String r : n.requireKeys) {
-                ClientModel.Node req = m.nodesByKey.get(r);
-                if (req == null) {
-                    continue;
-                }
-                ClientModel.Chapter reqChapter = m.chapterOf.get(r);
-                if (!ClientProgress.visible(r) || reqChapter != null && ClientProgress.chapterHidden(reqChapter.id)) {
-                    // a hidden requirement (or one in a hidden chapter): counted, never named
-                    Tiles.tile(g, "square", x, y, 16, State.LOCKED, 0, ItemStack.EMPTY, false);
-                    g.pose().pushPose();
-                    g.pose().translate(0, 0, OVERLAY_Z);
-                    Ui.text(g, font, "???", x + 22, y + 4, Ui.DIM);
-                    g.pose().popPose();
-                    y += 20;
-                    continue;
-                }
-                Tiles.tile(g, req.shape, x, y, 16, ClientProgress.look(req.key), ClientProgress.fraction(req.key), ClientProgress.glyphFor(req), 1, false, req.key);
-                g.pose().pushPose();
-                g.pose().translate(0, 0, OVERLAY_Z);
-                ClientModel.Chapter other = reqChapter;
-                if (other != ch) {
-                    // a requirement in another chapter: its chapter name above, and the row opens it
-                    Ui.text(g, font, trim(req.title.getString(), w - 22), x + 22, y, Ui.TEXT);
-                    Ui.text(g, font, trim(other.title.getString(), w - 22), x + 22, y + 9, Ui.DIM);
-                    String key = r;
-                    // only a row still inside the sheet may catch a click (a scrolled-away row must not)
-                    if (y + 18 > contentTop && y < contentBottom) {
-                        buttons.add(new Button(x, y, w, 18, () -> goTo(key)));
-                    }
-                } else {
-                    Ui.text(g, font, trim(req.title.getString(), w - 22), x + 22, y + 4, Ui.TEXT);
-                }
-                g.pose().popPose();
-                y += 20;
-            }
-        }
-        if (details) {
-            // the quests this one opens in the same book; hidden ones are left out completely, so the section is not
-            // a hint about quests the player may not see yet (2026-10-20)
-            List<ClientModel.Node> leads = m.dependants.getOrDefault(n.key, List.of()).stream()
-                    .filter(d -> {
-                        ClientModel.Chapter dc = m.chapterOf.get(d.key);
-                        return dc != null && dc.namespace.equals(ch.namespace)
-                                && !ClientProgress.chapterHidden(dc.id) && ClientProgress.visible(d.key);
-                    })
-                    .toList();
-            if (!leads.isEmpty()) {
-                y += 8;
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.leads_to"), x, y, Ui.DIM);
-                y += 12;
-                for (ClientModel.Node d : leads) {
-                    Tiles.tile(g, d.shape, x, y, 16, ClientProgress.look(d.key), ClientProgress.fraction(d.key), ClientProgress.glyphFor(d), 1, false, d.key);
-                    g.pose().pushPose();
-                    g.pose().translate(0, 0, OVERLAY_Z);
-                    ClientModel.Chapter other = m.chapterOf.get(d.key);
-                    if (other != ch) {
-                        // the same row as a requirement in another chapter: its chapter name above the title
-                        Ui.text(g, font, trim(d.title.getString(), w - 22), x + 22, y, Ui.TEXT);
-                        Ui.text(g, font, trim(other.title.getString(), w - 22), x + 22, y + 9, Ui.DIM);
-                    } else {
-                        Ui.text(g, font, trim(d.title.getString(), w - 22), x + 22, y + 4, Ui.TEXT);
-                    }
-                    g.pose().popPose();
-                    String key = d.key;
-                    // only a row still inside the sheet may catch a click (a scrolled-away row must not)
-                    if (y + 18 > contentTop && y < contentBottom) {
-                        buttons.add(new Button(x, y, w, 18, () -> goTo(key)));
-                    }
-                    y += 20;
-                }
-            }
-        }
-        if (details && QuestBand.has(n, ch)) {
-            // the item's current stage as the shared band (the page draws the same one under its title)
-            y = band.render(g, bandHost, m, n, x, y + 8, w, mouseX, mouseY, Integer.MAX_VALUE, false,
-                    contentTop, contentBottom);
-        }
-        g.disableScissor();
-        int contentEnd = y + scroll;
-        sheetContentMax = Math.max(0, (contentEnd - contentTop) - (contentBottom - contentTop));
-        boolean overflow = sheetContentMax > 0;
-        // no scrollbar on the sheet either, for the same reason as the chapter list's: it never took a drag (2026-11-02).
-        // The wheel scrolls the sheet.
-        // the actions sit just under short content instead of pinned to the bottom; while the content overflows they
-        // stay at the bottom
-        int actionsY = height - BTN - Ui.S2;
-        int actionsTop = overflow ? actionsY : Math.min(contentEnd + Ui.S3, actionsY);
-        renderActions(g, n, ch, state, x, actionsTop, w, mouseX, mouseY);
-    }
-
-    /**
-     * The sheet's bottom row: only a skill chapter's "unlock the way there" now. The claim, the single unlock and the
-     * reward pick live in the quest band; the pin is hidden while the tracker is on hold (2026-12-03).
-     */
-    private void renderActions(GuiGraphics g, ClientModel.Node n, ClientModel.Chapter ch, State state, int x, int y, int w, int mouseX, int mouseY) {
-        if (!ch.skills || !n.tasks.isEmpty() || state == State.CLAIM) {
-            return;
-        }
-        int bx = x;
         PathFinder.Path p = path();
-        int points = ClientProgress.points(ch.id);
+        if (p.nodes().size() > 1 && p.batchable() > 0) {
+            return 18;
+        }
+        return ClientProgress.state(n.key) == State.OPEN && n.cost > 0 ? 10 : 0;
+    }
+
+    private void drawUnlockPathRow(GuiGraphics g, ClientModel.Node n, ClientModel.Chapter ch, int x, int y, int w,
+                                   int mouseX, int mouseY, int clipTop, int clipBottom) {
+        if (ch == null || !ch.skills || !n.tasks.isEmpty() || ClientProgress.state(n.key) == State.CLAIM) {
+            return;
+        }
+        PathFinder.Path p = path();
         if (p.nodes().size() > 1 && p.batchable() > 0) {
             // the way there in one go (stops before an exclusive choice, which stays the player's pick)
             Component all = Component.translatable("screen.kuronami_quest_tree.unlock_path", p.batchable(), p.batchCost());
-            int bw = Ui.textWidth(font, all) + 2 * Ui.S2;
-            boolean afford = points >= p.batchCost();
-            List<String> batch = p.nodes().subList(0, p.batchable());
-            button(g, all, bx, y, bw, Ui.ACCENT, afford, mouseX, mouseY, () -> {
-                long t = Util.getMillis();
-                int i = 0;
-                for (String k : batch) {
-                    ClientProgress.send("take", k, 0);
-                    flashes.put(k, t + 110L * i++);
+            int bw = Math.min(w, Ui.textWidth(font, all) + 2 * Ui.S2);
+            boolean afford = ClientProgress.points(ch.id) >= p.batchCost();
+            boolean hover = afford && mouseX >= x && mouseX < x + bw && mouseY >= y && mouseY < y + 18;
+            Ui.surface(g, x, y, bw, 18, Ui.R2,
+                    afford ? (hover ? lerpColor(Ui.ACCENT, 0xFFFFFFFF, 0.25f) : Ui.ACCENT) : Ui.DISABLED);
+            Ui.textCenter(g, font, all, x + bw / 2, y + 5, afford ? Ui.BRIGHT : Ui.DIM);
+            // the row is drawn while the card slides out too, but only the selected node's card may spend points
+            if (afford && n.key.equals(selected)) {
+                List<String> batch = p.nodes().subList(0, p.batchable());
+                int top = Math.max(y, clipTop);
+                int bottom = Math.min(y + 18, clipBottom);
+                if (bottom > top) {
+                    buttons.add(new Button(x, top, bw, bottom - top, () -> {
+                        long t = Util.getMillis();
+                        int i = 0;
+                        for (String k : batch) {
+                            ClientProgress.send("take", k, 0);
+                            flashes.put(k, t + 110L * i++);
+                        }
+                    }));
                 }
-            });
-            if (!afford) {
-                String need = p.batchCost() + "";
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", need), bx + bw + Ui.S2, y + (BTN - 8) / 2, Ui.DIM);
             }
-        } else if (state == State.OPEN && n.cost > 0) {
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", n.cost), bx, y + (BTN - 8) / 2, Ui.DIM);
+            if (!afford) {
+                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", p.batchCost() + ""),
+                        x + bw + Ui.S2, y + 5, Ui.DIM);
+            }
+        } else if (ClientProgress.state(n.key) == State.OPEN && n.cost > 0) {
+            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.cost", n.cost), x, y + 1, Ui.DIM);
         }
     }
 
-    /**
-     * Flat button. {@code accent}: gold with dark text for taking a reward (claim), the accent with white text for
-     * spending (unlock), 0 for the quiet ones.
-     */
-    private void button(GuiGraphics g, Component label, int x, int y, int w, int accent, boolean enabled, int mouseX, int mouseY, Runnable run) {
-        int h = BTN;
-        boolean primary = accent != 0;
-        boolean hover = enabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-        if (primary) {
-            Ui.surface(g, x, y, w, h, Ui.R2, enabled ? (hover ? lerpColor(accent, 0xFFFFFFFF, 0.25f) : accent) : Ui.DISABLED);
-        } else {
-            Ui.surface(g, x, y, w, h, Ui.R2, enabled ? (hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1) : Ui.DISABLED);
-            Ui.outline(g, x, y, w, h, Ui.R2, Ui.HAIRLINE);
-        }
-        Ui.textCenter(g, font, label, x + w / 2, y + (h - 8) / 2, !enabled ? Ui.DIM : accent == Ui.ACCENT ? Ui.BRIGHT : primary ? Tiles.INK : Ui.TEXT);
-        if (enabled) {
-            buttons.add(new Button(x, y, w, h, run));
-        }
-    }
 
     /**
      * Claim feedback (MOTION_SOUND.md): a short press and a white flash on the tile, then the reward icons rise out of
@@ -2650,7 +1899,7 @@ public class ProgressScreen extends Screen {
     }
 
     private void renderZoomButtons(GuiGraphics g, ClientModel.Chapter ch, float[] v, int mouseX, int mouseY) {
-        int right = (sheetT > 0 ? sheetLeft() : width) - Ui.S2;
+        int right = cardLeft() - Ui.S2;
         String[] glyphs = {"center", "minus", "plus"};
         int y = height - BTN - Ui.S2;
         int x = right - 3 * BTN;
@@ -2683,7 +1932,7 @@ public class ProgressScreen extends Screen {
         double[] b = bounds(ch);
         double cw = (b[2] - b[0]) * v[2];
         double chh = (b[3] - b[1]) * v[2];
-        if (cw <= width - RAIL - 24 && chh <= height - 40) {
+        if (cw <= width - ChapterRail.CLOSED_WIDTH - 24 && chh <= height - 40) {
             return null;
         }
         // the chapter's own proportions inside 100 x 64 at most
@@ -2692,7 +1941,7 @@ public class ProgressScreen extends Screen {
         double k = Math.min((MINIMAP_W - 12) / bw, (MINIMAP_H - 12) / bh);
         int mw = (int) Math.ceil(bw * k) + 12;
         int mh = (int) Math.ceil(bh * k) + 12;
-        int right = (sheetT > 0 ? sheetLeft() : width) - Ui.S2;
+        int right = cardLeft() - Ui.S2;
         return new int[]{right - mw, height - BTN - Ui.S2 - Ui.S1 - mh, mw, mh};
     }
 
@@ -2781,761 +2030,10 @@ public class ProgressScreen extends Screen {
         };
     }
 
-    // ------------------------------------------------------------------ editing (phase 2)
+    // ------------------------------------------------------------------ editing (phase 2, in ProgressEditorOverlay)
 
     private boolean editActive() {
-        return EditorSession.active() && chapter() != null;
-    }
-
-    /** A node's drawn position: the optimistic one while its move waits for the server, else the synced one. */
-    private double editX(ClientModel.Node n) {
-        double[] p = EditorSession.optimistic().get(n.key);
-        return p == null ? n.x : p[0];
-    }
-
-    private double editY(ClientModel.Node n) {
-        double[] p = EditorSession.optimistic().get(n.key);
-        return p == null ? n.y : p[1];
-    }
-
-    /** The gear beside the pin: E or a click turns the map into the editor and back. */
-    private void toggleEditor() {
-        if (!EditorSession.allowed()) {
-            return;
-        }
-        EditorSession.toggle();
-        selected = null;
-        editSelection.clear();
-        cancelEditGestures();
-        ProgressFeedback.click();
-    }
-
-    private ClientModel.Node nodeAt(ClientModel.Chapter ch, float[] v, double mx, double my) {
-        ClientModel.Node hit = null;
-        for (ClientModel.Node n : ch.nodes.values()) {
-            if (!ClientProgress.visible(n.key)) {
-                continue;
-            }
-            double sx = v[0] + editX(n) * UNIT * v[2];
-            double sy = v[1] + editY(n) * UNIT * v[2];
-            double half = NODE * n.size * v[2] / 2;
-            // a tile off the screen cannot be under the pointer, so it is not tested either
-            if (sx + half < 0 || sx - half > width || sy + half < 0 || sy - half > height) {
-                continue;
-            }
-            if (Math.abs(mx - sx) <= half && Math.abs(my - sy) <= half) {
-                hit = n;
-            }
-        }
-        return hit;
-    }
-
-    /** A requirement line under the pointer: the dependent, the raw reference, and the required node's key. */
-    private record Edge(String from, String ref, String toKey) {
-    }
-
-    private Edge edgeAt(ClientModel.Chapter ch, float[] v, double mx, double my) {
-        ClientModel cm = model();
-        if (cm == null) {
-            return null;
-        }
-        Edge best = null;
-        double bestD = 6;
-        for (ClientModel.Node n : ch.nodes.values()) {
-            if (!ClientProgress.visible(n.key)) {
-                continue;
-            }
-            for (int i = 0; i < n.requireKeys.size(); i++) {
-                String key = n.requireKeys.get(i);
-                ClientModel.Node p = cm.nodesByKey.get(key);
-                if (p == null || cm.chapterOf.get(key) != ch || !ClientProgress.visible(key)) {
-                    continue;
-                }
-                double x1 = v[0] + editX(p) * UNIT * v[2];
-                double y1 = v[1] + editY(p) * UNIT * v[2];
-                double x2 = v[0] + editX(n) * UNIT * v[2];
-                double y2 = v[1] + editY(n) * UNIT * v[2];
-                // a line no part of which reaches the screen is not measured against the pointer either
-                if (!MapCull.segmentVisible(x1, y1, x2, y2, 0, 0, width, height, 6)) {
-                    continue;
-                }
-                double d = segmentDistance(mx, my, x1, y1, x2, y2);
-                if (d < bestD) {
-                    bestD = d;
-                    best = new Edge(n.id, n.requires.get(i), key);
-                }
-            }
-        }
-        return best;
-    }
-
-    private static double segmentDistance(double px, double py, double x1, double y1, double x2, double y2) {
-        double dx = x2 - x1;
-        double dy = y2 - y1;
-        double len = dx * dx + dy * dy;
-        if (len < 1e-6) {
-            return Math.hypot(px - x1, py - y1);
-        }
-        double t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len));
-        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-    }
-
-    private double mapX(float[] v, double mx) {
-        return (mx - v[0]) / (UNIT * v[2]);
-    }
-
-    private double mapY(float[] v, double my) {
-        return (my - v[1]) / (UNIT * v[2]);
-    }
-
-    private void cancelEditGestures() {
-        if (editDrag == EditDrag.MOVE && editOriginal != null) {
-            // a drag that never reached the server: the nodes go back to where they were
-            EditorSession.optimistic().putAll(editOriginal);
-        }
-        editPressedKey = null;
-        editDrag = EditDrag.NONE;
-        editOriginal = null;
-        editMoved = false;
-        linkFrom = null;
-        linkArmed = false;
-        editorMenu = null;
-    }
-
-    private void openEditorMenu(double mx, double my, List<EditorMenuEntry> entries) {
-        if (entries.isEmpty()) {
-            editorMenu = null;
-            return;
-        }
-        int w = 120;
-        for (EditorMenuEntry e : entries) {
-            w = Math.max(w, Ui.textWidth(font, e.label()) + 2 * Ui.S2);
-        }
-        w = Math.min(w, width - 8);
-        int h = entries.size() * MENU_ROW + 2 * Ui.S1;
-        int x = Mth.clamp((int) mx, 4, Math.max(4, width - w - 4));
-        int y = Mth.clamp((int) my, 4, Math.max(4, height - h - 4));
-        editorMenu = new EditorMenu(x, y, w, entries);
-    }
-
-    private boolean editorMenuClick(double mx, double my) {
-        EditorMenu menu = editorMenu;
-        if (menu == null) {
-            return false;
-        }
-        editorMenu = null;
-        for (int i = 0; i < menu.entries.size(); i++) {
-            int top = menu.y + Ui.S1 + i * MENU_ROW;
-            if (mx >= menu.x && mx < menu.x + menu.w && my >= top && my < top + MENU_ROW) {
-                EditorMenuEntry e = menu.entries.get(i);
-                if (e.enabled()) {
-                    e.run().run();
-                }
-                return true;
-            }
-        }
-        return true;
-    }
-
-    private void renderEditorMenu(GuiGraphics g, int mouseX, int mouseY) {
-        EditorMenu menu = editorMenu;
-        if (menu == null) {
-            return;
-        }
-        g.pose().pushPose();
-        g.pose().translate(0, 0, OVERLAY_Z + 320);
-        Ui.floating(g, menu.x, menu.y, menu.w, menu.h, Ui.FLOATING);
-        Ui.outline(g, menu.x, menu.y, menu.w, menu.h, Ui.R2, Ui.HAIRLINE);
-        for (int i = 0; i < menu.entries.size(); i++) {
-            EditorMenuEntry e = menu.entries.get(i);
-            int top = menu.y + Ui.S1 + i * MENU_ROW;
-            boolean over = mouseX >= menu.x && mouseX < menu.x + menu.w && mouseY >= top && mouseY < top + MENU_ROW;
-            if (over && e.enabled()) {
-                Ui.surface(g, menu.x + 2, top, menu.w - 4, MENU_ROW, Ui.R1, Ui.OVERLAY_1);
-            }
-            Ui.text(g, font, e.label(), menu.x + Ui.S2, top + (MENU_ROW - 8) / 2, e.enabled() ? Ui.TEXT : Ui.DIM);
-        }
-        g.pose().popPose();
-    }
-
-    private void renderEditorNotices(GuiGraphics g) {
-        List<EditorSession.Notice> notices = EditorSession.notices();
-        if (notices.isEmpty()) {
-            return;
-        }
-        long now = Util.getMillis();
-        int shown = Math.min(4, notices.size());
-        int y = height - 28 - shown * 16;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, OVERLAY_Z + 280);
-        for (int i = notices.size() - shown; i < notices.size(); i++) {
-            EditorSession.Notice n = notices.get(i);
-            long left = EDIT_NOTICE_MS - (now - n.at());
-            float alpha = left < 700 ? Math.max(0, left / 700f) : 1f;
-            int w = Ui.textWidth(font, n.text()) + 2 * Ui.S2;
-            int x = (width - w) / 2;
-            Ui.surface(g, x, y, w, 14, Ui.CORNER, Tiles.withAlpha(Ui.FLOATING, alpha * 0.95f));
-            Ui.text(g, font, n.text(), x + Ui.S2, y + 3, Tiles.withAlpha(n.error() ? Ui.TEXT_ERROR : Ui.TEXT, alpha));
-            y += 16;
-        }
-        g.pose().popPose();
-    }
-
-    /**
-     * Other operators' accepted edits, newest at the bottom (2026-10-22, p6-editor). Values only: the op becomes a word
-     * and the id a title from the book this client already holds. Under the newest line sit the next undo and redo
-     * steps, when the server named any, which is the hint FTB Quests sends with its change packet.
-     */
-    private void renderEditorChangelog(GuiGraphics g) {
-        if (!editActive()) {
-            return;
-        }
-        List<EditorChangelog.Entry> all = EditorChangelog.recent();
-        if (all.isEmpty()) {
-            return;
-        }
-        String prefix = "screen.kuronami_quest_tree.editor.change.";
-        long now = Util.getMillis();
-        int shown = Math.min(EditorChangelog.SHOWN, all.size());
-        ClientModel cm = model();
-        List<Component> lines = new ArrayList<>();
-        List<Boolean> dim = new ArrayList<>();
-        List<Long> stamps = new ArrayList<>();
-        for (int i = all.size() - shown; i < all.size(); i++) {
-            EditorChangelog.Entry e = all.get(i);
-            Component action = Component.translatable(prefix + EditorChangelog.action(e.op()));
-            String where;
-            if (!e.node().isEmpty()) {
-                ClientModel.Node n = cm == null ? null : cm.nodesByKey.get(e.chapterId() + "/" + e.node());
-                where = n != null ? n.title.getString() : e.node();
-            } else {
-                String id = e.chapterId();
-                ClientModel.Chapter chapter = null;
-                if (cm != null) {
-                    for (ClientModel.Chapter c : cm.chapters) {
-                        if (c.id.equals(id)) {
-                            chapter = c;
-                            break;
-                        }
-                    }
-                }
-                where = chapter != null ? chapter.title.getString() : id;
-            }
-            String text = Component.translatable(prefix + "line", action, where).getString();
-            if (e.count() > 1) {
-                text = text + Component.translatable(prefix + "count", e.count()).getString();
-            }
-            lines.add(Component.literal(text));
-            dim.add(false);
-            stamps.add(e.at());
-            if (i == all.size() - 1) {
-                if (!e.undoOp().isEmpty()) {
-                    lines.add(Component.translatable(prefix + "undo_hint",
-                            Component.translatable(prefix + EditorChangelog.action(e.undoOp()))));
-                    dim.add(true);
-                    stamps.add(e.at());
-                }
-                if (!e.redoOp().isEmpty()) {
-                    lines.add(Component.translatable(prefix + "redo_hint",
-                            Component.translatable(prefix + EditorChangelog.action(e.redoOp()))));
-                    dim.add(true);
-                    stamps.add(e.at());
-                }
-            }
-        }
-        int y = height - 24 - lines.size() * 11;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, OVERLAY_Z + 280);
-        for (int i = 0; i < lines.size(); i++) {
-            long left = EditorChangelog.LIFE_MS - (now - stamps.get(i));
-            float alpha = left < 900 ? Math.max(0, left / 900f) : 1f;
-            Ui.textRight(g, font, lines.get(i), width - 8, y, Tiles.withAlpha(dim.get(i) ? Ui.DIM : Ui.TEXT, alpha));
-            y += 11;
-        }
-        g.pose().popPose();
-    }
-
-    private void renderEditorMapOverlay(GuiGraphics g, ClientModel.Chapter ch, float[] v, int mouseX, int mouseY) {
-        if (editDrag == EditDrag.BOX) {
-            double x0 = v[0] + Math.min(editBoxX0, editBoxX1) * UNIT * v[2];
-            double y0 = v[1] + Math.min(editBoxY0, editBoxY1) * UNIT * v[2];
-            double x1 = v[0] + Math.max(editBoxX0, editBoxX1) * UNIT * v[2];
-            double y1 = v[1] + Math.max(editBoxY0, editBoxY1) * UNIT * v[2];
-            g.fill((int) x0, (int) y0, (int) Math.ceil(x1), (int) Math.ceil(y1), 0x335865F2);
-            Ui.outline(g, (int) x0, (int) y0, Math.max(1, (int) Math.ceil(x1 - x0)),
-                    Math.max(1, (int) Math.ceil(y1 - y0)), 0, Ui.ACCENT);
-        }
-        if (linkFrom != null) {
-            ClientModel.Node source = model() == null ? null : model().nodesByKey.get(linkFrom);
-            if (source != null) {
-                float x1 = (float) (v[0] + editX(source) * UNIT * v[2]);
-                float y1 = (float) (v[1] + editY(source) * UNIT * v[2]);
-                g.pose().pushPose();
-                g.pose().translate(0, 0, OVERLAY_Z + 30);
-                drawLine(g, new LineDraw(x1, y1, mouseX, mouseY, 2.5f, 5f, Ui.ACCENT, 0, -1), true);
-                drawLine(g, new LineDraw(x1, y1, mouseX, mouseY, 2.5f, 5f, Ui.ACCENT, 0, -1), false);
-                g.pose().popPose();
-            }
-        }
-    }
-
-    private void newQuestAt(ClientModel.Chapter ch, double x, double y) {
-        JsonObject node = new JsonObject();
-        node.addProperty("x", GridSnap.snap(x));
-        node.addProperty("y", GridSnap.snap(y));
-        JsonObject args = new JsonObject();
-        args.add("node", node);
-        EditorSession.send(ch.id, "create_node", args);
-    }
-
-    private void editorEmptyMenu(ClientModel.Chapter ch, float[] v, double mx, double my) {
-        List<EditorMenuEntry> entries = new ArrayList<>();
-        double x = GridSnap.snap(mapX(v, mx));
-        double y = GridSnap.snap(mapY(v, my));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.new"), true,
-                () -> newQuestAt(ch, x, y)));
-        EditorClipboard copy = EditorSession.clipboard();
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.paste"),
-                copy != null && !copy.isEmpty(), () -> EditorSession.paste(ch.id, copy, x, y, true)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.chapter.title"), true,
-                () -> openChapterEditor(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.chapter.new"), true,
-                () -> openNewChapter(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.restrictions.title"),
-                true, this::openRestrictions));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.deleted.title"), true,
-                this::openDeleted));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.translations"), true,
-                this::openTranslations));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.paste_image"), true,
-                () -> pasteImage(ch, x, y)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.export"), true,
-                () -> exportChapter(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.test"), true,
-                () -> confirmTest(ch)));
-        openEditorMenu(mx, my, entries);
-    }
-
-    /**
-     * Copies the node id as the map's own values use it (2026-10-22, p6-editor): FTB Quests copies a quest's code id
-     * from the same menu, and KQT names nodes by the same id in requirement refs and translation keys.
-     */
-    private void copyId(ClientModel.Node n) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.keyboardHandler.setClipboard(n.id);
-        EditorSession.note(Component.translatable("screen.kuronami_quest_tree.editor.copy_id.done").getString());
-    }
-
-    /**
-     * Adds a chapter image from a path in the clipboard (2026-10-22, p6-editor). FTB Quests' "paste image" also only
-     * takes a location, not pixels: the path is written into a decoration at the clicked map spot and the chapter is
-     * saved whole for that array, so the change is one revision and one undo step.
-     */
-    private void pasteImage(ClientModel.Chapter ch, double x, double y) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        String image = mc.keyboardHandler.getClipboard().trim();
-        if (image.isEmpty()) {
-            EditorSession.note(Component.translatable("screen.kuronami_quest_tree.editor.paste_image.empty").getString());
-            return;
-        }
-        JsonObject chapter = ClientProgress.rawChapter(ch.id);
-        if (chapter == null) {
-            return;
-        }
-        JsonArray decorations = chapter.has("decorations") && chapter.get("decorations").isJsonArray()
-                ? chapter.getAsJsonArray("decorations").deepCopy() : new JsonArray();
-        JsonObject decoration = ContentSchema.newDecoration();
-        decoration.addProperty("image", image);
-        decoration.addProperty("x", GridSnap.snap(x));
-        decoration.addProperty("y", GridSnap.snap(y));
-        decorations.add(decoration);
-        JsonObject patch = new JsonObject();
-        patch.add("decorations", decorations);
-        JsonObject args = new JsonObject();
-        args.add("patch", patch);
-        EditorSession.send(ch.id, "update_chapter", args, EditorSession.revision(ch.id), reply -> { });
-    }
-
-    /**
-     * Every node a link can name, across the namespace's chapters (2026-10-22, p6-editor). A reference is
-     * {@code <chapter path>/<node id>} inside one namespace, so the list is what the server's own rule accepts.
-     */
-    private void openLinkPicker(ClientModel.Chapter ch, ClientModel.Node from) {
-        ClientModel cm = model();
-        if (cm == null) {
-            return;
-        }
-        int colon = ch.id.indexOf(':');
-        String namespace = colon < 0 ? ch.id : ch.id.substring(0, colon);
-        List<EditPickers.Option> options = new ArrayList<>();
-        for (ClientModel.Chapter target : cm.chapters) {
-            if (!target.namespace.equals(namespace) || target == ch) {
-                continue;
-            }
-            for (ClientModel.Node node : target.nodes.values()) {
-                options.add(new EditPickers.Option(target.path + "/" + node.id,
-                        Component.literal(target.title.getString() + " · " + node.title.getString()),
-                        ItemStack.EMPTY));
-            }
-        }
-        // the current chapter is offered too, with the same chapter-relative refs the server resolves
-        for (ClientModel.Node node : ch.nodes.values()) {
-            if (node.id.equals(from.id)) {
-                continue;
-            }
-            options.add(new EditPickers.Option(ch.path + "/" + node.id,
-                    Component.literal(ch.title.getString() + " · " + node.title.getString()), ItemStack.EMPTY));
-        }
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new EditPickerScreen(this, Component.translatable("screen.kuronami_quest_tree.editor.link_to"),
-                options, false, ref -> link(ch.id, from.id, ref)));
-    }
-
-    private void link(String chapterId, String from, String to) {
-        JsonObject args = new JsonObject();
-        args.addProperty("from", from);
-        args.addProperty("to", to);
-        EditorSession.send(chapterId, "link", args);
-    }
-
-    private void openBulkSize(ClientModel.Chapter ch, ClientModel.Node node) {
-        List<String> ids = new ArrayList<>();
-        for (String key : editSelection.ids()) {
-            int slash = key.indexOf('/');
-            if (slash > 0 && key.substring(0, slash).equals(ch.id)) {
-                ids.add(key.substring(slash + 1));
-            }
-        }
-        if (!ids.contains(node.id)) {
-            ids.clear();
-            ids.add(node.id);
-        }
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new BulkSizeScreen(this, ch.id, ids));
-    }
-
-    private void openTranslations() {
-        JsonObject langs = ClientProgress.langs();
-        List<EditPickers.Option> options = new ArrayList<>();
-        for (String locale : langs.keySet()) {
-            options.add(new EditPickers.Option(locale, Component.literal(locale), ItemStack.EMPTY));
-        }
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new EditPickerScreen(this, Component.translatable("screen.kuronami_quest_tree.editor.translations"),
-                options, false, locale -> mc.setScreen(new TranslationEditScreen(this, locale))));
-    }
-
-    private void openRestrictions() {
-        EditorSession.whenIdle(() -> {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.screen == this) {
-                mc.setScreen(new RestrictionsEditScreen(this));
-            }
-        });
-    }
-
-    private void openNodeEditor(ClientModel.Chapter ch, ClientModel.Node n) {
-        EditorSession.whenIdle(() -> {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.screen == this) {
-                mc.setScreen(new NodeEditScreen(this, ch.id, n.id));
-            }
-        });
-    }
-
-    private void openChapterEditor(ClientModel.Chapter ch) {
-        EditorSession.whenIdle(() -> {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.screen == this) {
-                mc.setScreen(new ChapterEditScreen(this, ch.id));
-            }
-        });
-    }
-
-    private void openNewChapter(ClientModel.Chapter ch) {
-        int colon = ch.id.indexOf(':');
-        String namespace = colon < 0 ? ch.id : ch.id.substring(0, colon);
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new NewChapterScreen(this, namespace));
-    }
-
-    private void openDeleted() {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new RestoreScreen(this));
-    }
-
-    private void exportChapter(ClientModel.Chapter ch) {
-        exportChapter(ch, false);
-    }
-
-    private void exportChapter(ClientModel.Chapter ch, boolean force) {
-        int colon = ch.id.indexOf(':');
-        JsonObject args = new JsonObject();
-        args.addProperty("namespace", colon < 0 ? ch.id : ch.id.substring(0, colon));
-        if (force) {
-            args.addProperty("force", true);
-        }
-        EditorSession.send(ch.id, "export", args, reply -> {
-            if (!reply.ok() && reply.lines().stream()
-                    .anyMatch(line -> line.startsWith(EditorReplies.EXPORT_FOLDER_EXISTS))) {
-                confirmExportOverwrite(ch);
-            }
-        });
-    }
-
-    private void confirmExportOverwrite(ClientModel.Chapter ch) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.screen != this) {
-            return;
-        }
-        mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
-            mc.setScreen(this);
-            if (confirmed) {
-                exportChapter(ch, true);
-            }
-        }, Component.translatable("screen.kuronami_quest_tree.editor.export"),
-                Component.translatable("screen.kuronami_quest_tree.editor.export.overwrite"),
-                Component.translatable("screen.kuronami_quest_tree.editor.export.replace"),
-                Component.translatable("screen.kuronami_quest_tree.editor.cancel")));
-    }
-
-    private void confirmTest(ClientModel.Chapter ch) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
-            mc.setScreen(this);
-            if (confirmed) {
-                EditorSession.send(ch.id, "test_chapter", new JsonObject());
-            }
-        }, Component.translatable("screen.kuronami_quest_tree.editor.test"),
-                Component.literal(ch.id), Component.translatable("screen.kuronami_quest_tree.editor.test.yes"),
-                Component.translatable("screen.kuronami_quest_tree.editor.cancel")));
-    }
-
-    private void editorNodeMenu(ClientModel.Node n, ClientModel.Chapter ch, double mx, double my) {
-        if (!editSelection.contains(n.key)) {
-            editSelection.click(n.key, false);
-        }
-        List<EditorMenuEntry> entries = new ArrayList<>();
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.edit"), true,
-                () -> openNodeEditor(ch, n)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.duplicate"), true,
-                () -> duplicateSelection(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.copy"), true,
-                () -> copySelection(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.copy_id"), true,
-                () -> copyId(n)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.delete"), true,
-                () -> deleteSelection(ch)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.link"), true,
-                () -> beginLink(n.key)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.link_to"), true,
-                () -> openLinkPicker(ch, n)));
-        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.size_menu"), true,
-                () -> openBulkSize(ch, n)));
-        if (!n.requires.isEmpty()) {
-            entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.unlink"), true,
-                    () -> editorUnlinkMenu(n, ch, mx, my)));
-        }
-        openEditorMenu(mx, my, entries);
-    }
-
-    private void editorUnlinkMenu(ClientModel.Node n, ClientModel.Chapter ch, double mx, double my) {
-        List<EditorMenuEntry> entries = new ArrayList<>();
-        ClientModel cm = model();
-        for (int i = 0; i < n.requireKeys.size(); i++) {
-            String key = n.requireKeys.get(i);
-            ClientModel.Node p = cm == null ? null : cm.nodesByKey.get(key);
-            Component name = p == null ? Component.literal(key) : p.title;
-            String ref = n.requires.get(i);
-            entries.add(new EditorMenuEntry(
-                    Component.translatable("screen.kuronami_quest_tree.editor.unlink.edge", name), true,
-                    () -> unlink(ch, n.id, ref)));
-        }
-        openEditorMenu(mx, my, entries);
-    }
-
-    private void editorEdgeMenu(Edge edge, ClientModel.Chapter ch, double mx, double my) {
-        ClientModel.Node target = model() == null ? null : model().nodesByKey.get(edge.toKey());
-        Component name = target == null ? Component.literal(edge.toKey()) : target.title;
-        openEditorMenu(mx, my, List.of(new EditorMenuEntry(
-                Component.translatable("screen.kuronami_quest_tree.editor.unlink.edge", name), true,
-                () -> unlink(ch, edge.from(), edge.ref()))));
-    }
-
-    private void unlink(ClientModel.Chapter ch, String from, String to) {
-        JsonObject args = new JsonObject();
-        args.addProperty("from", from);
-        args.addProperty("to", to);
-        EditorSession.send(ch.id, "unlink", args);
-    }
-
-    /** Copy the picked nodes from the raw bundle JSON, keeping their relative positions. */
-    private void copySelection(ClientModel.Chapter ch) {
-        List<EditorClipboard.Entry> entries = new ArrayList<>();
-        for (String id : SelectionKeys.idsIn(ch.id, editSelection.ids())) {
-            ClientModel.Node n = model() == null ? null : model().nodesByKey.get(ch.id + "/" + id);
-            if (n == null) {
-                continue;
-            }
-            JsonObject raw = ClientProgress.rawNode(ch.id, n.id);
-            if (raw != null) {
-                entries.add(new EditorClipboard.Entry(n.id, editX(n), editY(n), raw));
-            }
-        }
-        if (!entries.isEmpty()) {
-            EditorSession.setClipboard(new EditorClipboard(ch.id, entries));
-        }
-    }
-
-    private void pasteSelection(ClientModel.Chapter ch) {
-        EditorClipboard copy = EditorSession.clipboard();
-        if (copy == null || copy.isEmpty()) {
-            return;
-        }
-        float[] v = view(ch);
-        if (overMap(lastMouseX, lastMouseY)) {
-            EditorSession.paste(ch.id, copy, GridSnap.snap(mapX(v, lastMouseX)), GridSnap.snap(mapY(v, lastMouseY)), true);
-        } else {
-            EditorSession.paste(ch.id, copy, copy.minX() + 1, copy.minY() + 1, true);
-        }
-    }
-
-    private void duplicateSelection(ClientModel.Chapter ch) {
-        copySelection(ch);
-        EditorClipboard copy = EditorSession.clipboard();
-        if (copy != null && !copy.isEmpty()) {
-            EditorSession.paste(ch.id, copy, copy.minX() + 1, copy.minY() + 1, true);
-        }
-    }
-
-    private void deleteSelection(ClientModel.Chapter ch) {
-        JsonArray ids = new JsonArray();
-        for (String id : SelectionKeys.idsIn(ch.id, editSelection.ids())) {
-            ids.add(id);
-        }
-        if (!ids.isEmpty()) {
-            JsonObject args = new JsonObject();
-            args.add("ids", ids);
-            EditorSession.send(ch.id, "delete_nodes", args);
-        }
-        editSelection.clear();
-    }
-
-    private Map<String, double[]> selectionPositions(ClientModel.Chapter ch) {
-        Map<String, double[]> out = new LinkedHashMap<>();
-        ClientModel cm = model();
-        for (String key : editSelection.ids()) {
-            ClientModel.Node n = cm == null ? null : cm.nodesByKey.get(key);
-            if (n != null) {
-                out.put(key, new double[]{editX(n), editY(n)});
-            }
-        }
-        return out;
-    }
-
-    private void beginMove(ClientModel.Chapter ch) {
-        editOriginal = selectionPositions(ch);
-        editDrag = EditDrag.MOVE;
-        editMoved = false;
-        editStartMx = lastMouseX;
-        editStartMy = lastMouseY;
-    }
-
-    /** The menu's "Link from here": the source is fixed, the next click on a node is the one that requires it. */
-    private void beginLink(String key) {
-        linkFrom = key;
-        linkArmed = true;
-        editDrag = EditDrag.NONE;
-    }
-
-    private void finishLink(ClientModel.Chapter ch, double mx, double my) {
-        float[] v = view(ch);
-        ClientModel.Node target = nodeAt(ch, v, mx, my);
-        ClientModel.Node source = linkFrom == null || model() == null ? null : model().nodesByKey.get(linkFrom);
-        if (target != null && source != null && !target.key.equals(source.key)) {
-            // the node under the pointer requires the node the drag started on
-            JsonObject args = new JsonObject();
-            args.addProperty("from", target.id);
-            args.addProperty("to", source.id);
-            EditorSession.send(ch.id, "link", args);
-        }
-        linkFrom = null;
-        linkArmed = false;
-        editDrag = EditDrag.NONE;
-    }
-
-    private void commitMove(ClientModel.Chapter ch, Map<String, double[]> original, Map<String, double[]> target) {
-        if (target.isEmpty()) {
-            return;
-        }
-        MoveBatch batch = new MoveBatch(original, target);
-        batch.apply(EditorSession.optimistic());
-        JsonArray moves = new JsonArray();
-        for (Map.Entry<String, double[]> e : target.entrySet()) {
-            String key = e.getKey();
-            if (!key.startsWith(ch.id + "/")) {
-                continue;
-            }
-            JsonObject move = new JsonObject();
-            move.addProperty("id", key.substring(ch.id.length() + 1));
-            move.addProperty("x", e.getValue()[0]);
-            move.addProperty("y", e.getValue()[1]);
-            moves.add(move);
-        }
-        if (moves.isEmpty()) {
-            return;
-        }
-        JsonObject args = new JsonObject();
-        args.add("nodes", moves);
-        // one op, one revision and one undo step for the whole drag; a refusal puts every node back
-        EditorSession.send(ch.id, "move_nodes", args, reply -> {
-            if (!reply.ok()) {
-                batch.rollback(EditorSession.optimistic());
-            }
-        });
-    }
-
-    private void finishMove(ClientModel.Chapter ch) {
-        if (!editMoved && editPressedKey != null) {
-            editSelection.click(editPressedKey, false);
-        }
-        editPressedKey = null;
-        if (editMoved && editOriginal != null) {
-            Map<String, double[]> target = new LinkedHashMap<>();
-            for (String key : editOriginal.keySet()) {
-                double[] p = EditorSession.optimistic().get(key);
-                if (p != null) {
-                    target.put(key, p.clone());
-                }
-            }
-            commitMove(ch, editOriginal, target);
-        }
-        editDrag = EditDrag.NONE;
-        editOriginal = null;
-        editMoved = false;
-    }
-
-    private void nudgeSelection(ClientModel.Chapter ch, int dx, int dy, int step) {
-        Map<String, double[]> original = selectionPositions(ch);
-        Map<String, double[]> target = new LinkedHashMap<>();
-        for (Map.Entry<String, double[]> e : original.entrySet()) {
-            target.put(e.getKey(), new double[]{e.getValue()[0] + dx * step, e.getValue()[1] + dy * step});
-        }
-        commitMove(ch, original, target);
-    }
-
-    private void finishBox(ClientModel.Chapter ch) {
-        float[] v = view(ch);
-        EditorSelection.Rect rect = EditorSelection.Rect.of(editBoxX0, editBoxY0, editBoxX1, editBoxY1);
-        List<EditorSelection.Hit> hits = new ArrayList<>();
-        for (ClientModel.Node n : ch.nodes.values()) {
-            if (ClientProgress.visible(n.key)) {
-                double half = NODE * n.size / (double) UNIT / 2;
-                hits.add(new EditorSelection.Hit(n.key, editX(n), editY(n), half, half));
-            }
-        }
-        editSelection.box(rect, hits, editAdditive);
-        editDrag = EditDrag.NONE;
+        return editor.active();
     }
 
     // ------------------------------------------------------------------ input
@@ -3555,69 +2053,70 @@ public class ProgressScreen extends Screen {
         }
         ClientModel m = model();
         // the field's cross comes before the field itself: it sits inside the field's rectangle
-        if (button == 0 && railClearRect[2] > 0 && inRect(railClearRect, mx, my)) {
-            clearRailFilter();
+        if (button == 0 && rail.clearRect()[2] > 0 && inRect(rail.clearRect(), mx, my)) {
+            rail.clearFilter();
             return true;
         }
         if (button == 0 && searchClearRect[2] > 0 && inRect(searchClearRect, mx, my)
-                && mx < (sheetT > 0 ? sheetLeft() : width)) {
+                && mx < cardLeft()) {
             clearSearch();
             return true;
         }
-        if (railBox != null && inRect(railRect, mx, my)) {
-            setFocused(railBox);
-            railBox.setFocused(true);
+        if (rail.filterBox() != null && inRect(rail.fieldRect(), mx, my)) {
+            setFocused(rail.filterBox());
+            rail.filterBox().setFocused(true);
             if (searchBox != null) {
                 searchBox.setFocused(false);
             }
-            railBox.mouseClicked(mx, my, button);
+            rail.filterBox().mouseClicked(mx, my, button);
             return true;
         }
         // the field may sit under the details sheet: what the sheet covers takes no clicks
-        if (searchBox != null && inRect(searchRect, mx, my) && mx < (sheetT > 0 ? sheetLeft() : width)) {
+        if (searchBox != null && inRect(searchRect, mx, my) && mx < cardLeft()) {
             setFocused(searchBox);
             searchBox.setFocused(true);
-            if (railBox != null) {
-                railBox.setFocused(false);
-            }
+            rail.setFilterFocused(false);
             searchBox.mouseClicked(mx, my, button);
             return true;
         }
-        if (railBox != null && railBox.isFocused()) {
-            railBox.setFocused(false);
+        if (rail.filterBox() != null && rail.filterBox().isFocused()) {
+            rail.filterBox().setFocused(false);
             setFocused(null);
         }
         if (searchBox != null && searchBox.isFocused()) {
             searchBox.setFocused(false);
             setFocused(null);
         }
-        if (editorMenu != null) {
-            return editorMenuClick(mx, my);
+        if (editor.hasMenu()) {
+            return editor.menuClick(mx, my);
         }
         if (m == null) {
             return super.mouseClicked(mx, my, button);
         }
         ClientModel.Chapter editChapter = chapter();
-        float[] editView = editChapter == null ? null : view(editChapter);
         if (button == 1) {
-            if (!editActive() || !overMap(mx, my) || editChapter == null || editView == null) {
+            if (!editActive() || !overMap(mx, my) || editChapter == null) {
                 return super.mouseClicked(mx, my, button);
             }
-            ClientModel.Node hit = nodeAt(editChapter, editView, mx, my);
-            if (hit != null) {
-                editorNodeMenu(hit, editChapter, mx, my);
-            } else {
-                Edge edge = edgeAt(editChapter, editView, mx, my);
-                if (edge != null) {
-                    editorEdgeMenu(edge, editChapter, mx, my);
-                } else {
-                    editorEmptyMenu(editChapter, editView, mx, my);
-                }
-            }
+            editor.rightClickMenu(mx, my, editChapter);
             return true;
         }
         if (button != 0) {
             return super.mouseClicked(mx, my, button);
+        }
+        // the open rail is drawn over the card's left end on a narrow screen: a click on the rail must reach
+        // the rail (its footer buttons, then its list), never a card button hidden underneath it, so rail
+        // clicks are settled before the shared button scan below
+        if (mx < 4 + rail.widthNow()) {
+            for (int i = buttons.size() - 1; i >= 0; i--) {
+                Button b = buttons.get(i);
+                if (b.x() >= 4 && b.x() + b.w() <= 4 + rail.widthNow() + Ui.S2 && b.hit(mx, my)) {
+                    b.run.run();
+                    return true;
+                }
+            }
+            rail.listClicked(mx, my);
+            return true;
         }
         for (int i = buttons.size() - 1; i >= 0; i--) {
             if (buttons.get(i).hit(mx, my)) {
@@ -3625,25 +2124,10 @@ public class ProgressScreen extends Screen {
                 return true;
             }
         }
-        int railW = railWidth();
-        if (mx < railW + 4) {
-            if (my >= RAIL_LIST_TOP && my < railListBottom()) {
-                double at = my - RAIL_LIST_TOP + railScrollShown();
-                int[] heights = railRows.stream().mapToInt(this::railRowHeight).toArray();
-                int hit = RailMetrics.rowAt(heights, (int) Math.floor(at));
-                if (hit >= 0) {
-                    RailRow row = railRows.get(hit);
-                    if (!row.isHeader()) {
-                        select(m.chapters.indexOf(row.chapter()));
-                    } else if (!searching() && !railFiltering()) {
-                        // FTB Quests folds a group shut on its name; while searching every group stays open
-                        ClientConfig.toggleRailFold(row.fold());
-                    }
-                }
-            }
+        if (rail.listClicked(mx, my)) {
             return true;
         }
-        if (sheetT > 0 && selected != null && mx >= sheetLeft()) {
+        if (cardT > 0 && quickCard.contains(mx, my)) {
             return true;
         }
         if (overHeader(mx, my)) {
@@ -3655,53 +2139,9 @@ public class ProgressScreen extends Screen {
         }
         float[] v = view(ch);
         if (editActive()) {
-            ClientModel.Node hit = nodeAt(ch, v, mx, my);
-            if (linkArmed && linkFrom != null) {
-                // "Link from here" picked the source; this click picks the node that will require it
-                finishLink(ch, mx, my);
+            if (editor.leftClick(mx, my, ch)) {
                 return true;
             }
-            if (linkKeyHeld) {
-                if (hit != null) {
-                    linkFrom = hit.key;
-                    editDrag = EditDrag.LINK;
-                }
-                return true;
-            }
-            if (hit != null) {
-                long now = Util.getMillis();
-                if (!Screen.hasControlDown() && hit.key.equals(editClickKey) && now - editClickAt < 350) {
-                    editClickKey = null;
-                    openNodeEditor(ch, hit);
-                    return true;
-                }
-                editClickKey = hit.key;
-                editClickAt = now;
-                boolean ctrl = Screen.hasControlDown();
-                if (!ctrl && editSelection.contains(hit.key)) {
-                    editPressedKey = hit.key;
-                } else {
-                    editSelection.click(hit.key, ctrl);
-                    editPressedKey = null;
-                }
-                if (!editSelection.contains(hit.key)) {
-                    return true;
-                }
-                beginMove(ch);
-                editStartMx = mx;
-                editStartMy = my;
-                return true;
-            }
-            if (Screen.hasShiftDown()) {
-                editDrag = EditDrag.BOX;
-                editAdditive = Screen.hasControlDown();
-                editBoxX0 = mapX(v, mx);
-                editBoxY0 = mapY(v, my);
-                editBoxX1 = editBoxX0;
-                editBoxY1 = editBoxY0;
-                return true;
-            }
-            editSelection.clear();
         }
         int[] r = minimapShown() ? minimapRect(ch, v) : null;
         if (r != null && mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
@@ -3825,8 +2265,8 @@ public class ProgressScreen extends Screen {
             return;
         }
         // the chapter list the tour holds open covers the left of the map, so the frame starts right of it
-        double left = tourRailOpen ? railWidth() : 0;
-        double room = (besideSheet ? width - sheetWidth() : width) - left;
+        double left = tourRailOpen ? rail.widthNow() : 0;
+        double room = (besideSheet ? width - cardWidthNow() : width) - left;
         double minX = Double.MAX_VALUE;
         double maxX = -Double.MAX_VALUE;
         double minY = Double.MAX_VALUE;
@@ -3894,13 +2334,7 @@ public class ProgressScreen extends Screen {
             return;
         }
         selected = null;
-        editSelection.clear();
-        for (ClientModel.Node n : ch.nodes.values()) {
-            if (ClientProgress.visible(n.key)) {
-                editSelection.click(n.key, false);
-                return;
-            }
-        }
+        editor.selectFirst(ch);
     }
 
     /** Dev tour only: open one node's edit screen, the way a double click in edit mode does. */
@@ -3909,8 +2343,8 @@ public class ProgressScreen extends Screen {
         ClientModel.Chapter ch = m == null ? null : m.chapters.stream()
                 .filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
         ClientModel.Node n = ch == null ? null : ch.nodes.get(nodeId);
-        if (ch != null && n != null && minecraft != null) {
-            minecraft.setScreen(new NodeEditScreen(this, ch.id, n.id));
+        if (ch != null && n != null) {
+            editor.openNodeEditorNow(ch, n);
         }
     }
 
@@ -3921,7 +2355,7 @@ public class ProgressScreen extends Screen {
                 .filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
         ClientModel.Node from = ch == null ? null : ch.nodes.get(nodeId);
         if (ch != null && from != null) {
-            openLinkPicker(ch, from);
+            editor.openLinkPicker(ch, from);
         }
     }
 
@@ -3930,8 +2364,8 @@ public class ProgressScreen extends Screen {
         ClientModel m = model();
         ClientModel.Chapter ch = m == null ? null : m.chapters.stream()
                 .filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
-        if (ch != null && minecraft != null) {
-            minecraft.setScreen(new ChapterEditScreen(this, ch.id));
+        if (ch != null) {
+            editor.openChapterEditorNow(ch);
         }
     }
 
@@ -3947,14 +2381,12 @@ public class ProgressScreen extends Screen {
 
     /** Dev tour only: open the item and block restrictions. */
     void tourOpenRestrictions() {
-        if (minecraft != null) {
-            minecraft.setScreen(new RestrictionsEditScreen(this));
-        }
+        editor.openRestrictionsNow();
     }
 
     /** Dev tour only: open the list of deleted chapters and nodes. */
     void tourOpenRestore() {
-        openDeleted();
+        editor.openDeleted();
     }
 
     /** Dev tour only: open the party screen. */
@@ -3981,38 +2413,17 @@ public class ProgressScreen extends Screen {
 
     /** Dev tour only: the centre of a chapter's row in the open list, scrolling the list so the row is visible. */
     int[] tourRailRow(String chapterId) {
-        int ry = 0;
-        for (RailRow row : railRows) {
-            int h = railRowHeight(row);
-            if (!row.isHeader() && row.chapter().id.equals(chapterId)) {
-                float want = Mth.clamp(ry - 20, 0, railMaxScroll());
-                railScroll = want;
-                railScrollTarget = want;
-                int y = RAIL_LIST_TOP + ry - Math.round(railScrollShown());
-                return new int[]{4 + Ui.S1 + 24, y + h / 2};
-            }
-            ry += h;
-        }
-        return null;
+        return rail.tourRailRow(chapterId);
     }
 
     /** Dev tour only: the centre of footer button {@code index} (0 is collect all), or null when it is not there. */
     int[] tourRailFoot(int index) {
-        int count = 2 + (partyRow() ? 1 : 0) + (emergencyRow() ? 1 : 0);
-        if (index < 0 || index >= count) {
-            return null;
-        }
-        // the icons share one column in both states, so the centre is the same whether the rail is open or folded
-        int cy = height - 8 - railFootH() + RAIL_FOOT_SEP;
-        return new int[]{RAIL_ICON_X + RAIL_ICON / 2, cy + index * RAIL_ROW + RAIL_ROW / 2};
+        return rail.tourRailFoot(index);
     }
 
     /** Dev tour only: the centre of the emergency row, or null when the pack hands nothing out. */
     int[] tourEmergencyRow() {
-        if (!emergencyRow()) {
-            return null;
-        }
-        return tourRailFoot(1 + (partyRow() ? 1 : 0));
+        return rail.tourEmergencyRow();
     }
 
 
@@ -4070,7 +2481,7 @@ public class ProgressScreen extends Screen {
     }
 
     private ClientModel.Decoration decorationHit(ClientModel.Chapter ch, float[] v, double mx, double my) {
-        if (mx < railRight() || (sheetT > 0 && mx >= sheetLeft())) {
+        if (mx < railRight() || (cardT > 0 && quickCard.contains(mx, my))) {
             return null;
         }
         double wx = (mx - v[0]) / v[2];
@@ -4088,242 +2499,6 @@ public class ProgressScreen extends Screen {
         return null;
     }
 
-    /**
-     * Draws a description's lines and returns the y just below the last one. Text wraps at {@code w}; an image takes
-     * the rest of its line and is centred, the way FTB Quests lays it out. Links are drawn in the accent colour and
-     * become buttons only while their line is inside the sheet, so a scrolled-away link cannot be pressed.
-     */
-    private int description(GuiGraphics g, List<FtbText.Line> lines, int x, int y, int w, int contentTop, int contentBottom) {
-        for (FtbText.Line line : lines) {
-            if (line.blank()) {
-                y += 6;
-                continue;
-            }
-            int cx = x;
-            boolean lastImage = false;
-            for (FtbText.Token token : line.tokens()) {
-                if (token.kind() == FtbText.Token.Kind.SCENE) {
-                    // scenes play only on the guide page; the quest's detail pane leaves no gap for them
-                    lastImage = true;
-                    continue;
-                }
-                if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED) {
-                    if (cx > x) {
-                        y += 12;
-                        cx = x;
-                    }
-                    y += embeddedRecipe(g, token, x, y, w, contentTop, contentBottom);
-                    cx = x;
-                    lastImage = true;
-                    continue;
-                }
-                if (token.kind() == FtbText.Token.Kind.IMAGE) {
-                    if (cx > x) {
-                        y += 12;
-                        cx = x;
-                    }
-                    int iw = token.width() > 0 ? token.width() : token.height() > 0 ? token.height() : 64;
-                    int ih = token.height() > 0 ? token.height() : iw;
-                    iw = Math.max(1, Math.min(iw, w));
-                    ih = Math.max(1, Math.min(ih, 256));
-                    ResourceLocation tex = ResourceLocation.tryParse(token.target());
-                    if (tex != null && imageOnClient(tex)) {
-                        g.blit(tex, x + (w - iw) / 2, y, iw, ih, 0, 0, iw, ih, iw, ih);
-                    }
-                    // the image's own (+4) margin is the gap under it: adding the line's 12 would leave a blank line
-                    y += ih + 4;
-                    cx = x;
-                    lastImage = true;
-                    continue;
-                }
-                if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY) {
-                    boolean entity = token.kind() == FtbText.Token.Kind.ENTITY;
-                    ItemStack stack = entity ? entityIcon(token.target()) : itemStack(token.target());
-                    if (!stack.isEmpty()) {
-                        int countW = token.count() > 1 ? 2 + Ui.textWidth(font, "x" + token.count()) : 0;
-                        int total = ITEM_ICON + countW;
-                        if (cx > x && cx + total > x + w) {
-                            cx = x;
-                            y += 12;
-                        }
-                        int top = y - 1;
-                        boolean visible = top + ITEM_ICON > contentTop && top < contentBottom;
-                        if (visible) {
-                            g.pose().pushPose();
-                            g.pose().translate(cx, top, 0);
-                            g.pose().scale(ITEM_ICON / 16f, ITEM_ICON / 16f, 1f);
-                            g.renderItem(stack, 0, 0);
-                            g.pose().popPose();
-                            int right = cx + ITEM_ICON;
-                            if (token.count() > 1) {
-                                String count = "x" + token.count();
-                                Ui.text(g, font, count, right + 2, y, Ui.DIM);
-                                right += 2 + Ui.textWidth(font, count);
-                            }
-                            if (lastMouseX >= cx && lastMouseX < right && lastMouseY >= top && lastMouseY < top + ITEM_ICON) {
-                                hoverStack = stack;
-                            }
-                            // an entity has no recipe page: its icon is a spawn egg, so only an item opens the viewer
-                            if (!entity) {
-                                buttons.add(new Button(cx, top, Math.max(ITEM_ICON, right - cx), ITEM_ICON, () -> showRecipes(stack)));
-                            }
-                        }
-                        cx += total;
-                        lastImage = false;
-                        continue;
-                    }
-                    // an item or entity this pack does not have: the id as written, so a typo stays visible in the sentence
-                }
-                boolean itemText = token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY;
-                boolean link = token.kind() != FtbText.Token.Kind.TEXT && !itemText;
-                String text = itemText ? token.target() : token.text();
-                int color = link ? Ui.ACCENT : Ui.TEXT;
-                // a word that does not fit at all moves to the next line first, so the old word wrap keeps its shape
-                int room = Math.max(1, x + w - cx);
-                if (FtbText.movesFirstWordDown(cx - x, text, w, s -> Ui.textWidth(font, s))) {
-                    cx = x;
-                    y += 12;
-                    room = w;
-                }
-                List<String> parts = FtbText.wrap(text, room, w, s -> Ui.textWidth(font, s));
-                for (int part = 0; part < parts.size(); part++) {
-                    if (part > 0) {
-                        cx = x;
-                        y += 12;
-                    }
-                    String words = parts.get(part);
-                    int partW = Ui.textWidth(font, words);
-                    Ui.text(g, font, words, cx, y, color);
-                    if (link) {
-                        String target = token.target();
-                        FtbText.Token.Kind kind = token.kind();
-                        int bx = cx;
-                        int by = y;
-                        int bw = Math.max(1, partW);
-                        if (by + 10 > contentBottom || by < contentTop) {
-                            // the same rule as a requirement row: only a visible line catches a click
-                        } else {
-                            buttons.add(new Button(bx, by - 1, bw, 11, () -> descriptionLink(kind, target)));
-                        }
-                    }
-                    cx += partW;
-                }
-                lastImage = false;
-            }
-            if (!lastImage) {
-                y += 12;
-            }
-        }
-        return y;
-    }
-
-    /** The stack an inline item token names, or EMPTY when this pack has no such item. */
-    private ItemStack itemStack(String id) {
-        ResourceLocation rl = ResourceLocation.tryParse(id);
-        if (rl == null) {
-            return ItemStack.EMPTY;
-        }
-        return net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(rl)
-                .map(ItemStack::new).orElse(ItemStack.EMPTY);
-    }
-
-    /**
-     * The icon an inline entity wears: its spawn egg, so the row keeps the vanilla item tooltip and the pack can
-     * retexture it. An entity without an egg (the ender dragon, a mod's boss) falls back to a spawner, so the id is
-     * still drawn as something the reader can hover.
-     */
-    private ItemStack entityIcon(String id) {
-        ResourceLocation rl = ResourceLocation.tryParse(id);
-        if (rl == null) {
-            return ItemStack.EMPTY;
-        }
-        net.minecraft.world.entity.EntityType<?> type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(rl).orElse(null);
-        if (type == null) {
-            return ItemStack.EMPTY;
-        }
-        net.minecraft.world.item.SpawnEggItem egg = net.minecraft.world.item.SpawnEggItem.byId(type);
-        return new ItemStack(egg != null ? egg : net.minecraft.world.item.Items.SPAWNER);
-    }
-
-    /**
-     * Draws an {@code {embed:}} recipe inline. An unknown id, or a recipe the client cannot read, falls back to the old
-     * viewer link so the reader still gets somewhere, instead of a blank slot row (2026-11-24).
-     */
-    private int embeddedRecipe(GuiGraphics g, FtbText.Token token, int x, int y, int w, int contentTop, int contentBottom) {
-        ResourceLocation id = ResourceLocation.tryParse(token.target());
-        GuideRecipe model = id == null ? null : GuideRecipeView.resolve(id).orElse(null);
-        if (model == null) {
-            String label = token.target();
-            if (y + 10 > contentTop && y < contentBottom) {
-                Ui.text(g, font, label, x, y, Ui.ACCENT);
-                buttons.add(new Button(x, y - 1, Math.max(1, Ui.textWidth(font, label)), 11,
-                        () -> descriptionLink(FtbText.Token.Kind.RECIPE, token.target())));
-            }
-            return 16;
-        }
-        int slot = 16;
-        int used = Math.max(slot, GuideRecipeLayout.height(model, slot, 2));
-        if (y + used <= contentTop || y >= contentBottom) {
-            return used + 4;
-        }
-        for (GuideRecipeView.Hit hit : GuideRecipeView.draw(g, font, model, x + 2, y, slot,
-                lastMouseX, lastMouseY, contentTop, contentBottom)) {
-            if (lastMouseX >= hit.x() && lastMouseX < hit.x() + hit.w()
-                    && lastMouseY >= hit.y() && lastMouseY < hit.y() + hit.h()) {
-                if (hit.viewer()) {
-                    ItemStack stack = itemStack(hit.item());
-                    if (!stack.isEmpty()) {
-                        hoverStack = stack;
-                    }
-                }
-            }
-            String item = hit.item();
-            String link = hit.recipe();
-            boolean viewer = hit.viewer();
-            buttons.add(new Button(hit.x(), hit.y(), hit.w(), hit.h(), () -> {
-                if (viewer) {
-                    showRecipes(itemStack(item));
-                } else {
-                    descriptionLink(FtbText.Token.Kind.RECIPE, link);
-                }
-            }));
-        }
-        return used + 4;
-    }
-
-    private void showRecipes(ItemStack stack) {
-        RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (viewer != null) {
-            viewer.showRecipes(stack);
-        }
-    }
-
-    private void descriptionLink(FtbText.Token.Kind kind, String target) {
-        switch (kind) {
-            case OPEN_URL -> {
-                if (target.startsWith("https://") || target.startsWith("http://")) {
-                    net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, target);
-                }
-            }
-            case QUEST -> {
-                ClientModel m = model();
-                ClientModel.Chapter c = m == null || selected == null ? null : m.chapterOf.get(selected);
-                goTo(GuideLinks.resolveQuestTarget(target, c == null ? "" : c.id));
-            }
-            case RECIPE -> {
-                ResourceLocation id = ResourceLocation.tryParse(target);
-                if (id != null) {
-                    var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id);
-                    RecipeViewer viewer = RecipeViewer.Holder.get();
-                    if (item.isPresent() && viewer != null) {
-                        viewer.showRecipes(new ItemStack(item.get()));
-                    }
-                }
-            }
-            default -> {
-            }
-        }
-    }
 
     /** Opens a node's chapter and selects it, centring the map on it. */
     private void goTo(String key) {
@@ -4348,13 +2523,13 @@ public class ProgressScreen extends Screen {
         ProgressFeedback.click();
         select(m.chapters.indexOf(c));
         float[] v = view(c);
-        v[0] = (float) ((width - sheetWidth()) / 2.0 - n.x * UNIT * v[2]);
+        v[0] = (float) ((width - cardWidthNow()) / 2.0 - n.x * UNIT * v[2]);
         v[1] = (float) (height / 2.0 - n.y * UNIT * v[2]);
         selected = key;
     }
 
     private void select(int index) {
-        railOnly = false;
+        rail.setOnly(false);
         ClientModel m = model();
         if (m != null && index >= 0 && index < m.chapters.size() && ClientProgress.chapterLocked(m.chapters.get(index).id)) {
             // a locked chapter is listed to show the hint, not to be entered
@@ -4373,16 +2548,14 @@ public class ProgressScreen extends Screen {
         chapterIndex = index;
         lastChapter = index;
         selected = null;
-        sheetT = 0;
-        editSelection.clear();
-        cancelEditGestures();
+        cardT = 0;
+        editor.resetForChapter();
     }
 
     /** Backspace: the previous quest, else the previous chapter (FTB Quests' {@code BACKSPACE_HISTORY}). */
     private void back() {
         if (!nodeHistory.isEmpty()) {
             selected = nodeHistory.removeFirst();
-            sheetScrollFor = null;
             ProgressFeedback.click();
             return;
         }
@@ -4396,23 +2569,23 @@ public class ProgressScreen extends Screen {
     /** Tab / Shift+Tab: the next or previous chapter in the list, folding groups aside. */
     private void cycleChapter(int direction) {
         ClientModel m = model();
-        if (m == null || railChapters.isEmpty()) {
+        if (m == null || rail.chapters().isEmpty()) {
             return;
         }
         ClientModel.Chapter now = chapter();
-        int at = railChapters.indexOf(now);
-        int size = railChapters.size();
+        int at = rail.chapters().indexOf(now);
+        int size = rail.chapters().size();
         int next = Math.floorMod(at < 0 ? (direction > 0 ? 0 : size - 1) : at + direction, size);
         // walk past locked rows: they are shown so their hint can be read, not to be opened
-        for (int i = 0; i < size && ClientProgress.chapterLocked(railChapters.get(next).id); i++) {
+        for (int i = 0; i < size && ClientProgress.chapterLocked(rail.chapters().get(next).id); i++) {
             next = Math.floorMod(next + direction, size);
         }
-        if (ClientProgress.chapterLocked(railChapters.get(next).id)) {
+        if (ClientProgress.chapterLocked(rail.chapters().get(next).id)) {
             return;
         }
-        ClientModel.Chapter target = railChapters.get(next);
+        ClientModel.Chapter target = rail.chapters().get(next);
         select(m.chapters.indexOf(target));
-        railScrollTarget = 0;
+        rail.resetScroll();
         ProgressFeedback.click();
     }
 
@@ -4446,24 +2619,7 @@ public class ProgressScreen extends Screen {
             return true;
         }
         ClientModel.Chapter ch = chapter();
-        if (editDrag != EditDrag.NONE && ch != null && button == 0) {
-            float[] v = view(ch);
-            if (editDrag == EditDrag.MOVE && editOriginal != null) {
-                if (!editMoved && Math.hypot(mx - editStartMx, my - editStartMy) > 3) {
-                    editMoved = true;
-                }
-                double gx = GridSnap.dragDelta(mx - editStartMx, v[2], UNIT, !Screen.hasAltDown());
-                double gy = GridSnap.dragDelta(my - editStartMy, v[2], UNIT, !Screen.hasAltDown());
-                if (editMoved) {
-                    for (Map.Entry<String, double[]> e : editOriginal.entrySet()) {
-                        EditorSession.optimistic().put(e.getKey(),
-                                new double[]{e.getValue()[0] + gx, e.getValue()[1] + gy});
-                    }
-                }
-            } else if (editDrag == EditDrag.BOX) {
-                editBoxX1 = mapX(v, mx);
-                editBoxY1 = mapY(v, my);
-            }
+        if (editor.dragged(mx, my, button, ch)) {
             return true;
         }
         if (dragging && ch != null) {
@@ -4487,15 +2643,7 @@ public class ProgressScreen extends Screen {
             return true;
         }
         ClientModel.Chapter ch = chapter();
-        if (editDrag != EditDrag.NONE && ch != null) {
-            EditDrag was = editDrag;
-            if (was == EditDrag.MOVE) {
-                finishMove(ch);
-            } else if (was == EditDrag.BOX) {
-                finishBox(ch);
-            } else if (was == EditDrag.LINK) {
-                finishLink(ch, mx, my);
-            }
+        if (editor.released(mx, my, ch)) {
             dragging = false;
             moved = false;
             return true;
@@ -4534,6 +2682,7 @@ public class ProgressScreen extends Screen {
                 if (d != null && d.clickUrl != null) {
                     dragging = false;
                     // vanilla's "open this link?" screen, then back here
+                    PendingToasts.suspendOnce();
                     net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, d.clickUrl);
                     return true;
                 }
@@ -4561,6 +2710,20 @@ public class ProgressScreen extends Screen {
                     return true;
                 }
             }
+            if (hit != null && hit.key.equals(selected) && hit.key.equals(pageClickKey)
+                    && Util.getMillis() - pageClickAt < 350) {
+                // a second click on the card's quest opens its page (edit mode opens the editor instead, above)
+                pageClickKey = null;
+                if (NodeQuickCard.hasPageContent(hit)) {
+                    dragging = false;
+                    GuidePageScreen.open(this, hit.key);
+                    return true;
+                }
+            }
+            if (hit != null) {
+                pageClickKey = hit.key;
+                pageClickAt = Util.getMillis();
+            }
             String key = hit == null ? null : hit.key;
             if (key != null && !key.equals(selected)) {
                 if (selected != null) {
@@ -4582,13 +2745,13 @@ public class ProgressScreen extends Screen {
     }
 
     /**
-     * Slide the map just far enough that the selected node clears the sheet (240ms). It used to jump the node to the
+     * Slide the map just far enough that the selected node clears the card (240ms). It used to jump the node to the
      * middle of the free space, which threw the whole tree left on a click (the player found that jarring).
      */
     private void keepVisible(float[] v, ClientModel.Node n) {
         double half = NODE * n.size * v[2] / 2;
         double sx = v[0] + n.x * UNIT * v[2];
-        double limit = width - sheetWidth() - 16;
+        double limit = width - cardWidthNow() - 16;
         if (sx + half > limit) {
             panView = v;
             panDistance = (float) -(sx + half - limit);
@@ -4632,12 +2795,12 @@ public class ProgressScreen extends Screen {
         if (m == null) {
             return super.mouseScrolled(mx, my, scrollX, scrollY);
         }
-        if (mx < railRight()) {
-            railScrollTarget = Mth.clamp(railScrollTarget - (float) scrollY * RAIL_ROW * 3, 0, railMaxScroll());
+        if (mx < rail.railRight()) {
+            rail.scrollByWheel((float) scrollY);
             return true;
         }
-        if (sheetT > 0 && selected != null && mx >= sheetLeft()) {
-            sheetScrollTarget = Mth.clamp(sheetScrollTarget - (float) scrollY * 24, 0, sheetContentMax);
+        if (cardT > 0 && quickCard.contains(mx, my)) {
+            quickCard.scrollBy(-(float) scrollY * 24);
             return true;
         }
         ClientModel.Chapter ch = chapter();
@@ -4685,18 +2848,18 @@ public class ProgressScreen extends Screen {
             showIds = !showIds;
             return true;
         }
-        if (railBox != null && railBox.isFocused()) {
+        if (rail.filterBox() != null && rail.filterBox().isFocused()) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
-                openFirstRailMatch();
+                rail.openFirstMatch();
                 return true;
             }
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-                railBox.setFocused(false);
+                rail.filterBox().setFocused(false);
                 setFocused(null);
                 return true;
             }
             // typing goes to the box (the open key must not close the screen mid-word)
-            return railBox.keyPressed(key, scan, modifiers) || true;
+            return rail.filterBox().keyPressed(key, scan, modifiers) || true;
         }
         if (searchBox != null && searchBox.isFocused()) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
@@ -4725,77 +2888,27 @@ public class ProgressScreen extends Screen {
         }
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_E && EditorSession.allowed()
                 && !Screen.hasControlDown() && !Screen.hasAltDown() && !Screen.hasShiftDown()) {
-            toggleEditor();
+            editor.toggleEditor();
             return true;
         }
         if (editActive()) {
             ClientModel.Chapter ech = chapter();
-            if (ech != null && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER
-                    || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) && editSelection.ids().size() == 1) {
-                ClientModel.Node n = model() == null ? null : model().nodesByKey.get(editSelection.ids().get(0));
-                if (n != null) {
-                    openNodeEditor(ech, n);
-                    return true;
-                }
-            }
-            if (ech != null && Screen.hasControlDown()) {
-                if (BookKeys.ctrl(BookKeys.SELECT_ALL, key, scan)) {
-                    List<String> all = ech.nodes.values().stream()
-                            .filter(n -> ClientProgress.visible(n.key)).map(n -> n.key).toList();
-                    editSelection.selectAll(all);
-                    return true;
-                }
-                if (BookKeys.ctrl(BookKeys.COPY, key, scan)) {
-                    copySelection(ech);
-                    return true;
-                }
-                if (BookKeys.ctrl(BookKeys.PASTE, key, scan)) {
-                    pasteSelection(ech);
-                    return true;
-                }
-                if (BookKeys.ctrl(BookKeys.DUPLICATE, key, scan)) {
-                    duplicateSelection(ech);
-                    return true;
-                }
-                if (BookKeys.ctrl(BookKeys.UNDO, key, scan) && !Screen.hasShiftDown()) {
-                    EditorSession.send(ech.id, "undo", new JsonObject());
-                    editSelection.clear();
-                    return true;
-                }
-                if (BookKeys.ctrl(BookKeys.REDO, key, scan)
-                        || BookKeys.ctrl(BookKeys.UNDO, key, scan) && Screen.hasShiftDown()) {
-                    EditorSession.send(ech.id, "redo", new JsonObject());
-                    editSelection.clear();
-                    return true;
-                }
-            }
-            if (BookKeys.plain(BookKeys.DELETE, key, scan) && ech != null) {
-                deleteSelection(ech);
+            // the duplicate mapping is asked here, where BookKeysTest pins it; the rest is the editor's
+            if (ech != null && key != org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER
+                    && key != org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER
+                    && BookKeys.ctrl(BookKeys.DUPLICATE, key, scan)) {
+                editor.duplicateSelection(ech);
                 return true;
             }
-            if (BookKeys.plain(BookKeys.LINK, key, scan)) {
-                linkKeyHeld = true;
+            if (ech != null && editor.keyPressed(key, scan, ech)) {
                 return true;
             }
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-                if (linkFrom != null || editDrag != EditDrag.NONE) {
-                    cancelEditGestures();
-                    return true;
-                }
-                if (!editSelection.isEmpty()) {
-                    editSelection.clear();
-                    return true;
-                }
-            }
-            if (ech != null && !editSelection.isEmpty() && switch (key) {
-                case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT,
-                     org.lwjgl.glfw.GLFW.GLFW_KEY_UP, org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN -> true;
-                default -> false;
-            }) {
-                int step = Screen.hasShiftDown() ? 5 : 1;
-                int dx = key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT ? -1 : key == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT ? 1 : 0;
-                int dy = key == org.lwjgl.glfw.GLFW.GLFW_KEY_UP ? -1 : key == org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN ? 1 : 0;
-                nudgeSelection(ech, dx, dy, step);
+        }
+        if (!editActive() && selected != null
+                && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
+            ClientModel.Node n = model() == null ? null : model().nodesByKey.get(selected);
+            if (n != null && NodeQuickCard.hasPageContent(n)) {
+                GuidePageScreen.open(this, n.key);
                 return true;
             }
         }
@@ -4822,10 +2935,9 @@ public class ProgressScreen extends Screen {
         }
         if (selected != null && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP
                 || key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN)) {
-            // one screenful per press, for a description longer than the sheet (2026-10-22)
-            int page = Math.max(40, height - BTN - 3 * Ui.S2 - Ui.S1);
+            // one cardful per press, for a body longer than the card (2026-10-22)
             int dir = key == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP ? -1 : 1;
-            sheetScrollTarget = Mth.clamp(sheetScrollTarget + dir * page, 0, sheetContentMax);
+            quickCard.pageScroll(dir);
             return true;
         }
         if (BookKeys.shift(BookKeys.PREV_CHAPTER, key, scan)) {
@@ -4848,7 +2960,7 @@ public class ProgressScreen extends Screen {
                 lastMapMove = Util.getMillis();
                 if (selected != null && model() != null && model().nodesByKey.containsKey(selected)) {
                     ClientModel.Node n = model().nodesByKey.get(selected);
-                    v[0] = (float) ((width - sheetWidth()) / 2.0 - n.x * UNIT * v[2]);
+                    v[0] = (float) ((width - cardWidthNow()) / 2.0 - n.x * UNIT * v[2]);
                     v[1] = (float) (height / 2.0 - n.y * UNIT * v[2]);
                 } else {
                     VIEWS.put(mapChapter.id, fitView(mapChapter));
@@ -4899,7 +3011,7 @@ public class ProgressScreen extends Screen {
     @Override
     public boolean keyReleased(int key, int scan, int modifiers) {
         if (BookKeys.LINK.matches(key, scan)) {
-            linkKeyHeld = false;
+            editor.releaseLinkKey();
         }
         return super.keyReleased(key, scan, modifiers);
     }
@@ -4908,16 +3020,13 @@ public class ProgressScreen extends Screen {
     public void removed() {
         lastChapter = chapterIndex;
         GlassPanel.release();
-        // release the toasts queued while this screen was up; the flush bypasses the suppression (the screen is
-        // still the current one when removed() runs)
-        PendingToasts.beginFlush();
-        try {
+        // release the toasts queued while the book was up, unless this leave is a hop to a page or a confirm
+        // screen (the screen is still current when removed() runs, so the flush bypasses the suppression)
+        PendingToasts.flushIfNotSuspended(() -> {
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();
-        } finally {
-            PendingToasts.endFlush();
-        }
+        });
         super.removed();
     }
 
@@ -4965,7 +3074,7 @@ public class ProgressScreen extends Screen {
      * role}: 0 = nothing in focus, 1 = into the focused node (what it needs), 2 = out of it (what it opens), 3 =
      * unrelated while something is in focus.
      */
-    private record LineDraw(float x1, float y1, float x2, float y2, float w, float casing, int color, int role, float open) {
+    record LineDraw(float x1, float y1, float x2, float y2, float w, float casing, int color, int role, float open) {
     }
 
     /**
@@ -4979,10 +3088,10 @@ public class ProgressScreen extends Screen {
      * belt and its chevrons keep the same share of a tile at every zoom, with a small floor at the tightest zoom.
      */
     private LineDraw lineGeometry(ClientModel.Node p, ClientModel.Node n, int color, int role, float open, float zoom) {
-        float x1 = (float) (editX(p) * UNIT);
-        float y1 = (float) (editY(p) * UNIT);
-        float x2 = (float) (editX(n) * UNIT);
-        float y2 = (float) (editY(n) * UNIT);
+        float x1 = (float) (editor.editX(p) * UNIT);
+        float y1 = (float) (editor.editY(p) * UNIT);
+        float x2 = (float) (editor.editX(n) * UNIT);
+        float y2 = (float) (editor.editY(n) * UNIT);
         float dx = x2 - x1;
         float dy = y2 - y1;
         float len = (float) Math.sqrt(dx * dx + dy * dy);
@@ -4999,7 +3108,7 @@ public class ProgressScreen extends Screen {
         return new LineDraw(x1, y1, x2, y2, w, casing, color, role, open);
     }
 
-    private static void drawLine(GuiGraphics g, LineDraw l, boolean casing) {
+    static void drawLine(GuiGraphics g, LineDraw l, boolean casing) {
         float dx = l.x2 - l.x1;
         float dy = l.y2 - l.y1;
         float len = (float) Math.sqrt(dx * dx + dy * dy);

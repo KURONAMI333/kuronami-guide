@@ -333,10 +333,10 @@ final class QuestBand {
 
     /** How tall the page's strip is for this item; 0 when it has nothing to show. */
     static int measureStrip(ClientModel m, ClientModel.Node n, int w) {
-        return n == null ? 0 : plan(n).height();
+        return n == null ? 0 : plan(n, w).height();
     }
 
-    private static StripPlan plan(ClientModel.Node n) {
+    private static StripPlan plan(ClientModel.Node n, int w) {
         State state = ClientProgress.state(n.key);
         List<Integer> tasks = new ArrayList<>();
         for (int i = 0; i < n.tasks.size(); i++) {
@@ -351,7 +351,12 @@ final class QuestBand {
         if (state == State.LOCKED) {
             return new StripPlan(STRIP_H, false, true, false, tasks, 0, false, 0);
         }
-        if (tasks.size() <= 1 && n.choice.isEmpty()) {
+        // a narrow claimable card would crush a single task's name to "..." beside its rewards and the claim
+        // button, so under 210px a claim with rewards unfolds like a multi-task strip instead: the task on its
+        // own row, the rewards and the claim on the next
+        boolean narrowClaim = w > 0 && w < 210 && state == State.CLAIM
+                && (!n.rewards.isEmpty() || !n.choice.isEmpty());
+        if (tasks.size() <= 1 && n.choice.isEmpty() && !narrowClaim) {
             return new StripPlan(STRIP_H + textLines * 12, false, false, false, tasks, 0, false, textLines);
         }
         int rows = Math.min(tasks.size(), STRIP_MAX_TASKS);
@@ -373,7 +378,7 @@ final class QuestBand {
         State state = ClientProgress.state(n.key);
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
         boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
-        StripPlan plan = plan(n);
+        StripPlan plan = plan(n, w);
         int h = plan.height();
         if ((Ui.PAGE_STRIP >>> 24) > 0) {
             Ui.surface(g, x, y, w, h, Ui.R2, Ui.PAGE_STRIP);
