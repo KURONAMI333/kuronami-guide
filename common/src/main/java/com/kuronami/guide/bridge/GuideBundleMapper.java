@@ -52,6 +52,9 @@ public final class GuideBundleMapper {
         JsonObject chapters = new JsonObject();
         JsonArray groups = new JsonArray();
         JsonObject settings = new JsonObject();
+        // Every book's own settings, keyed by book id: v1 only reads the first book's settings, so the rest used to be
+        // lost. This map keeps each book's auto-claim and its features side by side for the screens that show them.
+        JsonObject bookSettings = new JsonObject();
         List<GuideDataValidator.Problem> problems = new ArrayList<>();
         Set<String> mappedPoints = new LinkedHashSet<>();
         int order = 0;
@@ -62,11 +65,17 @@ public final class GuideBundleMapper {
             group.addProperty("order", order++);
             groups.add(group);
             if (!settingsCopied) {
+                // the v1 compatibility copy, unchanged: only the first book's settings live here
                 settings = book.settings().deepCopy();
                 settings.addProperty("default_autoclaim_rewards",
                         book.features().autoClaim() ? "enabled" : "disabled");
                 settingsCopied = true;
             }
+            JsonObject perBook = book.settings().deepCopy();
+            perBook.addProperty("default_autoclaim_rewards",
+                    book.features().autoClaim() ? "enabled" : "disabled");
+            perBook.add("features", features(book.features()));
+            bookSettings.add(book.id(), perBook);
         }
         for (Chapter chapter : data.chapters().values()) {
             Book book = data.books().get(chapter.bookId());
@@ -103,6 +112,7 @@ public final class GuideBundleMapper {
         bundle.add("reward_tables", rewardTables == null ? new JsonObject() : rewardTables.deepCopy());
         bundle.add("groups", groups);
         bundle.add("settings", settings);
+        bundle.add("book_settings", bookSettings);
         bundle.add("restrictions", new JsonArray());
         return new Result(bundle, List.copyOf(problems));
     }

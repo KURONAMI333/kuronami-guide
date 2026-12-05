@@ -129,8 +129,19 @@ public final class ClientProgress {
                 } catch (RuntimeException ex) {
                     Constants.LOG.error("Could not rebuild the recipe-viewer index", ex);
                 }
+                reloadOpenScreens();
             }
             buffer = null;
+        }
+    }
+
+    /** Redraws the guide screens already open after a live bundle change, keeping what the player had open. */
+    private static void reloadOpenScreens() {
+        net.minecraft.client.gui.screens.Screen screen = Minecraft.getInstance().screen;
+        if (screen instanceof GuidePageScreen page) {
+            page.onHotReload();
+        } else if (screen instanceof ProgressScreen progress) {
+            progress.onHotReload();
         }
     }
 
@@ -516,9 +527,10 @@ public final class ClientProgress {
         QuestViewerData.clear();
     }
 
-    /** A client resource reload finished: masks and pictures are measured again from the new pack contents. */
+    /** A client resource reload finished: masks, pictures and open scenes are measured again from the new pack contents. */
     public static void onResourceReload() {
         Tiles.reload();
+        reloadOpenScreens();
     }
 
     /** Called every client tick by the loader module. The same key opens and closes the screen. */

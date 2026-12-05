@@ -542,6 +542,50 @@ final class ProgressEditorOverlay {
     }
 
     /**
+     * Copies the selected nodes' map positions so they can be written back into a chapter: one node reads as
+     * {@code x: 1} / {@code y: 2}, several read as a JSON object keyed by node id.
+     */
+    private void copyLayout(ClientModel.Chapter ch) {
+        Map<String, double[]> positions = selectionPositions(ch);
+        List<String> ids = SelectionKeys.idsIn(ch.id, editSelection.ids());
+        if (ids.isEmpty()) {
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        if (ids.size() == 1) {
+            double[] p = positions.get(ch.id + "/" + ids.get(0));
+            if (p == null) {
+                return;
+            }
+            text.append("x: ").append(plain(p[0])).append('\n').append("y: ").append(plain(p[1]));
+        } else {
+            text.append("{\n");
+            boolean first = true;
+            for (String id : ids) {
+                double[] p = positions.get(ch.id + "/" + id);
+                if (p == null) {
+                    continue;
+                }
+                if (!first) {
+                    text.append(",\n");
+                }
+                first = false;
+                text.append("  ").append(new com.google.gson.JsonPrimitive(id)).append(": { \"x\": ")
+                        .append(plain(p[0])).append(", \"y\": ").append(plain(p[1])).append(" }");
+            }
+            text.append("\n}");
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        mc.keyboardHandler.setClipboard(text.toString());
+        EditorSession.note(Component.translatable("screen.kuronami_quest_tree.editor.copied_layout").getString());
+    }
+
+    /** A position as a plain number: {@code 4} for a whole spot, {@code 3.5} for a half one. */
+    private static String plain(double v) {
+        return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
+    }
+
+    /**
      * Adds a chapter image from a path in the clipboard (2026-10-22, p6-editor). FTB Quests' "paste image" also only
      * takes a location, not pixels: the path is written into a decoration at the clicked map spot and the chapter is
      * saved whole for that array, so the change is one revision and one undo step.
@@ -741,6 +785,8 @@ final class ProgressEditorOverlay {
                 () -> copySelection(ch)));
         entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.copy_id"), true,
                 () -> copyId(n)));
+        entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.copy_layout"), true,
+                () -> copyLayout(ch)));
         entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.delete"), true,
                 () -> deleteSelection(ch)));
         entries.add(new EditorMenuEntry(Component.translatable("screen.kuronami_quest_tree.editor.link"), true,

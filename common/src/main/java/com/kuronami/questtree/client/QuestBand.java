@@ -331,20 +331,43 @@ final class QuestBand {
                              List<Integer> tasks, int hidden, boolean rewardRow, int textLines) {
     }
 
+    /** The stage this node is on, clamped to the stages the server sent; a v1 node and a one-stage node answer 0. */
+    static int stageOf(ClientModel.Node n) {
+        return ClientProgress.view().stageIndex(n.key);
+    }
+
     /** How tall the page's strip is for this item; 0 when it has nothing to show. */
     static int measureStrip(ClientModel m, ClientModel.Node n, int w) {
-        return n == null ? 0 : plan(n, w).height();
+        if (n == null) {
+            return 0;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        int indent = mc != null && mc.font != null ? stageIndent(mc.font, n, stageOf(n)) : 0;
+        return plan(n, Math.max(0, w - indent)).height();
+    }
+
+    private static int stageIndent(Font font, ClientModel.Node n, int stage) {
+        int count = ClientProgress.view().guideStageCount(n.key);
+        if (count <= 1) {
+            return 0;
+        }
+        Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, count);
+        return Ui.textWidth(font, label) + 10;
     }
 
     private static StripPlan plan(ClientModel.Node n, int w) {
         State state = ClientProgress.state(n.key);
+        int stage = stageOf(n);
         List<Integer> tasks = new ArrayList<>();
-        for (int i = 0; i < n.tasks.size(); i++) {
-            if (!n.tasks.get(i).skipped) {
+        List<ClientModel.Task> stageTasks = n.tasksForStage(stage);
+        for (int i = 0; i < stageTasks.size(); i++) {
+            if (!stageTasks.get(i).skipped) {
                 tasks.add(i);
             }
         }
-        int textLines = rewardNames(n).size() + n.rewardLines.size();
+        List<ItemStack> rewards = n.rewardsForStage(stage);
+        List<ItemStack> choice = n.choiceForStage(stage);
+        int textLines = rewardNames(n, stage).size() + n.rewardLinesForStage(stage).size();
         if (state == State.DONE) {
             return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, false, 0);
         }
@@ -355,13 +378,13 @@ final class QuestBand {
         // button, so under 210px a claim with rewards unfolds like a multi-task strip instead: the task on its
         // own row, the rewards and the claim on the next
         boolean narrowClaim = w > 0 && w < 210 && state == State.CLAIM
-                && (!n.rewards.isEmpty() || !n.choice.isEmpty());
-        if (tasks.size() <= 1 && n.choice.isEmpty() && !narrowClaim) {
+                && (!rewards.isEmpty() || !choice.isEmpty());
+        if (tasks.size() <= 1 && choice.isEmpty() && !narrowClaim) {
             return new StripPlan(STRIP_H + textLines * 12, false, false, false, tasks, 0, false, textLines);
         }
         int rows = Math.min(tasks.size(), STRIP_MAX_TASKS);
         int hidden = tasks.size() - rows;
-        boolean rewardRow = state == State.CLAIM || !n.rewards.isEmpty() || !n.choice.isEmpty();
+        boolean rewardRow = state == State.CLAIM || !rewards.isEmpty() || !choice.isEmpty();
         int h = 2 * STRIP_PAD_Y + rows * STRIP_ROW + (hidden > 0 ? 12 : 0)
                 + (rewardRow ? 6 + STRIP_ROW : 0) + textLines * 12;
         return new StripPlan(h, false, false, true, tasks, hidden, rewardRow, textLines);
@@ -378,27 +401,39 @@ final class QuestBand {
         State state = ClientProgress.state(n.key);
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
         boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
-        StripPlan plan = plan(n, w);
+        int stage = stageOf(n);
+        int stageCount = ClientProgress.view().guideStageCount(n.key);
+        int indent = stageIndent(font, n, stage);
+        StripPlan plan = plan(n, Math.max(0, w - indent));
         int h = plan.height();
         if ((Ui.PAGE_STRIP >>> 24) > 0) {
             Ui.surface(g, x, y, w, h, Ui.R2, Ui.PAGE_STRIP);
         }
+        if (stageCount > 1) {
+            int padX = stripPadX();
+            int rowH = plan.done() ? STRIP_DONE_H : STRIP_H;
+            Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, stageCount);
+            Ui.text(g, font, label, x + padX, y + (rowH - 8) / 2, Ui.MUTED);
+        }
         if (plan.done()) {
-            stripDone(g, font, n, x, y, w);
+            stripDone(g, font, n, x + indent, y, w - indent);
         } else if (plan.locked()) {
-            stripLocked(g, host, font, m, n, x, y, w, details, mouseX, mouseY, clipTop, clipBottom);
+            stripLocked(g, host, font, m, n, stage, x + indent, y, w - indent, details, mouseX, mouseY, clipTop,
+                    clipBottom);
         } else if (plan.expanded()) {
-            stripExpanded(g, host, font, n, state, skill, plan, x, y, w, mouseX, mouseY, clipTop, clipBottom);
+            stripExpanded(g, host, font, n, stage, state, skill, plan, x + indent, y, w - indent, mouseX, mouseY,
+                    clipTop, clipBottom);
         } else {
-            stripSingle(g, host, font, n, state, skill, details, plan, x, y, w, mouseX, mouseY, clipTop, clipBottom);
+            stripSingle(g, host, font, n, stage, state, skill, details, plan, x + indent, y, w - indent, mouseX,
+                    mouseY, clipTop, clipBottom);
         }
         return y + h;
     }
 
     /** One task (or only rewards): icon, name and count on the left; bare rewards and the claim on the right. */
-    private void stripSingle(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
-                             boolean details, StripPlan plan, int x, int y, int w, int mouseX, int mouseY,
-                             int clipTop, int clipBottom) {
+    private void stripSingle(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
+                             boolean skill, boolean details, StripPlan plan, int x, int y, int w, int mouseX,
+                             int mouseY, int clipTop, int clipBottom) {
         int padX = stripPadX();
         int sx = x + padX;
         int right = x + w - padX;
@@ -406,7 +441,11 @@ final class QuestBand {
         int labelY = y + (STRIP_H - 8) / 2;
         int textRight = right;
         boolean claim = details && state == State.CLAIM;
-        boolean ready = skill || !n.needsChoice() || pick(n.key) >= 0;
+        boolean needsChoice = n.choiceRewardForStage(stage);
+        boolean ready = skill || !needsChoice || pick(n.key) >= 0;
+        List<ItemStack> rewards = n.rewardsForStage(stage);
+        List<Integer> rewardIndices = n.rewardIndicesForStage(stage);
+        List<ItemStack> choice = n.choiceForStage(stage);
         if (claim) {
             Component action = skill
                     ? n.cost > 0 ? Component.translatable("screen.kuronami_quest_tree.unlock_cost", n.cost)
@@ -418,24 +457,25 @@ final class QuestBand {
                     () -> claim(host, n, skill));
             textRight = right - aw - 8;
         }
-        int count = n.rewards.size() + n.choice.size();
+        int count = rewards.size() + choice.size();
         if (details && count > 0) {
             int step = claim ? STRIP_ICON + 8 : STRIP_ICON + 4;
             int room = Math.max(0, (textRight - (sx + 48)) / step);
             int drawn = Math.min(count, room);
             int rx = textRight - drawn * step + (step - STRIP_ICON);
             for (int k = 0; k < drawn; k++) {
-                if (k < n.rewards.size()) {
-                    ItemStack stack = n.rewards.get(k);
-                    int index = k < n.rewardIndices.size() ? n.rewardIndices.get(k) : k;
+                if (k < rewards.size()) {
+                    ItemStack stack = rewards.get(k);
+                    int index = k < rewardIndices.size() ? rewardIndices.get(k) : k;
                     boolean taken = ClientProgress.rewardClaimed(n.key, index);
-                    QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, k), n.rewardJson(k));
+                    QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
+                            n.rewardJsonForStage(stage, k));
                     ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
                     stripRewardIcon(g, host, font, shown, rx, iconY, mouseX, mouseY);
                     if (claim && !skill && !taken && ready && stripInside(iconY, STRIP_ICON, clipTop, clipBottom)) {
                         int pickIndex = index;
                         host.click(rx, iconY, STRIP_ICON, STRIP_ICON, () -> {
-                            ClientProgress.send("claim_reward", n.key, pickIndex, n.needsChoice() ? pick(n.key) : -1);
+                            ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
                             host.claimed(n.key);
                         });
                     }
@@ -445,22 +485,23 @@ final class QuestBand {
             textRight = textRight - drawn * step;
         }
         if (details && plan.tasks().size() == 1) {
-            stripTask(g, host, font, n, state, plan.tasks().get(0), sx, iconY, labelY, textRight, 0, mouseX, mouseY,
-                    clipTop, clipBottom);
+            stripTask(g, host, font, n, stage, state, plan.tasks().get(0), sx, iconY, labelY, textRight, 0, mouseX,
+                    mouseY, clipTop, clipBottom);
         }
-        stripTextRewards(g, font, n, sx, y + STRIP_H, w - 2 * padX, plan.textLines());
+        stripTextRewards(g, font, n, stage, sx, y + STRIP_H, w - 2 * padX, plan.textLines());
     }
 
     /** Several tasks or a pick-one reward: the strip unfolds into task rows, a reward row and any text rewards. */
-    private void stripExpanded(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
-                               StripPlan plan, int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom) {
+    private void stripExpanded(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
+                               boolean skill, StripPlan plan, int x, int y, int w, int mouseX, int mouseY,
+                               int clipTop, int clipBottom) {
         int padX = stripPadX();
         int sx = x + padX;
         int right = x + w - padX;
         int cy = y + STRIP_PAD_Y;
         for (int k = 0; k < plan.tasks().size() && k < STRIP_MAX_TASKS; k++) {
-            stripTask(g, host, font, n, state, plan.tasks().get(k), sx, cy + 2, cy + 6, right, STRIP_ROW, mouseX, mouseY,
-                    clipTop, clipBottom);
+            stripTask(g, host, font, n, stage, state, plan.tasks().get(k), sx, cy + 2, cy + 6, right, STRIP_ROW,
+                    mouseX, mouseY, clipTop, clipBottom);
             cy += STRIP_ROW;
         }
         if (plan.hidden() > 0) {
@@ -471,17 +512,17 @@ final class QuestBand {
         if (plan.rewardRow()) {
             Ui.divider(g, sx, cy + 2, w - 2 * padX);
             cy += 6;
-            stripRewardRow(g, host, font, n, state, skill, x, cy, w, mouseX, mouseY, clipTop, clipBottom);
+            stripRewardRow(g, host, font, n, stage, state, skill, x, cy, w, mouseX, mouseY, clipTop, clipBottom);
             cy += STRIP_ROW;
         }
-        stripTextRewards(g, font, n, sx, cy, w - 2 * padX, plan.textLines());
+        stripTextRewards(g, font, n, stage, sx, cy, w - 2 * padX, plan.textLines());
     }
 
     /** One task in a strip row: its icon, name, count and a quiet action; no boxed slots anywhere. */
-    private void stripTask(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, int i,
+    private void stripTask(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state, int i,
                            int sx, int iconY, int labelY, int right, int rowH, int mouseX, int mouseY,
                            int clipTop, int clipBottom) {
-        ClientModel.Task t = n.tasks.get(i);
+        ClientModel.Task t = n.tasksForStage(stage).get(i);
         long raw = ClientProgress.progress().task(n.key, i);
         long have = Math.min(raw, t.count);
         boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
@@ -538,10 +579,15 @@ final class QuestBand {
     }
 
     /** The lower reward row of an unfolded strip: bare fixed rewards, pick-one options and the claim at the right. */
-    private void stripRewardRow(GuiGraphics g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
-                                int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom) {
+    private void stripRewardRow(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
+                                boolean skill, int x, int y, int w, int mouseX, int mouseY, int clipTop,
+                                int clipBottom) {
         boolean claim = state == State.CLAIM;
-        boolean ready = skill || !n.needsChoice() || pick(n.key) >= 0;
+        boolean needsChoice = n.choiceRewardForStage(stage);
+        boolean ready = skill || !needsChoice || pick(n.key) >= 0;
+        List<ItemStack> rewards = n.rewardsForStage(stage);
+        List<Integer> rewardIndices = n.rewardIndicesForStage(stage);
+        List<ItemStack> choice = n.choiceForStage(stage);
         int padX = stripPadX();
         int right = x + w - padX;
         int iy = y + (STRIP_ROW - STRIP_ICON) / 2;
@@ -557,27 +603,28 @@ final class QuestBand {
             right -= aw + 8;
         }
         int ix = x + padX;
-        for (int k = 0; k < n.rewards.size(); k++) {
+        for (int k = 0; k < rewards.size(); k++) {
             if (ix + STRIP_ICON > right) {
                 break;
             }
-            ItemStack stack = n.rewards.get(k);
-            int index = k < n.rewardIndices.size() ? n.rewardIndices.get(k) : k;
+            ItemStack stack = rewards.get(k);
+            int index = k < rewardIndices.size() ? rewardIndices.get(k) : k;
             boolean taken = ClientProgress.rewardClaimed(n.key, index);
-            QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, k), n.rewardJson(k));
+            QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
+                    n.rewardJsonForStage(stage, k));
             ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
             stripRewardIcon(g, host, font, shown, ix, iy, mouseX, mouseY);
             if (claim && !skill && !taken && ready && stripInside(iy, STRIP_ICON, clipTop, clipBottom)) {
                 int pickIndex = index;
                 host.click(ix, iy, STRIP_ICON, STRIP_ICON, () -> {
-                    ClientProgress.send("claim_reward", n.key, pickIndex, n.needsChoice() ? pick(n.key) : -1);
+                    ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
                     host.claimed(n.key);
                 });
             }
             ix += STRIP_ICON + 4;
         }
-        if (!n.choice.isEmpty()) {
-            if (!n.rewards.isEmpty()) {
+        if (!choice.isEmpty()) {
+            if (!rewards.isEmpty()) {
                 int divX = ix + 2;
                 int firstChoiceX = divX + 9;
                 if (firstChoiceX + 18 <= right) {
@@ -631,17 +678,17 @@ final class QuestBand {
         }
     }
 
-    private static void stripTextRewards(GuiGraphics g, Font font, ClientModel.Node n, int x, int y, int w,
+    private static void stripTextRewards(GuiGraphics g, Font font, ClientModel.Node n, int stage, int x, int y, int w,
                                          int count) {
         if (count <= 0) {
             return;
         }
         int ly = y;
-        for (Component name : rewardNames(n)) {
+        for (Component name : rewardNames(n, stage)) {
             Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
             ly += 12;
         }
-        for (String line : n.rewardLines) {
+        for (String line : n.rewardLinesForStage(stage)) {
             Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
             ly += 12;
         }
@@ -656,6 +703,11 @@ final class QuestBand {
         Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.state.done"), sx + 16, ly,
                 Tiles.GREEN_TEXT);
         int right = x + w - padX;
+        Component clock = cooldown(n.key);
+        if (clock != null) {
+            Ui.textRight(g, font, clock, right, ly, Ui.DIM);
+            right -= Ui.textWidth(font, clock) + 8;
+        }
         if (n.repeatable) {
             int done = ClientProgress.completions(n.key);
             if (done >= 1) {
@@ -670,13 +722,25 @@ final class QuestBand {
         }
     }
 
+    /** The time until the next round opens at the right of a settled strip, or null when no round is waiting. */
+    private static Component cooldown(String key) {
+        String clock = GuideClientView.countdown(ClientProgress.view().resetAtMs(key), System.currentTimeMillis());
+        return clock.isEmpty() ? null : Component.literal(clock);
+    }
+
     /** A locked quest: the lock, "needs" and the first prerequisite as a link that opens its page. */
-    private void stripLocked(GuiGraphics g, Host host, Font font, ClientModel m, ClientModel.Node n, int x, int y,
-                             int w, boolean details, int mouseX, int mouseY, int clipTop, int clipBottom) {
+    private void stripLocked(GuiGraphics g, Host host, Font font, ClientModel m, ClientModel.Node n, int stage,
+                             int x, int y, int w, boolean details, int mouseX, int mouseY, int clipTop,
+                             int clipBottom) {
         int padX = stripPadX();
         int sx = x + padX;
         int right = x + w - padX;
         int ly = y + (STRIP_H - 8) / 2;
+        Component clock = cooldown(n.key);
+        if (clock != null) {
+            Ui.textRight(g, font, clock, right, ly, Ui.DIM);
+            right -= Ui.textWidth(font, clock) + 8;
+        }
         Tiles.icon(g, "lock", sx + 2, y + (STRIP_H - 10) / 2, 10, Ui.MUTED);
         if (!details) {
             Ui.text(g, font, trim(font, n.title.getString(), right - (sx + 16)), sx + 16, ly, Ui.MUTED);
@@ -1046,6 +1110,29 @@ final class QuestBand {
             }
         }
         return names;
+    }
+
+    /** The same names for the strip's stage; a later stage has no reward JSON, so its slots stay unnamed. */
+    private static List<Component> rewardNames(ClientModel.Node n, int stage) {
+        List<Component> names = new java.util.ArrayList<>();
+        List<ItemStack> rewards = n.rewardsForStage(stage);
+        for (int i = 0; i < rewards.size(); i++) {
+            QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, i),
+                    n.rewardJsonForStage(stage, i));
+            if (look != null && look.name() != null) {
+                names.add(look.name());
+            }
+        }
+        return names;
+    }
+
+    /** The registered type of a stage's reward slot. */
+    private static String rewardType(ClientModel.Node n, int stage, int index) {
+        com.google.gson.JsonObject json = n.rewardJsonForStage(stage, index);
+        if (json == null || !json.has("type")) {
+            return "";
+        }
+        return json.get("type").getAsString();
     }
 
     private static List<String> missingRequirements(ClientModel m, ClientModel.Node n) {

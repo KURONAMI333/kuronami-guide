@@ -155,6 +155,16 @@ public class ProgressScreen extends Screen {
         }
     }
 
+    /** A live bundle change: rebuild the widgets and the search cache, keeping the chapter and the picked quest. */
+    void onHotReload() {
+        matchedFor = null;
+        rebuildWidgets();
+        ClientModel m = model();
+        if (selected != null && (m == null || !m.nodesByKey.containsKey(selected))) {
+            selected = null;
+        }
+    }
+
     /**
      * Opens the book where the player left it. The team's lock (FTB Quests' {@code locked}) refuses only opening: a
      * book already on screen keeps working, as progress keeps counting on the server.

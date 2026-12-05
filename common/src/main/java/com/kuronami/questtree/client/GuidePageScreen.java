@@ -38,6 +38,7 @@ public final class GuidePageScreen extends Screen {
     private ClientModel.Node node;
     private String chapterTitle = "";
     private String chapterId = "";
+    private String nodeId = "";
     private List<PageDoc.Block> blocks = List.of();
     private int scroll;
     private GuidePageLayout.Page page;
@@ -114,11 +115,22 @@ public final class GuidePageScreen extends Screen {
             ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
             chapterTitle = chapter == null ? "" : chapter.title.getString();
             chapterId = chapter == null ? "" : chapter.id;
+            nodeId = node.id;
             blocks = PageDoc.parse(node.description);
         } else {
             chapterTitle = "";
             chapterId = "";
+            nodeId = "";
             blocks = List.of();
+        }
+    }
+
+    /** A live bundle or resource change: re-read the node, drop cached 3D scenes, and keep scroll; close if removed. */
+    void onHotReload() {
+        scenes.clear();
+        init();
+        if (node == null) {
+            back();
         }
     }
 
@@ -176,9 +188,11 @@ public final class GuidePageScreen extends Screen {
             }
         }
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
+        List<GuideClientView.Problem> pageProblems = node == null ? List.of()
+                : GuideDiagnostics.forPage(ClientProgress.view().problems(), chapterId, nodeId);
         GuidePageLayout.Page current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                 chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                new ScreenMeasurer(), hasPonder);
+                new ScreenMeasurer(), hasPonder, pageProblems);
         page = current;
         scroll = Mth.clamp(scroll, 0, current.maxScroll());
 
@@ -199,6 +213,9 @@ public final class GuidePageScreen extends Screen {
         g.enableScissor(current.contentX(), current.contentTop(), current.contentX() + current.contentW(),
                 current.contentBottom());
         int off = -scroll;
+        if (current.problemCard() != null) {
+            drawProblemCard(g, current.problemCard(), off);
+        }
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
             band.renderStrip(g, bandHost, m, node, strip.x(), strip.y() + off, strip.w(), mouseX, mouseY,
@@ -331,6 +348,21 @@ public final class GuidePageScreen extends Screen {
     }
 
     // ------------------------------------------------------------------ body
+
+    private void drawProblemCard(GuiGraphics g, GuidePageLayout.ProblemCard card, int off) {
+        int y = card.y() + off;
+        Ui.divider(g, card.x(), y, card.w());
+        Ui.divider(g, card.x(), y + card.h() - 1, card.w());
+        boolean error = false;
+        for (GuidePageLayout.ProblemLine line : card.lines()) {
+            error |= line.error();
+        }
+        Tiles.icon(g, "warn", card.x(), y + 8, 10, error ? Ui.TEXT_ERROR : Ui.CALLOUT_WARN);
+        for (GuidePageLayout.ProblemLine line : card.lines()) {
+            int color = line.source() ? Ui.DIM : line.error() ? Ui.TEXT_ERROR : Ui.CALLOUT_WARN;
+            Ui.text(g, font, line.text(), line.x(), line.y() + off, color);
+        }
+    }
 
     private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY) {
         switch (placed) {

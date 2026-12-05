@@ -692,6 +692,8 @@
   "screen.kuronami_quest_tree.editor.paste_image.empty": "No image path on the clipboard",
   "screen.kuronami_quest_tree.editor.copy_id": "Copy ID",
   "screen.kuronami_quest_tree.editor.copy_id.done": "Quest ID copied",
+  "screen.kuronami_quest_tree.editor.copy_layout": "Copiar diseño",
+  "screen.kuronami_quest_tree.editor.copied_layout": "Diseño copiado",
   "screen.kuronami_quest_tree.editor.link_to": "Link to quest",
   "screen.kuronami_quest_tree.editor.size_menu": "Size",
   "screen.kuronami_quest_tree.editor.size.title": "Quest size",
@@ -725,5 +727,6 @@
   "screen.kuronami_quest_tree.band.state.skill_claim": "Desbloqueable",
   "screen.kuronami_quest_tree.band.state.done": "Hecha",
   "screen.kuronami_quest_tree.band.state.excluded": "No elegida",
-  "screen.kuronami_quest_tree.band.more": "+%s más"
+  "screen.kuronami_quest_tree.band.more": "+%s más",
+  "screen.kuronami_quest_tree.band.stage": "Etapa %s/%s"
 }

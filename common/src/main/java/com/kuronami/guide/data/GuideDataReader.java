@@ -32,7 +32,22 @@ public final class GuideDataReader {
         return read(namespace, books, chapters);
     }
 
+    /** The guide data plus the problems found while folding markdown pages into it. */
+    public record ReadResult(GuideData data, List<GuideDataValidator.Problem> problems) {
+    }
+
     public static GuideData read(String namespace, Map<String, String> books, Map<String, String> chapters) {
+        return readWithPages(namespace, books, chapters, Map.of()).data();
+    }
+
+    /**
+     * Reads books and chapters, then folds {@code pages/<path>.md} into the raw JSON before the records are built:
+     * a page with frontmatter creates or extends the items of its chapter, and a page without frontmatter fills the
+     * description of the item it belongs to. Parse and duplicate-id findings come back next to the data.
+     */
+    public static ReadResult readWithPages(String namespace, Map<String, String> books,
+                                           Map<String, String> chapters, Map<String, String> mdPages) {
+        List<GuideDataValidator.Problem> problems = new ArrayList<>();
         Map<String, JsonObject> bookJson = new LinkedHashMap<>();
         Map<String, GuideData.Source> sources = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : books.entrySet()) {
@@ -50,6 +65,7 @@ public final class GuideDataReader {
             chapterJson.put(namespace + ":" + name, json);
             sources.put("chapters/" + name, new GuideData.Source(file, e.getValue()));
         }
+        applyPages(namespace, bookJson, chapterJson, mdPages, problems);
 
         Map<String, Features> bookFeatures = new LinkedHashMap<>();
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
@@ -150,9 +166,10 @@ public final class GuideDataReader {
                 sources.putIfAbsent("books/" + name, new GuideData.Source("books/" + name + ".json", ""));
             }
         }
-        return new GuideData(Collections.unmodifiableMap(bookModels),
+        GuideData data = new GuideData(Collections.unmodifiableMap(bookModels),
                 Collections.unmodifiableMap(chapterModels), Collections.unmodifiableMap(itemModels),
                 Collections.unmodifiableMap(sources));
+        return new ReadResult(data, List.copyOf(problems));
     }
 
     public static Amount amount(JsonElement e) {
@@ -308,5 +325,184 @@ public final class GuideDataReader {
     /** A chapter's implicit point value belongs to its book's namespace, so same-named chapters do not share it. */
     private static String qualified(String namespace, String name) {
         return name.contains(":") ? name : namespace + ":" + name;
+    }
+
+    /** Folds every markdown page into the chapter JSON: frontmatter pages as items, body-only pages as descriptions. */
+    private static void applyPages(String namespace, Map<String, JsonObject> bookJson,
+                                   Map<String, JsonObject> chapterJson, Map<String, String> mdPages,
+                                   List<GuideDataValidator.Problem> problems) {
+        for (Map.Entry<String, String> e : mdPages.entrySet()) {
+            String file = "pages/" + e.getKey() + ".md";
+            FrontmatterParser.Result page = FrontmatterParser.parse(file, e.getValue());
+            problems.addAll(page.problems());
+            if (!page.problems().isEmpty()) {
+                continue; // a page that failed to parse contributes nothing beyond its problem
+            }
+            if (page.hasFrontmatter()) {
+                mergeFrontmatterPage(namespace, bookJson, chapterJson, e.getKey(), file, page, problems);
+            } else {
+                fillBodyDescription(chapterJson, e.getKey(), page.body());
+            }
+        }
+    }
+
+    /**
+     * Turns one frontmatter page into an item of its chapter: the chapter is created with a book and title when no
+     * JSON defines it yet, and an item the chapter JSON already defines keeps its JSON fields (a warning is
+     * reported) except for an empty description, which the body fills.
+     */
+    private static void mergeFrontmatterPage(String namespace, Map<String, JsonObject> bookJson,
+                                             Map<String, JsonObject> chapterJson, String key, String file,
+                                             FrontmatterParser.Result page,
+                                             List<GuideDataValidator.Problem> problems) {
+        JsonObject meta = page.meta();
+        String base = baseName(key);
+        String folder = folderName(key);
+        String itemId = textOr(meta, "id", base);
+        String chapterName = textOr(meta, "chapter", folder == null ? base : folder);
+        String body = page.body();
+        JsonObject itemJson = new JsonObject();
+        for (Map.Entry<String, JsonElement> field : meta.entrySet()) {
+            if (!field.getKey().equals("id") && !field.getKey().equals("chapter")
+                    && !field.getKey().equals("book")) {
+                itemJson.add(field.getKey(), field.getValue());
+            }
+        }
+        if (!hasText(JsonHelp.str(itemJson, "description")) && !body.isBlank()) {
+            itemJson.addProperty("description", body);
+        }
+        String chapterId = namespace + ":" + chapterName;
+        JsonObject chapter = chapterJson.get(chapterId);
+        if (chapter == null) {
+            chapter = new JsonObject();
+            chapter.addProperty("title", chapterName);
+            String book = textOr(meta, "book", null);
+            if (book == null) {
+                book = bookJson.isEmpty()
+                        ? namespace + ":default" : localName(bookJson.keySet().iterator().next());
+            } else {
+                book = qualified(namespace, book);
+            }
+            chapter.addProperty("book", book);
+            JsonObject items = new JsonObject();
+            items.add(itemId, itemJson);
+            chapter.add("items", items);
+            chapterJson.put(chapterId, chapter);
+            return;
+        }
+        JsonObject items = itemsContainer(chapter);
+        if (items == null) {
+            items = new JsonObject();
+            chapter.add("items", items);
+        }
+        JsonElement existing = items.get(itemId);
+        if (existing == null || !existing.isJsonObject()) {
+            items.add(itemId, itemJson);
+            return;
+        }
+        problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING, file,
+                chapterId + "/" + itemId,
+                "markdown page and chapter JSON both define item '" + itemId + "'; the JSON item wins"));
+        JsonObject raw = existing.getAsJsonObject();
+        if (!hasText(JsonHelp.str(raw, "description")) && !body.isBlank()) {
+            raw.addProperty("description", body);
+        }
+    }
+
+    /** Gives the item a body-only page belongs to the page text, unless the item already has a description. */
+    private static void fillBodyDescription(Map<String, JsonObject> chapterJson, String key, String body) {
+        if (body.isBlank()) {
+            return;
+        }
+        String base = baseName(key);
+        JsonObject raw = findByPage(chapterJson, key, base);
+        if (raw == null) {
+            String folder = folderName(key);
+            if (folder == null) {
+                return;
+            }
+            raw = findByIdentity(chapterJson, folder, base);
+        }
+        if (raw != null && !hasText(JsonHelp.str(raw, "description"))) {
+            raw.addProperty("description", body);
+        }
+    }
+
+    /** The item that names this page by its full path or bare file name, if any. */
+    private static JsonObject findByPage(Map<String, JsonObject> chapterJson, String key, String base) {
+        for (JsonObject chapter : chapterJson.values()) {
+            JsonObject items = itemsContainer(chapter);
+            if (items == null) {
+                continue;
+            }
+            for (Map.Entry<String, JsonElement> e : items.entrySet()) {
+                if (e.getValue().isJsonObject()
+                        && refersToPage(e.getValue().getAsJsonObject(), key, base)) {
+                    return e.getValue().getAsJsonObject();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** True when the item or one of its stages points at this page by path or by bare name. */
+    private static boolean refersToPage(JsonObject raw, String key, String base) {
+        if (key.equals(JsonHelp.str(raw, "page")) || base.equals(JsonHelp.str(raw, "page"))) {
+            return true;
+        }
+        JsonArray stages = JsonHelp.arr(raw, "stages");
+        if (stages != null) {
+            for (JsonElement s : stages) {
+                if (!s.isJsonObject()) {
+                    continue;
+                }
+                JsonObject stage = s.getAsJsonObject();
+                if (key.equals(JsonHelp.str(stage, "page")) || base.equals(JsonHelp.str(stage, "page"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The item whose chapter is this page's folder and whose id is the file name. */
+    private static JsonObject findByIdentity(Map<String, JsonObject> chapterJson, String folder, String base) {
+        for (Map.Entry<String, JsonObject> c : chapterJson.entrySet()) {
+            if (!localName(c.getKey()).equals(folder)) {
+                continue;
+            }
+            JsonObject items = itemsContainer(c.getValue());
+            JsonElement item = items == null ? null : items.get(base);
+            if (item != null && item.isJsonObject()) {
+                return item.getAsJsonObject();
+            }
+        }
+        return null;
+    }
+
+    /** The object that holds a chapter's items; the v2 name is {@code items}, the v1 fallback {@code nodes}. */
+    private static JsonObject itemsContainer(JsonObject chapter) {
+        JsonObject items = JsonHelp.obj(chapter, "items");
+        return items != null ? items : JsonHelp.obj(chapter, "nodes");
+    }
+
+    private static String textOr(JsonObject o, String key, String fallback) {
+        String s = JsonHelp.str(o, key);
+        return s == null || s.isEmpty() ? fallback : s;
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    /** The first path segment of a page key, or null when the page sits at the pages root. */
+    private static String folderName(String key) {
+        int slash = key.indexOf('/');
+        return slash < 0 ? null : key.substring(0, slash);
+    }
+
+    private static String baseName(String key) {
+        int slash = key.lastIndexOf('/');
+        return slash < 0 ? key : key.substring(slash + 1);
     }
 }

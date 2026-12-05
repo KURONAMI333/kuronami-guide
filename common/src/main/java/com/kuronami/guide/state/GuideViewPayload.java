@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.kuronami.guide.data.Chapter;
 import com.kuronami.guide.data.Item;
+import com.kuronami.guide.data.Lifetime;
 import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.data.ValueDecl;
 
@@ -44,6 +45,12 @@ public final class GuideViewPayload {
             JsonObject v = new JsonObject();
             v.addProperty("stage", view.stageIndex());
             v.addProperty("state", view.state().name());
+            // additive for v2: how many stages the item has, and when the next round opens, if it is still ahead
+            v.addProperty("stages", item.stages().size());
+            Long resetAt = nextResetAt(state, rules, actor, now, item, view.stageIndex());
+            if (resetAt != null) {
+                v.addProperty("reset_at_ms", resetAt);
+            }
             views.add(key, v);
 
             if (rules.visible(state, actor, now, item)) {
@@ -170,6 +177,63 @@ public final class GuideViewPayload {
             }
         }
         return out;
+    }
+
+    /**
+     * Epoch millis of the next round of the stage the tile shows, or null when no round is waiting. A cooldown
+     * ({@code reset_after}) uses the absolute time the server stored at completion; a daily/weekly round converts the
+     * game-day boundary the sweep compares against into real time at the standard 20 ticks per second. Reaching the
+     * {@code max} count, a stage without a lifetime, and a boundary already reached all answer null.
+     */
+    private static Long nextResetAt(GuideState state, GuideRules rules, GuideState.Actor actor,
+                                    GuideState.Time now, Item item, int stageIndex) {
+        GuideState.Scope scope = rules.itemScope(item);
+        Stage stage = stageToReset(item, state, scope, actor, stageIndex);
+        if (stage == null) {
+            return null;
+        }
+        Lifetime life = stage.lifetime();
+        if (life == null) {
+            return null;
+        }
+        if (life.max() != null && state.repeats(actor, item.key(), scope) + 1 >= life.max()) {
+            return null;
+        }
+        if (life.scheduled()) {
+            Long day = state.resetAt(actor, item.key(), scope, stage.index());
+            if (day == null) {
+                return null;
+            }
+            long remainingTicks = day * 24000L - now.gameTick();
+            if (remainingTicks <= 0) {
+                return null;
+            }
+            long at = now.realTimeMillis() + remainingTicks * 50L;
+            return at > now.realTimeMillis() ? at : null;
+        }
+        long at = state.cooldown(actor, item.key(), scope, stage.index());
+        return at > now.realTimeMillis() ? at : null;
+    }
+
+    /** The shown stage, or the last completed stage with a lifetime when the shown one carries none. */
+    private static Stage stageToReset(Item item, GuideState state, GuideState.Scope scope,
+                                      GuideState.Actor actor, int stageIndex) {
+        if (item.stages().isEmpty()) {
+            return null;
+        }
+        int index = Math.max(0, Math.min(stageIndex, item.stages().size() - 1));
+        Stage shown = item.stages().get(index);
+        if (shown.lifetime() != null) {
+            return shown;
+        }
+        for (int i = item.stages().size() - 1; i >= 0; i--) {
+            Stage candidate = item.stages().get(i);
+            if (candidate.lifetime() != null
+                    && state.stageTime(actor, item.key(), scope, i) != null) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private static String poolOf(Chapter chapter) {

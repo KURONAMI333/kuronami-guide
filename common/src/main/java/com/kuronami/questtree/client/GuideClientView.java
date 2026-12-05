@@ -7,8 +7,10 @@ import com.kuronami.questtree.progress.PlayerProgress;
 import com.kuronami.questtree.progress.ProgressRules;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +25,9 @@ public final class GuideClientView {
     private final PlayerProgress progress;
     private final Map<String, ProgressRules.State> states = new HashMap<>();
     private final Map<String, Integer> guideStages = new HashMap<>();
+    private final Map<String, Integer> stageCounts = new HashMap<>();
+    private final Map<String, Long> resets = new HashMap<>();
+    private final List<Problem> problems = new ArrayList<>();
     private final Map<String, Double> fractions = new HashMap<>();
     private final Map<String, Boolean> taskOpen = new HashMap<>();
     private final Map<String, Integer> points = new HashMap<>();
@@ -43,6 +48,11 @@ public final class GuideClientView {
             JsonObject v = e.getValue().isJsonObject() ? e.getValue().getAsJsonObject() : new JsonObject();
             int stage = number(v.get("stage"), 0);
             guideStages.put(e.getKey(), stage);
+            stageCounts.put(e.getKey(), Math.max(1, number(v.get("stages"), 1)));
+            long reset = PackNumbers.savedLong(v.get("reset_at_ms"), 0);
+            if (reset > 0) {
+                resets.put(e.getKey(), reset);
+            }
             states.put(e.getKey(), stateOf(text(v.get("state"))));
         }
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "fractions"))) {
@@ -147,6 +157,14 @@ public final class GuideClientView {
         plain.setBookLocked(PackNumbers.booleanOr(flags.get("book_locked"), false));
         plain.setRewardsBlocked(PackNumbers.booleanOr(flags.get("rewards_blocked"), false));
         plain.setEmergencyReadyAt(PackNumbers.savedLong(flags.get("emergency_ready_at"), 0));
+        for (JsonElement e : array(json, "problems")) {
+            if (!e.isJsonObject()) {
+                continue;
+            }
+            JsonObject p = e.getAsJsonObject();
+            problems.add(new Problem(text(p.get("severity")), text(p.get("file")),
+                    text(p.get("path")), text(p.get("message"))));
+        }
         this.progress = plain;
     }
 
@@ -165,6 +183,63 @@ public final class GuideClientView {
     /** The stage the server sent for this key, or -1 when it is not a v2 guide item. */
     public int guideStage(String key) {
         return guideStages.getOrDefault(key, -1);
+    }
+
+    /** How many stages this key has, at least 1. A v1 server sends no count, so the strip reads a single stage. */
+    public int guideStageCount(String key) {
+        return stageCounts.getOrDefault(key, 1);
+    }
+
+    /** Epoch millis of the next round the server still waits for, or 0 when no round is waiting. */
+    public long resetAtMs(String key) {
+        return resets.getOrDefault(key, 0L);
+    }
+
+    /** The stage this key is on, clamped to {@code [0, guideStageCount-1]}; 0 when the server sent none. */
+    public int stageIndex(String key) {
+        int stage = guideStage(key);
+        return Math.min(Math.max(stage, 0), guideStageCount(key) - 1);
+    }
+
+    /**
+     * The time left until {@code atMs}, as a clock that reads the same in every language: {@code h:mm:ss} past an hour,
+     * {@code m:ss} under it. A time already reached answers "" so the caller can leave it out.
+     *
+     * @param atMs  the epoch millis the wait ends
+     * @param nowMs the current epoch millis
+     * @return the clock, or "" when nothing waits
+     */
+    public static String countdown(long atMs, long nowMs) {
+        if (atMs <= 0) {
+            return "";
+        }
+        long left = atMs - nowMs;
+        if (left <= 0) {
+            return "";
+        }
+        long total = (left + 999) / 1000;
+        long h = total / 3600;
+        long m = (total % 3600) / 60;
+        long s = total % 60;
+        if (h > 0) {
+            return h + ":" + two(m) + ":" + two(s);
+        }
+        return m + ":" + two(s);
+    }
+
+    private static String two(long value) {
+        return value < 10 ? "0" + value : Long.toString(value);
+    }
+
+    /** The problems the server attached to this view, in the order it sent them. */
+    public List<Problem> problems() {
+        return List.copyOf(problems);
+    }
+
+    public record Problem(String severity, String file, String path, String message) {
+        public boolean isError() {
+            return severity != null && severity.equalsIgnoreCase("ERROR");
+        }
     }
 
     public double fraction(String key) {

@@ -2028,7 +2028,59 @@ public final class ProgressService {
         GuideProgressStore store = GuideProgressStore.get(player.server);
         GuideState.Actor actor = store.actor(player.server, player.getUUID());
         GuideState.Time now = new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis());
-        return GuideViewPayload.build(store.state(), ProgressData.guideRules(), actor, now, null);
+        return GuideViewPayload.build(store.state(), ProgressData.guideRules(), actor, now, adminExtras(player));
+    }
+
+    /**
+     * Problems are for the pack's author, not for players: only an operator receives them with the view. They ride in
+     * the same payload so the screens can show what the last validation found without a second request. ERRORs come
+     * first, then WARNINGs, and the list stops at 40 so one broken pack cannot make the progress packet too large.
+     */
+    private static JsonObject adminExtras(ServerPlayer player) {
+        if (!player.hasPermissions(2)) {
+            return null;
+        }
+        List<ProgressValidator.Problem> found = ProgressData.problems();
+        if (found.isEmpty()) {
+            return null;
+        }
+        JsonArray out = new JsonArray();
+        for (ProgressValidator.Severity severity : new ProgressValidator.Severity[]{
+                ProgressValidator.Severity.ERROR, ProgressValidator.Severity.WARNING}) {
+            for (ProgressValidator.Problem p : found) {
+                if (out.size() >= 40) {
+                    break;
+                }
+                if (p.severity() != severity || isLegacyV1BridgeWarning(p)) {
+                    continue;
+                }
+                JsonObject one = new JsonObject();
+                one.addProperty("severity", severity.name());
+                one.addProperty("file", p.file());
+                one.addProperty("path", p.path());
+                one.addProperty("message", p.message());
+                out.add(one);
+            }
+        }
+        if (out.isEmpty()) {
+            return null;
+        }
+        JsonObject extras = new JsonObject();
+        extras.add("problems", out);
+        return extras;
+    }
+
+    /** Drops obsolete v1-bridge migration notices that v2 runtime already handles natively, keeping real pack errors. */
+    private static boolean isLegacyV1BridgeWarning(ProgressValidator.Problem p) {
+        if (p.severity() != ProgressValidator.Severity.WARNING || p.message() == null) {
+            return false;
+        }
+        String m = p.message();
+        return m.contains("not paid by v1")
+                || m.contains("v1 ranks cannot hold")
+                || m.contains("cannot be expressed in v1")
+                || m.contains("unknown reward type \"value\"")
+                || m.contains("unknown reward type \"goto\"");
     }
 
     /** Sends the player's progress if anything changed since the last send. */

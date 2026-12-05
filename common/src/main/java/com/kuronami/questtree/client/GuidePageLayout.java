@@ -159,9 +159,17 @@ final class GuidePageLayout {
     record Footer(int dividerY, int nextLabelY, List<Pill> next, int requiresLabelY, List<Pill> requires) {
     }
 
+    /** One line of a page's data problems: the cause itself, or the file/path it was found at. */
+    record ProblemLine(String text, boolean error, boolean source, int x, int y, int w, int h) {
+    }
+
+    /** The data problems that belong to this page, drawn above the body; null when there are none. */
+    record ProblemCard(int x, int y, int w, int h, List<ProblemLine> lines) {
+    }
+
     record Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
                 int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, Footer footer,
-                int totalHeight, int maxScroll) {
+                int totalHeight, int maxScroll, ProblemCard problemCard) {
     }
 
     /** Content width inside the sheet for a given screen width, used before laying out the page. */
@@ -180,7 +188,7 @@ final class GuidePageLayout {
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer) {
         return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
-                questStripHeight, next, requires, measurer, false);
+                questStripHeight, next, requires, measurer, false, List.of());
     }
 
     /**
@@ -192,6 +200,19 @@ final class GuidePageLayout {
                        String chapterTitle, String title, String subtitle, String backLabel,
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder) {
+        return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, List.of());
+    }
+
+    /**
+     * Works out a page with room above the body for the problems that belong to this node. Without problems the page
+     * is the one the shorter overload works out, pixel for pixel.
+     */
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                       List<GuideClientView.Problem> problems) {
         int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
@@ -285,10 +306,15 @@ final class GuidePageLayout {
                 dividerY, ponder);
 
         int y = contentTop;
+        ProblemCard problemCard = null;
+        if (problems != null && !problems.isEmpty()) {
+            problemCard = layoutProblemCard(problems, contentX, contentTop, contentW, measurer);
+            y = problemCard.y() + problemCard.h() + 10;
+        }
         Rect strip = null;
         if (questStripHeight > 0) {
-            strip = new Rect(contentX, contentTop, contentW, questStripHeight);
-            y = contentTop + questStripHeight + STRIP_GAP;
+            strip = new Rect(contentX, y, contentW, questStripHeight);
+            y += questStripHeight + STRIP_GAP;
         }
         List<Placed> placed = new ArrayList<>(blocks.size());
         boolean first = true;
@@ -404,7 +430,57 @@ final class GuidePageLayout {
         int totalHeight = Math.max(0, y - contentTop);
         int maxScroll = Math.max(0, totalHeight - (contentBottom - contentTop));
         return new Page(sheet, padX, padTop, contentX, contentW, contentTop, contentBottom, scrollbarX,
-                strip, header, List.copyOf(placed), footer, totalHeight, maxScroll);
+                strip, header, List.copyOf(placed), footer, totalHeight, maxScroll, problemCard);
+    }
+
+    /**
+     * A page's problems sit at the top of the body: a warn mark, the cause in the severity's colour, and the file and
+     * path it came from under it. The block is as tall as those wrapped lines plus the same 9px the callouts use.
+     */
+    private static ProblemCard layoutProblemCard(List<GuideClientView.Problem> problems, int x, int y, int w,
+                                                 Measurer measurer) {
+        int textX = x + 16;
+        int textW = Math.max(40, w - 16);
+        int lineH = measurer.lineHeight(1f);
+        int advance = lineH + 2;
+        List<ProblemLine> lines = new ArrayList<>();
+        int cursor = y + 9;
+        boolean first = true;
+        for (GuideClientView.Problem problem : problems) {
+            if (problem == null) {
+                continue;
+            }
+            if (!first) {
+                cursor += 6;
+            }
+            first = false;
+            String message = problem.message() == null ? "" : problem.message();
+            for (String text : measurer.wrap(message, textW, textW, 1f)) {
+                lines.add(new ProblemLine(text, problem.isError(), false, textX, cursor,
+                        measurer.width(text, 1f), lineH));
+                cursor += advance;
+            }
+            String source = source(problem);
+            if (!source.isBlank()) {
+                for (String text : measurer.wrap(source, textW, textW, 1f)) {
+                    lines.add(new ProblemLine(text, problem.isError(), true, textX, cursor,
+                            measurer.width(text, 1f), lineH));
+                    cursor += advance;
+                }
+            }
+        }
+        int textBottom = lines.isEmpty() ? y + 9 : lines.get(lines.size() - 1).y() + lineH;
+        int h = Math.max(lineH, textBottom - (y + 9)) + 18;
+        return new ProblemCard(x, y, w, h, List.copyOf(lines));
+    }
+
+    private static String source(GuideClientView.Problem problem) {
+        String file = problem.file() == null ? "" : problem.file();
+        String path = problem.path() == null ? "" : problem.path();
+        if (file.isBlank()) {
+            return path;
+        }
+        return path.isBlank() ? file : file + "  " + path;
     }
 
     private record PillResult(List<Pill> pills, int bottom) {

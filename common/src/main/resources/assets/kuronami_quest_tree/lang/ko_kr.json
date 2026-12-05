@@ -692,6 +692,8 @@
   "screen.kuronami_quest_tree.editor.paste_image.empty": "No image path on the clipboard",
   "screen.kuronami_quest_tree.editor.copy_id": "Copy ID",
   "screen.kuronami_quest_tree.editor.copy_id.done": "Quest ID copied",
+  "screen.kuronami_quest_tree.editor.copy_layout": "배치 복사",
+  "screen.kuronami_quest_tree.editor.copied_layout": "배치를 복사했습니다",
   "screen.kuronami_quest_tree.editor.link_to": "Link to quest",
   "screen.kuronami_quest_tree.editor.size_menu": "Size",
   "screen.kuronami_quest_tree.editor.size.title": "Quest size",
@@ -725,5 +727,6 @@
   "screen.kuronami_quest_tree.band.state.skill_claim": "해금 가능",
   "screen.kuronami_quest_tree.band.state.done": "완료",
   "screen.kuronami_quest_tree.band.state.excluded": "선택 안 됨",
-  "screen.kuronami_quest_tree.band.more": "외 %s"
+  "screen.kuronami_quest_tree.band.more": "외 %s",
+  "screen.kuronami_quest_tree.band.stage": "단계 %s/%s"
 }

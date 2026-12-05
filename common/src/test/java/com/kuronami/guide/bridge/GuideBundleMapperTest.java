@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -288,6 +289,51 @@ class GuideBundleMapperTest {
         assertEquals("disabled", disabled.bundle().getAsJsonObject("settings")
                 .get("default_autoclaim_rewards").getAsString());
         assertFalse(FileSettings.of(disabled.bundle().getAsJsonObject("settings")).auto(new JsonObject()));
+    }
+
+    @Test
+    void eachBookKeepsItsOwnSettingsAndAutoClaim() {
+        // LinkedHashMap keeps the read order fixed, so "the first book" is main here as it is for a real pack
+        Map<String, String> books = new LinkedHashMap<>();
+        books.put("books/main.json", """
+                {"features": {"auto_claim": true}, "settings": {"wiki_url": "https://a.invalid"}}
+                """);
+        books.put("books/second.json", """
+                {"features": {"auto_claim": false}, "settings": {"wiki_url": "https://b.invalid"}}
+                """);
+        GuideData data = GuideDataReader.read("test", books,
+                Map.of("chapters/a.json", """
+                                {"book": "test:main", "items": {"x": {"tasks": [{"type": "checkmark"}]}}}
+                                """,
+                        "chapters/b.json", """
+                                {"book": "test:second", "items": {"y": {"tasks": [{"type": "checkmark"}]}}}
+                                """));
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+
+        JsonObject bookSettings = mapped.bundle().getAsJsonObject("book_settings");
+        JsonObject main = bookSettings.getAsJsonObject("test:main");
+        JsonObject second = bookSettings.getAsJsonObject("test:second");
+        assertEquals("enabled", main.get("default_autoclaim_rewards").getAsString());
+        assertEquals("disabled", second.get("default_autoclaim_rewards").getAsString());
+        assertTrue(main.getAsJsonObject("features").get("auto_claim").getAsBoolean());
+        assertFalse(second.getAsJsonObject("features").get("auto_claim").getAsBoolean());
+        assertEquals("https://a.invalid", main.get("wiki_url").getAsString());
+        assertEquals("https://b.invalid", second.get("wiki_url").getAsString(),
+                "the second book's own settings are not overwritten by the first");
+
+        JsonObject chapters = mapped.bundle().getAsJsonObject("chapters");
+        assertTrue(chapters.getAsJsonObject("test:a").getAsJsonObject("features")
+                .get("auto_claim").getAsBoolean());
+        assertFalse(chapters.getAsJsonObject("test:b").getAsJsonObject("features")
+                .get("auto_claim").getAsBoolean());
+
+        // the v1 compatibility copy still comes from the first book, unchanged
+        assertEquals("enabled", mapped.bundle().getAsJsonObject("settings")
+                .get("default_autoclaim_rewards").getAsString());
+        assertEquals("https://a.invalid",
+                mapped.bundle().getAsJsonObject("settings").get("wiki_url").getAsString());
+        assertFalse(mapped.bundle().getAsJsonObject("settings").has("features"),
+                "the compatibility copy keeps its old shape");
     }
 
     @Test

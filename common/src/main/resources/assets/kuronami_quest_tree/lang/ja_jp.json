@@ -692,6 +692,8 @@
   "screen.kuronami_quest_tree.editor.paste_image.empty": "クリップボードに画像パスがありません",
   "screen.kuronami_quest_tree.editor.copy_id": "IDをコピー",
   "screen.kuronami_quest_tree.editor.copy_id.done": "クエストIDをコピーしました",
+  "screen.kuronami_quest_tree.editor.copy_layout": "配置をコピー",
+  "screen.kuronami_quest_tree.editor.copied_layout": "配置をコピーしました",
   "screen.kuronami_quest_tree.editor.link_to": "クエストへリンク",
   "screen.kuronami_quest_tree.editor.size_menu": "サイズ",
   "screen.kuronami_quest_tree.editor.size.title": "クエストのサイズ",
@@ -725,5 +727,6 @@
   "screen.kuronami_quest_tree.band.state.skill_claim": "解放できる",
   "screen.kuronami_quest_tree.band.state.done": "完了",
   "screen.kuronami_quest_tree.band.state.excluded": "選択外",
-  "screen.kuronami_quest_tree.band.more": "ほか %s"
+  "screen.kuronami_quest_tree.band.more": "ほか %s",
+  "screen.kuronami_quest_tree.band.stage": "段階 %s/%s"
 }

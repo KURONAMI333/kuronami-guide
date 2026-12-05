@@ -3,6 +3,7 @@ package com.kuronami.questtree.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.data.Amount;
 import com.kuronami.questtree.api.client.QuestTreeClientApi;
 import com.kuronami.questtree.data.ProgressModel;
 import com.kuronami.questtree.progress.PackNumbers;
@@ -30,6 +31,8 @@ import java.util.Map;
 public final class ClientModel {
 
     public final List<Chapter> chapters = new ArrayList<>();
+    /** Each book's own settings, keyed by book id ({@code book_settings}). */
+    private final JsonObject bookSettings;
     /** Reward tables, used to show the options of a choice reward. */
     final JsonObject tables;
     /** Pack-wide settings ({@code progression/settings.json}): links, emergency items, text. */
@@ -56,6 +59,7 @@ public final class ClientModel {
 
     public ClientModel(JsonObject bundle) {
         this.tables = obj(bundle, "reward_tables");
+        this.bookSettings = obj(bundle, "book_settings");
         this.settingsJson = obj(bundle, "settings");
         this.file = com.kuronami.questtree.data.FileSettings.of(settingsJson);
         JsonObject emergency = settingsJson.has("emergency") && settingsJson.get("emergency").isJsonObject()
@@ -137,6 +141,23 @@ public final class ClientModel {
     public String lookup(String key) {
         String v = text.get(key);
         return v != null ? v : fallback.get(key);
+    }
+
+    /** A book's own settings value, or null when the book or the key is not in the bundle. */
+    public String bookSetting(String bookId, String key) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return null;
+        }
+        JsonObject book = bookSettings.getAsJsonObject(bookId);
+        if (!book.has(key) || !book.get(key).isJsonPrimitive()) {
+            return null;
+        }
+        return book.get(key).getAsString();
+    }
+
+    /** Whether this book pays a finished stage without a claim click ({@code default_autoclaim_rewards}). */
+    public boolean bookAutoClaim(String bookId) {
+        return "enabled".equals(bookSetting(bookId, "default_autoclaim_rewards"));
     }
 
     Component component(String key, Component orElse) {
@@ -415,6 +436,8 @@ public final class ClientModel {
         /** The same entries as copies, made only when an addon asks ({@link #rewardJson}). */
         private final List<JsonObject> rewardCopy = new ArrayList<>();
         public final List<String> rewardLines = new ArrayList<>();
+        /** Stages after the first, read from {@code ranks}: each holds the tasks and rewards that stage asks for. */
+        private final List<StageData> stages = new ArrayList<>();
         /** One side of a pick-one choice: {@code exclusive} or {@code exclusive_with} (hover tooltip, 2026-10-20). */
         public final boolean exclusive;
         /** Any reward asks "claim all" to leave this quest alone. */
@@ -506,82 +529,15 @@ public final class ClientModel {
             JsonObject lines = obj(o, "lines");
             this.hideLinesToRequired = lines.has("hide_to_deps") && lines.get("hide_to_deps").getAsBoolean();
             this.hideLinesToDependents = lines.has("hide_to_dependents") && lines.get("hide_to_dependents").getAsBoolean();
-            for (JsonElement t : arr(o, "tasks")) {
-                if (t.isJsonObject()) {
-                    tasks.add(new Task(m, t.getAsJsonObject(), o.has("repeat") && !(o.get("repeat").isJsonPrimitive() && !o.get("repeat").getAsBoolean()),
-                            ProgressModel.boolOf(ch.defaults, "consume_items") || m.file.consumeItems));
-                }
-            }
-            JsonArray rewardArray = arr(o, "rewards");
-            boolean hasChoiceReward = false;
-            for (int ri = 0; ri < rewardArray.size(); ri++) {
-                JsonElement r = rewardArray.get(ri);
-                if (!r.isJsonObject()) {
-                    continue;
-                }
-                JsonObject ro = r.getAsJsonObject();
-                if (com.kuronami.questtree.progress.UnmappedTypes.rewardSkipped(ro)) {
-                    // kept by an import for a mod that is not here: it pays nothing, so it is not listed either
-                    continue;
-                }
-                String type = ro.has("type") ? ro.get("type").getAsString() : "";
-                // a choice table is a pick before claim, not a reward of its own: an icon on it is only for display and
-                // must not turn it into a plain item (2026-10-20 review)
-                if (type.equals("table") && (ro.has("mode") ? ro.get("mode").getAsString() : "random").equals("choice")) {
-                    hasChoiceReward = true;
-                    JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString()) : new JsonObject();
-                    for (JsonElement en : arr(table, "entries")) {
-                        JsonObject rw = en.isJsonObject() ? obj(en.getAsJsonObject(), "reward") : new JsonObject();
-                        choice.add(rw.has("item") ? stack(rw.get("item")) : new ItemStack(Items.EXPERIENCE_BOTTLE));
-                    }
-                    continue;
-                }
-                // any reward may name its own icon (FTB Quests reward icons; command rewards have nothing else to show)
-                ItemStack own = ro.has("icon") ? stack(ro.get("icon")) : ItemStack.EMPTY;
-                if (!own.isEmpty()) {
-                    addReward(own, ri, ro);
-                    continue;
-                }
-                switch (type) {
-                    case "trophy" -> {
-                        ItemStack t = trophyPreview(ro.has("trophy") ? ro.get("trophy").getAsString() : "");
-                        if (!t.isEmpty()) {
-                            addReward(t, ri, ro);
-                        }
-                    }
-                    case "item" -> addReward(stack(ro.get("item")), ri, ro);
-                    case "xp", "xp_levels" -> addReward(new ItemStack(Items.EXPERIENCE_BOTTLE, Math.max(1, Math.min(64,
-                            PackNumbers.intOr(ro.get("amount"), 1)))), ri, ro);
-                    case "table" -> {
-                        addReward(new ItemStack(Items.CHEST), ri, ro);
-                        // the table's own title, unless the author hid it: the chest icon alone says nothing about
-                        // which table this reward rolls (2026-10-22, p6-editor)
-                        JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString())
-                                : new JsonObject();
-                        boolean hidden = table.has("hide_tooltip")
-                                && table.get("hide_tooltip").getAsJsonPrimitive().isBoolean()
-                                && table.get("hide_tooltip").getAsBoolean();
-                        if (!hidden && table.has("title") && table.get("title").isJsonPrimitive()) {
-                            String title = table.get("title").getAsString();
-                            if (!title.isBlank()) {
-                                // a title may be a lang key; the map reads it in the client's own language, and a title
-                                // that is ordinary text comes back unchanged
-                                String translated = m.lookup(title);
-                                rewardLines.add(parseText(translated != null ? translated : title).getString());
-                            }
-                        }
-                    }
-                    case "attribute" -> rewardLines.add(attributeLine(ro));
-                    default -> {
-                        // a reward type another mod registered has no icon of its own: it gets a slot when that mod
-                        // says how it looks (api/client), the paper standing in until the display names an icon
-                        if (QuestTreeClientApi.hasRewardDisplay(type)) {
-                            addReward(new ItemStack(Items.PAPER), ri, ro);
-                        }
-                    }
-                }
-            }
-            this.choiceReward = hasChoiceReward;
+            boolean repeatFlag = o.has("repeat")
+                    && !(o.get("repeat").isJsonPrimitive() && !o.get("repeat").getAsBoolean());
+            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items") || m.file.consumeItems;
+            readTasks(m, arr(o, "tasks"), repeatFlag, consumeFlag, tasks);
+            boolean[] hasChoiceReward = new boolean[1];
+            readRewards(m, arr(o, "rewards"), rewards, rewardIndices, rewardSource, rewardCopy,
+                    rewardLines, choice, hasChoiceReward);
+            this.choiceReward = hasChoiceReward[0];
+            readExtraStages(m, o, repeatFlag, consumeFlag, stages);
             IconSpec custom = iconSpec(o.get("icon"), ch.namespace);
             boolean drawn = custom.texture != null || custom.entity != null;
             ItemStack ic = drawn ? ItemStack.EMPTY : stack(o.get("icon"));
@@ -684,11 +640,189 @@ public final class ClientModel {
             return null;
         }
 
-        private void addReward(ItemStack stack, int index, JsonObject source) {
+        private static void readTasks(ClientModel m, JsonArray tasksJson, boolean repeat, boolean consume,
+                                      List<Task> into) {
+            for (JsonElement t : tasksJson) {
+                if (t.isJsonObject()) {
+                    into.add(new Task(m, t.getAsJsonObject(), repeat, consume));
+                }
+            }
+        }
+
+        /**
+         * One stage's rewards as the strip draws them. {@code rewardSource} and {@code rewardCopy} are kept only for the
+         * first stage (the node's own list); a later stage passes null and keeps its icons and lines alone.
+         */
+        private static void readRewards(ClientModel m, JsonArray rewardArray, List<ItemStack> rewards,
+                                        List<Integer> rewardIndices, List<JsonObject> rewardSource,
+                                        List<JsonObject> rewardCopy, List<String> rewardLines,
+                                        List<ItemStack> choice, boolean[] hasChoiceReward) {
+            for (int ri = 0; ri < rewardArray.size(); ri++) {
+                JsonElement r = rewardArray.get(ri);
+                if (!r.isJsonObject()) {
+                    continue;
+                }
+                JsonObject ro = r.getAsJsonObject();
+                if (com.kuronami.questtree.progress.UnmappedTypes.rewardSkipped(ro)) {
+                    // kept by an import for a mod that is not here: it pays nothing, so it is not listed either
+                    continue;
+                }
+                String type = ro.has("type") ? ro.get("type").getAsString() : "";
+                // a choice table is a pick before claim, not a reward of its own: an icon on it is only for display and
+                // must not turn it into a plain item (2026-10-20 review)
+                if (type.equals("table") && (ro.has("mode") ? ro.get("mode").getAsString() : "random").equals("choice")) {
+                    hasChoiceReward[0] = true;
+                    JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString()) : new JsonObject();
+                    for (JsonElement en : arr(table, "entries")) {
+                        JsonObject rw = en.isJsonObject() ? obj(en.getAsJsonObject(), "reward") : new JsonObject();
+                        choice.add(rw.has("item") ? stack(rw.get("item")) : new ItemStack(Items.EXPERIENCE_BOTTLE));
+                    }
+                    continue;
+                }
+                // any reward may name its own icon (FTB Quests reward icons; command rewards have nothing else to show)
+                ItemStack own = ro.has("icon") ? stack(ro.get("icon")) : ItemStack.EMPTY;
+                if (!own.isEmpty()) {
+                    addReward(own, ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                    continue;
+                }
+                switch (type) {
+                    case "trophy" -> {
+                        ItemStack t = trophyPreview(ro.has("trophy") ? ro.get("trophy").getAsString() : "");
+                        if (!t.isEmpty()) {
+                            addReward(t, ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                        }
+                    }
+                    case "item" -> addReward(stack(ro.get("item")), ri, ro, rewards, rewardIndices,
+                            rewardSource, rewardCopy);
+                    case "xp", "xp_levels" -> addReward(new ItemStack(Items.EXPERIENCE_BOTTLE, Math.max(1, Math.min(64,
+                            PackNumbers.intOr(ro.get("amount"), 1)))), ri, ro, rewards, rewardIndices,
+                            rewardSource, rewardCopy);
+                    case "value" -> rewardLines.add(valueLine(ro.has("value") ? ro.get("value").getAsString() : "",
+                            ro.get("amount")));
+                    case "table" -> {
+                        addReward(new ItemStack(Items.CHEST), ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                        // the table's own title, unless the author hid it: the chest icon alone says nothing about
+                        // which table this reward rolls (2026-10-22, p6-editor)
+                        JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString())
+                                : new JsonObject();
+                        boolean hidden = table.has("hide_tooltip")
+                                && table.get("hide_tooltip").getAsJsonPrimitive().isBoolean()
+                                && table.get("hide_tooltip").getAsBoolean();
+                        if (!hidden && table.has("title") && table.get("title").isJsonPrimitive()) {
+                            String title = table.get("title").getAsString();
+                            if (!title.isBlank()) {
+                                // a title may be a lang key; the map reads it in the client's own language, and a title
+                                // that is ordinary text comes back unchanged
+                                String translated = m.lookup(title);
+                                rewardLines.add(parseText(translated != null ? translated : title).getString());
+                            }
+                        }
+                    }
+                    case "attribute" -> rewardLines.add(attributeLine(ro));
+                    default -> {
+                        // a reward type another mod registered has no icon of its own: it gets a slot when that mod
+                        // says how it looks (api/client), the paper standing in until the display names an icon
+                        if (QuestTreeClientApi.hasRewardDisplay(type)) {
+                            addReward(new ItemStack(Items.PAPER), ri, ro, rewards, rewardIndices,
+                                    rewardSource, rewardCopy);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void addReward(ItemStack stack, int index, JsonObject source, List<ItemStack> rewards,
+                                      List<Integer> rewardIndices, List<JsonObject> rewardSource,
+                                      List<JsonObject> rewardCopy) {
             rewards.add(stack);
             rewardIndices.add(index);
-            rewardSource.add(source);
-            rewardCopy.add(null);
+            if (rewardSource != null) {
+                rewardSource.add(source);
+                rewardCopy.add(null);
+            }
+        }
+
+        /** The stages after the first, in order; {@code ranks[0]} only repeats stage 0's cost and rewards. */
+        private static void readExtraStages(ClientModel m, JsonObject o, boolean repeat, boolean consume,
+                                            List<StageData> into) {
+            JsonArray ranks = arr(o, "ranks");
+            for (int i = 1; i < ranks.size(); i++) {
+                JsonElement e = ranks.get(i);
+                if (!e.isJsonObject()) {
+                    continue;
+                }
+                JsonObject rank = e.getAsJsonObject();
+                StageData stage = new StageData();
+                readTasks(m, arr(rank, "tasks"), repeat, consume, stage.tasks);
+                boolean[] hasChoice = new boolean[1];
+                readRewards(m, arr(rank, "rewards"), stage.rewards, stage.rewardIndices, null, null,
+                        stage.rewardLines, stage.choice, hasChoice);
+                stage.choiceReward = hasChoice[0];
+                into.add(stage);
+            }
+        }
+
+        /** One stage after the first: the tasks it asks for and the rewards it pays. */
+        private static final class StageData {
+            final List<Task> tasks = new ArrayList<>();
+            final List<ItemStack> rewards = new ArrayList<>();
+            final List<Integer> rewardIndices = new ArrayList<>();
+            final List<String> rewardLines = new ArrayList<>();
+            final List<ItemStack> choice = new ArrayList<>();
+            boolean choiceReward;
+        }
+
+        /** How many stages this node has, at least 1. */
+        public int stageCount() {
+            return 1 + stages.size();
+        }
+
+        private StageData stageData(int stage) {
+            return stage > 0 && stage <= stages.size() ? stages.get(stage - 1) : null;
+        }
+
+        /** The tasks the given stage asks for; stage 0, a v1 node and an out-of-range stage answer the node's own. */
+        public List<Task> tasksForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? tasks : extra.tasks;
+        }
+
+        public List<ItemStack> rewardsForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewards : extra.rewards;
+        }
+
+        public List<Integer> rewardIndicesForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewardIndices : extra.rewardIndices;
+        }
+
+        public List<String> rewardLinesForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewardLines : extra.rewardLines;
+        }
+
+        public List<ItemStack> choiceForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? choice : extra.choice;
+        }
+
+        public boolean choiceRewardForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? choiceReward : extra.choiceReward;
+        }
+
+        /**
+         * The reward as the pack wrote it, for a given stage. Only stage 0 keeps the original objects; the later stages
+         * are read from their rank and their JSON is not kept, so they answer null (a later stage's fixed rewards show
+         * by their item alone).
+         *
+         * @param stage  the stage, clamped by the caller
+         * @param index  the entry's position in {@link #rewardsForStage(int)}
+         * @return the copy for stage 0, or null
+         */
+        public JsonObject rewardJsonForStage(int stage, int index) {
+            return stage == 0 ? rewardJson(index) : null;
         }
 
         /**
@@ -720,6 +854,26 @@ public final class ClientModel {
             boolean pct = !op.equals("addition") && !op.equals("add_value");
             String num = pct ? String.format(Locale.ROOT, "%+.0f%%", v * 100) : String.format(Locale.ROOT, "%+.1f", v).replace(".0", "");
             return num + " " + name;
+        }
+
+        /** A value reward as one line: {@code +3 insight}, or {@code +1-3 insight} when the amount is a range. */
+        private static String valueLine(String name, JsonElement amount) {
+            String label = name;
+            int colon = label.lastIndexOf(':');
+            if (colon >= 0) {
+                label = label.substring(colon + 1);
+            }
+            label = label.replace('_', ' ');
+            Amount a = Amount.of(amount);
+            String num;
+            if (a.ranged() && a.max() != Long.MAX_VALUE && a.max() > a.min()) {
+                num = "+" + a.min() + "-" + a.max();
+            } else if (a.ranged() && a.max() == Long.MAX_VALUE && a.min() > 0) {
+                num = "+" + a.min() + "+";
+            } else {
+                num = "+" + a.min();
+            }
+            return label.isBlank() ? num : num + " " + label;
         }
     }
 

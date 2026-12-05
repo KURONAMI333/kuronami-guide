@@ -692,6 +692,8 @@
   "screen.kuronami_quest_tree.editor.paste_image.empty": "No image path on the clipboard",
   "screen.kuronami_quest_tree.editor.copy_id": "Copy ID",
   "screen.kuronami_quest_tree.editor.copy_id.done": "Quest ID copied",
+  "screen.kuronami_quest_tree.editor.copy_layout": "复制布局",
+  "screen.kuronami_quest_tree.editor.copied_layout": "布局已复制",
   "screen.kuronami_quest_tree.editor.link_to": "Link to quest",
   "screen.kuronami_quest_tree.editor.size_menu": "Size",
   "screen.kuronami_quest_tree.editor.size.title": "Quest size",
@@ -725,5 +727,6 @@
   "screen.kuronami_quest_tree.band.state.skill_claim": "可解锁",
   "screen.kuronami_quest_tree.band.state.done": "已完成",
   "screen.kuronami_quest_tree.band.state.excluded": "未选择",
-  "screen.kuronami_quest_tree.band.more": "另 %s 项"
+  "screen.kuronami_quest_tree.band.more": "另 %s 项",
+  "screen.kuronami_quest_tree.band.stage": "阶段 %s/%s"
 }

@@ -181,11 +181,29 @@ public final class ProgressData {
             byNamespace.computeIfAbsent(e.getKey().getNamespace(), k -> new LinkedHashMap<>()).put(relative, text);
         }
 
+        Set<String> pages = new LinkedHashSet<>();
+        Map<String, Map<String, String>> mdByNamespace = new LinkedHashMap<>();
+        String pagesRoot = GUIDE_ROOT + "/pages/";
+        for (Map.Entry<ResourceLocation, Resource> e : rm.listResources(GUIDE_ROOT + "/pages",
+                p -> p.getPath().startsWith(pagesRoot) && p.getPath().endsWith(".md")).entrySet()) {
+            String relative = e.getKey().getPath()
+                    .substring(pagesRoot.length(), e.getKey().getPath().length() - 3);
+            pages.add(relative);
+            pages.add(relative.substring(relative.lastIndexOf('/') + 1));
+            String text = readText(e.getValue());
+            if (text != null) {
+                mdByNamespace.computeIfAbsent(e.getKey().getNamespace(), k -> new LinkedHashMap<>())
+                        .put(relative, text);
+            }
+        }
+
         List<GuideData> parts = new ArrayList<>();
-        for (Map.Entry<String, Map<String, String>> e : byNamespace.entrySet()) {
+        Set<String> namespaces = new LinkedHashSet<>(byNamespace.keySet());
+        namespaces.addAll(mdByNamespace.keySet());
+        for (String namespace : namespaces) {
             Map<String, String> books = new LinkedHashMap<>();
             Map<String, String> chapters = new LinkedHashMap<>();
-            for (Map.Entry<String, String> f : e.getValue().entrySet()) {
+            for (Map.Entry<String, String> f : byNamespace.getOrDefault(namespace, Map.of()).entrySet()) {
                 if (f.getKey().startsWith("books/")) {
                     books.put(f.getKey(), f.getValue());
                 } else if (f.getKey().startsWith("chapters/")) {
@@ -193,23 +211,20 @@ public final class ProgressData {
                 }
             }
             try {
-                parts.add(GuideDataReader.read(e.getKey(), books, chapters));
+                GuideDataReader.ReadResult read = GuideDataReader.readWithPages(namespace, books, chapters,
+                        mdByNamespace.getOrDefault(namespace, Map.of()));
+                parts.add(read.data());
+                for (GuideDataValidator.Problem p : read.problems()) {
+                    readProblems.add(new ProgressValidator.Problem(severityOf(p.severity()), p.file(),
+                            p.path(), p.message(), 0));
+                }
             } catch (RuntimeException ex) {
                 readProblems.add(new ProgressValidator.Problem(ProgressValidator.Severity.ERROR, GUIDE_ROOT,
-                        e.getKey(), "guide data could not be read: " + ex, 0));
-                Constants.LOG.error("Could not read guide data for {}", e.getKey(), ex);
+                        namespace, "guide data could not be read: " + ex, 0));
+                Constants.LOG.error("Could not read guide data for {}", namespace, ex);
             }
         }
         GuideData guide = merge(parts);
-
-        Set<String> pages = new LinkedHashSet<>();
-        String pagesRoot = GUIDE_ROOT + "/pages/";
-        for (ResourceLocation id : rm.listResources(GUIDE_ROOT + "/pages",
-                p -> p.getPath().startsWith(pagesRoot) && p.getPath().endsWith(".md")).keySet()) {
-            String relative = id.getPath().substring(pagesRoot.length(), id.getPath().length() - 3);
-            pages.add(relative);
-            pages.add(relative.substring(relative.lastIndexOf('/') + 1));
-        }
         GuideDataValidator.Result checked;
         try {
             checked = GuideDataValidator.validate(guide, pages);
