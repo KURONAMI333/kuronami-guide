@@ -30,6 +30,7 @@ public final class QuestTreeClient {
             event.register(ClientProgress.OPEN_KEY);
             event.register(ClientProgress.TRACK_KEY);
             event.register(com.kuronami.questtree.client.BookKeys.SEARCH);
+            event.register(com.kuronami.questtree.client.BookKeys.FULL_SEARCH);
             event.register(com.kuronami.questtree.client.BookKeys.PREFS);
             event.register(com.kuronami.questtree.client.BookKeys.RECENTER);
             event.register(com.kuronami.questtree.client.BookKeys.ZOOM_IN);
@@ -128,6 +129,13 @@ public final class QuestTreeClient {
             if (ClientProgress.onScreenKey(event.getScreen(), event.getKeyCode(), event.getScanCode())) {
                 event.setCanceled(true);
             }
+        }
+
+        /** The hold ring beside the pointer while a screen is open (the HUD layers do not draw under a screen). */
+        @SubscribeEvent
+        public static void screenRender(net.neoforged.neoforge.client.event.ScreenEvent.Render.Post event) {
+            com.kuronami.questtree.client.GuideHoldHud.renderScreen(event.getGuiGraphics(), event.getMouseX(),
+                    event.getMouseY());
         }
 
         @SubscribeEvent

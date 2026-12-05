@@ -116,6 +116,46 @@ class SceneSpecTest {
     }
 
     @Test
+    void aStructureIdIsReadAlongsideBlocks() {
+        SceneSpec.Result r = SceneSpec.parse("""
+                {"structure": "mymod:machines/press",
+                 "blocks": [{"pos": [0,0,0], "state": "minecraft:stone"}]}
+                """);
+        assertTrue(r.ok(), r.errors().toString());
+        assertEquals("mymod:machines/press", r.spec().structure());
+        assertTrue(r.spec().hasStructure());
+        assertEquals(1, r.spec().blocks().size(), "the fills are kept to lay over the structure");
+    }
+
+    @Test
+    void aSceneMayConsistOfItsStructureAlone() {
+        SceneSpec.Result r = SceneSpec.parse("{\"structure\": \"minecraft:press\"}");
+        assertTrue(r.ok(), r.errors().toString());
+        assertTrue(r.spec().blocks().isEmpty());
+        assertEquals("minecraft:press", r.spec().structure());
+        assertTrue(r.spec().hasStructure());
+        assertEquals("", SceneSpec.parse(PISTON).spec().structure(), "scenes without the key have no structure");
+        assertFalse(SceneSpec.parse(PISTON).spec().hasStructure());
+    }
+
+    @Test
+    void aBrokenStructureIdIsLeftOutAndReported() {
+        SceneSpec.Result withBlocks = SceneSpec.parse("""
+                {"structure": "Not A Path!!",
+                 "blocks": [{"pos": [0,0,0], "state": "minecraft:stone"}]}
+                """);
+        assertTrue(withBlocks.ok(), "the fills alone still make a scene");
+        assertEquals("", withBlocks.spec().structure());
+        assertFalse(withBlocks.spec().hasStructure());
+        assertTrue(withBlocks.errors().stream().anyMatch(e -> e.startsWith("structure:")),
+                withBlocks.errors().toString());
+        assertFalse(SceneSpec.parse("{\"structure\": \"no/colon/here\"}").ok(),
+                "a bare path is not an ns:path id, and there is nothing else to draw");
+        assertFalse(SceneSpec.parse("{\"structure\": \"mymod:foo.nbt\"}").ok(),
+                "the .nbt suffix belongs to the file the id points at, not the id");
+    }
+
+    @Test
     void anEmptyOrNonObjectFileIsRefusedWithoutThrowing() {
         assertFalse(SceneSpec.parse("").ok());
         assertFalse(SceneSpec.parse("null").ok());

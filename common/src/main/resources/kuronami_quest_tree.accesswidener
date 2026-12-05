@@ -1,4 +1,0 @@
-accessWidener v1 named
-# Scene rendering (copied from Ponder): PonderRenderTypes builds its own composite render types.
-accessible class net/minecraft/client/renderer/RenderType$CompositeRenderType
-accessible class net/minecraft/client/renderer/RenderType$CompositeState

@@ -1,6 +1,7 @@
 package com.kuronami.questtree.client;
 
 import com.kuronami.guide.scene.GuideScene;
+import com.kuronami.questtree.client.compat.PonderBridge;
 import com.kuronami.questtree.progress.ProgressRules.State;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -9,6 +10,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,7 +47,11 @@ public final class GuidePageScreen extends Screen {
     private boolean draggingScroll;
     private int scrollThumbH;
     private GuideScene dragScene;
+    private double scenePressX;
+    private double scenePressY;
     private final String backLabel = Component.translatable("screen.kuronami_quest_tree.page_tree").getString();
+    /** The full-text search over every page (Ctrl+K); a page picked there opens over the page we came from. */
+    private GuideSearchOverlay search;
 
     private final List<Click> headerClicks = new ArrayList<>();
     private final List<Click> clicks = new ArrayList<>();
@@ -75,12 +82,6 @@ public final class GuidePageScreen extends Screen {
             open(GuidePageScreen.this, key);
         }
     };
-
-    static {
-        // scene labels wear the book's floating card instead of Ponder's black box
-        com.kuronami.guide.scene.SceneUi.labelBox = (g, x, y, w, h) ->
-                Ui.frame(g, x - 4, y - 4, w + 8, h + 7, Ui.R2, Ui.HAIRLINE, Ui.HAIRLINE, Ui.FLOATING);
-    }
 
     private GuidePageScreen(Screen parent, String nodeKey) {
         super(Component.literal(""));
@@ -124,7 +125,8 @@ public final class GuidePageScreen extends Screen {
     /** The tree button and Escape both return the way the page was opened, keeping the tree's search word. */
     private void back() {
         if (parent != null) {
-            if (parent instanceof ProgressScreen) {
+            // a hop between book screens (page to page, or page to tree) is not closing the book
+            if (parent instanceof ProgressScreen || parent instanceof GuidePageScreen) {
                 PendingToasts.suspendOnce();
             }
             Minecraft.getInstance().setScreen(parent);
@@ -173,9 +175,10 @@ public final class GuidePageScreen extends Screen {
                 stripH = QuestBand.measureStrip(m, node, GuidePageLayout.contentWidth(width));
             }
         }
+        boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
         GuidePageLayout.Page current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                 chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                new ScreenMeasurer());
+                new ScreenMeasurer(), hasPonder);
         page = current;
         scroll = Mth.clamp(scroll, 0, current.maxScroll());
 
@@ -211,10 +214,43 @@ public final class GuidePageScreen extends Screen {
         g.disableScissor();
 
         drawScrollbar(g, current, mouseX, mouseY);
-        if (!hoverStack.isEmpty()) {
-            g.renderTooltip(font, hoverStack, mouseX, mouseY);
-        } else if (hoverTip != null) {
-            Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
+        if (!searchOverlay().isOpen()) {
+            if (!hoverStack.isEmpty()) {
+                g.renderTooltip(font, hoverStack, mouseX, mouseY);
+            } else if (hoverTip != null) {
+                Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
+            }
+        }
+        searchOverlay().render(g, width, height, mouseX, mouseY);
+    }
+
+    /** The full-text search, built on the first Ctrl+K; pages open over the original parent, quest-only nodes open on the tree. */
+    private GuideSearchOverlay searchOverlay() {
+        if (search == null) {
+            search = new GuideSearchOverlay(font, key -> {
+                ClientModel m = ClientProgress.model();
+                ClientModel.Node n = m == null ? null : m.nodesByKey.get(key);
+                if (n != null && NodeQuickCard.hasPageContent(n)) {
+                    GuidePageScreen.open(parent, key);
+                } else {
+                    ProgressScreen.openAt(key);
+                }
+            });
+        }
+        return search;
+    }
+
+    void tourOpenSearch(String text) {
+        searchOverlay().openWithQuery(this, text);
+    }
+
+    void tourCloseSearch() {
+        searchOverlay().close();
+    }
+
+    void tourSceneLayer(int maxY) {
+        for (Optional<GuideScene> opt : scenes.values()) {
+            opt.ifPresent(s -> s.setVisibleMaxY(maxY));
         }
     }
 
@@ -236,6 +272,10 @@ public final class GuidePageScreen extends Screen {
                     () -> viewer.showRecipes(node.icon.copy()));
             headerButton(g, "uses", h.uses(), "screen.kuronami_quest_tree.page.uses_tip", mouseX, mouseY,
                     () -> viewer.showUses(node.icon.copy()));
+        }
+        if (h.ponder() != null && hasIcon) {
+            headerButton(g, "scene_replay", h.ponder(), "screen.kuronami_quest_tree.page.ponder_tip", mouseX, mouseY,
+                    () -> PonderBridge.open(node.icon));
         }
         GuidePageLayout.Rect back = h.back();
         boolean overBack = back.contains(mouseX, mouseY);
@@ -418,9 +458,6 @@ public final class GuidePageScreen extends Screen {
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
         int y = s.y() + off;
         boolean shown = inBody(y, s.h());
-        if ((Ui.PAGE_STAGE >>> 24) > 0) {
-            Ui.surface(g, s.x(), y, s.w(), s.h(), Ui.R2, Ui.PAGE_STAGE);
-        }
         Optional<GuideScene> loaded = scene(s.target());
         if (loaded.isEmpty()) {
             return;
@@ -435,34 +472,61 @@ public final class GuidePageScreen extends Screen {
                 sceneHits.add(new SceneHit(scene, new GuidePageLayout.Rect(s.x(), top, s.w(), bottom - top)));
             }
         }
-        if (!scene.hasPlayback()) {
-            return;
+        if (shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
+            BlockState hovered = scene.pick(mouseX, mouseY);
+            if (hovered != null && !hovered.isAir()) {
+                var item = hovered.getBlock().asItem();
+                if (item != Items.AIR) {
+                    hoverStack = new ItemStack(item);
+                } else {
+                    hoverTip = List.of(hovered.getBlock().getName());
+                }
+            }
         }
-        int cy = y + fh;
-        int iconY = cy + (GuideScene.CONTROLS - 11) / 2;
-        sceneButton(g, "scene_back", s.x() + 2, iconY, scene::back, mouseX, mouseY, cy);
-        sceneButton(g, "scene_replay", s.x() + 19, iconY, scene::replay, mouseX, mouseY, cy);
-        sceneButton(g, "scene_next", s.x() + 36, iconY, scene::next, mouseX, mouseY, cy);
-        int barX = s.x() + 54;
-        int barRight = s.x() + s.w() - 2;
-        int barW = Math.max(10, barRight - barX);
-        int barY = cy + GuideScene.CONTROLS / 2 - 1;
-        Ui.surface(g, barX, barY, barW, 2, 1, Ui.HAIRLINE);
-        int done = Math.round(barW * scene.progress());
-        if (done > 0) {
-            Ui.surface(g, barX, barY, done, 2, 1, Tiles.BLUE);
-        }
-        for (float k : scene.keyframes()) {
-            int kx = barX + Math.round(barW * k);
-            g.fill(kx, barY - 2, kx + 1, barY + 4, Ui.MUTED);
+        if (scene.hasLayers()) {
+            drawLayerRow(g, scene, s.x(), y + fh, s.w(), mouseX, mouseY);
         }
     }
 
-    private void sceneButton(GuiGraphics g, String icon, int x, int y, Runnable action, int mouseX, int mouseY,
-                             int rowY) {
-        boolean over = hit(mouseX, mouseY, x, y, 11, 11);
-        Tiles.icon(g, icon, x, y, 11, over ? Ui.BRIGHT : Ui.MUTED);
-        bodyClick(x - 2, rowY, 16, GuideScene.CONTROLS, action);
+    /** The quiet row under a layered diagram: minus, the layer shown, plus, and the view reset at the far end. */
+    private void drawLayerRow(GuiGraphics g, GuideScene scene, int x, int rowY, int w, int mouseX, int mouseY) {
+        int h = GuideScene.CONTROLS;
+        int textY = rowY + (h - 8) / 2;
+        boolean minusDown = scene.visibleMaxY() <= scene.minY();
+        boolean plusDown = scene.visibleMaxY() >= scene.maxY();
+        layerButton(g, "−", x, rowY, 18, h, mouseX, mouseY, !minusDown);
+        bodyClick(x, rowY, 18, h, () -> scene.setVisibleMaxY(scene.visibleMaxY() - 1));
+
+        String label = scene.visibleMaxY() >= scene.maxY()
+                ? Component.translatable("screen.kuronami_quest_tree.page.layers_all").getString()
+                : "Y: " + (scene.visibleMaxY() - scene.minY() + 1) + "/" + (scene.maxY() - scene.minY() + 1);
+        int labelX = x + 22;
+        Ui.text(g, font, label, labelX, textY, Ui.MUTED);
+        int plusX = labelX + Ui.textWidth(font, label) + 4;
+        int plusW = 18;
+        layerButton(g, "+", plusX, rowY, plusW, h, mouseX, mouseY, !plusDown);
+        if (!plusDown) {
+            bodyClick(plusX, rowY, plusW, h, () -> scene.setVisibleMaxY(scene.visibleMaxY() + 1));
+        }
+
+        int resetX = x + Math.max(0, w - 18);
+        boolean overReset = hit(mouseX, mouseY, resetX, rowY, 18, h) && inBody(rowY, h);
+        if (overReset) {
+            Ui.surface(g, resetX, rowY, 18, h, Ui.R2, Ui.OVERLAY_1);
+        }
+        Tiles.icon(g, "scene_replay", resetX + 3, rowY + (h - 11) / 2, 11, overReset ? Ui.BRIGHT : Ui.MUTED);
+        bodyClick(resetX, rowY, 18, h, scene::resetView);
+    }
+
+    private void layerButton(GuiGraphics g, String glyph, int x, int y, int w, int h, int mouseX, int mouseY,
+                             boolean enabled) {
+        boolean over = enabled && hit(mouseX, mouseY, x, y, w, h) && inBody(y, h);
+        if (over) {
+            Ui.surface(g, x, y, w, h, Ui.R2, Ui.OVERLAY_1);
+        }
+        int color = !enabled ? Ui.DIM : (over ? Ui.BRIGHT : Ui.MUTED);
+        int gw = Ui.textWidth(font, glyph);
+        Ui.text(g, font, glyph, x + (w - gw) / 2, y + (h - 8) / 2, color);
     }
 
     // ------------------------------------------------------------------ footer
@@ -600,7 +664,7 @@ public final class GuidePageScreen extends Screen {
                 return 0;
             }
             GuideScene scene = loaded.get();
-            return scene.frameHeight() + (scene.hasPlayback() ? GuideScene.CONTROLS : 0);
+            return scene.frameHeight() + (scene.hasLayers() ? GuideScene.CONTROLS : 0);
         }
 
         @Override
@@ -734,6 +798,11 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: it takes the click, wherever it lands (beside the panel closes it)
+            searchOverlay().mouseClicked(mouseX, mouseY, button);
+            return true;
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -763,6 +832,8 @@ public final class GuidePageScreen extends Screen {
             for (SceneHit hit : sceneHits) {
                 if (hit.rect().contains(mx, my)) {
                     dragScene = hit.scene();
+                    scenePressX = mouseX;
+                    scenePressY = mouseY;
                     return true;
                 }
             }
@@ -772,6 +843,9 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (searchOverlay().isOpen()) {
+            return true;
+        }
         if (draggingScroll && page != null) {
             dragScrollTo(mouseY, page);
             return true;
@@ -785,33 +859,83 @@ public final class GuidePageScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (searchOverlay().isOpen()) {
+            draggingScroll = false;
+            dragScene = null;
+            return true;
+        }
         draggingScroll = false;
+        GuideScene released = dragScene;
         dragScene = null;
+        if (released != null && button == 0) {
+            double moved = Math.hypot(mouseX - scenePressX, mouseY - scenePressY);
+            if (moved < 4) {
+                BlockState hit = released.pick((int) mouseX, (int) mouseY);
+                if (hit != null && !hit.isAir() && hit.getBlock().asItem() != Items.AIR) {
+                    ItemStack stack = new ItemStack(hit.getBlock().asItem());
+                    String key = ItemTooltips.guideFor(stack);
+                    if (key != null) {
+                        open(this, key);
+                    } else {
+                        showRecipes(stack);
+                    }
+                }
+            }
+        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (searchOverlay().isOpen()) {
+            searchOverlay().mouseScrolled(mouseX, mouseY, deltaY);
+            return true;
+        }
         int max = page == null ? 0 : page.maxScroll();
         scroll = Mth.clamp(scroll - (int) Math.round(deltaY * 12), 0, max);
         return true;
     }
 
     @Override
+    public boolean charTyped(char c, int modifiers) {
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: typed characters belong to its field
+            searchOverlay().charTyped(c, modifiers);
+            return true;
+        }
+        return super.charTyped(c, modifiers);
+    }
+
+    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (BookKeys.ctrl(BookKeys.FULL_SEARCH, keyCode, scanCode)) {
+            // checked before the overlay's own routing, so the same press that opens it also closes it
+            if (searchOverlay().isOpen()) {
+                searchOverlay().close();
+            } else {
+                searchOverlay().open(this);
+            }
+            return true;
+        }
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: every key is its field's (Escape and Enter are its own)
+            searchOverlay().keyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             back();
             return true;
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (viewer != null && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
+        boolean plainMod = !Screen.hasControlDown() && !Screen.hasAltDown();
+        if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
             ItemStack stack = !hoverStack.isEmpty() ? hoverStack : node == null ? ItemStack.EMPTY : node.icon;
             if (!stack.isEmpty()) {
                 viewer.showRecipes(stack.copy());
                 return true;
             }
         }
-        if (viewer != null && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_U) {
+        if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_U) {
             ItemStack stack = !hoverStack.isEmpty() ? hoverStack : node == null ? ItemStack.EMPTY : node.icon;
             if (!stack.isEmpty()) {
                 viewer.showUses(stack.copy());
@@ -849,14 +973,6 @@ public final class GuidePageScreen extends Screen {
     }
 
     @Override
-    public void tick() {
-        super.tick();
-        for (Optional<GuideScene> scene : scenes.values()) {
-            scene.ifPresent(GuideScene::tick);
-        }
-    }
-
-    @Override
     public void removed() {
         super.removed();
         // the book is closed for good only when no transition suspended the flush (see PendingToasts)
@@ -866,7 +982,5 @@ public final class GuidePageScreen extends Screen {
             RewardToast.flushPending();
         });
         scenes.clear();
-        // the baked block buffers are only swept when the cache is next read, so free them with the screen
-        com.kuronami.guide.scene.ponder.foundation.element.WorldSectionElementImpl.releaseBuffers();
     }
 }

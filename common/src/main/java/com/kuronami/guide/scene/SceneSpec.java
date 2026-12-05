@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +18,7 @@ import java.util.Set;
  * <pre>{@code
  * {
  *   "title": "...", "size": 5, "scale": 1.0, "height": 170,
+ *   "structure": "mymod:machines/press",
  *   "blocks": [ {"pos": [2,1,2], "state": "minecraft:piston[facing=up]"},
  *               {"from": [0,0,0], "to": [4,0,4], "state": "minecraft:smooth_stone"} ],
  *   "steps": [ {"type": "show_base"}, {"type": "wait", "ticks": 10},
@@ -27,9 +27,23 @@ import java.util.Set;
  *              {"type": "sound", "sound": "minecraft:block.piston.extend"} ]
  * }
  * }</pre>
+ *
+ * <p>{@code structure} is optional: {@code ns:path} names {@code assets/<ns>/kuronami_guide/structures/<path>.nbt}.
+ * A scene may consist of the structure alone; {@code blocks} (and {@code set_block} steps) are laid over it.
  */
 public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
-                        boolean staticView, float yaw, float pitch) {
+                        boolean staticView, float yaw, float pitch, String structure) {
+
+    /** A scene without a {@code structure} key, as every scene written before that key existed. */
+    public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
+                     boolean staticView, float yaw, float pitch) {
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, "");
+    }
+
+    /** Whether a {@code structure} names the {@code .nbt} this scene starts from. */
+    public boolean hasStructure() {
+        return structure != null && !structure.isEmpty();
+    }
 
     /** A diagram with no steps (or {@code "static": true}) stands finished from the first frame instead of playing. */
     public boolean isStatic() {
@@ -169,7 +183,16 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 blocks.add(new Fill(area, state));
             }
         }
-        if (blocks.isEmpty()) {
+        String structure = "";
+        if (o.has("structure")) {
+            String raw = string(o, "structure", "");
+            if (!validStructureId(raw)) {
+                errors.add("structure: invalid structure id '" + raw + "'");
+            } else {
+                structure = raw;
+            }
+        }
+        if (blocks.isEmpty() && structure.isEmpty()) {
             errors.add("the scene has no blocks");
             return new Result(null, errors);
         }
@@ -200,7 +223,32 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
         float yaw = (float) Math.max(-360, Math.min(360, number(o, "yaw", 0)));
         float pitch = (float) Math.max(-89, Math.min(89, number(o, "pitch", 0)));
         return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps),
-                staticView, yaw, pitch), errors);
+                staticView, yaw, pitch, structure), errors);
+    }
+
+    /**
+     * Whether {@code raw} is an {@code ns:path} id under the same character rules a resource location uses
+     * (lowercase letters, digits and {@code ._-} in the namespace; the path also allows {@code /}), naming a
+     * template file without its {@code .nbt} suffix. Checked by hand so parsing stays free of registry types.
+     */
+    private static boolean validStructureId(String raw) {
+        int colon = raw.indexOf(':');
+        if (colon <= 0 || colon != raw.lastIndexOf(':')) {
+            return false;
+        }
+        String path = raw.substring(colon + 1);
+        if (path.isEmpty() || path.endsWith("/") || path.endsWith(".nbt") || path.contains("..")) {
+            return false;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+                    || c == ':' || (c == '/' && i > colon);
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Step step(JsonObject s, String where, List<String> errors) {

@@ -91,6 +91,8 @@ public class ProgressScreen extends Screen {
     /** The search text, kept while the game runs so reopening the screen keeps the search. */
     private static String query = "";
     private net.minecraft.client.gui.components.EditBox searchBox;
+    /** The full-text search over every page (Ctrl+K); it is built when it is first needed and lives as long as the screen. */
+    private GuideSearchOverlay fullSearch;
     private String matchedFor;
     private ClientModel matchedModel;
     /** Visible nodes matching the search, in chapter order, and the count per chapter. */
@@ -756,6 +758,7 @@ public class ProgressScreen extends Screen {
         ClientModel m = model();
         if (m == null || m.chapters.isEmpty()) {
             Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.empty"), width / 2, height / 2 - 4, Ui.DIM);
+            renderSearch(g, mouseX, mouseY);
             return;
         }
         refresh(m);
@@ -776,12 +779,14 @@ public class ProgressScreen extends Screen {
             }
             if (first == null) {
                 Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.empty"), width / 2, height / 2 - 4, Ui.DIM);
+                renderSearch(g, mouseX, mouseY);
                 return;
             }
             select(m.chapters.indexOf(first));
             ch = chapter();
         }
         if (ch == null && !rail.only()) {
+            renderSearch(g, mouseX, mouseY);
             return;
         }
         float dt = lastFrame == 0 ? 0 : Math.min(100, nowMs - lastFrame);
@@ -844,6 +849,7 @@ public class ProgressScreen extends Screen {
             g.pose().popPose();
         }
         renderConfirm(g, mouseX, mouseY);
+        renderSearch(g, mouseX, mouseY);
     }
 
     /**
@@ -1538,6 +1544,35 @@ public class ProgressScreen extends Screen {
         }
     }
 
+    /** The full-text search, built on the first Ctrl+K; pages open over this screen, quest-only nodes focus on the map. */
+    private GuideSearchOverlay searchOverlay() {
+        if (fullSearch == null) {
+            fullSearch = new GuideSearchOverlay(font, key -> {
+                ClientModel m = model();
+                ClientModel.Node n = m == null ? null : m.nodesByKey.get(key);
+                if (n != null && NodeQuickCard.hasPageContent(n)) {
+                    GuidePageScreen.open(this, key);
+                } else {
+                    goTo(key);
+                }
+            });
+        }
+        return fullSearch;
+    }
+
+    void tourOpenSearch(String text) {
+        searchOverlay().openWithQuery(this, text);
+    }
+
+    void tourCloseSearch() {
+        searchOverlay().close();
+    }
+
+    /** The full-text search is drawn last, over the map, the card, the editor's overlays and the confirm card. */
+    private void renderSearch(GuiGraphics g, int mouseX, int mouseY) {
+        searchOverlay().render(g, width, height, mouseX, mouseY);
+    }
+
     /**
      * The quest search in the title row: a rounded field with a magnifier at its left, the EditBox inside it, and, once
      * it has text, a cross at its right edge that empties it. The title is hidden while it shows; it takes the title's
@@ -2049,6 +2084,11 @@ public class ProgressScreen extends Screen {
                 }
             }
             cancelConfirm();
+            return true;
+        }
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: it takes the click, wherever it lands (beside the panel closes it)
+            searchOverlay().mouseClicked(mx, my, button);
             return true;
         }
         ClientModel m = model();
@@ -2615,7 +2655,7 @@ public class ProgressScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (confirmPrompt != null) {
+        if (confirmPrompt != null || searchOverlay().isOpen()) {
             return true;
         }
         ClientModel.Chapter ch = chapter();
@@ -2639,7 +2679,9 @@ public class ProgressScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (confirmPrompt != null) {
+        if (confirmPrompt != null || searchOverlay().isOpen()) {
+            dragging = false;
+            moved = false;
             return true;
         }
         ClientModel.Chapter ch = chapter();
@@ -2791,6 +2833,10 @@ public class ProgressScreen extends Screen {
         if (confirmPrompt != null) {
             return true;
         }
+        if (searchOverlay().isOpen()) {
+            searchOverlay().mouseScrolled(mx, my, scrollY);
+            return true;
+        }
         ClientModel m = model();
         if (m == null) {
             return super.mouseScrolled(mx, my, scrollX, scrollY);
@@ -2825,6 +2871,16 @@ public class ProgressScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(char c, int modifiers) {
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: typed characters belong to its field
+            searchOverlay().charTyped(c, modifiers);
+            return true;
+        }
+        return super.charTyped(c, modifiers);
+    }
+
+    @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (confirmPrompt != null) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
@@ -2833,6 +2889,20 @@ public class ProgressScreen extends Screen {
                 runConfirm();
             }
             // the map's keys stay behind the card
+            return true;
+        }
+        if (BookKeys.ctrl(BookKeys.FULL_SEARCH, key, scan)) {
+            // checked before the overlay's own routing, so the same press that opens it also closes it
+            if (searchOverlay().isOpen()) {
+                searchOverlay().close();
+            } else {
+                searchOverlay().open(this);
+            }
+            return true;
+        }
+        if (searchOverlay().isOpen()) {
+            // the overlay is modal: every key is its field's (Escape and Enter are its own)
+            searchOverlay().keyPressed(key, scan, modifiers);
             return true;
         }
         if (BookKeys.ctrl(BookKeys.SEARCH, key, scan)) {

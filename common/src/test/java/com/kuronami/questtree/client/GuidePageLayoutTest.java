@@ -377,4 +377,32 @@ class GuidePageLayoutTest {
                 "Back", List.of(new PageDoc.Scene("missing:scene")), 0, List.of(), List.of(), missing);
         assertTrue(page.blocks().isEmpty(), "unresolved scene should not reserve an empty stage");
     }
+
+    @Test
+    void withoutPonderThePageIsUnchanged() {
+        GuidePageLayout.Page plain = layout(960, 540, related("next", 1), List.of(), 0);
+        GuidePageLayout.Page explicit = GuidePageLayout.layout(960, 540, true, true, "Machines",
+                "The Steam Press", "A press that steams", "Back (Esc)", sampleBlocks(), 0,
+                related("next", 1), List.of(), MEASURER, false);
+        assertEquals(plain, explicit, "hasPonder false must not move a single rect");
+        assertTrue(plain.header().ponder() == null);
+    }
+
+    @Test
+    void withPonderTheButtonSitsLeftOfTheViewerButtons() {
+        GuidePageLayout.Page plain = layout(960, 540, List.of(), List.of(), 0);
+        GuidePageLayout.Page with = GuidePageLayout.layout(960, 540, true, true, "Machines",
+                "The Steam Press", "A press that steams", "Back (Esc)", sampleBlocks(), 0,
+                List.of(), List.of(), MEASURER, true);
+        GuidePageLayout.Header h = with.header();
+        assertNotNull(h.ponder());
+        assertEquals(plain.header().recipe(), h.recipe(), "recipe stays where it was");
+        assertEquals(plain.header().uses(), h.uses(), "uses stays where it was");
+        assertEquals(plain.header().back(), h.back(), "back stays where it was");
+        assertEquals(h.recipe().x() - 4 - GuidePageLayout.BTN, h.ponder().x());
+        assertFalse(overlaps(h.ponder(), h.recipe()) || overlaps(h.ponder(), h.breadcrumb())
+                || overlaps(h.ponder(), h.back()), "the ponder rect overlaps another header rect: " + h);
+        assertTrue(h.breadcrumb().w() <= plain.header().breadcrumb().w(),
+                "the breadcrumb gives the button its room");
+    }
 }

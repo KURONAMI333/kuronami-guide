@@ -29,6 +29,7 @@ public class QuestTreeClient implements ClientModInitializer {
         KeyBindingHelper.registerKeyBinding(ClientProgress.TRACK_KEY);
         for (net.minecraft.client.KeyMapping mapping : new net.minecraft.client.KeyMapping[]{
                 com.kuronami.questtree.client.BookKeys.SEARCH,
+                com.kuronami.questtree.client.BookKeys.FULL_SEARCH,
                 com.kuronami.questtree.client.BookKeys.PREFS,
                 com.kuronami.questtree.client.BookKeys.RECENTER,
                 com.kuronami.questtree.client.BookKeys.ZOOM_IN,
@@ -108,6 +109,11 @@ public class QuestTreeClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, w, h) ->
                 com.kuronami.questtree.client.InventoryQuestButton.add(screen,
                         widget -> net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(widget)));
+        // the hold ring beside the pointer while a screen is open (the HUD layers do not draw under a screen)
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, w, h) ->
+                net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register(
+                        (s, g, mouseX, mouseY, tickDelta) ->
+                                com.kuronami.questtree.client.GuideHoldHud.renderScreen(g, mouseX, mouseY)));
         // the open key over an item in another screen opens the quest that wants it
         // Fabric makes a screen's key events anew on every init (resize, coming back from another screen), so the
         // listener is added on every init, not once per screen

@@ -84,7 +84,15 @@ final class GuidePageLayout {
     record Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
                   int subtitleX, int subtitleY, int subtitleW, int subtitleH,
-                  int dividerY) {
+                  int dividerY, Rect ponder) {
+        /** A header with no external Ponder button, as every header before that button existed. */
+        Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
+               int titleX, int titleY, int titleW, int titleH, float titleScale,
+               int subtitleX, int subtitleY, int subtitleW, int subtitleH,
+               int dividerY) {
+            this(breadcrumb, recipe, uses, back, heroIcon, titleX, titleY, titleW, titleH, titleScale,
+                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null);
+        }
     }
 
     /**
@@ -171,6 +179,19 @@ final class GuidePageLayout {
                        String chapterTitle, String title, String subtitle, String backLabel,
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer) {
+        return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, false);
+    }
+
+    /**
+     * Works out a page with room for the external Ponder button when {@code hasPonder}; without it the page is
+     * the one {@link #layout(int, int, boolean, boolean, String, String, String, String, List, int, List, List,
+     * Measurer)} works out, pixel for pixel.
+     */
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder) {
         int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
@@ -194,7 +215,12 @@ final class GuidePageLayout {
             uses = new Rect(back.x - 4 - BTN, utilY, BTN, UTIL_H);
             recipe = new Rect(uses.x - 4 - BTN, utilY, BTN, UTIL_H);
         }
-        int leftOfButtons = (recipe != null ? recipe.x : back.x) - 8;
+        Rect ponder = null;
+        if (hasPonder) {
+            int buttonsLeft = recipe != null ? recipe.x : back.x;
+            ponder = new Rect(buttonsLeft - 4 - BTN, utilY, BTN, UTIL_H);
+        }
+        int leftOfButtons = (ponder != null ? ponder.x : (recipe != null ? recipe.x : back.x)) - 8;
         int crumbRoom = Math.max(0, leftOfButtons - contentX - 8);
         int crumbW = chapterTitle == null || chapterTitle.isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
@@ -256,7 +282,7 @@ final class GuidePageLayout {
         Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
                 titleX, titleY, titleW, titleH, 1.5f,
                 titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0,
-                dividerY);
+                dividerY, ponder);
 
         int y = contentTop;
         Rect strip = null;

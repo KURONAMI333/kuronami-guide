@@ -56,6 +56,12 @@ public final class ClientProgress {
     private static int nextPart;
     /** Quests "claim all" would take; read every frame, so it is worked out once per view/model pair. */
     private static final ProgressCountCache CLAIMABLE = new ProgressCountCache();
+    /** The G hold: a page opens once the key has been down {@link GuideHold#HOLD_MS}, not on the press. */
+    private static final GuideHold GUIDE_HOLD = new GuideHold();
+    /** The screen active when the current hold began; a screen change mid-hold cancels it cleanly. */
+    private static net.minecraft.client.gui.screens.Screen guideHoldScreen;
+    /** The key was down last tick, so one press begins one hold and a kept-down key does not begin another. */
+    private static boolean guideKeyWasDown;
     /** Item and block ids an unmet restriction covers, to their reason; replaced with each progress packet. */
     private static Map<String, String> lockedHints = Map.of();
 
@@ -452,15 +458,14 @@ public final class ClientProgress {
         return n;
     }
 
-    /** Leaving a server: forget its data so another server never shows it. */
     /**
      * A key pressed in any other screen. The open key over an item (in an inventory, or in the recipe viewer's lists)
-     * opens the quest that wants that item; with no such quest the key is left alone.
+     * opens the quest that wants that item; with no such quest the key is left alone. The guide key is not here: it is
+     * a hold ({@link #tickGuideHold}), polled every tick, so the screen does not see it acted on.
      */
     public static boolean onScreenKey(net.minecraft.client.gui.screens.Screen screen, int key, int scan) {
-        boolean guide = BookKeys.GUIDE_FROM_VIEWER.matches(key, scan) && ClientConfig.guideFromViewer();
         if (screen instanceof ProgressScreen || screen instanceof GuidePageScreen
-                || (!OPEN_KEY.matches(key, scan) && !guide) || sync.model() == null) {
+                || !OPEN_KEY.matches(key, scan) || sync.model() == null) {
             return false;
         }
         // a key typed into a text field is a letter, not a shortcut (the creative search, an anvil, the viewer's search)
@@ -482,20 +487,15 @@ public final class ClientProgress {
                 stack = slot.getItem();
             }
         }
-        // the open key keeps the wants-first order; the guide key reads the explanation first. Once a key is
-        // recognised it stays consumed even when the page is hidden or the book refuses to open.
-        String quest = guide ? ItemTooltips.guideFor(stack) : ItemTooltips.questFor(stack);
+        String quest = ItemTooltips.questFor(stack);
         if (quest == null) {
             return false;
         }
-        if (guide) {
-            GuidePageScreen.open(null, quest);
-        } else {
-            ProgressScreen.openAt(quest);
-        }
+        ProgressScreen.openAt(quest);
         return true;
     }
 
+    /** Leaving a server: forget its data so another server never shows it. */
     public static void onLogout() {
         sync = SyncState.empty();
         view = GuideClientView.EMPTY;
@@ -504,6 +504,9 @@ public final class ClientProgress {
         receivingGeneration = -1;
         buffer = null;
         CLAIMABLE.clear();
+        GUIDE_HOLD.cancel();
+        guideHoldScreen = null;
+        guideKeyWasDown = false;
         EditorSession.onLogout();
         ClientTeam.onLogout();
         ClientCues.clear();
@@ -536,5 +539,145 @@ public final class ClientProgress {
                 ProgressHud.toggleTracker();
             }
         }
+        tickGuideHold(mc);
+    }
+
+    /**
+     * The guide key is a hold: the page opens once the key has been down long enough, and letting go first cancels
+     * it. The key is polled rather than taken from the mapping, because a mapping only updates while no screen is
+     * open, and the hold has to work over an inventory too.
+     */
+    private static void tickGuideHold(Minecraft mc) {
+        boolean down = BookKeys.down(BookKeys.GUIDE_FROM_VIEWER);
+        if (!down) {
+            GUIDE_HOLD.cancel();
+            guideHoldScreen = null;
+            guideKeyWasDown = false;
+            return;
+        }
+        if (guideKeyWasDown) {
+            // a key kept down does not begin a second hold; the one running follows its target and screen
+            if (!GUIDE_HOLD.active()) {
+                return;
+            }
+            if (mc.screen != guideHoldScreen) {
+                GUIDE_HOLD.cancel();
+                guideHoldScreen = null;
+                return;
+            }
+            String target = guideTarget(mc);
+            if (target == null || !target.equals(GUIDE_HOLD.target())) {
+                GUIDE_HOLD.cancel();
+                guideHoldScreen = null;
+                return;
+            }
+            if (GUIDE_HOLD.due(net.minecraft.Util.getMillis())) {
+                net.minecraft.client.gui.screens.Screen origin = guideHoldScreen;
+                GUIDE_HOLD.finished();
+                guideHoldScreen = null;
+                GuidePageScreen.open(origin, target);
+            }
+            return;
+        }
+        guideKeyWasDown = true;
+        if (!guideAllowed()) {
+            return;
+        }
+        String target = guideTarget(mc);
+        if (target != null) {
+            guideHoldScreen = mc.screen;
+            GUIDE_HOLD.begin(net.minecraft.Util.getMillis(), target);
+        }
+    }
+
+    /** Whether the guide key may open a page at all: the option is on and the book is neither off nor locked. */
+    private static boolean guideAllowed() {
+        if (!ClientConfig.guideFromViewer()) {
+            return false;
+        }
+        ClientModel m = model();
+        if (m != null && m.file.disableGui) {
+            return false;
+        }
+        // the refusal itself is checked before the hold begins, so the player never gets a toast for a key they held
+        return !bookLocked();
+    }
+
+    /**
+     * The page the guide key points at: over an item in another screen, or at the block or entity under the pointer
+     * in the world. Null when there is nothing to open.
+     */
+    private static String guideTarget(Minecraft mc) {
+        if (mc.player == null) {
+            return null;
+        }
+        ItemStack stack = ItemStack.EMPTY;
+        if (mc.screen != null) {
+            if (mc.screen instanceof ProgressScreen || mc.screen instanceof GuidePageScreen) {
+                return null;
+            }
+            if (mc.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox
+                    || mc.screen.getFocused() instanceof net.minecraft.client.gui.components.MultiLineEditBox) {
+                return null;
+            }
+            RecipeViewer viewer = RecipeViewer.Holder.get();
+            if (viewer != null) {
+                if (viewer.typing()) {
+                    return null;
+                }
+                stack = viewer.underMouse();
+            }
+            if (stack.isEmpty() && mc.screen instanceof com.kuronami.questtree.mixin.AbstractContainerScreenAccessor a) {
+                var slot = a.questTree$hoveredSlot();
+                if (slot != null && slot.hasItem()) {
+                    stack = slot.getItem();
+                }
+            }
+        } else {
+            if (mc.level != null && mc.hitResult != null) {
+                if (mc.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                    var block = (net.minecraft.world.phys.BlockHitResult) mc.hitResult;
+                    var state = mc.level.getBlockState(block.getBlockPos());
+                    if (!state.isAir()) {
+                        stack = new ItemStack(state.getBlock().asItem());
+                    }
+                } else if (mc.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.ENTITY) {
+                    var entity = (net.minecraft.world.phys.EntityHitResult) mc.hitResult;
+                    stack = entity.getEntity().getPickResult();
+                    if (stack == null) {
+                        stack = ItemStack.EMPTY;
+                    }
+                }
+            }
+            String aimed = resolveGuideKey(stack);
+            if (aimed != null) {
+                return aimed;
+            }
+            // aiming at air or an unguided block falls back to what the player is holding
+            return resolveGuideKey(mc.player.getMainHandItem());
+        }
+        return resolveGuideKey(stack);
+    }
+
+    private static String resolveGuideKey(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        String key = ItemTooltips.guideFor(stack);
+        ClientModel m = model();
+        if (key == null || m == null || !m.nodesByKey.containsKey(key) || !visible(key)) {
+            return null;
+        }
+        return key;
+    }
+
+    /** Whether a hold towards a page is running; the ring reads this. */
+    public static boolean holdActive() {
+        return GUIDE_HOLD.active();
+    }
+
+    /** How far the hold has run, 0 to 1; the ring reads this. */
+    public static float holdProgress(long now) {
+        return GUIDE_HOLD.progress(now);
     }
 }

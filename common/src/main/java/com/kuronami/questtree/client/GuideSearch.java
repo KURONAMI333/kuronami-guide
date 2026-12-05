@@ -16,6 +16,47 @@ final class GuideSearch {
 
     /** The description as one lower-cased string with markup removed and whitespace normalised. */
     static String flatten(String raw) {
+        return normalizeQuery(stripMarkup(raw));
+    }
+
+    /** The description's visible text with markup and Markdown markers removed and whitespace collapsed, in its own case. */
+    static String plain(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        // strip line-level Markdown markers (# headings, > callouts, - / * bullets) before flattening lines
+        StringBuilder lines = new StringBuilder(raw.length());
+        for (String line : raw.split("\\r?\\n")) {
+            String trimmed = line.stripLeading();
+            if (trimmed.startsWith("#")) {
+                int i = 0;
+                while (i < trimmed.length() && trimmed.charAt(i) == '#') {
+                    i++;
+                }
+                if (i < trimmed.length() && trimmed.charAt(i) == ' ') {
+                    trimmed = trimmed.substring(i + 1).stripLeading();
+                }
+            } else if (trimmed.startsWith("> ")) {
+                trimmed = trimmed.substring(2).stripLeading();
+            } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                trimmed = trimmed.substring(2).stripLeading();
+            }
+            if (!trimmed.isEmpty()) {
+                if (!lines.isEmpty()) {
+                    lines.append(' ');
+                }
+                lines.append(trimmed);
+            }
+        }
+        String stripped = stripMarkup(lines.toString())
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "");
+        return stripped.replaceAll("\\s+", " ").strip();
+    }
+
+    /** Markup and colour codes removed and line breaks turned into spaces; the text keeps its own case. */
+    static String stripMarkup(String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
@@ -46,7 +87,7 @@ final class GuideSearch {
             }
             out.append(Character.isWhitespace(c) ? ' ' : c);
         }
-        return normalizeQuery(out.toString());
+        return out.toString();
     }
 
     /** NFKC folds full-width letters and spaces before the lower-casing both sides of a search use. */

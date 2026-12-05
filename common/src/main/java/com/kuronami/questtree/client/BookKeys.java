@@ -15,6 +15,8 @@ public final class BookKeys {
     private static final String CATEGORY = "key.categories.kuronami_quest_tree";
 
     public static final KeyMapping SEARCH = key("search", GLFW.GLFW_KEY_F);
+    /** Ctrl+this opens the search that reads every page's body, not only the tree's titles and tasks. */
+    public static final KeyMapping FULL_SEARCH = key("full_search", GLFW.GLFW_KEY_K);
     public static final KeyMapping PREFS = key("prefs", GLFW.GLFW_KEY_P);
     public static final KeyMapping RECENTER = key("recenter", GLFW.GLFW_KEY_SPACE);
     public static final KeyMapping ZOOM_IN = key("zoom_in", GLFW.GLFW_KEY_EQUAL);
@@ -56,5 +58,27 @@ public final class BookKeys {
     /** The mapping's key with neither Ctrl nor Shift, for actions a modifier would change. */
     public static boolean plain(KeyMapping mapping, int key, int scan) {
         return !Screen.hasControlDown() && !Screen.hasShiftDown() && mapping.matches(key, scan);
+    }
+
+    /**
+     * Whether the mapping's key is down right now, in a screen as well as in the world. Vanilla updates a mapping only
+     * while no screen is open, so a hold that has to work over an inventory reads the key itself. The key is resolved
+     * through its saved name because {@link KeyMapping} itself does not expose it on vanilla mappings.
+     */
+    public static boolean down(KeyMapping mapping) {
+        com.mojang.blaze3d.platform.InputConstants.Key key =
+                com.mojang.blaze3d.platform.InputConstants.getKey(mapping.saveString());
+        var window = net.minecraft.client.Minecraft.getInstance().getWindow();
+        long handle = window == null ? 0L : window.getWindow();
+        if (handle == 0L || key.getValue() < 0) {
+            return mapping.isDown();
+        }
+        if (key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM) {
+            return com.mojang.blaze3d.platform.InputConstants.isKeyDown(handle, key.getValue());
+        }
+        if (key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE) {
+            return GLFW.glfwGetMouseButton(handle, key.getValue()) == GLFW.GLFW_PRESS;
+        }
+        return mapping.isDown();
     }
 }

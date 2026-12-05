@@ -151,6 +151,8 @@ public final class ProgressHud {
         Minecraft mc = Minecraft.getInstance();
         // scheduled sounds play even with the HUD hidden (F1), so they never pile up
         Motion.tick();
+        // the guide key's hold ring works over the world even when the rest of the HUD is hidden (F1)
+        GuideHoldHud.renderWorld(g);
         if (mc.options.hideGui || ClientProgress.model() == null) {
             return;
         }

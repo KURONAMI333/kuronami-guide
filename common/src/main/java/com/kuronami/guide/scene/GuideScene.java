@@ -1,48 +1,48 @@
 package com.kuronami.guide.scene;
 
-import com.kuronami.guide.scene.catnip.gui.UIRenderHelper;
-import com.kuronami.guide.scene.catnip.render.DefaultSuperRenderTypeBuffer;
-import com.kuronami.guide.scene.catnip.render.SuperRenderTypeBuffer;
-import com.kuronami.guide.scene.ponder.api.PonderPalette;
-import com.kuronami.guide.scene.ponder.api.level.PonderLevel;
-import com.kuronami.guide.scene.ponder.api.scene.Selection;
-import com.kuronami.guide.scene.ponder.api.scene.SceneBuilder;
-import com.kuronami.guide.scene.ponder.api.scene.SceneBuildingUtil;
-import com.kuronami.guide.scene.ponder.api.element.TextElementBuilder;
-import com.kuronami.guide.scene.ponder.foundation.PonderScene;
+import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.block.ModelBlockRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.material.FluidState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
 import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * One scene embedded in a guide page: built from its JSON, played tick by tick, drawn into a frame on the page with a
- * row of controls (back, replay, next) and a progress bar under it. The drawing follows Ponder's PonderUI#renderScene,
- * sized to the frame instead of the whole screen.
+ * One scene embedded in a guide page, drawn with the vanilla block renderer alone: the blocks of its JSON (and of
+ * its optional structure file) sit in a {@link VirtualSceneLevel}, the frame turns them around their centre, and
+ * each block is tessellated into the shared buffer source in render-layer order. There is no playback: a
+ * {@code set_block} step folds into the final shape, every other step is skipped. The view can be dragged to
+ * turn, cut down layer by layer, and clicked through (see {@link #pick(int, int)}).
  */
 public final class GuideScene {
 
@@ -50,42 +50,104 @@ public final class GuideScene {
     private static final Vector3f DIFFUSE_LIGHT_0 = new Vector3f(0.4F, -1.0F, 0.7F).normalize();
     private static final Vector3f DIFFUSE_LIGHT_1 = new Vector3f(-0.4F, -0.5F, 0.7F).normalize();
 
-    /** Height of the control row under the frame. */
-    public static final int CONTROLS = 20;
+    /** Height of the layer row under the frame, drawn only when the scene has more than one layer. */
+    public static final int CONTROLS = 18;
 
-    /** The smallest frame a page may squeeze a scene into; below this the blocks are too small to read. */
+    /** The smallest frame a page may squeeze a scene into. */
     public static final int MIN_FRAME = 60;
 
-    private final String id;
-    private final PonderScene scene;
-    private final int frameHeight;
-    private final float specScale;
-    private final int size;
-    private final boolean staticScene;
-    private int shownHeight;
-    private boolean visible;
+    /** Share of the frame the scene's silhouette may claim; the rest is breathing room. */
+    private static final double FRAME_FILL = 0.90;
 
-    private GuideScene(String id, PonderScene scene, int frameHeight, float specScale, int size, boolean staticScene) {
-        this.id = id;
-        this.scene = scene;
-        this.frameHeight = frameHeight;
-        this.specScale = specScale;
-        this.size = size;
-        this.staticScene = staticScene;
-        this.shownHeight = frameHeight;
+    private record Entry(BlockPos pos, BlockState state, FluidState fluid, RenderType type) {
     }
 
-    /**
-     * Fits the frame and its controls to the page, so the controls are on screen when the window is small or the GUI
-     * scale large. {@code below} is the room under the scene's top with the page scrolled to the start, {@code view}
-     * the whole visible height. A scene that starts in the upper half of the first view takes the room under it, so
-     * the frame and its controls show without scrolling; one further down fits the whole view and is reached by
-     * scrolling. The view is scaled down by the same ratio, and the frame never grows past the height the scene asks
-     * for.
-     */
+    private final String id;
+    private final VirtualSceneLevel level;
+    private final List<Entry> entries;
+    private final int requestedHeight;
+    private final float specScale;
+    private final float initialYaw;
+    private final float initialPitch;
+    private final int boundsMinX;
+    private final int boundsMaxX;
+    private final int boundsMinZ;
+    private final int boundsMaxZ;
+    private final int minY;
+    private final int maxY;
+    private final double centerX;
+    private final double centerY;
+    private final double centerZ;
+    private final RandomSource random = RandomSource.create();
+
+    private int shownHeight;
+    private float yaw;
+    private float pitch;
+    private int visibleMaxY;
+
+    // the geometry of the last draw, which pick() reads back
+    private int lastX;
+    private int lastY;
+    private int lastW;
+    private int lastH;
+    private double lastScale = 1;
+
+    private GuideScene(String id, VirtualSceneLevel level, int requestedHeight, float specScale,
+                       float yaw, float pitch) {
+        this.id = id;
+        this.level = level;
+        this.requestedHeight = requestedHeight;
+        this.specScale = specScale;
+        this.initialYaw = yaw;
+        this.initialPitch = pitch;
+        this.yaw = yaw;
+        this.pitch = pitch;
+        this.shownHeight = requestedHeight;
+
+        int minX = Integer.MAX_VALUE;
+        int minYY = Integer.MAX_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxYY = Integer.MIN_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        List<BlockPos> positions = new ArrayList<>(level.blocks().keySet());
+        positions.sort(Comparator.comparingInt((BlockPos p) -> p.getY())
+                .thenComparingInt(p -> p.getX()).thenComparingInt(p -> p.getZ()));
+        List<Entry> built = new ArrayList<>(positions.size());
+        for (BlockPos pos : positions) {
+            BlockState state = level.blocks().get(pos);
+            minX = Math.min(minX, pos.getX());
+            maxX = Math.max(maxX, pos.getX());
+            minYY = Math.min(minYY, pos.getY());
+            maxYY = Math.max(maxYY, pos.getY());
+            minZ = Math.min(minZ, pos.getZ());
+            maxZ = Math.max(maxZ, pos.getZ());
+            built.add(new Entry(pos, state, state.getFluidState(), renderTypeOf(state)));
+        }
+        this.entries = List.copyOf(built);
+        this.boundsMinX = built.isEmpty() ? 0 : minX;
+        this.boundsMaxX = built.isEmpty() ? 0 : maxX;
+        this.boundsMinZ = built.isEmpty() ? 0 : minZ;
+        this.boundsMaxZ = built.isEmpty() ? 0 : maxZ;
+        this.minY = built.isEmpty() ? 0 : minYY;
+        this.maxY = built.isEmpty() ? 0 : maxYY;
+        this.visibleMaxY = this.maxY;
+        this.centerX = built.isEmpty() ? 0 : (minX + maxX + 1) / 2.0;
+        this.centerY = built.isEmpty() ? 0 : (minYY + maxYY + 1) / 2.0;
+        this.centerZ = built.isEmpty() ? 0 : (minZ + maxZ + 1) / 2.0;
+        level.setVisibleMaxY(visibleMaxY);
+    }
+
+    private static RenderType renderTypeOf(BlockState state) {
+        return state.getRenderShape() == RenderShape.ENTITYBLOCK_ANIMATED
+                ? ItemBlockRenderTypes.getRenderType(state, false)
+                : ItemBlockRenderTypes.getChunkRenderType(state);
+    }
+
+    /** Fits the frame (and the layer row, when there is one) to the room under it, as before. */
     public void fitTo(int below, int view) {
         int room = below * 2 >= view ? below : view;
-        shownHeight = Math.max(MIN_FRAME, Math.min(frameHeight, room - CONTROLS));
+        shownHeight = Math.max(MIN_FRAME, Math.min(requestedHeight, room - (hasLayers() ? CONTROLS : 0)));
     }
 
     /** The scene's id as written in the page ({@code ns:path}). */
@@ -93,24 +155,25 @@ public final class GuideScene {
         return id;
     }
 
-    /** Height the scene takes on the page: the frame and, only when it plays, the control row. */
+    /** Height the scene takes on the page: the frame and, only for a layered scene, its row. */
     public int height() {
-        return shownHeight + (staticScene ? 0 : CONTROLS);
+        return shownHeight + (hasLayers() ? CONTROLS : 0);
     }
 
-    /** Whether the scene plays its steps; a diagram with no steps (or {@code "static": true}) does not. */
-    public boolean hasPlayback() {
-        return !staticScene;
+    /** Height of the frame the scene is drawn into, after {@link #fitTo}. */
+    public int frameHeight() {
+        return shownHeight;
     }
 
     /**
-     * Reads {@code assets/<ns>/kuronami_guide/scenes/<path>.json} and builds the scene. Empty when the file is missing,
-     * unreadable, or has no blocks; problems with single blocks or steps are logged and those parts left out.
+     * Reads {@code assets/<ns>/kuronami_guide/scenes/<path>.json} and builds the scene: its optional
+     * {@code .nbt} structure first, the JSON fills over it, then every {@code set_block} step folded into the
+     * final shape. Empty when the file is missing or unreadable, or when nothing was placed.
      */
     public static Optional<GuideScene> load(String target) {
         ResourceLocation rl = ResourceLocation.tryParse(target);
         Minecraft mc = Minecraft.getInstance();
-        if (rl == null || mc.level == null) {
+        if (rl == null || mc == null || mc.level == null) {
             return Optional.empty();
         }
         ResourceLocation file = ResourceLocation.fromNamespaceAndPath(rl.getNamespace(),
@@ -139,18 +202,35 @@ public final class GuideScene {
             return Optional.empty();
         }
         try {
-            return Optional.of(build(target, rl, parsed.spec()));
+            return build(target, rl, parsed.spec());
         } catch (RuntimeException e) {
             LOG.warn("Guide scene {} could not be built", target, e);
             return Optional.empty();
         }
     }
 
-    private static GuideScene build(String target, ResourceLocation rl, SceneSpec spec) {
+    private static Optional<GuideScene> build(String target, ResourceLocation rl, SceneSpec spec) {
         Minecraft mc = Minecraft.getInstance();
-        PonderLevel world = new PonderLevel(BlockPos.ZERO, mc.level);
+        VirtualSceneLevel level = new VirtualSceneLevel();
+        if (spec.hasStructure()) {
+            ResourceLocation structureId = ResourceLocation.tryParse(spec.structure());
+            if (structureId != null) {
+                ResourceLocation file = ResourceLocation.fromNamespaceAndPath(structureId.getNamespace(),
+                        "kuronami_guide/structures/" + structureId.getPath() + ".nbt");
+                Optional<Resource> res = mc.getResourceManager().getResource(file);
+                if (res.isEmpty()) {
+                    LOG.warn("Guide scene {}: structure {} not found at {}", target, spec.structure(), file);
+                } else {
+                    try {
+                        level.loadStructure(res.get());
+                    } catch (IOException | RuntimeException e) {
+                        LOG.warn("Guide scene {}: structure {} could not be read", target, spec.structure(), e);
+                    }
+                }
+            }
+        }
         for (SceneSpec.Fill fill : spec.blocks()) {
-            BlockState state = state(target, fill.state());
+            BlockState state = VirtualSceneLevel.parseState(fill.state());
             if (state == null) {
                 continue;
             }
@@ -159,286 +239,332 @@ public final class GuideScene {
             for (int x = a.x(); x <= b.x(); x++) {
                 for (int y = a.y(); y <= b.y(); y++) {
                     for (int z = a.z(); z <= b.z(); z++) {
-                        world.setBlock(new BlockPos(x, y, z), state, Block.UPDATE_CLIENTS);
+                        level.put(new BlockPos(x, y, z), state);
                     }
                 }
             }
         }
-        world.createBackup();
-
-        PonderScene scene = new PonderScene(world, rl.getNamespace(), rl);
-        SceneBuilder builder = scene.builder();
-        SceneBuildingUtil util = scene.getSceneBuildingUtil();
-        builder.title(rl.getPath().replace('/', '.'), spec.title());
-        builder.configureBasePlate(0, 0, spec.size());
-        // the frame's own scale is set every draw (renderView); the spec's value only multiplies it
-        builder.scaleSceneView(spec.scale());
-        if (spec.isStatic()) {
-            // a diagram stands finished from the first frame: the plate and every block, then fast-forward
-            builder.showBasePlate();
-            for (SceneSpec.Fill fill : spec.blocks()) {
-                builder.world().showSection(select(util, fill.area()), Direction.UP);
-            }
-        } else {
-            for (SceneSpec.Step step : spec.steps()) {
-                add(target, builder, util, step);
-            }
-        }
-        builder.markAsFinished();
-        scene.begin();
-        if (spec.isStatic()) {
-            scene.getTransform().xRotation.setValue(-30 + spec.pitch());
-            scene.getTransform().yRotation.setValue(-35 + spec.yaw());
-            scene.seekToTime(Integer.MAX_VALUE);
-        }
-        return new GuideScene(target, scene, spec.height(), spec.scale(), spec.size(), spec.isStatic());
-    }
-
-    private static void add(String target, SceneBuilder b, SceneBuildingUtil util, SceneSpec.Step step) {
-        switch (step) {
-            case SceneSpec.ShowBase s -> b.showBasePlate();
-            case SceneSpec.Show s -> b.world().showSection(select(util, s.area()), direction(s.side()));
-            case SceneSpec.Hide s -> b.world().hideSection(select(util, s.area()), direction(s.side()));
-            case SceneSpec.Wait s -> b.idle(s.ticks());
-            case SceneSpec.Keyframe s -> b.addKeyframe();
-            case SceneSpec.RotateCamera s -> b.rotateCameraY(s.degrees());
-            case SceneSpec.Redstone s -> b.world().toggleRedstonePower(select(util, s.area()));
-            case SceneSpec.SetBlock s -> {
-                BlockState state = state(target, s.state());
-                if (state != null) {
-                    b.world().setBlocks(select(util, s.area()), state, false);
+        // the steps do not play; set_block ones settle the shape the diagram stands in
+        for (SceneSpec.Step step : spec.steps()) {
+            if (step instanceof SceneSpec.SetBlock set) {
+                BlockState state = VirtualSceneLevel.parseState(set.state());
+                if (state == null) {
+                    continue;
                 }
-            }
-            case SceneSpec.Outline s -> b.overlay().showOutline(palette(s.color()), new Object(),
-                    select(util, s.area()), s.ticks());
-            case SceneSpec.Sound s -> {
-                ResourceLocation sound = ResourceLocation.tryParse(s.sound());
-                if (sound == null) {
-                    LOG.warn("Guide scene {}: bad sound id {}", target, s.sound());
-                } else {
-                    b.addInstruction(new SoundInstruction(sound, s.volume(), s.pitch()));
-                }
-            }
-            case SceneSpec.Text s -> {
-                TextElementBuilder text = b.overlay().showText(s.ticks()).text(s.text()).colored(palette(s.color()));
-                if (s.at() != null) {
-                    BlockPos pos = new BlockPos(s.at().x(), s.at().y(), s.at().z());
-                    text.pointAt(util.vector().blockSurface(pos, Direction.WEST)).placeNearTarget();
-                } else {
-                    text.independent();
-                }
-                if (s.keyframe()) {
-                    text.attachKeyFrame();
+                SceneSpec.Pos a = set.area().min();
+                SceneSpec.Pos b = set.area().max();
+                for (int x = a.x(); x <= b.x(); x++) {
+                    for (int y = a.y(); y <= b.y(); y++) {
+                        for (int z = a.z(); z <= b.z(); z++) {
+                            level.put(new BlockPos(x, y, z), state);
+                        }
+                    }
                 }
             }
         }
-    }
-
-    private static Selection select(SceneBuildingUtil util, SceneSpec.Area area) {
-        SceneSpec.Pos a = area.min();
-        SceneSpec.Pos c = area.max();
-        return util.select().fromTo(a.x(), a.y(), a.z(), c.x(), c.y(), c.z());
-    }
-
-    private static Direction direction(String side) {
-        Direction d = Direction.byName(side);
-        return d == null ? Direction.DOWN : d;
-    }
-
-    private static PonderPalette palette(String color) {
-        try {
-            return PonderPalette.valueOf(color.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException unknown) {
-            return PonderPalette.WHITE;
+        if (level.blocks().isEmpty()) {
+            LOG.warn("Guide scene {}: nothing was placed", target);
+            return Optional.empty();
         }
+        float yaw = -35 + spec.yaw();
+        float pitch = -30 + spec.pitch();
+        return Optional.of(new GuideScene(target, level, spec.height(), spec.scale(), yaw, pitch));
     }
 
-    private static BlockState state(String target, String text) {
-        try {
-            return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), text, false).blockState();
-        } catch (CommandSyntaxException e) {
-            LOG.warn("Guide scene {}: bad block state {}: {}", target, text, e.getMessage());
+    // ------------------------------------------------------------------ view
+
+    /** Whether the scene spans more than one layer, so the layer row is worth showing. */
+    public boolean hasLayers() {
+        return minY < maxY;
+    }
+
+    public int minY() {
+        return minY;
+    }
+
+    public int maxY() {
+        return maxY;
+    }
+
+    /** The highest layer currently shown; {@code maxY} means every layer. */
+    public int visibleMaxY() {
+        return visibleMaxY;
+    }
+
+    /** Shows the layers up to {@code y}, held inside the scene's own layers. */
+    public void setVisibleMaxY(int y) {
+        visibleMaxY = Math.max(minY, Math.min(maxY, y));
+        level.setVisibleMaxY(visibleMaxY);
+    }
+
+    /** Shows every layer again. */
+    public void showAllLayers() {
+        setVisibleMaxY(maxY);
+    }
+
+    /** The current yaw in degrees. */
+    public float yaw() {
+        return yaw;
+    }
+
+    /** The current pitch in degrees (the X rotation; negative looks from above). */
+    public float pitch() {
+        return pitch;
+    }
+
+    /** Turns the view by a pointer drag in the frame: {@code dx} around the vertical axis, {@code dy} up and down. */
+    public void drag(double dx, double dy) {
+        yaw += (float) (dx * 0.6);
+        float next = pitch + (float) (dy * 0.4);
+        pitch = Math.max(-80, Math.min(15, next));
+    }
+
+    /** Returns the view to the angles the scene was written with. */
+    public void resetView() {
+        yaw = initialYaw;
+        pitch = initialPitch;
+    }
+
+    /** The block under a screen point in the last draw, or null when the point is off the blocks. */
+    public BlockState pick(int mouseX, int mouseY) {
+        if (entries.isEmpty() || lastW <= 0 || lastH <= 0) {
             return null;
         }
+        var view = new ScenePicker.View(centerX, centerY, centerZ, yaw, pitch, lastScale, lastX, lastY, lastW, lastH);
+        var cells = new ArrayList<ScenePicker.Cell>(entries.size());
+        for (Entry entry : entries) {
+            if (entry.state().getRenderShape() == RenderShape.INVISIBLE && entry.fluid().isEmpty()) {
+                continue;
+            }
+            BlockPos pos = entry.pos();
+            cells.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+        }
+        return ScenePicker.pick(cells, visibleMaxY, mouseX, mouseY, view)
+                .map(cell -> level.blocks().get(new BlockPos(cell.x(), cell.y(), cell.z()))).orElse(null);
     }
 
-    /** Advances the scene by one game tick while it was on screen in the last frame. */
-    public void tick() {
-        if (staticScene || !visible || scene.isFinished()) {
-            return;
-        }
-        SceneUi.sceneTicks++;
-        scene.tick();
-    }
+    // ------------------------------------------------------------------ drawing
 
     /**
-     * Turns the view by a pointer drag in the frame: {@code dx} around the vertical axis, {@code dy} up and down. Only
-     * a scene drawn on the page takes the drag.
-     */
-    public void drag(double dx, double dy) {
-        com.kuronami.guide.scene.ponder.foundation.PonderScene.SceneTransform transform = scene.getTransform();
-        transform.yRotation.setValue(transform.yRotation.getValue() + dx * 0.6);
-        float pitch = transform.xRotation.getValue() + (float) (dy * 0.4);
-        transform.xRotation.setValue(Math.max(-80, Math.min(15, pitch)));
-    }
-
-    /** Jumps back to the start of the current part (or the part before, when already at its start). */
-    public void back() {
-        int now = scene.getCurrentTime();
-        int target = 0;
-        for (int i = 0; i < scene.getKeyframeCount(); i++) {
-            int k = scene.getKeyframeTime(i);
-            if (k < now - 10) {
-                target = Math.max(target, k);
-            }
-        }
-        seek(target);
-    }
-
-    /** Jumps to the next part, or to the end when there is none. */
-    public void next() {
-        int now = scene.getCurrentTime();
-        int target = scene.getTotalTime();
-        for (int i = 0; i < scene.getKeyframeCount(); i++) {
-            int k = scene.getKeyframeTime(i);
-            if (k > now) {
-                target = Math.min(target, k);
-            }
-        }
-        seek(target);
-    }
-
-    /** Plays the scene again from the start. */
-    public void replay() {
-        seek(0);
-    }
-
-    private void seek(int time) {
-        SoundInstruction.silent = true;
-        try {
-            if (time < scene.getCurrentTime() || scene.isFinished() && time < scene.getTotalTime()) {
-                scene.begin();
-            }
-            scene.seekToTime(time);
-        } finally {
-            SoundInstruction.silent = false;
-        }
-    }
-
-    /**
-     * Draws the scene into its frame at {@code x, y}, {@code w} wide and {@link #frameHeight()} tall. The frame's
-     * panel and the controls under it belong to the page, which draws them in the book's own look. {@code shown} says
-     * whether any of the scene is inside the page's visible area (only then does it keep playing).
+     * Draws the scene into its frame at {@code x, y}, {@code w} wide and {@link #frameHeight()} tall.
+     * {@code shown} says whether any of the scene is inside the page's visible area.
      */
     public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown) {
-        visible = shown;
         int h = shownHeight;
-        // the frame's size follows the window; keep ~10% breathing margin around tall structures
-        float target = Math.min(w / 230f, h / 165f) * Math.min(1.32f, 6.6f / (size + 1));
-        scene.setScaleFactor(target * specScale);
-        if (!shown) {
+        lastX = x;
+        lastY = y;
+        lastW = w;
+        lastH = h;
+        lastScale = fitScale(w, h);
+        if (!shown || entries.isEmpty()) {
             return;
         }
-        float pt = scene.isFinished() ? 0 : partialTicks;
-        SceneUi.scenePartialTicks = pt;
+        // anything queued by the page belongs to the page's projection; flush it before the frame's own begins
+        g.flush();
         g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
         try {
-            drawScene(g, x, y, w, h, pt);
-            g.pose().pushPose();
-            try {
-                g.pose().translate(x, y, 0);
-                scene.renderOverlay(frame(font, w, h), g, pt);
-            } finally {
-                g.pose().popPose();
-            }
+            // the page draws flat panels at the GUI plane; whatever depth they wrote would cut the near half of the
+            // scene away. Start the frame on a clean depth buffer, and hand one back to the page when done.
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            drawScene(g, x, y, w, h, lastScale);
         } finally {
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             g.disableScissor();
-            SceneUi.scenePartialTicks = -1;
         }
     }
 
-    /** Height of the frame the scene is drawn into, after {@link #fitTo}. */
-    public int frameHeight() {
-        return shownHeight;
-    }
-
-    /** How far the scene has played, from 0 to 1. */
-    public float progress() {
-        return Math.min(1f, scene.getCurrentTime() / (float) Math.max(1, scene.getTotalTime()));
-    }
-
-    /** Where each key frame sits along the scene, from 0 to 1. */
-    public float[] keyframes() {
-        int total = Math.max(1, scene.getTotalTime());
-        float[] out = new float[scene.getKeyframeCount()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = Math.min(1f, scene.getKeyframeTime(i) / (float) total);
+    /** The scale that fits the whole scene's silhouette (at the opening angles) into the frame with room to spare. */
+    private double fitScale(int w, int h) {
+        double minSX = Double.POSITIVE_INFINITY;
+        double maxSX = Double.NEGATIVE_INFINITY;
+        double minSY = Double.POSITIVE_INFINITY;
+        double maxSY = Double.NEGATIVE_INFINITY;
+        for (int corner = 0; corner < 8; corner++) {
+            // the scene's block box, seen from its centre; bounds come from the placed blocks themselves
+            double px = (corner & 1) == 0 ? boundsMinX : boundsMaxX + 1;
+            double py = (corner & 2) == 0 ? minY : maxY + 1;
+            double pz = (corner & 4) == 0 ? boundsMinZ : boundsMaxZ + 1;
+            double[] rotated = forwardRotate(px - centerX, py - centerY, pz - centerZ, initialYaw, initialPitch);
+            minSX = Math.min(minSX, rotated[0]);
+            maxSX = Math.max(maxSX, rotated[0]);
+            minSY = Math.min(minSY, rotated[1]);
+            maxSY = Math.max(maxSY, rotated[1]);
         }
-        return out;
+        double rangeX = maxSX - minSX;
+        double rangeY = maxSY - minSY;
+        double scale = Double.POSITIVE_INFINITY;
+        if (rangeX > 1e-6) {
+            scale = Math.min(scale, w * FRAME_FILL / rangeX);
+        }
+        if (rangeY > 1e-6) {
+            scale = Math.min(scale, h * FRAME_FILL / rangeY);
+        }
+        if (!Double.isFinite(scale) || scale <= 0) {
+            scale = Math.min(w, h) * FRAME_FILL;
+        }
+        return scale * specScale;
     }
 
-    private SceneScreen frame(Font font, int w, int h) {
-        return new SceneScreen() {
-            @Override
-            public Font getFontRenderer() {
-                return font;
-            }
-
-            @Override
-            public int width() {
-                return w;
-            }
-
-            @Override
-            public int height() {
-                return h;
-            }
-        };
+    /** The draw rotation (flip Y, then yaw, then pitch) applied to a scene-space vector. */
+    static double[] forwardRotate(double x, double y, double z, float yawDegrees, float pitchDegrees) {
+        double flippedY = -y;
+        double yaw = Math.toRadians(yawDegrees);
+        double cosY = Math.cos(yaw);
+        double sinY = Math.sin(yaw);
+        double x2 = cosY * x + sinY * z;
+        double z2 = -sinY * x + cosY * z;
+        double pitch = Math.toRadians(pitchDegrees);
+        double cosP = Math.cos(pitch);
+        double sinP = Math.sin(pitch);
+        double y3 = cosP * flippedY - sinP * z2;
+        double z3 = sinP * flippedY + cosP * z2;
+        return new double[]{x2, y3, z3};
     }
 
-    /** Ponder's PonderUI#renderScene with the frame's size as the screen and without the slide between scenes. */
-    private void drawScene(GuiGraphics g, int x, int y, int w, int h, float pt) {
-        SuperRenderTypeBuffer buffer = DefaultSuperRenderTypeBuffer.getInstance();
+    private void drawScene(GuiGraphics g, int x, int y, int w, int h, double scale) {
         RenderSystem.enableBlend();
         RenderSystem.enableDepthTest();
         RenderSystem.backupProjectionMatrix();
-        PoseStack poseStack = g.pose();
+        PoseStack pose = g.pose();
         RenderSystem.setupLevelDiffuseLighting(DIFFUSE_LIGHT_0, DIFFUSE_LIGHT_1);
 
-        // has to be outside of the pose transforms, for vertex sorting (as in Ponder)
+        // outside the pose transforms, for vertex sorting (the frame sits 800 in front of the GUI plane)
         Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
         projection.translate(0, 0, 800);
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
 
-        poseStack.pushPose();
+        pose.pushPose();
         try {
-            poseStack.translate(x, y, -800);
-            scene.getTransform().updateScreenParams(w, h, 0);
-            scene.getTransform().apply(poseStack, pt);
-            scene.getTransform().updateSceneRVE(pt);
-            scene.renderScene(buffer, g, pt);
-            buffer.draw();
+            pose.translate(x, y, -800);
+            // lifted off the GUI plane so the near blocks are not clipped by the panels the page drew at z=0
+            pose.translate(w / 2.0, h / 2.0, 200);
+            pose.mulPose(Axis.XP.rotationDegrees(pitch));
+            pose.mulPose(Axis.YP.rotationDegrees(yaw));
+            pose.mulPose(new Matrix4f().scaling(1, -1, 1));
+            pose.scale((float) scale, (float) scale, (float) scale);
+            pose.translate(-centerX, -centerY, -centerZ);
+            renderBlocks(pose);
+        } finally {
+            pose.popPose();
+            RenderSystem.disableDepthTest();
+            RenderSystem.disableBlend();
+            RenderSystem.restoreProjectionMatrix();
+            Lighting.setupFor3DItems();
+        }
+    }
 
-            if (hasPlayback() && !scene.shouldHidePlatformShadow()) {
-                RenderSystem.enableCull();
-                poseStack.pushPose();
-                poseStack.translate(scene.getBasePlateOffsetX(), 0, scene.getBasePlateOffsetZ());
-                UIRenderHelper.flipForGuiRender(poseStack);
-                for (int f = 0; f < 4; f++) {
-                    poseStack.translate(scene.getBasePlateSize(), 0, 0);
-                    poseStack.pushPose();
-                    poseStack.translate(0, 0, 1 / 1024f);
-                    g.fillGradient(0, 0, -scene.getBasePlateSize(), 4, 0, 0x66000000, 0x00000000);
-                    poseStack.popPose();
-                    poseStack.mulPose(Axis.YP.rotationDegrees(-90));
+    private void renderBlocks(PoseStack pose) {
+        Minecraft mc = Minecraft.getInstance();
+        BlockRenderDispatcher dispatcher = mc.getBlockRenderer();
+        MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
+        Map<RenderType, List<Entry>> models = new LinkedHashMap<>();
+        Map<RenderType, List<Entry>> fluids = new LinkedHashMap<>();
+        for (Entry entry : entries) {
+            if (entry.pos().getY() > visibleMaxY) {
+                continue;
+            }
+            if (entry.state().getRenderShape() != RenderShape.INVISIBLE) {
+                models.computeIfAbsent(entry.type(), type -> new ArrayList<>()).add(entry);
+            }
+            if (!entry.fluid().isEmpty()) {
+                fluids.computeIfAbsent(ItemBlockRenderTypes.getRenderLayer(entry.fluid()), type -> new ArrayList<>())
+                        .add(entry);
+            }
+        }
+        ModelBlockRenderer.enableCaching();
+        try {
+            for (Map.Entry<RenderType, List<Entry>> group : sortedByLayer(models)) {
+                List<Entry> list = group.getValue();
+                if (layerRank(group.getKey()) >= 4) {
+                    sortBackToFront(list);
                 }
-                poseStack.popPose();
-                RenderSystem.disableCull();
+                for (Entry entry : list) {
+                    renderBlock(entry, pose, buffer, dispatcher);
+                }
+                buffer.endBatch(group.getKey());
+            }
+            for (Map.Entry<RenderType, List<Entry>> group : sortedByLayer(fluids)) {
+                List<Entry> list = group.getValue();
+                if (layerRank(group.getKey()) >= 4) {
+                    sortBackToFront(list);
+                }
+                for (Entry entry : list) {
+                    renderFluid(entry, pose, buffer, dispatcher);
+                }
+                buffer.endBatch(group.getKey());
             }
         } finally {
-            poseStack.popPose();
-            RenderSystem.disableDepthTest();
-            RenderSystem.restoreProjectionMatrix();
+            ModelBlockRenderer.clearCache();
+        }
+        buffer.endBatch();
+    }
+
+    private static List<Map.Entry<RenderType, List<Entry>>> sortedByLayer(Map<RenderType, List<Entry>> groups) {
+        List<Map.Entry<RenderType, List<Entry>>> list = new ArrayList<>(groups.entrySet());
+        list.sort(Comparator.comparingInt(entry -> layerRank(entry.getKey())));
+        return list;
+    }
+
+    /** Opaque first, then cutout, then translucent; unknown custom layers fall back to translucent-side ordering. */
+    private static int layerRank(RenderType type) {
+        String name = type.toString();
+        if (name.contains("solid")) {
+            return 0;
+        }
+        if (name.contains("cutout_mipped")) {
+            return 1;
+        }
+        if (name.contains("cutout")) {
+            return 2;
+        }
+        if (name.contains("tripwire")) {
+            return 3;
+        }
+        if (name.contains("translucent")) {
+            return 4;
+        }
+        return 5;
+    }
+
+    /** Farthest first, so translucent layers paint over the ones behind them. */
+    private void sortBackToFront(List<Entry> list) {
+        list.sort(Comparator.comparingDouble(entry -> {
+            BlockPos pos = entry.pos();
+            double[] rotated = forwardRotate(pos.getX() + 0.5 - centerX, pos.getY() + 0.5 - centerY,
+                    pos.getZ() + 0.5 - centerZ, yaw, pitch);
+            return rotated[2];
+        }));
+    }
+
+    private void renderBlock(Entry entry, PoseStack pose, MultiBufferSource.BufferSource buffer,
+                             BlockRenderDispatcher dispatcher) {
+        BlockState state = entry.state();
+        pose.pushPose();
+        try {
+            pose.translate(entry.pos().getX(), entry.pos().getY(), entry.pos().getZ());
+            if (state.getRenderShape() == RenderShape.MODEL) {
+                // the virtual level answers shade, tint and neighbour culling; brightness is full throughout
+                dispatcher.renderBatched(state, entry.pos(), level, pose, buffer.getBuffer(entry.type()), true, random);
+            } else {
+                // block-entity blocks with no model of their own (chests and the like) go through the item model
+                dispatcher.renderSingleBlock(state, pose, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+            }
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private void renderFluid(Entry entry, PoseStack pose, MultiBufferSource.BufferSource buffer,
+                             BlockRenderDispatcher dispatcher) {
+        pose.pushPose();
+        try {
+            // the liquid renderer writes section-relative offsets, so the pose goes to the section's corner
+            BlockPos pos = entry.pos();
+            pose.translate(pos.getX() - (pos.getX() & 15), pos.getY() - (pos.getY() & 15), pos.getZ() - (pos.getZ() & 15));
+            dispatcher.renderLiquid(pos, level, buffer.getBuffer(ItemBlockRenderTypes.getRenderLayer(entry.fluid())),
+                    entry.state(), entry.fluid());
+        } finally {
+            pose.popPose();
         }
     }
 }
