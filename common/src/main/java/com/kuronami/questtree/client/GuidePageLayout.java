@@ -1,0 +1,696 @@
+package com.kuronami.questtree.client;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.ToIntFunction;
+
+/**
+ * Where everything on a guide page goes (2026-12-05). The page is worked out from the screen size, the header and the
+ * parsed {@link PageDoc.Block}s alone: no frame that came before, no scissor and no font. The screen hands in a
+ * {@link Measurer} for the few things only the game knows (text widths, item names, a scene's height) and draws the
+ * result.
+ * <p>
+ * The layout is deliberately one column: a fixed sheet with a header that never moves out of its guards, one scrolled
+ * body of blocks, and a footer of related items. Every rectangle is precomputed, so a press, a tooltip and a drawn
+ * pixel all read the same numbers.
+ */
+final class GuidePageLayout {
+
+    /** The sheet is 440 wide at most; a narrow screen still keeps a readable column. */
+    private static final int MAX_PAGE_W = 440;
+    private static final int MAX_UTIL_W = 260;
+    /** A page never falls below these, so the header and one line of body are always there. */
+    private static final int MIN_PAGE_W = 160;
+    private static final int MIN_PAGE_H = 140;
+
+    static final int UTIL_H = 18;
+    static final int BTN = 18;
+    static final int HERO_ICON = 24;
+    static final int HERO_GAP = 10;
+    static final int DIVIDER_GAP = 10;
+    static final int PILL_H = 22;
+    static final int PILL_ICON = 14;
+    static final int PILL_STATUS = 8;
+    static final int PILL_CHEVRON = 7;
+    static final int PILL_PAD = 6;
+    static final int SCENE_GAP = 10;
+    static final int STRIP_GAP = 16;
+
+    private GuidePageLayout() {
+    }
+
+    /** What only the game can answer. All widths and heights are in GUI pixels, already scaled by the text setting. */
+    interface Measurer {
+        /** How far one line of text advances at {@code scale}. */
+        int lineHeight(float scale);
+
+        /** The drawn width of markup text. */
+        int width(String text, float scale);
+
+        /**
+         * Splits text into lines at {@code width}, with {@code firstWidth} as the room left on the line already open.
+         * A word wider than a line is broken between characters rather than run past it.
+         */
+        List<String> wrap(String text, int firstWidth, int width, float scale);
+
+        /** The label a link or item token shows: an item's name rather than its raw id. */
+        String display(FtbText.Token token);
+
+        /** The full height of a scene at this width, controls included when it has playback. */
+        int sceneHeight(String target, int width);
+
+        /** The drawn size of an image inside {@code maxWidth}; the declared size is honoured when it fits. */
+        Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth);
+    }
+
+    record Size(int w, int h) {
+    }
+
+    record Rect(int x, int y, int w, int h) {
+        boolean contains(int mx, int my) {
+            return mx >= x && mx < x + w && my >= y && my < y + h;
+        }
+
+        int right() {
+            return x + w;
+        }
+
+        int bottom() {
+            return y + h;
+        }
+    }
+
+    /** The fixed header: breadcrumb, the viewer and back buttons, the hero icon and the title. */
+    record Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
+                  int titleX, int titleY, int titleW, int titleH, float titleScale,
+                  int subtitleX, int subtitleY, int subtitleW, int subtitleH,
+                  int dividerY) {
+    }
+
+    /**
+     * One run of one drawn line. A TEXT piece draws {@code text}; an inline item is an {@code icon} piece (its
+     * {@code text} empty) followed by the item's name as a plain piece carrying the same token.
+     */
+    record Piece(FtbText.Token token, String text, int x, int y, int w, int h, boolean icon) {
+    }
+
+    record Line(int y, int h, List<Piece> pieces) {
+    }
+
+    /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
+    sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
+            PlacedScene, PlacedImage, PlacedRecipeRow {
+        int x();
+
+        int y();
+
+        int w();
+
+        int h();
+    }
+
+    record PlacedHeading(int level, int x, int y, int w, int h, List<Line> lines) implements Placed {
+    }
+
+    record PlacedParagraph(int x, int y, int w, int h, List<Line> lines) implements Placed {
+    }
+
+    /** A bullet: the text lines start at {@code x}, the 3x3 dot sits at {@code dotX}/{@code dotY}. */
+    record PlacedBullet(int x, int y, int w, int h, int dotX, int dotY, List<Line> lines) implements Placed {
+    }
+
+    /** A callout: the bar runs down {@code x}, the text starts at {@code textX} inside the block. */
+    record PlacedCallout(boolean warning, int x, int y, int w, int h, int textX, int barX, List<Line> lines)
+            implements Placed {
+    }
+
+    record PlacedRule(int x, int y, int w, int h) implements Placed {
+    }
+
+    record PlacedScene(String target, int x, int y, int w, int h) implements Placed {
+    }
+
+    record PlacedImage(String target, int x, int y, int w, int h,
+                       int imageX, int imageY, int imageW, int imageH) implements Placed {
+    }
+
+    record PlacedRecipeRow(String target, int x, int y, int w, int h) implements Placed {
+    }
+
+    /** A related node at the footer: its key, the title it shows and whether a status icon sits beside the chevron. */
+    record Related(String key, String title, boolean badged) {
+        Related(String key, String title) {
+            this(key, title, false);
+        }
+    }
+
+    record Pill(String key, String title, int x, int y, int w, int h) {
+    }
+
+    /** The end of the page: the divider after the body, then the two related sections. */
+    record Footer(int dividerY, int nextLabelY, List<Pill> next, int requiresLabelY, List<Pill> requires) {
+    }
+
+    record Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
+                int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, Footer footer,
+                int totalHeight, int maxScroll) {
+    }
+
+    /** Content width inside the sheet for a given screen width, used before laying out the page. */
+    static int contentWidth(int screenW) {
+        int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
+        int padX = pageW >= 380 ? 24 : 14;
+        return Math.max(100, pageW - 2 * padX);
+    }
+
+    /**
+     * Works out a page. {@code questStripHeight} is 0 when the node has no band. {@code next} and {@code requires} are
+     * the related nodes in the order the footer shows them; each is measured from its title.
+     */
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer) {
+        int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
+        int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
+        int pageX = (screenW - pageW) / 2;
+        int pageY = (screenH - pageH) / 2;
+        int padX = pageW >= 380 ? 24 : 14;
+        int padTop = screenH >= 300 ? 14 : 10;
+        int contentX = pageX + padX;
+        int contentW = Math.max(100, pageW - 2 * padX);
+        int scrollbarX = pageX + pageW - 6;
+
+        Rect sheet = new Rect(pageX, pageY, pageW, pageH);
+        int contentBottom = pageY + pageH - (screenH >= 300 ? 14 : 10);
+
+        int utilY = pageY + padTop;
+        int right = contentX + contentW;
+        int backW = Math.max(24, measurer.width(backLabel, 1f) + 16);
+        Rect back = new Rect(right - backW, utilY, backW, UTIL_H);
+        Rect uses = null;
+        Rect recipe = null;
+        if (hasViewer && hasIcon) {
+            uses = new Rect(back.x - 4 - BTN, utilY, BTN, UTIL_H);
+            recipe = new Rect(uses.x - 4 - BTN, utilY, BTN, UTIL_H);
+        }
+        int leftOfButtons = (recipe != null ? recipe.x : back.x) - 8;
+        int crumbRoom = Math.max(0, leftOfButtons - contentX - 8);
+        int crumbW = chapterTitle == null || chapterTitle.isBlank() ? 0
+                : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
+        Rect breadcrumb = new Rect(contentX, utilY, crumbW, UTIL_H);
+
+        int heroY = utilY + 18;
+        int titleX = contentX + (hasIcon ? HERO_ICON + HERO_GAP : 0);
+        int titleW = Math.max(60, contentX + contentW - titleX);
+        String head = title == null ? "" : title;
+        String sub = subtitle == null ? "" : subtitle;
+        List<String> wrappedTitle = measurer.wrap(head, titleW, titleW, 1.5f);
+        int titleLines = Math.max(1, Math.min(2, wrappedTitle.size()));
+        boolean showSubtitle = !sub.isBlank();
+        int contentTop = 0;
+        int dividerY = 0;
+        int titleH = 0;
+        int subtitleH = 0;
+        int subtitleY = 0;
+        int heroBottom;
+        int titleY = heroY;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            // two title lines at 1.5x are the widest the header may grow; a short screen drops to one and then the
+            // subtitle before the body would be squeezed to nothing
+            float ts = 1.5f;
+            int lineH = measurer.lineHeight(ts);
+            int advance = lineH + 2;
+            titleH = (titleLines - 1) * advance + lineH;
+            subtitleH = 0;
+            if (showSubtitle) {
+                int sh = measurer.lineHeight(1f);
+                List<String> sl = measurer.wrap(sub, titleW, titleW, 1f);
+                int sn = Math.max(1, Math.min(2, sl.size()));
+                subtitleH = (sn - 1) * (sh + 2) + sh;
+            }
+            int textStackH = titleH + (showSubtitle ? 3 + subtitleH : 0);
+            int heroH = Math.max(hasIcon ? HERO_ICON : 0, textStackH);
+            titleY = heroY + (heroH - textStackH) / 2;
+            subtitleY = titleY + titleH + 3;
+            heroBottom = heroY + heroH;
+            dividerY = heroBottom + DIVIDER_GAP;
+            contentTop = dividerY + DIVIDER_GAP;
+            if (contentBottom > contentTop + 40 || (!showSubtitle && titleLines == 1)) {
+                break;
+            }
+            if (titleLines > 1) {
+                titleLines--;
+            } else {
+                showSubtitle = false;
+            }
+        }
+        if (contentBottom <= contentTop + 40) {
+            // last resort for a screen no bigger than the header: keep the body one line tall
+            contentTop = Math.max(pageY + padTop, contentBottom - 41);
+            dividerY = Math.min(dividerY, contentTop - DIVIDER_GAP);
+        }
+
+        int heroH = Math.max(hasIcon ? HERO_ICON : 0, titleH + (showSubtitle ? 3 + subtitleH : 0));
+        Rect heroIcon = hasIcon ? new Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
+        Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
+                titleX, titleY, titleW, titleH, 1.5f,
+                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0,
+                dividerY);
+
+        int y = contentTop;
+        Rect strip = null;
+        if (questStripHeight > 0) {
+            strip = new Rect(contentX, contentTop, contentW, questStripHeight);
+            y = contentTop + questStripHeight + STRIP_GAP;
+        }
+        List<Placed> placed = new ArrayList<>(blocks.size());
+        boolean first = true;
+        for (PageDoc.Block block : blocks) {
+            switch (block) {
+                case PageDoc.Heading h -> {
+                    y += first ? 0 : 14;
+                    float scale = h.level() >= 3 ? 1f : 1.25f;
+                    List<Line> lines = flow(h.tokens(), contentX, contentW, scale, y, 2, measurer);
+                    int blockH = heightOf(lines, y);
+                    placed.add(new PlacedHeading(h.level(), contentX, y, contentW, blockH, lines));
+                    y += blockH + 6;
+                }
+                case PageDoc.Paragraph p -> {
+                    y += first ? 0 : (p.paragraphBreak() ? 10 : 4);
+                    List<Line> lines = flow(p.tokens(), contentX, contentW, 1f, y, 4, measurer);
+                    int blockH = heightOf(lines, y);
+                    placed.add(new PlacedParagraph(contentX, y, contentW, blockH, lines));
+                    y += blockH;
+                }
+                case PageDoc.Bullet b -> {
+                    y += first ? 0 : 4;
+                    int textX = contentX + 10;
+                    List<Line> lines = flow(b.tokens(), textX, Math.max(40, contentW - 10), 1f, y, 4, measurer);
+                    int blockH = heightOf(lines, y);
+                    int lineH = measurer.lineHeight(1f);
+                    int dotY = y + Math.max(0, lineH / 2 - 1);
+                    placed.add(new PlacedBullet(textX, y, contentW - 10, blockH, contentX + 2, dotY, lines));
+                    y += blockH;
+                }
+                case PageDoc.Callout c -> {
+                    y += first ? 0 : 10;
+                    int textX = contentX + 10;
+                    int textW = Math.max(40, contentW - 20);
+                    int lineH = measurer.lineHeight(1f);
+                    int advance = lineH + 4;
+                    int cursor = y + 8;
+                    List<List<FtbText.Token>> source = c.lines();
+                    List<Line> lines = new ArrayList<>();
+                    for (int i = 0; i < source.size(); i++) {
+                        List<Line> one = flow(source.get(i), textX, textW, 1f, cursor, 4, measurer);
+                        lines.addAll(one);
+                        cursor = i + 1 < source.size()
+                                ? (one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance)
+                                : cursor;
+                    }
+                    int textH = heightOf(lines, y + 8);
+                    int blockH = Math.max(lineH, textH) + 16;
+                    placed.add(new PlacedCallout(c.warning(), contentX, y, contentW, blockH, textX, contentX, lines));
+                    y += blockH;
+                }
+                case PageDoc.Rule ignored -> {
+                    y += first ? 0 : 10;
+                    placed.add(new PlacedRule(contentX, y, contentW, 1));
+                    y += 1 + 10;
+                }
+                case PageDoc.Scene s -> {
+                    int h = measurer.sceneHeight(s.target(), contentW);
+                    if (h <= 0) {
+                        continue;
+                    }
+                    y += first ? 0 : SCENE_GAP;
+                    placed.add(new PlacedScene(s.target(), contentX, y, contentW, h));
+                    y += h + SCENE_GAP;
+                }
+                case PageDoc.Image img -> {
+                    y += first ? 0 : SCENE_GAP;
+                    Size size = measurer.imageSize(img.target(), img.width(), img.height(), contentW);
+                    int w = Math.max(1, Math.min(contentW, size.w()));
+                    int h = Math.max(1, size.h());
+                    int ix = contentX + (contentW - w) / 2;
+                    placed.add(new PlacedImage(img.target(), contentX, y, contentW, h, ix, y, w, h));
+                    y += h + SCENE_GAP;
+                }
+                case PageDoc.RecipeRow r -> {
+                    y += first ? 0 : 8;
+                    placed.add(new PlacedRecipeRow(r.target(), contentX, y, contentW, PILL_H));
+                    y += PILL_H + 6;
+                }
+            }
+            first = false;
+        }
+
+        Footer footer = null;
+        if (!next.isEmpty() || !requires.isEmpty()) {
+            y += 18;
+            int divider = y;
+            y += 1;
+            int nextLabel = 0;
+            List<Pill> nextPills = List.of();
+            if (!next.isEmpty()) {
+                y += 8;
+                nextLabel = y;
+                y += 12;
+                PillResult result = pills(next, contentX, contentW, y, measurer);
+                nextPills = result.pills();
+                y = result.bottom();
+            }
+            int requiresLabel = 0;
+            List<Pill> requiresPills = List.of();
+            if (!requires.isEmpty()) {
+                y += 10;
+                requiresLabel = y;
+                y += 12;
+                PillResult result = pills(requires, contentX, contentW, y, measurer);
+                requiresPills = result.pills();
+                y = result.bottom();
+            }
+            footer = new Footer(divider, nextLabel, nextPills, requiresLabel, requiresPills);
+        }
+
+        int totalHeight = Math.max(0, y - contentTop);
+        int maxScroll = Math.max(0, totalHeight - (contentBottom - contentTop));
+        return new Page(sheet, padX, padTop, contentX, contentW, contentTop, contentBottom, scrollbarX,
+                strip, header, List.copyOf(placed), footer, totalHeight, maxScroll);
+    }
+
+    private record PillResult(List<Pill> pills, int bottom) {
+    }
+
+    /** Lays the related pills out in rows, wrapping at the content edge; returns the y under the last row. */
+    private static PillResult pills(List<Related> items, int x, int width, int y, Measurer measurer) {
+        List<Pill> out = new ArrayList<>(items.size());
+        int cx = x;
+        int cy = y;
+        int lastBottom = y;
+        for (Related item : items) {
+            int titleW = Math.max(10, measurer.width(item.title(), 1f));
+            int statusW = item.badged() ? 4 + PILL_STATUS : 0;
+            int w = PILL_PAD + PILL_ICON + 4 + titleW + statusW + 4 + PILL_CHEVRON + PILL_PAD;
+            w = Math.min(width, w);
+            if (cx > x && cx + w > x + width) {
+                cx = x;
+                cy += PILL_H + 4;
+            }
+            out.add(new Pill(item.key(), item.title(), cx, cy, w, PILL_H));
+            cx += w + 4;
+            lastBottom = cy + PILL_H;
+        }
+        return new PillResult(List.copyOf(out), lastBottom);
+    }
+
+    /** The block's height: its last line's bottom less where it started. */
+    private static int heightOf(List<Line> lines, int start) {
+        if (lines.isEmpty()) {
+            return 0;
+        }
+        Line last = lines.get(lines.size() - 1);
+        return last.y() + last.h() - start;
+    }
+
+    private record MutableLine(int y, int h, List<Piece> pieces) {
+    }
+
+    /**
+     * Flows tokens into lines at {@code x}/{@code width}. Text wraps through the measurer; an inline item is a 12px
+     * icon followed by its name; a link keeps its label on one piece and moves down whole when it does not fit. The
+     * lines carry absolute coordinates, so the screen draws them exactly where they were measured.
+     */
+    private static List<Line> flow(List<FtbText.Token> tokens, int x, int width, float scale, int startY,
+                                   int leading, Measurer measurer) {
+        List<Line> out = new ArrayList<>();
+        if (tokens.isEmpty()) {
+            return out;
+        }
+        int lineH = measurer.lineHeight(scale);
+        int advance = lineH + leading;
+        int right = x + Math.max(1, width);
+        int y = startY;
+        int cx = x;
+        List<Piece> pieces = new ArrayList<>();
+        int lineBottom = y + lineH;
+        for (FtbText.Token token : tokens) {
+            switch (token.kind()) {
+                case TEXT -> {
+                    String text = token.text();
+                    if (text.isEmpty()) {
+                        continue;
+                    }
+                    List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
+                    for (int i = 0; i < parts.size(); i++) {
+                        if (i > 0) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y += advance;
+                            lineBottom = y + Math.max(lineH, 0);
+                            cx = x;
+                        }
+                        String part = parts.get(i);
+                        int w = measurer.width(part, scale);
+                        pieces.add(new Piece(token, part, cx, y, w, lineH, false));
+                        cx += w;
+                    }
+                }
+                case ITEM, ENTITY -> {
+                    // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
+                    int icon = 12;
+                    if (cx > x && cx + icon > right) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + lineH;
+                        cx = x;
+                    }
+                    int iy = y + (lineH - icon) / 2;
+                    pieces.add(new Piece(token, "", cx, iy, icon, icon, true));
+                    cx += icon + 2;
+                    lineBottom = Math.max(lineBottom, iy + icon);
+                }
+                case QUEST, RECIPE, OPEN_URL -> {
+                    boolean isRecipe = token.kind() == FtbText.Token.Kind.RECIPE;
+                    String label = isRecipe && token.text().equals(token.target())
+                            ? measurer.display(token) : token.text();
+                    if (label == null || label.isBlank()) {
+                        continue;
+                    }
+                    int iconW = isRecipe ? 12 : 0;
+                    int iconGap = isRecipe ? 2 : 0;
+                    int w = measurer.width(label, scale);
+                    int totalW = iconW + iconGap + w;
+                    if (cx > x && cx + totalW > right) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + lineH;
+                        cx = x;
+                    }
+                    if (isRecipe) {
+                        int iy = y + (lineH - iconW) / 2;
+                        pieces.add(new Piece(token, "", cx, iy, iconW, iconW, true));
+                        cx += iconW + iconGap;
+                        lineBottom = Math.max(lineBottom, iy + iconW);
+                    }
+                    if (w > width) {
+                        List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
+                        for (int i = 0; i < parts.size(); i++) {
+                            if (i > 0) {
+                                out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                                pieces.clear();
+                                y += advance;
+                                lineBottom = y + lineH;
+                                cx = x;
+                            }
+                            String part = parts.get(i);
+                            int pw = measurer.width(part, scale);
+                            pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                            cx += pw;
+                        }
+                    } else {
+                        pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                        cx += w;
+                    }
+                }
+                default -> {
+                    // scenes, images and embeds are standalone blocks; a stray one draws nothing
+                }
+            }
+        }
+        if (!pieces.isEmpty()) {
+            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+        }
+        return out;
+    }
+
+    private static final String NO_LINE_START = "、。，．！？）」』】〉》〕］｝・：；ー〜,.!?)]}";
+    private static final String NO_LINE_END = "（「『【〈《〔［｛([{";
+
+    /**
+     * Wraps {@code text} (which may carry {@code §} formatting codes) into lines that stay within {@code firstWidth}
+     * on the first line and {@code width} on the lines after. Breaks Latin words on spaces rather than mid-word, keeps
+     * Japanese punctuation off the start of a line and opening brackets off the end, and carries active formatting
+     * codes across line breaks.
+     */
+    static List<String> wrapLines(String text, int firstWidth, int width, ToIntFunction<String> measure) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) {
+            return out;
+        }
+        int limit = Math.max(1, width);
+        String rest = text;
+        boolean firstLine = true;
+        while (!rest.isEmpty()) {
+            int room = firstLine ? Math.max(1, Math.min(Math.max(1, firstWidth), limit)) : limit;
+            int[] vis = visibleStarts(rest);
+            if (vis.length == 0) {
+                break;
+            }
+            int count = 0;
+            for (int k = 0; k < vis.length; k++) {
+                int end = vis[k] + Character.charCount(rest.codePointAt(vis[k]));
+                if (measure.applyAsInt(rest.substring(0, end)) > room) {
+                    break;
+                }
+                count = k + 1;
+            }
+            if (count == 0) {
+                count = 1;
+            }
+            if (count < vis.length) {
+                count = adjustBreak(rest, vis, count);
+            }
+            int take;
+            if (count >= vis.length) {
+                take = rest.length();
+            } else {
+                take = vis[count];
+                // Keep non-reset §x codes that immediately precede vis[count] on the next line.
+                while (take >= 2 && rest.charAt(take - 2) == '\u00a7'
+                        && Character.toLowerCase(rest.charAt(take - 1)) != 'r') {
+                    take -= 2;
+                }
+                // Keep any §r reset right at the cut with the styled run it closes.
+                while (take + 1 < rest.length() && rest.charAt(take) == '\u00a7'
+                        && Character.toLowerCase(rest.charAt(take + 1)) == 'r') {
+                    take += 2;
+                }
+            }
+            String line = rest.substring(0, take);
+            String carry = activeFormatting(line);
+            out.add(line);
+            rest = stripLeadingSpaces(rest.substring(take));
+            if (!rest.isEmpty() && !carry.isEmpty()) {
+                rest = carry + rest;
+            }
+            firstLine = false;
+        }
+        return out;
+    }
+
+    private static int[] visibleStarts(String s) {
+        int[] buf = new int[s.length()];
+        int n = 0;
+        int i = 0;
+        while (i < s.length()) {
+            if (s.charAt(i) == '\u00a7' && i + 1 < s.length()) {
+                i += 2;
+                continue;
+            }
+            buf[n++] = i;
+            i += Character.charCount(s.codePointAt(i));
+        }
+        int[] out = new int[n];
+        System.arraycopy(buf, 0, out, 0, n);
+        return out;
+    }
+
+    private static int adjustBreak(String s, int[] vis, int count) {
+        int c = count;
+        if (c > 0 && c < vis.length
+                && isAsciiWord(s.codePointAt(vis[c - 1])) && isAsciiWord(s.codePointAt(vis[c]))) {
+            int wordStart = c - 1;
+            while (wordStart > 0 && isAsciiWord(s.codePointAt(vis[wordStart - 1]))) {
+                wordStart--;
+            }
+            if (wordStart > 0) {
+                c = wordStart;
+            }
+        }
+        for (int step = 0; step < 3 && c > 1; step++) {
+            int nextCp = s.codePointAt(vis[c]);
+            int prevCp = s.codePointAt(vis[c - 1]);
+            if (isNoLineStart(nextCp)) {
+                c--;
+                if (c > 1 && isAsciiWord(s.codePointAt(vis[c])) && isAsciiWord(s.codePointAt(vis[c - 1]))) {
+                    int wordStart = c;
+                    while (wordStart > 0 && isAsciiWord(s.codePointAt(vis[wordStart - 1]))) {
+                        wordStart--;
+                    }
+                    if (wordStart > 0) {
+                        c = wordStart;
+                    }
+                }
+            } else if (isNoLineEnd(prevCp)) {
+                c--;
+            } else {
+                break;
+            }
+        }
+        while (c > 1 && s.codePointAt(vis[c - 1]) == ' ') {
+            c--;
+        }
+        return c;
+    }
+
+    private static boolean isAsciiWord(int cp) {
+        return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || (cp >= '0' && cp <= '9')
+                || cp == '_' || cp == '-';
+    }
+
+    private static boolean isNoLineStart(int cp) {
+        return cp <= 0xFFFF && NO_LINE_START.indexOf((char) cp) >= 0;
+    }
+
+    private static boolean isNoLineEnd(int cp) {
+        return cp <= 0xFFFF && NO_LINE_END.indexOf((char) cp) >= 0;
+    }
+
+    private static String stripLeadingSpaces(String s) {
+        int i = 0;
+        while (i < s.length() && s.charAt(i) == ' ') {
+            i++;
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
+    private static String activeFormatting(String s) {
+        StringBuilder active = new StringBuilder();
+        for (int i = 0; i + 1 < s.length(); i++) {
+            if (s.charAt(i) == '\u00a7') {
+                char code = Character.toLowerCase(s.charAt(i + 1));
+                if (code == 'r') {
+                    active.setLength(0);
+                } else if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) {
+                    active.setLength(0);
+                    active.append('\u00a7').append(code);
+                } else if (code >= 'k' && code <= 'o') {
+                    String pair = "\u00a7" + code;
+                    if (active.indexOf(pair) < 0) {
+                        active.append(pair);
+                    }
+                }
+                i++;
+            }
+        }
+        return active.toString();
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

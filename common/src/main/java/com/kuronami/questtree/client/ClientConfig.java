@@ -74,7 +74,7 @@ public final class ClientConfig {
     public static boolean itemTooltips = true;
 
     /** Liquid Glass on the screen's controls and panels; off draws them as flat panels (less to look through). */
-    public static boolean glass = true;
+    public static boolean glass = false;
 
     /** Completion notice: toast, action bar, or nothing. Gameplay notices never use chat. */
     public static NotificationStyle notificationStyle = NotificationStyle.TOAST;
@@ -110,9 +110,9 @@ public final class ClientConfig {
     public static boolean highContrast = false;
     /**
      * The named look theme ({@link Themes}); an unknown saved id reads as {@code default} (2026-10-31). A new player
-     * starts on the pixel look (2026-12-03, the player chose it over the smooth one: neutral greys, pixel bevels).
+     * starts on Codex, the page's own ink-slate (2026-12-05).
      */
-    public static String theme = Themes.PIXEL;
+    public static String theme = Themes.DEFAULT;
 
     /** Chapters kept at the top of the chapter list, in pin order. Not per world: it follows the player. */
     public static final List<String> railPinned = new ArrayList<>();

@@ -249,6 +249,17 @@ public class ProgressScreen extends Screen {
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
     }
 
+    /** Opens the screen on one chapter's map (a guide page's breadcrumb). */
+    public static void openChapterAt(String chapterId) {
+        if (refused()) {
+            return;
+        }
+        ProgressScreen screen = new ProgressScreen();
+        screen.pendingChapter = chapterId;
+        query = "";
+        net.minecraft.client.Minecraft.getInstance().setScreen(screen);
+    }
+
     /**
      * Opens a target the server sent for a quest giver or quest block (2026-10-22, G3). The player's own view decides
      * what may be shown: a hidden quest or chapter stays hidden, and a locked chapter opens at the chapter list with

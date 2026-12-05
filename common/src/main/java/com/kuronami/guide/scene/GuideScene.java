@@ -59,15 +59,19 @@ public final class GuideScene {
     private final String id;
     private final PonderScene scene;
     private final int frameHeight;
-    private final float viewScale;
+    private final float specScale;
+    private final int size;
+    private final boolean staticScene;
     private int shownHeight;
     private boolean visible;
 
-    private GuideScene(String id, PonderScene scene, int frameHeight, float viewScale) {
+    private GuideScene(String id, PonderScene scene, int frameHeight, float specScale, int size, boolean staticScene) {
         this.id = id;
         this.scene = scene;
         this.frameHeight = frameHeight;
-        this.viewScale = viewScale;
+        this.specScale = specScale;
+        this.size = size;
+        this.staticScene = staticScene;
         this.shownHeight = frameHeight;
     }
 
@@ -89,9 +93,14 @@ public final class GuideScene {
         return id;
     }
 
-    /** Height the scene takes on the page: the frame and the control row. */
+    /** Height the scene takes on the page: the frame and, only when it plays, the control row. */
     public int height() {
-        return shownHeight + CONTROLS;
+        return shownHeight + (staticScene ? 0 : CONTROLS);
+    }
+
+    /** Whether the scene plays its steps; a diagram with no steps (or {@code "static": true}) does not. */
+    public boolean hasPlayback() {
+        return !staticScene;
     }
 
     /**
@@ -162,14 +171,27 @@ public final class GuideScene {
         SceneBuildingUtil util = scene.getSceneBuildingUtil();
         builder.title(rl.getPath().replace('/', '.'), spec.title());
         builder.configureBasePlate(0, 0, spec.size());
-        float fit = Math.min(1f, spec.height() / 230f) * Math.min(1f, 6f / (spec.size() + 1));
-        builder.scaleSceneView(fit * spec.scale());
-        for (SceneSpec.Step step : spec.steps()) {
-            add(target, builder, util, step);
+        // the frame's own scale is set every draw (renderView); the spec's value only multiplies it
+        builder.scaleSceneView(spec.scale());
+        if (spec.isStatic()) {
+            // a diagram stands finished from the first frame: the plate and every block, then fast-forward
+            builder.showBasePlate();
+            for (SceneSpec.Fill fill : spec.blocks()) {
+                builder.world().showSection(select(util, fill.area()), Direction.UP);
+            }
+        } else {
+            for (SceneSpec.Step step : spec.steps()) {
+                add(target, builder, util, step);
+            }
         }
         builder.markAsFinished();
         scene.begin();
-        return new GuideScene(target, scene, spec.height(), fit * spec.scale());
+        if (spec.isStatic()) {
+            scene.getTransform().xRotation.setValue(-30 + spec.pitch());
+            scene.getTransform().yRotation.setValue(-35 + spec.yaw());
+            scene.seekToTime(Integer.MAX_VALUE);
+        }
+        return new GuideScene(target, scene, spec.height(), spec.scale(), spec.size(), spec.isStatic());
     }
 
     private static void add(String target, SceneBuilder b, SceneBuildingUtil util, SceneSpec.Step step) {
@@ -242,11 +264,22 @@ public final class GuideScene {
 
     /** Advances the scene by one game tick while it was on screen in the last frame. */
     public void tick() {
-        if (!visible || scene.isFinished()) {
+        if (staticScene || !visible || scene.isFinished()) {
             return;
         }
         SceneUi.sceneTicks++;
         scene.tick();
+    }
+
+    /**
+     * Turns the view by a pointer drag in the frame: {@code dx} around the vertical axis, {@code dy} up and down. Only
+     * a scene drawn on the page takes the drag.
+     */
+    public void drag(double dx, double dy) {
+        com.kuronami.guide.scene.ponder.foundation.PonderScene.SceneTransform transform = scene.getTransform();
+        transform.yRotation.setValue(transform.yRotation.getValue() + dx * 0.6);
+        float pitch = transform.xRotation.getValue() + (float) (dy * 0.4);
+        transform.xRotation.setValue(Math.max(-80, Math.min(15, pitch)));
     }
 
     /** Jumps back to the start of the current part (or the part before, when already at its start). */
@@ -300,8 +333,9 @@ public final class GuideScene {
     public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown) {
         visible = shown;
         int h = shownHeight;
-        // the frame's height can change with the window, so the view's scale follows it on every frame
-        scene.setScaleFactor(viewScale * h / frameHeight);
+        // the frame's size follows the window; keep ~10% breathing margin around tall structures
+        float target = Math.min(w / 230f, h / 165f) * Math.min(1.32f, 6.6f / (size + 1));
+        scene.setScaleFactor(target * specScale);
         if (!shown) {
             return;
         }

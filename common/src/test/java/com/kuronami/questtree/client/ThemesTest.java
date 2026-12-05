@@ -23,15 +23,17 @@ class ThemesTest {
         assertEquals(Themes.DEFAULT, Themes.normalize(null));
         assertEquals(Themes.DEFAULT, Themes.normalize(""));
         assertEquals(Themes.DEFAULT, Themes.normalize("no_such_theme"));
+        // an old config saved "pixel" before the theme was retired; it must never throw
+        assertEquals(Themes.DEFAULT, Themes.normalize("pixel"));
         assertEquals("paper", Themes.normalize("paper"));
     }
 
     @Test
     void theSettingsListWrapsRound() {
         assertEquals("paper", Themes.next("default"));
-        assertEquals("pixel", Themes.next("paper"));
-        assertEquals("default", Themes.next("pixel"));
+        assertEquals("default", Themes.next("paper"));
         assertEquals("paper", Themes.next("no_such_theme"));
+        assertEquals("paper", Themes.next("pixel"));
     }
 
     @Test

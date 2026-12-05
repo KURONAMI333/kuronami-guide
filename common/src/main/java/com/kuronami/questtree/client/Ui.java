@@ -24,18 +24,18 @@ import java.util.List;
 final class Ui {
 
     /**
-     * Text in three steps: what it says, what supports it, what is only locational. Tones and surfaces follow Discord's
-     * dark theme (2026-10-18, the player: the screen read "too grey" and Discord is the app players already know):
-     * neutral greys with a faint violet cast instead of slate blue, brighter text, and one saturated accent.
+     * Text in three steps: what it says, what supports it, what is only locational. The Codex default (2026-12-05) is a
+     * quiet ink-slate with a cyan accent, warm gold for rewards and a muted green for what is done: a reference book
+     * read at night, not a chat app.
      */
-    static int TEXT = 0xFFDBDEE1;
-    static int MUTED = 0xFFB5BAC1;
-    static int DIM = 0xFF949BA4;
+    static int TEXT = 0xFFD6DAE0;
+    static int MUTED = 0xFF98A0AD;
+    static int DIM = 0xFF6E7685;
     /** Text on a selected row, one step brighter than {@link #TEXT}. */
-    static int BRIGHT = 0xFFF2F3F5;
+    static int BRIGHT = 0xFFF4F5F7;
 
-    /** The map's ground: Discord's main surface. */
-    static int GROUND = 0xFF313338;
+    /** The map's ground: the Codex's ink-slate. */
+    static int GROUND = 0xFF181A20;
     /**
      * The map's ground as it is drawn: the same tone, but see-through, so the world shows behind the book (2026-11-02,
      * the player: the map area read as its own app, not as something laid over where they were standing). 0xA6 is 65%
@@ -43,30 +43,40 @@ final class Ui {
      * worked out from {@link #GROUND} when the palette is read, so a theme or pack that only recolours the ground keeps
      * its own hue.
      */
-    static int GROUND_SCRIM = 0xA6313338;
-    /** Sidebars and the detail sheet sit one step below the ground, as Discord's channel list does. */
-    static int PANEL = 0xFF2B2D31;
+    static int GROUND_SCRIM = 0xA616181D;
+    /** Sidebars and the detail sheet sit one step below the ground. */
+    static int PANEL = 0xFF1B1E24;
     /** Nearly opaque: the world behind only tints the panel, it must not show through as texture. */
-    static int PANEL_TRANSLUCENT = 0xF22B2D31;
-    /** The closed icon rail: Discord's server column, the darkest layer. */
-    static int RAIL_CLOSED = 0xF21E1F22;
+    static int PANEL_TRANSLUCENT = 0xF01B1E24;
+    /** The closed icon rail: the darkest layer. */
+    static int RAIL_CLOSED = 0xF214161B;
     /** Floating surfaces (tooltips) go darkest, so they read over anything they land on. */
-    static int FLOATING = 0xF2111214;
+    static int FLOATING = 0xF5111318;
     /** The one saturated colour of the chrome: selection marks, focus and the spend action. */
-    static int ACCENT = 0xFF5865F2;
+    static int ACCENT = 0xFF5CB8D6;
     /**
      * Notification badges: a solid round chip, as on a phone's app icon. The digits are dark, not white: white on this
      * yellow reads at about 1.6:1 (2026-10-18, the player found it hard to read); the dark grey gives about 10:1.
      */
-    static int BADGE = 0xFFF2C230;
-    static int BADGE_TEXT = 0xFF1E1F22;
+    static int BADGE = 0xFFE8B838;
+    static int BADGE_TEXT = 0xFF181A1E;
 
-    /** Overlays laid on whatever is behind them: rows, cards, hover and selection (Discord's hover and selected greys). */
-    static int OVERLAY_1 = 0x4D4E5058;
-    static int OVERLAY_2 = 0x994E5058;
-    static int OVERLAY_3 = 0xCC5C5E66;
-    static int HAIRLINE = 0x1FFFFFFF;
-    static int DIVIDER = 0x14FFFFFF;
+    /** Overlays laid on whatever is behind them: rows, cards, hover and selection. */
+    static int OVERLAY_1 = 0x4D5E697A;
+    static int OVERLAY_2 = 0x806B778A;
+    static int OVERLAY_3 = 0xB3788599;
+    static int HAIRLINE = 0x24FFFFFF;
+    static int DIVIDER = 0x16FFFFFF;
+
+    /**
+     * The page's own tones (2026-12-05, the one-column page): the quest strip, the callout panels, the warning bar and
+     * the scene stage. They are semantic tokens rather than one-off colours so a pack can restyle the page alone.
+     */
+    static int PAGE_STRIP = 0xFF22262F;
+    static int PAGE_CALLOUT = 0xFF21262E;
+    static int PAGE_CALLOUT_WARN = 0xFF29241B;
+    static int CALLOUT_WARN = 0xFFE0A43B;
+    static int PAGE_STAGE = 0xFF13151A;
     /** The focused field: white, not the accent, so the accent stays on two things (selection and the spend action). */
     static int FOCUS = 0x66FFFFFF;
     /** Whatever is switched off (a disabled button), and the fade where a list runs under its edge: the panel's own hue. */
@@ -218,6 +228,11 @@ final class Ui {
         OVERLAY_3 = color(o, "overlay_pressed", OVERLAY_3);
         HAIRLINE = color(o, "hairline", HAIRLINE);
         DIVIDER = color(o, "divider", DIVIDER);
+        PAGE_STRIP = color(o, "page_strip", PAGE_STRIP);
+        PAGE_CALLOUT = color(o, "page_callout", PAGE_CALLOUT);
+        PAGE_CALLOUT_WARN = color(o, "page_callout_warn", PAGE_CALLOUT_WARN);
+        CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
+        PAGE_STAGE = color(o, "page_stage", PAGE_STAGE);
         FOCUS = color(o, "focus", FOCUS);
         DISABLED = color(o, "disabled", DISABLED);
         Tiles.GREEN = color(o, "done", Tiles.GREEN);
@@ -281,6 +296,11 @@ final class Ui {
             DIVIDER = 0x33FFFFFF;
             ACCENT = 0xFFFFC400;
             SELECTION = 0xFFFFFFFF;
+            PAGE_STRIP = 0xFF1E2026;
+            PAGE_CALLOUT = 0xFF1D222A;
+            PAGE_CALLOUT_WARN = 0xFF2A2212;
+            CALLOUT_WARN = 0xFFFFC400;
+            PAGE_STAGE = 0xFF0A0B0E;
             HUD_TEXT = 0xFFFFFFFF;
             HUD_MUTED = 0xFFE0E0E0;
             HUD_TRACKER = 0xFA0B0C0E;
@@ -296,7 +316,7 @@ final class Ui {
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS};
+        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_STRIP, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
     }
 
     private static void restoreDefaults() {
@@ -365,6 +385,11 @@ final class Ui {
         GLASS_REGULAR = defaults[i++];
         ProgressScreen.LINE_REQUIRES = defaults[i++];
         ProgressScreen.LINE_UNLOCKS = defaults[i++];
+        PAGE_STRIP = defaults[i++];
+        PAGE_CALLOUT = defaults[i++];
+        PAGE_CALLOUT_WARN = defaults[i++];
+        CALLOUT_WARN = defaults[i++];
+        PAGE_STAGE = defaults[i++];
     }
 
     /**
@@ -867,6 +892,15 @@ final class Ui {
         return TextFit.width(font.width(s), ClientConfig.textScale());
     }
 
+    /** A string's width at the current text scale times {@code scale} (a page title at 1.5 reads at 1.5x). */
+    static int textWidthScaled(Font font, String s, float scale) {
+        return TextFit.width(font.width(s), scale * ClientConfig.textScale());
+    }
+
+    static int textWidthScaled(Font font, Component c, float scale) {
+        return textWidthScaled(font, c.getString(), scale);
+    }
+
     /** The room a fixed-width box has for text in the font's own units. */
     static int textRoom(int pixels) {
         return TextFit.room(pixels, ClientConfig.textScale());
@@ -897,14 +931,48 @@ final class Ui {
         scaled(g, x, y, () -> g.drawString(font, s, 0, 0, argb, false));
     }
 
+    /**
+     * Text at {@code scale} times the screen text scale: the page's 1.5x title and 1.25x headings. The readable pass
+     * for a light palette runs first, so a paper theme still recolours it.
+     */
+    static void textScaled(GuiGraphics g, Font font, Component c, int x, int y, float scale, int argb) {
+        textScaled(g, font, c.getVisualOrderText(), x, y, scale, argb);
+    }
+
+    static void textScaled(GuiGraphics g, Font font, String s, int x, int y, float scale, int argb) {
+        if (light) {
+            drawLightScaled(g, font, readable(s), x, y, scale, argb);
+            return;
+        }
+        scaledAt(g, x, y, scale, () -> g.drawString(font, s, 0, 0, argb, false));
+    }
+
+    static void textScaled(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, float scale, int argb) {
+        if (light) {
+            drawLightScaled(g, font, readable(s), x, y, scale, argb);
+            return;
+        }
+        scaledAt(g, x, y, scale, () -> g.drawString(font, s, 0, 0, argb, false));
+    }
+
     /** Already made readable; over a chapter's own picture any fixed colour (the points gold) is judged against it. */
     private static void drawLight(GuiGraphics g, Font font, FormattedCharSequence shown, int x, int y, int argb) {
         int colour = surfaceOverride != 0 ? ink(surfaceOverride, argb) : argb;
         scaled(g, x, y, () -> g.drawString(font, shown, 0, 0, colour, false));
     }
 
+    private static void drawLightScaled(GuiGraphics g, Font font, FormattedCharSequence shown, int x, int y,
+                                        float extra, int argb) {
+        int colour = surfaceOverride != 0 ? ink(surfaceOverride, argb) : argb;
+        scaledAt(g, x, y, extra, () -> g.drawString(font, shown, 0, 0, colour, false));
+    }
+
     private static void scaled(GuiGraphics g, int x, int y, Runnable draw) {
-        float scale = ClientConfig.textScale();
+        scaledAt(g, x, y, 1f, draw);
+    }
+
+    private static void scaledAt(GuiGraphics g, int x, int y, float extra, Runnable draw) {
+        float scale = extra * ClientConfig.textScale();
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         if (scale != 1f) {

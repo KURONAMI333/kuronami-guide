@@ -28,7 +28,13 @@ import java.util.Set;
  * }
  * }</pre>
  */
-public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps) {
+public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
+                        boolean staticView, float yaw, float pitch) {
+
+    /** A diagram with no steps (or {@code "static": true}) stands finished from the first frame instead of playing. */
+    public boolean isStatic() {
+        return staticView || steps.isEmpty();
+    }
     /** Blocks are placed on the render thread when the page first draws, so a careless fill must not freeze the game. */
     public static final int MAX_BLOCKS = 8192;
 
@@ -190,7 +196,11 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 steps.add(step);
             }
         }
-        return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps)), errors);
+        boolean staticView = o.has("static") && o.get("static").isJsonPrimitive() && o.get("static").getAsBoolean();
+        float yaw = (float) Math.max(-360, Math.min(360, number(o, "yaw", 0)));
+        float pitch = (float) Math.max(-89, Math.min(89, number(o, "pitch", 0)));
+        return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps),
+                staticView, yaw, pitch), errors);
     }
 
     private static Step step(JsonObject s, String where, List<String> errors) {

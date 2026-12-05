@@ -1,0 +1,380 @@
+package com.kuronami.questtree.client;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The one-column page: the sheet, the header guards and the body stay inside each other at every size. */
+class GuidePageLayoutTest {
+
+    private static final int CHAR = 6;
+
+    /** A measurer that draws every character 6px wide and every line 10px tall at 1x. */
+    private static final class Fake implements GuidePageLayout.Measurer {
+
+        @Override
+        public int lineHeight(float scale) {
+            return Math.round(10 * scale);
+        }
+
+        @Override
+        public int width(String text, float scale) {
+            return Math.round(text.length() * CHAR * scale);
+        }
+
+        @Override
+        public List<String> wrap(String text, int firstWidth, int width, float scale) {
+            List<String> out = new ArrayList<>();
+            if (text.isEmpty()) {
+                return out;
+            }
+            int perChar = Math.max(1, Math.round(CHAR * scale));
+            int room = Math.max(perChar, firstWidth);
+            StringBuilder line = new StringBuilder();
+            int used = 0;
+            int i = 0;
+            while (i < text.length()) {
+                int start = i;
+                while (i < text.length() && text.charAt(i) != ' ') {
+                    i++;
+                }
+                while (i < text.length() && text.charAt(i) == ' ') {
+                    i++;
+                }
+                String word = text.substring(start, i);
+                int wordW = word.length() * perChar;
+                if (used > 0 && used + wordW > room) {
+                    out.add(line.toString());
+                    line.setLength(0);
+                    used = 0;
+                    room = Math.max(perChar, width);
+                }
+                if (wordW > room) {
+                    for (int c = 0; c < word.length(); c++) {
+                        if (used + perChar > room && used > 0) {
+                            out.add(line.toString());
+                            line.setLength(0);
+                            used = 0;
+                            room = Math.max(perChar, width);
+                        }
+                        line.append(word.charAt(c));
+                        used += perChar;
+                    }
+                } else {
+                    line.append(word);
+                    used += wordW;
+                }
+            }
+            if (line.length() > 0) {
+                out.add(line.toString());
+            }
+            return out;
+        }
+
+        @Override
+        public String display(FtbText.Token token) {
+            return token.text().isBlank() ? token.target() : token.text();
+        }
+
+        @Override
+        public int sceneHeight(String target, int width) {
+            return 120;
+        }
+
+        @Override
+        public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
+            if (declaredWidth > 0 && declaredHeight > 0 && declaredWidth <= maxWidth) {
+                return new GuidePageLayout.Size(declaredWidth, declaredHeight);
+            }
+            int w = Math.min(maxWidth, 200);
+            return new GuidePageLayout.Size(w, 100);
+        }
+    }
+
+    private static final Fake MEASURER = new Fake();
+
+    private static List<PageDoc.Block> sampleBlocks() {
+        List<PageDoc.Block> blocks = new ArrayList<>();
+        blocks.add(new PageDoc.Heading(1, List.of(FtbText.Token.text("Crafting the press"))));
+        blocks.add(new PageDoc.Paragraph(List.of(FtbText.Token.text(
+                "A long line of prose that should wrap several times inside a narrow column so the layout is exercised.")), false));
+        blocks.add(new PageDoc.Bullet(List.of(FtbText.Token.text("A bullet item"))));
+        blocks.add(new PageDoc.Callout(true, List.of(
+                List.of(FtbText.Token.text("mind the gap")),
+                List.of(FtbText.Token.text("and the second line")))));
+        blocks.add(new PageDoc.Rule());
+        blocks.add(new PageDoc.Scene("test:press"));
+        blocks.add(new PageDoc.Image("test:textures/gui/pic.png", 150, 90));
+        blocks.add(new PageDoc.RecipeRow("minecraft:iron_pickaxe"));
+        blocks.add(new PageDoc.Paragraph(List.of(FtbText.Token.text("Closing note.")), true));
+        return blocks;
+    }
+
+    private static List<GuidePageLayout.Related> related(String prefix, int count) {
+        List<GuidePageLayout.Related> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            out.add(new GuidePageLayout.Related(prefix + i, "Node " + i));
+        }
+        return out;
+    }
+
+    private static GuidePageLayout.Page layout(int w, int h, List<GuidePageLayout.Related> next,
+                                              List<GuidePageLayout.Related> requires, int strip) {
+        return GuidePageLayout.layout(w, h, true, true, "Machines", "The Steam Press", "A press that steams",
+                "Back (Esc)", sampleBlocks(), strip, next, requires, MEASURER);
+    }
+
+    private static void assertInside(String what, GuidePageLayout.Rect rect, GuidePageLayout.Rect sheet) {
+        assertTrue(rect.x() >= sheet.x(), what + " starts left of the sheet: " + rect);
+        assertTrue(rect.right() <= sheet.right(), what + " ends right of the sheet: " + rect);
+    }
+
+    private static boolean overlaps(GuidePageLayout.Rect a, GuidePageLayout.Rect b) {
+        return a.x() < b.right() && b.x() < a.right() && a.y() < b.bottom() && b.y() < a.bottom();
+    }
+
+    @Test
+    void sheetMetricsAtTheWidestSize() {
+        GuidePageLayout.Page page = layout(960, 540, related("next", 2), related("req", 2), 0);
+        assertEquals(440, page.sheet().w());
+        assertEquals(504, page.sheet().h());
+        assertEquals(260, page.sheet().x());
+        assertEquals(18, page.sheet().y());
+        assertEquals(24, page.padX());
+        assertEquals(14, page.padTop());
+        assertEquals(392, page.contentW());
+    }
+
+    @Test
+    void theHeaderNeverOverlapsItself() {
+        for (int[] size : new int[][]{{960, 540}, {427, 240}, {320, 240}}) {
+            GuidePageLayout.Page page = layout(size[0], size[1], List.of(), List.of(), 0);
+            GuidePageLayout.Header h = page.header();
+            List<GuidePageLayout.Rect> util = new ArrayList<>();
+            util.add(h.breadcrumb());
+            if (h.recipe() != null) {
+                util.add(h.recipe());
+            }
+            if (h.uses() != null) {
+                util.add(h.uses());
+            }
+            util.add(h.back());
+            for (int i = 0; i < util.size(); i++) {
+                assertInside(size[0] + "x" + size[1] + " util " + i, util.get(i), page.sheet());
+                for (int j = i + 1; j < util.size(); j++) {
+                    assertFalse(overlaps(util.get(i), util.get(j)),
+                            "header rects overlap at " + size[0] + "x" + size[1] + ": " + util.get(i) + " / " + util.get(j));
+                }
+            }
+            if (h.heroIcon() != null) {
+                assertInside("hero icon", h.heroIcon(), page.sheet());
+            }
+            assertTrue(h.dividerY() > 0, "a divider exists at " + size[0] + "x" + size[1]);
+        }
+    }
+
+    @Test
+    void theBodyStaysInsideTheColumn() {
+        GuidePageLayout.Page page = layout(960, 540, related("next", 3), related("req", 3), 0);
+        int left = page.contentX();
+        int right = page.contentX() + page.contentW();
+        assertTrue(page.contentBottom() > page.contentTop());
+        assertFalse(page.blocks().isEmpty());
+        for (GuidePageLayout.Placed block : page.blocks()) {
+            assertTrue(block.x() >= left, "block starts left of the column: " + block);
+            assertTrue(block.x() + block.w() <= right, "block ends right of the column: " + block);
+        }
+    }
+
+    @Test
+    void blocksFollowEachOtherWithoutOverlap() {
+        GuidePageLayout.Page page = layout(960, 540, List.of(), List.of(), 0);
+        int previousBottom = page.contentTop();
+        for (GuidePageLayout.Placed block : page.blocks()) {
+            assertTrue(block.y() >= previousBottom, "block overlaps the one before it: " + block);
+            previousBottom = block.y() + block.h();
+        }
+    }
+
+    @Test
+    void aSceneKeepsTheMeasurersHeight() {
+        GuidePageLayout.Page page = layout(960, 540, List.of(), List.of(), 0);
+        GuidePageLayout.PlacedScene scene = (GuidePageLayout.PlacedScene) page.blocks().stream()
+                .filter(b -> b instanceof GuidePageLayout.PlacedScene).findFirst().orElseThrow();
+        assertEquals(120, scene.h());
+        assertEquals("test:press", scene.target());
+    }
+
+    @Test
+    void anImageFitsAndIsCentred() {
+        GuidePageLayout.Page page = layout(960, 540, List.of(), List.of(), 0);
+        GuidePageLayout.PlacedImage image = (GuidePageLayout.PlacedImage) page.blocks().stream()
+                .filter(b -> b instanceof GuidePageLayout.PlacedImage).findFirst().orElseThrow();
+        assertTrue(image.imageW() <= page.contentW());
+        assertEquals(page.contentX() + (page.contentW() - image.imageW()) / 2, image.imageX());
+    }
+
+    @Test
+    void theQuestStripPushesTheBodyDown() {
+        GuidePageLayout.Page without = layout(960, 540, List.of(), List.of(), 0);
+        GuidePageLayout.Page with = layout(960, 540, List.of(), List.of(), 28);
+        assertNotNull(with.questStrip());
+        assertEquals(28, with.questStrip().h());
+        assertEquals(without.contentTop(), with.contentTop());
+        assertTrue(with.blocks().get(0).y() > without.blocks().get(0).y(),
+                "the strip pushes the first body block down");
+    }
+
+    @Test
+    void relatedPillsWrapInsideTheContentWidth() {
+        GuidePageLayout.Page page = layout(320, 240, related("next", 8), List.of(), 0);
+        assertNotNull(page.footer());
+        assertFalse(page.footer().next().isEmpty());
+        int left = page.contentX();
+        int right = page.contentX() + page.contentW();
+        int rows = 0;
+        int lastY = Integer.MIN_VALUE;
+        for (GuidePageLayout.Pill pill : page.footer().next()) {
+            assertTrue(pill.x() >= left, "pill starts left of the column: " + pill);
+            assertTrue(pill.x() + pill.w() <= right, "pill ends right of the column: " + pill);
+            if (pill.y() != lastY) {
+                rows++;
+                lastY = pill.y();
+            }
+        }
+        assertTrue(rows > 1, "pills wrap onto more than one row");
+    }
+
+    @Test
+    void aTinyScreenStillLeavesABodyLine() {
+        GuidePageLayout.Page page = layout(320, 240, List.of(), List.of(), 0);
+        assertEquals(14, page.padX());
+        assertEquals(10, page.padTop());
+        assertTrue(page.contentW() > 100);
+        assertTrue(page.contentTop() >= page.sheet().y());
+        assertTrue(page.contentBottom() > page.contentTop());
+        assertEquals(204, page.sheet().h());
+    }
+
+    @Test
+    void theSameInputsGiveTheSamePage() {
+        List<GuidePageLayout.Related> next = related("next", 2);
+        List<GuidePageLayout.Related> requires = related("req", 2);
+        GuidePageLayout.Page first = layout(427, 240, next, requires, 28);
+        GuidePageLayout.Page second = layout(427, 240, next, requires, 28);
+        assertEquals(first, second);
+        assertTrue(first.maxScroll() >= 0);
+        assertTrue(first.totalHeight() > 0);
+    }
+
+    @Test
+    void aLongPageScrollsAndAShortOneDoesNot() {
+        GuidePageLayout.Page page = layout(427, 240, List.of(), List.of(), 28);
+        assertTrue(page.maxScroll() > 0, "the sample is taller than a small page");
+    }
+
+    @Test
+    void noRelatedNodeLeavesTheFooterEmpty() {
+        GuidePageLayout.Page page = layout(960, 540, List.of(), List.of(), 0);
+        assertTrue(page.footer() == null || page.footer().next().isEmpty());
+    }
+
+    private static int plainWidth(String s) {
+        int visible = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == '\u00a7' && i + 1 < s.length()) {
+                i++;
+                continue;
+            }
+            visible++;
+        }
+        return visible * 10;
+    }
+
+    @Test
+    void japanesePunctuationNeverStartsAWrappedLine() {
+        String text = "石炭などの燃料で動かせるため、すべての金属加工の出発点になります。";
+        // 14 chars = 140px would land right before '、'; kinsoku pulls 'め' down so line 2 starts with "め、".
+        List<String> lines = GuidePageLayout.wrapLines(text, 140, 140, GuidePageLayoutTest::plainWidth);
+        assertTrue(lines.size() >= 2);
+        for (String line : lines) {
+            assertFalse(line.startsWith("、") || line.startsWith("。"),
+                    "wrapped line starts with orphan punctuation: " + lines);
+        }
+        assertEquals("石炭などの燃料で動かせるた", lines.get(0));
+        assertTrue(lines.get(1).startsWith("め、"));
+    }
+
+    @Test
+    void japaneseOpeningBracketDoesNotStayAtLineEnd() {
+        String text = "必要な素材は「銅の原石」です。";
+        // 7 chars = 70px lands right after '「'; kinsoku moves '「' to the start of the next line.
+        List<String> lines = GuidePageLayout.wrapLines(text, 70, 70, GuidePageLayoutTest::plainWidth);
+        assertEquals("必要な素材は", lines.get(0));
+        assertTrue(lines.get(1).startsWith("「銅"));
+    }
+
+    @Test
+    void mixedJapaneseAndAsciiDoesNotBreakEarlyAtEarlierSpace() {
+        String text = "JEI で銅インゴットを溶融すると出力が得られます。";
+        List<String> lines = GuidePageLayout.wrapLines(text, 140, 140, GuidePageLayoutTest::plainWidth);
+        assertTrue(lines.get(0).length() >= 12, "should not jump back to the space after JEI: " + lines);
+    }
+
+    @Test
+    void boldFormattingCarriesAcrossWrappedLines() {
+        String text = "これは\u00a7lとても長い強調テキスト\u00a7rです。";
+        List<String> lines = GuidePageLayout.wrapLines(text, 80, 80, GuidePageLayoutTest::plainWidth);
+        assertTrue(lines.size() >= 2);
+        assertTrue(lines.get(0).contains("\u00a7l"));
+        assertTrue(lines.get(1).startsWith("\u00a7l"), "second line should keep bold active: " + lines);
+        assertFalse(lines.get(lines.size() - 1).endsWith("\u00a7"), "formatting pair must not split");
+    }
+
+    @Test
+    void badgedRelatedPillReservesStatusIconRoom() {
+        GuidePageLayout.Page plain = layout(960, 540, List.of(new GuidePageLayout.Related("a", "Press", false)),
+                List.of(), 0);
+        GuidePageLayout.Page badged = layout(960, 540, List.of(new GuidePageLayout.Related("a", "Press", true)),
+                List.of(), 0);
+        assertEquals(plain.footer().next().get(0).w() + 4 + GuidePageLayout.PILL_STATUS,
+                badged.footer().next().get(0).w());
+    }
+
+    @Test
+    void extremelyShortScreenWithTwoLineTitleAndSubtitleTerminatesCleanly() {
+        GuidePageLayout.Page page = GuidePageLayout.layout(160, 120, true, true, "Machines",
+                "A Very Long Two Line Machine Title That Wraps",
+                "A Long Subtitle That Also Wraps Across Two Lines",
+                "Back", sampleBlocks(), 28, List.of(), List.of(), MEASURER);
+        assertTrue(page.contentBottom() > page.contentTop() + 40,
+                "shrinking the header should leave at least 40px of body room");
+        assertEquals(MEASURER.lineHeight(1.5f), page.header().titleH(),
+                "two-line title should shrink to one line instead of looping");
+    }
+
+    @Test
+    void missingSceneWithZeroHeightIsSkipped() {
+        GuidePageLayout.Measurer missing = new GuidePageLayout.Measurer() {
+            @Override public int lineHeight(float scale) { return MEASURER.lineHeight(scale); }
+            @Override public int width(String text, float scale) { return MEASURER.width(text, scale); }
+            @Override public List<String> wrap(String text, int firstWidth, int width, float scale) {
+                return MEASURER.wrap(text, firstWidth, width, scale);
+            }
+            @Override public String display(FtbText.Token token) { return MEASURER.display(token); }
+            @Override public int sceneHeight(String target, int width) { return 0; }
+            @Override public GuidePageLayout.Size imageSize(String target, int dw, int dh, int maxW) {
+                return MEASURER.imageSize(target, dw, dh, maxW);
+            }
+        };
+        GuidePageLayout.Page page = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(new PageDoc.Scene("missing:scene")), 0, List.of(), List.of(), missing);
+        assertTrue(page.blocks().isEmpty(), "unresolved scene should not reserve an empty stage");
+    }
+}

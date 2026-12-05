@@ -59,5 +59,10 @@
   "toast_track": "#FFC9B99A",
   "toast_fill": "#FFF2E9D2",
   "toast_edge": "#FF8A7A64",
+  "page_strip": "#FFEADFC6",
+  "page_callout": "#FFEDE3C8",
+  "page_callout_warn": "#FFF3E6C4",
+  "callout_warn": "#FFB8862F",
+  "page_stage": "#FFE6DABE",
   "corner_radius": 1
 }
