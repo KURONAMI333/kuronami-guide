@@ -93,14 +93,20 @@ public final class GuidePageScreen extends Screen {
     /** Opens a node as a page; an unknown or hidden node and every refusal of the book leave the screen alone. */
     public static void open(Screen parent, String nodeKey) {
         ClientModel m = ClientProgress.model();
-        if (m == null || !m.nodesByKey.containsKey(nodeKey) || !ClientProgress.visible(nodeKey)) {
+        ClientModel.Node target = m == null ? null : m.nodesByKey.get(nodeKey);
+        if (target == null || !ClientProgress.visible(nodeKey)) {
             return;
         }
         if (ProgressScreen.refused()) {
             return;
         }
+        if (ProgressScreen.refusesDetails(target)) {
+            ProgressFeedback.locked();
+            return;
+        }
         // moving between book screens is not closing the book: the page we leave must not flush the queued toasts
         PendingToasts.suspendOnce();
+        ProgressFeedback.click();
         Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey));
     }
 
@@ -130,24 +136,37 @@ public final class GuidePageScreen extends Screen {
         scenes.clear();
         init();
         if (node == null) {
-            back();
+            back(false);
         }
     }
 
-    /** The tree button and Escape both return the way the page was opened, keeping the tree's search word. */
+    /**
+     * The tree button and Escape both return the way the page was opened, keeping the tree's search word. The click is
+     * played here for a screen hop; the no-parent route opens the tree, which plays its own click.
+     */
     private void back() {
+        back(true);
+    }
+
+    private void back(boolean sound) {
         if (parent != null) {
             // a hop between book screens (page to page, or page to tree) is not closing the book
             if (parent instanceof ProgressScreen || parent instanceof GuidePageScreen) {
                 PendingToasts.suspendOnce();
             }
+            if (sound) {
+                ProgressFeedback.click();
+            }
             Minecraft.getInstance().setScreen(parent);
         } else if (ProgressScreen.refused()) {
             // The book was locked while this page was open: leave instead of staying stuck on the page.
+            if (sound) {
+                ProgressFeedback.click();
+            }
             Minecraft.getInstance().setScreen(null);
         } else {
             PendingToasts.suspendOnce();
-            ProgressScreen.openAt(GuideLinks.pageTarget(nodeKey));
+            ProgressScreen.openAt(GuideLinks.pageTarget(nodeKey), sound);
         }
     }
 
@@ -161,7 +180,8 @@ public final class GuidePageScreen extends Screen {
         sceneHits.clear();
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
-        boolean hasViewer = RecipeViewer.Holder.get() != null;
+        // a plain book is the page's stand-in, not a thing with a recipe of its own: no viewer buttons for it
+        boolean hasViewer = RecipeViewer.Holder.get() != null && !genericBook(node == null ? ItemStack.EMPTY : node.icon);
         String title = node == null || node.title == null ? nodeKey : node.title.getString();
         String subtitle = node == null || node.subtitle == null ? "" : node.subtitle.getString();
         List<GuidePageLayout.Related> next = new ArrayList<>();
@@ -201,35 +221,66 @@ public final class GuidePageScreen extends Screen {
         renderBlurredBackground(partialTick);
         Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
         GuidePageLayout.Rect sheet = current.sheet();
-        if (ClientConfig.glass() && GlassPanel.on()) {
+        boolean glassSheet = ClientConfig.glass() && GlassPanel.on();
+        if (glassSheet) {
             GlassPanel.render(g, GlassPanel.SHEET, GlassPanel.Kind.REGULAR, sheet.x(), sheet.y(), sheet.w(),
                     sheet.h(), Ui.R4, mouseX, mouseY);
         } else {
             Ui.surface(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.PANEL);
-            Ui.outline(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.HAIRLINE);
         }
 
+        // the header band: a flat colour from the sheet's top to its divider, so the title reads as a strip of its own
+        GuidePageLayout.Header head = current.header();
+        if (!glassSheet && head.dividerY() > sheet.y()) {
+            Ui.band(g, sheet.x(), sheet.y(), sheet.w(), head.dividerY() - sheet.y(), Ui.R4, true, Ui.PAGE_HEADER);
+        }
         drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
 
-        g.enableScissor(current.contentX(), current.contentTop(), current.contentX() + current.contentW(),
-                current.contentBottom());
+        // the body scissor spans the whole sheet so the strip and footer bands can run edge to edge, while the text
+        // itself stays inside the content column
+        g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), current.contentBottom());
         int off = -scroll;
         if (current.problemCard() != null) {
             drawProblemCard(g, current.problemCard(), off);
         }
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
-            band.renderStrip(g, bandHost, m, node, strip.x(), strip.y() + off, strip.w(), mouseX, mouseY,
+            int by = strip.y() + off;
+            // a full-width band with a 1px divider at each edge; the task and reward rows keep the content column
+            if (!glassSheet) {
+                Ui.surface(g, sheet.x(), by, sheet.w(), strip.h(), 0, Ui.PAGE_STRIP);
+            }
+            g.fill(sheet.x(), by, sheet.x() + sheet.w(), by + 1, Ui.DIVIDER);
+            g.fill(sheet.x(), by + strip.h() - 1, sheet.x() + sheet.w(), by + strip.h(), Ui.DIVIDER);
+            band.renderStrip(g, bandHost, m, node, strip.x(), by, strip.w(), mouseX, mouseY,
                     current.contentTop(), current.contentBottom());
-            Ui.divider(g, strip.x(), strip.y() + strip.h() + 10 + off, strip.w());
         }
         for (GuidePageLayout.Placed placed : current.blocks()) {
             drawBlock(g, placed, off, mouseX, mouseY);
         }
-        if (current.footer() != null) {
-            drawFooter(g, current.footer(), off, m, mouseX, mouseY);
-        }
         g.disableScissor();
+
+        if (current.footer() != null) {
+            int fy = current.footer().dividerY() + off;
+            int sheetBottom = sheet.y() + sheet.h();
+            if (fy < sheetBottom) {
+                // the recessed footer band runs flush to the sheet's bottom edge (including the bottom margin)
+                g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), sheetBottom);
+                if (!glassSheet) {
+                    Ui.band(g, sheet.x(), fy, sheet.w(), sheetBottom - fy, Ui.R4, false, Ui.PAGE_FOOTER);
+                }
+                Ui.divider(g, sheet.x(), fy, sheet.w());
+                g.disableScissor();
+            }
+            g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), current.contentBottom());
+            drawFooter(g, current.footer(), off, m, mouseX, mouseY);
+            g.disableScissor();
+        }
+
+        // the bands run edge to edge, so the sheet's own 1px edge is drawn after them to keep the page's outline whole
+        if (!glassSheet) {
+            Ui.outline(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.HAIRLINE);
+        }
 
         drawScrollbar(g, current, mouseX, mouseY);
         if (!searchOverlay().isOpen()) {
@@ -286,13 +337,17 @@ public final class GuidePageScreen extends Screen {
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
-            headerButton(g, "recipe", h.recipe(), "screen.kuronami_quest_tree.page.recipe_tip", mouseX, mouseY,
+            String item = node.icon.getHoverName().getString();
+            headerButton(g, "recipe", h.recipe(),
+                    Component.translatable("screen.kuronami_quest_tree.page.recipe_tip_item", item), mouseX, mouseY,
                     () -> viewer.showRecipes(node.icon.copy()));
-            headerButton(g, "uses", h.uses(), "screen.kuronami_quest_tree.page.uses_tip", mouseX, mouseY,
+            headerButton(g, "uses", h.uses(),
+                    Component.translatable("screen.kuronami_quest_tree.page.uses_tip_item", item), mouseX, mouseY,
                     () -> viewer.showUses(node.icon.copy()));
         }
         if (h.ponder() != null && hasIcon) {
-            headerButton(g, "scene_replay", h.ponder(), "screen.kuronami_quest_tree.page.ponder_tip", mouseX, mouseY,
+            headerButton(g, "scene_replay", h.ponder(),
+                    Component.translatable("screen.kuronami_quest_tree.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
         }
         GuidePageLayout.Rect back = h.back();
@@ -313,17 +368,21 @@ public final class GuidePageScreen extends Screen {
             if (hero.contains(mouseX, mouseY)) {
                 hoverStack = node.icon;
             }
-            headerClicks.add(new Click(hero.x(), hero.y(), hero.w(), hero.h(),
-                    () -> showRecipes(node.icon), node.icon));
+            if (!genericBook(node.icon)) {
+                headerClicks.add(new Click(hero.x(), hero.y(), hero.w(), hero.h(), () -> {
+                    ProgressFeedback.click();
+                    showRecipes(node.icon);
+                }, node.icon));
+            }
         }
         drawWrapped(g, title, h.titleX(), h.titleY(), h.titleW(), h.titleScale(), Ui.BRIGHT, 2);
         if (h.subtitleH() > 0) {
             drawWrapped(g, subtitle, h.subtitleX(), h.subtitleY(), h.subtitleW(), 1f, Ui.MUTED, 2);
         }
-        Ui.divider(g, page.contentX(), h.dividerY(), page.contentW());
+        Ui.divider(g, page.sheet().x(), h.dividerY(), page.sheet().w());
     }
 
-    private void headerButton(GuiGraphics g, String icon, GuidePageLayout.Rect rect, String tipKey, int mouseX,
+    private void headerButton(GuiGraphics g, String icon, GuidePageLayout.Rect rect, Component tip, int mouseX,
                               int mouseY, Runnable action) {
         boolean over = rect.contains(mouseX, mouseY);
         if (over) {
@@ -331,9 +390,22 @@ public final class GuidePageScreen extends Screen {
         }
         Tiles.icon(g, icon, rect.x() + 3, rect.y() + 3, 11, over ? Ui.BRIGHT : Ui.MUTED);
         if (over) {
-            hoverTip = List.of(Component.translatable(tipKey));
+            hoverTip = List.of(tip);
         }
-        headerClicks.add(new Click(rect.x(), rect.y(), rect.w(), rect.h(), action, ItemStack.EMPTY));
+        headerClicks.add(new Click(rect.x(), rect.y(), rect.w(), rect.h(), () -> {
+            ProgressFeedback.click();
+            action.run();
+        }, ItemStack.EMPTY));
+    }
+
+    /** A plain book is the icon the page falls back to when a quest has none; it has no recipe or uses to look up. */
+    private static boolean genericBook(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return true;
+        }
+        var item = stack.getItem();
+        return item == Items.BOOK || item == Items.WRITABLE_BOOK || item == Items.WRITTEN_BOOK
+                || item == Items.KNOWLEDGE_BOOK;
     }
 
     private void drawWrapped(GuiGraphics g, String text, int x, int y, int w, float scale, int color, int maxLines) {
@@ -442,8 +514,13 @@ public final class GuidePageScreen extends Screen {
                     }
                     FtbText.Token linkToken = token;
                     bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> {
-                        ProgressFeedback.click();
-                        activate(linkToken);
+                        if (linkToken.kind() == FtbText.Token.Kind.QUEST) {
+                            // the page's own open plays the click
+                            activate(linkToken);
+                        } else {
+                            ProgressFeedback.click();
+                            activate(linkToken);
+                        }
                     });
                 } else if (kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) {
                     ItemStack stack = stackOf(token);
@@ -589,15 +666,14 @@ public final class GuidePageScreen extends Screen {
 
     private void drawFooter(GuiGraphics g, GuidePageLayout.Footer footer, int off, ClientModel m, int mouseX,
                             int mouseY) {
-        Ui.divider(g, page.contentX(), footer.dividerY() + off, page.contentW());
         if (footer.nextLabelY() > 0) {
             Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.page.next"), page.contentX(),
-                    footer.nextLabelY() + off, Ui.MUTED);
+                    footer.nextLabelY() + off, Ui.DIM);
         }
         drawPills(g, footer.next(), off, m, mouseX, mouseY);
         if (footer.requiresLabelY() > 0) {
             Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.page.requires"), page.contentX(),
-                    footer.requiresLabelY() + off, Ui.MUTED);
+                    footer.requiresLabelY() + off, Ui.DIM);
         }
         drawPills(g, footer.requires(), off, m, mouseX, mouseY);
     }
@@ -625,13 +701,10 @@ public final class GuidePageScreen extends Screen {
             }
             int textX = pill.x() + PILL_PAD + PILL_ICON + 4;
             String label = QuestBand.trim(font, pill.title(), Math.max(12, rightEdge - textX));
-            Ui.text(g, font, label, textX, y + (PILL_H - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
+            Ui.text(g, font, label, textX, y + (PILL_H - 8) / 2, over ? Ui.TEXT : Ui.MUTED);
             Tiles.icon(g, "chevron_right", pill.x() + pill.w() - PILL_PAD - PILL_CHEVRON,
                     y + (PILL_H - PILL_CHEVRON) / 2f, PILL_CHEVRON, Ui.DIM);
-            bodyClick(pill.x(), y, pill.w(), pill.h(), () -> {
-                ProgressFeedback.click();
-                open(this, pill.key());
-            });
+            bodyClick(pill.x(), y, pill.w(), pill.h(), () -> open(this, pill.key()));
         }
     }
 
@@ -876,7 +949,7 @@ public final class GuidePageScreen extends Screen {
         }
         for (Click click : headerClicks) {
             if (hit(mx, my, click.x(), click.y(), click.w(), click.h())) {
-                ProgressFeedback.click();
+                // each header action plays its own click once it is known to act
                 click.action().run();
                 return true;
             }
@@ -905,7 +978,6 @@ public final class GuidePageScreen extends Screen {
         if (button == 0 && page != null && !page.sheet().contains(mx, my)) {
             // the header, the body, the scrollbar and the scenes above took their presses first; anything beside the
             // sheet is this page's way back, so the outside works as a button the size of the screen
-            ProgressFeedback.click();
             back();
             return true;
         }
@@ -945,10 +1017,11 @@ public final class GuidePageScreen extends Screen {
                 if (hit != null && !hit.isAir() && hit.getBlock().asItem() != Items.AIR) {
                     ItemStack stack = new ItemStack(hit.getBlock().asItem());
                     String key = ItemTooltips.guideFor(stack);
-                    ProgressFeedback.click();
                     if (key != null) {
+                        // the page's own open plays the click
                         open(this, key);
                     } else {
+                        ProgressFeedback.click();
                         showRecipes(stack);
                     }
                 }
@@ -982,6 +1055,7 @@ public final class GuidePageScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (BookKeys.ctrl(BookKeys.FULL_SEARCH, keyCode, scanCode)) {
             // checked before the overlay's own routing, so the same press that opens it also closes it
+            ProgressFeedback.click();
             if (searchOverlay().isOpen()) {
                 searchOverlay().close();
             } else {
@@ -1001,14 +1075,16 @@ public final class GuidePageScreen extends Screen {
         RecipeViewer viewer = RecipeViewer.Holder.get();
         boolean plainMod = !Screen.hasControlDown() && !Screen.hasAltDown();
         if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
-            ItemStack stack = !hoverStack.isEmpty() ? hoverStack : node == null ? ItemStack.EMPTY : node.icon;
+            ItemStack stack = !hoverStack.isEmpty() ? hoverStack
+                    : node != null && !genericBook(node.icon) ? node.icon : ItemStack.EMPTY;
             if (!stack.isEmpty()) {
                 viewer.showRecipes(stack.copy());
                 return true;
             }
         }
         if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_U) {
-            ItemStack stack = !hoverStack.isEmpty() ? hoverStack : node == null ? ItemStack.EMPTY : node.icon;
+            ItemStack stack = !hoverStack.isEmpty() ? hoverStack
+                    : node != null && !genericBook(node.icon) ? node.icon : ItemStack.EMPTY;
             if (!stack.isEmpty()) {
                 viewer.showUses(stack.copy());
                 return true;

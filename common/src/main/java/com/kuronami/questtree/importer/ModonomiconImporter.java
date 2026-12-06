@@ -119,6 +119,8 @@ public final class ModonomiconImporter {
             String name = str(json, "name");
             if (name != null && !name.isBlank()) {
                 model.addProperty("name", name);
+                // the group's display title; "name" stays for the existing book read
+                model.addProperty("title", name);
             }
             model.add("icon", sourceIcon(json.get("icon")));
             JsonArray chapters = new JsonArray();

@@ -553,6 +553,8 @@
   "screen.kuronami_quest_tree.settings.theme.paper": "서책",
   "screen.kuronami_quest_tree.page.recipe_tip": "레시피 (R)",
   "screen.kuronami_quest_tree.page.uses_tip": "사용처 (U)",
+  "screen.kuronami_quest_tree.page.recipe_tip_item": "%s — 레시피 (R)",
+  "screen.kuronami_quest_tree.page.uses_tip_item": "%s — 사용처 (U)",
   "screen.kuronami_quest_tree.page.back_tip": "뒤로 (Esc)",
   "screen.kuronami_quest_tree.page.next": "다음 항목",
   "screen.kuronami_quest_tree.page.requires": "전제 항목",
@@ -732,5 +734,7 @@
   "screen.kuronami_quest_tree.band.state.done": "완료",
   "screen.kuronami_quest_tree.band.state.excluded": "선택 안 됨",
   "screen.kuronami_quest_tree.band.more": "외 %s",
+  "screen.kuronami_quest_tree.band.tasks": "과제",
+  "screen.kuronami_quest_tree.band.rewards": "보상",
   "screen.kuronami_quest_tree.band.stage": "단계 %s/%s"
 }

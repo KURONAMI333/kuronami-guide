@@ -64,8 +64,20 @@ public final class ClientProgress {
     private static boolean guideKeyWasDown;
     /** Item and block ids an unmet restriction covers, to their reason; replaced with each progress packet. */
     private static Map<String, String> lockedHints = Map.of();
+    /** Times the finished-import sound and keeps the reload's toasts quiet until the new chapters are drawn. */
+    private static final ImportSoundGate IMPORT_SOUND = new ImportSoundGate();
 
     private ClientProgress() {
+    }
+
+    /** The server is about to reload an import: hold the toasts and wait for the finished sound. */
+    public static void importStarted() {
+        IMPORT_SOUND.begin(net.minecraft.Util.getMillis());
+    }
+
+    /** Whether an import's reload is still on its way; the guide's toasts stay silent until it lands. */
+    public static boolean importPending() {
+        return IMPORT_SOUND.suppressing(net.minecraft.Util.getMillis());
     }
 
     /** Called on the client main thread for every slice of the bundle. */
@@ -130,6 +142,7 @@ public final class ClientProgress {
                     Constants.LOG.error("Could not rebuild the recipe-viewer index", ex);
                 }
                 reloadOpenScreens();
+                IMPORT_SOUND.onSyncComplete();
             }
             buffer = null;
         }
@@ -525,6 +538,7 @@ public final class ClientProgress {
         ProgressHud.clear();
         Motion.clear();
         QuestViewerData.clear();
+        IMPORT_SOUND.clear();
     }
 
     /** A client resource reload finished: masks, pictures and open scenes are measured again from the new pack contents. */
@@ -537,6 +551,9 @@ public final class ClientProgress {
     public static void onClientTick() {
         QuestViewerData.onClientTick();
         EditorChangelog.tick(net.minecraft.Util.getMillis());
+        if (IMPORT_SOUND.tick(net.minecraft.Util.getMillis())) {
+            ProgressFeedback.importDone();
+        }
         Minecraft mc = Minecraft.getInstance();
         if (DevTour.ENABLED) {
             DevTour.tick();

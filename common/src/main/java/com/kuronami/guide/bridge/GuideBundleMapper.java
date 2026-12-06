@@ -47,6 +47,16 @@ public final class GuideBundleMapper {
     private GuideBundleMapper() {
     }
 
+    private static String nonBlankString(JsonElement element) {
+        if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            String value = element.getAsString();
+            if (!value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
     public static Result map(GuideData data, JsonObject rewardTables) {
         JsonObject bundle = new JsonObject();
         JsonObject chapters = new JsonObject();
@@ -63,10 +73,13 @@ public final class GuideBundleMapper {
             JsonObject group = new JsonObject();
             group.addProperty("id", book.id());
             group.addProperty("order", order++);
-            JsonElement bookTitle = book.raw().get("title");
-            if (bookTitle != null && bookTitle.isJsonPrimitive() && bookTitle.getAsJsonPrimitive().isString()
-                    && !bookTitle.getAsString().isBlank()) {
-                group.addProperty("title", bookTitle.getAsString());
+            String bookTitle = nonBlankString(book.raw().get("title"));
+            if (bookTitle == null) {
+                // older and imported books keep their name under "name"
+                bookTitle = nonBlankString(book.raw().get("name"));
+            }
+            if (bookTitle != null) {
+                group.addProperty("title", bookTitle);
             }
             groups.add(group);
             if (!settingsCopied) {

@@ -500,6 +500,7 @@ public final class SettingsScreen extends Screen {
     @Override
     public void onClose() {
         if (minecraft != null) {
+            ProgressFeedback.click();
             minecraft.setScreen(parent);
         }
     }

@@ -166,6 +166,7 @@ final class GuideSearchOverlay {
     boolean keyPressed(int key, int scan, int modifiers) {
         switch (key) {
             case GLFW.GLFW_KEY_ESCAPE -> {
+                ProgressFeedback.click();
                 close();
                 return true;
             }
@@ -216,7 +217,7 @@ final class GuideSearchOverlay {
             int index = firstRow + (int) ((my - listY) / ROW_H);
             if (index >= 0 && index < hits.size()) {
                 selected = index;
-                ProgressFeedback.click();
+                // the target's own open (a page or the map) plays the click, so selecting here stays silent
                 openSelected();
             }
         }

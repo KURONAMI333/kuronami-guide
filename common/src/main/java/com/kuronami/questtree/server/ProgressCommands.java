@@ -20,6 +20,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -448,6 +449,10 @@ public final class ProgressCommands {
             // the full list is in import_report_<ns>.json; chat shows the most frequent few
             out.unmapped.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(8)
                     .forEach(e -> src.sendSuccess(() -> Component.literal("  " + e.getKey() + " x" + e.getValue()).withStyle(ChatFormatting.GRAY), false));
+        }
+        // tell the client the reload is coming, so the finished sound lands after the new chapters are drawn
+        if (src.getEntity() instanceof ServerPlayer player) {
+            Cues.importStart(player);
         }
         // newly written data packs are picked up and enabled by /reload
         src.getServer().getCommands().performPrefixedCommand(src, "reload");

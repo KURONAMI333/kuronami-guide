@@ -253,6 +253,7 @@ public final class PartyScreen extends Screen {
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             if (picking) {
+                ProgressFeedback.click();
                 picking = false;
                 return true;
             }
@@ -265,6 +266,7 @@ public final class PartyScreen extends Screen {
     @Override
     public void onClose() {
         if (minecraft != null) {
+            ProgressFeedback.click();
             minecraft.setScreen(parent);
         }
     }

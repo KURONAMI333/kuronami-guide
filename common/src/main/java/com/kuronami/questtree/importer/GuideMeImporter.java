@@ -185,6 +185,8 @@ public final class GuideMeImporter {
             JsonObject book = new JsonObject();
             if (rootIndex != null && rootIndex.title != null && !rootIndex.title.isBlank()) {
                 book.addProperty("name", rootIndex.title);
+                // the group's display title; "name" stays for the existing book read
+                book.addProperty("title", rootIndex.title);
             }
             book.add("icon", icon(rootIndex == null || rootIndex.icon == null || rootIndex.icon.isBlank()
                     ? "minecraft:book" : rootIndex.icon));

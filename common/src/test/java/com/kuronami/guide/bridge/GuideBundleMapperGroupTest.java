@@ -42,6 +42,47 @@ class GuideBundleMapperGroupTest {
     }
 
     @Test
+    void aBooksTitleNamesItsGroup() {
+        GuideBundleMapper.Result mapped = map("""
+                {"title": "Dire Things"}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        JsonObject group = mapped.bundle().getAsJsonArray("groups").get(0).getAsJsonObject();
+        assertEquals("Dire Things", group.get("title").getAsString());
+    }
+
+    @Test
+    void aBookWithoutATitleFallsBackToItsName() {
+        GuideBundleMapper.Result mapped = map("""
+                {"name": "Test Guide"}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        JsonObject group = mapped.bundle().getAsJsonArray("groups").get(0).getAsJsonObject();
+        assertEquals("Test Guide", group.get("title").getAsString());
+    }
+
+    @Test
+    void aBlankOrNullTitleFallsBackToName() {
+        GuideBundleMapper.Result blank = map("""
+                {"title": "   ", "name": "Fallback Guide"}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        assertEquals("Fallback Guide",
+                blank.bundle().getAsJsonArray("groups").get(0).getAsJsonObject().get("title").getAsString());
+
+        GuideBundleMapper.Result nil = map("""
+                {"title": null, "name": "Null Fallback"}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        assertEquals("Null Fallback",
+                nil.bundle().getAsJsonArray("groups").get(0).getAsJsonObject().get("title").getAsString());
+    }
+
+    @Test
     void readingFeaturesReachTheChapterAndItsItems() {
         GuideBundleMapper.Result mapped = map("""
                 {"features": {"tasks": false, "rewards": false, "points": false, "auto_claim": false}}

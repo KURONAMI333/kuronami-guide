@@ -27,6 +27,7 @@ public final class ClientCues {
                 playLocked(1f);
             }
             case "denied" -> playLocked(0.8f);
+            case "import_start" -> ClientProgress.importStarted();
             default -> {
             }
         }

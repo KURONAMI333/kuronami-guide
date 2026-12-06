@@ -24,6 +24,11 @@
       "kuronami_quest_tree:ui/fill"
     ]
   },
+  "ui.import_done": {
+    "sounds": [
+      "kuronami_quest_tree:ui/import_done"
+    ]
+  },
   "ui.level": {
     "sounds": [
       "kuronami_quest_tree:ui/level"

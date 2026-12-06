@@ -141,7 +141,7 @@ public class ProgressScreen extends Screen {
         addWidget(searchBox);
         addWidget(rail.initFilterBox(font));
         if (pendingGoTo != null && model() != null) {
-            goTo(pendingGoTo);
+            goTo(pendingGoTo, false);
             pendingGoTo = null;
         }
         if (model() != null) {
@@ -174,6 +174,7 @@ public class ProgressScreen extends Screen {
             return;
         }
         query = "";
+        ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(new ProgressScreen());
     }
 
@@ -204,12 +205,19 @@ public class ProgressScreen extends Screen {
 
     /** Opens the screen on one quest (the open key over an item that a quest wants). */
     public static void openAt(String key) {
+        openAt(key, true);
+    }
+
+    static void openAt(String key, boolean sound) {
         if (refused()) {
             return;
         }
         ProgressScreen screen = new ProgressScreen();
         screen.pendingGoTo = key;
         query = "";
+        if (sound) {
+            ProgressFeedback.click();
+        }
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
     }
 
@@ -224,6 +232,7 @@ public class ProgressScreen extends Screen {
         ProgressScreen screen = new ProgressScreen();
         screen.pendingChapter = chapterId;
         query = "";
+        ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
     }
 
@@ -255,6 +264,7 @@ public class ProgressScreen extends Screen {
                 ProgressScreen screen = new ProgressScreen();
                 screen.pendingChapter = chapter.id;
                 query = "";
+                ProgressFeedback.click();
                 net.minecraft.client.Minecraft.getInstance().setScreen(screen);
             }
             case RAIL -> openRail();
@@ -270,6 +280,7 @@ public class ProgressScreen extends Screen {
         ProgressScreen screen = new ProgressScreen();
         screen.pendingRail = true;
         query = "";
+        ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
     }
 
@@ -803,6 +814,7 @@ public class ProgressScreen extends Screen {
         lastFrame = nowMs;
         // a giver that opens at a locked chapter keeps the list open, so the pack's hint can be read there
         rail.tick(mouseX, mouseY, dt);
+        refresh(m);
         cardT = Mth.clamp(cardT + (selected != null ? dt : -dt) / CARD_MS, 0, 1);
         hoverGrow.replaceAll((k, t) -> Mth.clamp(t + (k.equals(hoveredNode) ? dt : -dt) / HOVER_MS, 0, 1));
         hoverGrow.values().removeIf(t -> t <= 0);
@@ -1359,6 +1371,14 @@ public class ProgressScreen extends Screen {
      * details sheet covers takes no clicks.
      */
     private void renderHeader(GuiGraphics g, ClientModel.Chapter ch, int mouseX, int mouseY, float partialTick) {
+        if (rail.openProgress() > 0.25f && (searchBox == null || !searchBox.isFocused())) {
+            // the open chapter list owns the top-left corner: the centred title plate would fight it for the same edge
+            titleRect = new int[4];
+            claimRect = new int[4];
+            searchRect = new int[4];
+            searchClearRect = new int[4];
+            return;
+        }
         claimRect[2] = 0;
         // the field's cross is only reachable while it is drawn; both are set again below when it is
         searchClearRect[2] = 0;
@@ -1548,9 +1568,11 @@ public class ProgressScreen extends Screen {
     /** Give the quest search the keyboard, and put the chapter list's field away. */
     private void focusSearch() {
         if (searchBox != null) {
+            rail.collapse();
             setFocused(searchBox);
             searchBox.setFocused(true);
             rail.setFilterFocused(false);
+            ProgressFeedback.click();
         }
     }
 
@@ -1560,7 +1582,11 @@ public class ProgressScreen extends Screen {
             fullSearch = new GuideSearchOverlay(font, key -> {
                 ClientModel m = model();
                 ClientModel.Node n = m == null ? null : m.nodesByKey.get(key);
-                if (n != null && NodeQuickCard.hasPageContent(n)) {
+                if (n != null && refusesDetails(n)) {
+                    goTo(key, false);
+                    shakes.put(key, Util.getMillis());
+                    ProgressFeedback.locked();
+                } else if (n != null && NodeQuickCard.hasPageContent(n)) {
                     GuidePageScreen.open(this, key);
                 } else {
                     goTo(key);
@@ -1804,6 +1830,17 @@ public class ProgressScreen extends Screen {
         return TreeLayout.cardWidth(width, ChapterRail.CLOSED_WIDTH);
     }
 
+    /**
+     * Opening the details card on a narrow screen leaves the open chapter list and the card fighting for the same
+     * edges: fold the list when the two would take more than about two thirds of the width.
+     */
+    private void foldRailForCard() {
+        if (rail.openProgress() > 0.25f
+                && rail.expandedWidth() + cardWidthNow() > width * 0.65f) {
+            rail.collapse();
+        }
+    }
+
     /** Left edge of the short card as now drawn (it slides in from the right); the screen's edge while none shows. */
     private int cardLeft() {
         return cardT > 0 ? TreeLayout.quickCard(width, height, ChapterRail.CLOSED_WIDTH, 0, 0, 0, cardT).bounds().x() : width;
@@ -1976,6 +2013,10 @@ public class ProgressScreen extends Screen {
 
     /** Minimap only when the chapter does not fit on screen at the current zoom. */
     private int[] minimapRect(ClientModel.Chapter ch, float[] v) {
+        if (selected != null || cardT > 0.01f) {
+            // the details card owns the map's bottom-right corner while it is open: no second panel there
+            return null;
+        }
         double[] b = bounds(ch);
         double cw = (b[2] - b[0]) * v[2];
         double chh = (b[3] - b[1]) * v[2];
@@ -2562,6 +2603,10 @@ public class ProgressScreen extends Screen {
 
     /** Opens a node's chapter and selects it, centring the map on it. */
     private void goTo(String key) {
+        goTo(key, true);
+    }
+
+    private void goTo(String key, boolean sound) {
         ClientModel m = model();
         if (m == null) {
             return;
@@ -2580,12 +2625,18 @@ public class ProgressScreen extends Screen {
         if (c == null || n == null) {
             return;
         }
-        ProgressFeedback.click();
+        if (sound) {
+            ProgressFeedback.click();
+        }
         select(m.chapters.indexOf(c));
         float[] v = view(c);
         v[0] = (float) ((width - cardWidthNow()) / 2.0 - n.x * UNIT * v[2]);
         v[1] = (float) (height / 2.0 - n.y * UNIT * v[2]);
+        boolean opening = selected == null;
         selected = key;
+        if (opening) {
+            foldRailForCard();
+        }
     }
 
     private void select(int index) {
@@ -2650,6 +2701,7 @@ public class ProgressScreen extends Screen {
     }
 
     private void zoomButton(ClientModel.Chapter ch, float[] v, int which) {
+        ProgressFeedback.click();
         lastMapMove = Util.getMillis();
         switch (which) {
             case 0 -> VIEWS.put(ch.id, fitView(ch));
@@ -2695,6 +2747,18 @@ public class ProgressScreen extends Screen {
             return true;
         }
         return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    /**
+     * A quest whose details stay closed: an exclusive choice excluded it, or the pack hides it until it can be started.
+     * Such a tile answers a click with the refusal shake and sound and never opens the card's page.
+     */
+    static boolean refusesDetails(ClientModel.Node n) {
+        if (n == null) {
+            return false;
+        }
+        State s = ClientProgress.state(n.key);
+        return s == State.EXCLUDED || (s == State.LOCKED && n.hideDetailsUntilStartable);
     }
 
     @Override
@@ -2776,7 +2840,7 @@ public class ProgressScreen extends Screen {
                     && Util.getMillis() - pageClickAt < 350) {
                 // a second click on the card's quest opens its page (edit mode opens the editor instead, above)
                 pageClickKey = null;
-                if (NodeQuickCard.hasPageContent(hit)) {
+                if (!refusesDetails(hit) && NodeQuickCard.hasPageContent(hit)) {
                     dragging = false;
                     GuidePageScreen.open(this, hit.key);
                     return true;
@@ -2792,12 +2856,18 @@ public class ProgressScreen extends Screen {
                     nodeHistory.addFirst(selected);
                 }
             }
+            boolean opening = key != null && selected == null;
             selected = key;
+            if (opening) {
+                foldRailForCard();
+            }
             if (hit != null) {
-                State s = ClientProgress.state(hit.key);
-                if (s == State.LOCKED || s == State.EXCLUDED) {
+                if (refusesDetails(hit)) {
+                    // a quest whose details are closed, or one an exclusive choice closed: the tile shakes and says so
                     shakes.put(hit.key, Util.getMillis());
                     ProgressFeedback.locked();
+                } else {
+                    ProgressFeedback.click();
                 }
                 keepVisible(v, hit);
             }
@@ -2913,6 +2983,7 @@ public class ProgressScreen extends Screen {
         }
         if (BookKeys.ctrl(BookKeys.FULL_SEARCH, key, scan)) {
             // checked before the overlay's own routing, so the same press that opens it also closes it
+            ProgressFeedback.click();
             if (searchOverlay().isOpen()) {
                 searchOverlay().close();
             } else {
@@ -2931,6 +3002,7 @@ public class ProgressScreen extends Screen {
             return true;
         }
         if (BookKeys.ctrl(BookKeys.PREFS, key, scan)) {
+            ProgressFeedback.click();
             minecraft.setScreen(new SettingsScreen(this));
             return true;
         }
@@ -2997,6 +3069,11 @@ public class ProgressScreen extends Screen {
         if (!editActive() && selected != null
                 && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
             ClientModel.Node n = model() == null ? null : model().nodesByKey.get(selected);
+            if (n != null && refusesDetails(n)) {
+                shakes.put(n.key, Util.getMillis());
+                ProgressFeedback.locked();
+                return true;
+            }
             if (n != null && NodeQuickCard.hasPageContent(n)) {
                 GuidePageScreen.open(this, n.key);
                 return true;
@@ -3104,6 +3181,13 @@ public class ProgressScreen extends Screen {
             editor.releaseLinkKey();
         }
         return super.keyReleased(key, scan, modifiers);
+    }
+
+    /** Escape, the open key and the close button leave the book: one quiet click, not a silence. */
+    @Override
+    public void onClose() {
+        ProgressFeedback.click();
+        super.onClose();
     }
 
     @Override

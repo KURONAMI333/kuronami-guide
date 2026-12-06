@@ -326,13 +326,16 @@ final class QuestBand {
     static final int STRIP_ROW = 20;
     static final int STRIP_ICON = 16;
     static final int STRIP_MAX_TASKS = 6;
+    /** A small caption row that names the task list or the reward row under it. */
+    static final int STRIP_LABEL_H = 12;
 
     private static int stripPadX() {
         return (Ui.PAGE_STRIP >>> 24) > 0 ? 8 : 0;
     }
 
     private record StripPlan(int height, boolean done, boolean locked, boolean expanded,
-                             List<Integer> tasks, int hidden, boolean rewardRow, int textLines) {
+                             List<Integer> tasks, int hidden, boolean rewardRow, int textLines,
+                             boolean taskLabel, boolean rewardLabel) {
     }
 
     /** The stage this node is on, clamped to the stages the server sent; a v1 node and a one-stage node answer 0. */
@@ -373,10 +376,11 @@ final class QuestBand {
         List<ItemStack> choice = n.choiceForStage(stage);
         int textLines = rewardNames(n, stage).size() + n.rewardLinesForStage(stage).size();
         if (state == State.DONE) {
-            return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, false, 0);
+            return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, false, 0, false, false);
         }
         if (state == State.LOCKED) {
-            return new StripPlan(STRIP_H, false, true, false, tasks, 0, false, 0);
+            // a locked strip only says it is locked: no task or reward captions to name
+            return new StripPlan(STRIP_H, false, true, false, tasks, 0, false, 0, false, false);
         }
         // a narrow claimable card would crush a single task's name to "..." beside its rewards and the claim
         // button, so under 210px a claim with rewards unfolds like a multi-task strip instead: the task on its
@@ -384,14 +388,22 @@ final class QuestBand {
         boolean narrowClaim = w > 0 && w < 210 && state == State.CLAIM
                 && (!rewards.isEmpty() || !choice.isEmpty());
         if (tasks.size() <= 1 && choice.isEmpty() && !narrowClaim) {
-            return new StripPlan(STRIP_H + textLines * 12, false, false, false, tasks, 0, false, textLines);
+            // one compact row: the "Tasks" caption sits at its left and "Rewards" at its right on one caption line
+            boolean taskLabel = !tasks.isEmpty();
+            boolean rewardLabel = !rewards.isEmpty() || !choice.isEmpty();
+            int labelH = taskLabel || rewardLabel ? STRIP_LABEL_H : 0;
+            return new StripPlan(STRIP_H + textLines * 12 + labelH, false, false, false, tasks, 0, false, textLines,
+                    taskLabel, rewardLabel);
         }
         int rows = Math.min(tasks.size(), STRIP_MAX_TASKS);
         int hidden = tasks.size() - rows;
         boolean rewardRow = state == State.CLAIM || !rewards.isEmpty() || !choice.isEmpty();
+        boolean taskLabel = !tasks.isEmpty();
+        boolean rewardLabel = rewardRow && (!rewards.isEmpty() || !choice.isEmpty());
         int h = 2 * STRIP_PAD_Y + rows * STRIP_ROW + (hidden > 0 ? 12 : 0)
-                + (rewardRow ? 6 + STRIP_ROW : 0) + textLines * 12;
-        return new StripPlan(h, false, false, true, tasks, hidden, rewardRow, textLines);
+                + (rewardRow ? 6 + STRIP_ROW : 0) + textLines * 12
+                + (taskLabel ? STRIP_LABEL_H : 0) + (rewardLabel ? STRIP_LABEL_H : 0);
+        return new StripPlan(h, false, false, true, tasks, hidden, rewardRow, textLines, taskLabel, rewardLabel);
     }
 
     /**
@@ -410,25 +422,37 @@ final class QuestBand {
         int indent = stageIndent(font, n, stage);
         StripPlan plan = plan(n, Math.max(0, w - indent));
         int h = plan.height();
-        if ((Ui.PAGE_STRIP >>> 24) > 0) {
-            Ui.surface(g, x, y, w, h, Ui.R2, Ui.PAGE_STRIP);
-        }
+        boolean labels = plan.taskLabel() || plan.rewardLabel();
+        int padX = stripPadX();
         if (stageCount > 1) {
-            int padX = stripPadX();
             int rowH = plan.done() ? STRIP_DONE_H : STRIP_H;
+            int labelY = labels ? y + 2 : y + (rowH - 8) / 2;
             Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, stageCount);
-            Ui.text(g, font, label, x + padX, y + (rowH - 8) / 2, Ui.MUTED);
+            Ui.text(g, font, label, x + padX, labelY, Ui.MUTED);
         }
+        if (labels) {
+            // a caption line over the strip: the task list at the left, the reward row at the right (single row)
+            if (plan.taskLabel()) {
+                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.tasks"),
+                        x + indent + padX, y + 2, Ui.DIM);
+            }
+            if (plan.rewardLabel() && !plan.expanded()) {
+                Ui.textRight(g, font, Component.translatable("screen.kuronami_quest_tree.band.rewards"),
+                        x + w - padX, y + 2, Ui.DIM);
+            }
+        }
+        int bodyY = plan.expanded() ? y + (plan.taskLabel() ? STRIP_LABEL_H : 0)
+                : y + (labels ? STRIP_LABEL_H : 0);
         if (plan.done()) {
             stripDone(g, font, n, x + indent, y, w - indent);
         } else if (plan.locked()) {
             stripLocked(g, host, font, m, n, stage, x + indent, y, w - indent, details, mouseX, mouseY, clipTop,
                     clipBottom);
         } else if (plan.expanded()) {
-            stripExpanded(g, host, font, n, stage, state, skill, plan, x + indent, y, w - indent, mouseX, mouseY,
+            stripExpanded(g, host, font, n, stage, state, skill, plan, x + indent, bodyY, w - indent, mouseX, mouseY,
                     clipTop, clipBottom);
         } else {
-            stripSingle(g, host, font, n, stage, state, skill, details, plan, x + indent, y, w - indent, mouseX,
+            stripSingle(g, host, font, n, stage, state, skill, details, plan, x + indent, bodyY, w - indent, mouseX,
                     mouseY, clipTop, clipBottom);
         }
         return y + h;
@@ -516,6 +540,10 @@ final class QuestBand {
         if (plan.rewardRow()) {
             Ui.divider(g, sx, cy + 2, w - 2 * padX);
             cy += 6;
+            if (plan.rewardLabel()) {
+                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.rewards"), sx, cy + 2, Ui.DIM);
+                cy += STRIP_LABEL_H;
+            }
             stripRewardRow(g, host, font, n, stage, state, skill, x, cy, w, mouseX, mouseY, clipTop, clipBottom);
             cy += STRIP_ROW;
         }

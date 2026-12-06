@@ -1,6 +1,7 @@
 package com.kuronami.questtree.mixin;
 
 import com.kuronami.questtree.client.ClientConfig;
+import com.kuronami.questtree.client.ClientProgress;
 import com.kuronami.questtree.client.OwnSoundToast;
 import com.kuronami.questtree.client.QtSounds;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -25,6 +26,10 @@ public abstract class ToastInstanceMixin {
             target = "Lnet/minecraft/client/gui/components/toasts/Toast$Visibility;playSound(Lnet/minecraft/client/sounds/SoundManager;)V"))
     private void questTree$toastSound(Toast.Visibility visibility, SoundManager sounds, Operation<Void> original) {
         if (toast instanceof OwnSoundToast) {
+            if (ClientProgress.importPending()) {
+                // an import's reload re-reads progress; our toast burst would talk over the finished sound
+                return;
+            }
             if (ClientConfig.completionSounds()) {
                 sounds.play(SimpleSoundInstance.forUI(visibility == Toast.Visibility.SHOW ? QtSounds.TOAST_IN : QtSounds.TOAST_OUT, 1, 0.8f));
             }

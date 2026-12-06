@@ -148,6 +148,8 @@ public final class PatchouliImporter {
         String name = str(json, "name");
         if (name != null && !name.isBlank()) {
             book.addProperty("name", name);
+            // the group's display title; "name" stays for the existing book read
+            book.addProperty("title", name);
         }
         String icon = str(json, "icon");
         if (icon == null || icon.isBlank()) {
@@ -200,19 +202,24 @@ public final class PatchouliImporter {
     /** One markdown page per entry, with the item metadata in frontmatter and every source page in the body. */
     private static void entryPages(String bookId, List<JsonObject> entries, Map<String, String> chapterIds,
                                    ImportOutput out) {
-        Map<String, List<JsonObject>> byCategory = new LinkedHashMap<>();
+        Map<String, List<JsonObject>> byChapter = new LinkedHashMap<>();
+        Set<String> warned = new LinkedHashSet<>();
         for (JsonObject entry : entries) {
-            byCategory.computeIfAbsent(chapterOf(entry), k -> new ArrayList<>()).add(entry);
+            String rawCategory = chapterOf(entry);
+            String chapterId = chapterFor(chapterIds, bookId, rawCategory);
+            if (chapterId == null) {
+                if (warned.add(rawCategory)) {
+                    out.note("patchouli: entry category '" + rawCategory + "' has no category file");
+                }
+                chapterId = ImportOutput.slug(rawCategory);
+            }
+            byChapter.computeIfAbsent(chapterId, k -> new ArrayList<>()).add(entry);
         }
-        for (List<JsonObject> list : byCategory.values()) {
+        for (List<JsonObject> list : byChapter.values()) {
             list.sort(Comparator.comparingInt(PatchouliImporter::sort).thenComparing(PatchouliImporter::id));
         }
-        for (Map.Entry<String, List<JsonObject>> group : byCategory.entrySet()) {
-            String chapterId = chapterIds.get(bookId + '\u0000' + group.getKey());
-            if (chapterId == null) {
-                out.note("patchouli: entry category '" + group.getKey() + "' has no category file");
-                chapterId = ImportOutput.slug(group.getKey());
-            }
+        for (Map.Entry<String, List<JsonObject>> group : byChapter.entrySet()) {
+            String chapterId = group.getKey();
             int index = 0;
             for (JsonObject entry : group.getValue()) {
                 String itemId = singleSegment(id(entry));
@@ -505,8 +512,41 @@ public final class PatchouliImporter {
         String category = slash < 0 ? null : value.substring(0, slash);
         String entry = slash < 0 ? value : value.substring(slash + 1);
         String targetChapter = category == null ? chapterId
-                : chapterIds.getOrDefault(bookId + '\u0000' + category, singleSegment(ImportOutput.slug(category)));
+                : chapterFor(chapterIds, bookId, category);
+        if (targetChapter == null) {
+            targetChapter = singleSegment(ImportOutput.slug(category));
+        }
         return targetChapter + "/" + singleSegment(ImportOutput.slug(entry));
+    }
+
+    /**
+     * The chapter a Patchouli category belongs to. An entry's {@code category} is the namespaced id
+     * ({@code justdirethings:items}) while the chapter map is keyed by the category file's own id ({@code items}), so
+     * the exact key is tried first, then the part after the namespace, then its slug.
+     */
+    private static String chapterFor(Map<String, String> chapterIds, String bookId, String category) {
+        if (category == null || category.isBlank()) {
+            return null;
+        }
+        String key = bookId + '\u0000';
+        String raw = category.strip();
+        String chapter = chapterIds.get(key + raw);
+        if (chapter != null) {
+            return chapter;
+        }
+        int colon = raw.indexOf(':');
+        String local = colon >= 0 ? raw.substring(colon + 1).strip() : raw;
+        if (colon >= 0) {
+            chapter = chapterIds.get(key + local);
+            if (chapter != null) {
+                return chapter;
+            }
+        }
+        chapter = chapterIds.get(key + singleSegment(ImportOutput.slug(local)));
+        if (chapter != null) {
+            return chapter;
+        }
+        return chapterIds.get(key + singleSegment(ImportOutput.slug(raw)));
     }
 
     /** The first string of a page field that may be a single id or a small object like {@code {"item": "..."}}. */

@@ -85,14 +85,22 @@ final class ChapterRail {
     private static final int RAIL_LIST_TOP = RAIL_TOP + SEARCH_H + Ui.S1;
     /** Height of a group header row in the rail; chapter rows are {@link #RAIL_ROW}. */
     private static final int HEADER_H = 14;
+    /** Room above a group header that follows a row, then its 1px divider; the header itself keeps {@link #HEADER_H}. */
+    private static final int GROUP_GAP = 8;
+    private static final int GROUP_LINE = 1;
+    /** A chapter inside a group steps right by this much while the list is open, with a guide line at its old icon. */
+    private static final int GROUP_INDENT = 10;
+    /** The divider under the pinned block: room above the line and below it. */
+    private static final int PIN_SEP_ABOVE = 5;
+    private static final int PIN_SEP_BELOW = 6;
+    /** The shorter divider kept while the list is folded to the icon column. */
+    private static final int PIN_SEP_FOLDED = 7;
     /** The divider above the footer rows. */
     private static final int RAIL_FOOT_SEP = Ui.S1;
     /** Width of the cross that empties a field, and of the room it is given at the field's right edge. */
     private static final int FIELD_CLEAR = 12;
     private static final float RAIL_MS = 180;
     private static final float OVERLAY_Z = Tiles.OVERLAY_Z;
-    /** Fold key of the pinned block (group ids come from the pack and never start with '#'). */
-    private static final String PINNED_FOLD = "#pinned";
 
     /**
      * The chapter list's own filter (2026-10-20, the player: the field at the top of the list looked like it searched
@@ -111,11 +119,16 @@ final class ChapterRail {
     private final List<ClientModel.Chapter> railShown = new ArrayList<>();
     /** Chapters listed in the rail (chapters hidden as a whole are left out). */
     private final List<ClientModel.Chapter> railChapters = new ArrayList<>();
-    /** The rail's rows: a header before the first chapter of each titled group, then the chapter rows. */
+    /** The rail's rows: the pinned block (tiles while open, icons while folded), a header before the first chapter
+     * of each titled group, then the chapter rows. */
     private final List<RailRow> railRows = new ArrayList<>();
+    /** Pinned chapters in pin order, for the tile strip while the list is open. */
+    private final List<ClientModel.Chapter> railPinned = new ArrayList<>();
     private final Map<String, Integer> badges = new LinkedHashMap<>();
     /** done, visible, hidden node counts per chapter. */
     private final Map<String, int[]> chapterCounts = new LinkedHashMap<>();
+    /** Chapters whose nodes carry a task or a reward; a pure reading chapter shows no count and no tick. */
+    private final Map<String, Boolean> chapterContent = new LinkedHashMap<>();
     /** Per chapter, quests "claim all" would take: rewards waiting, no choice to make, not excluded by the pack. */
     private final Map<String, Integer> claimable = new HashMap<>();
     private int doneTotal;
@@ -135,6 +148,10 @@ final class ChapterRail {
     private boolean railOnly;
     /** Pin version the rows were built from: pinning reorders them without any progress changing. */
     private int builtPins = -1;
+    /** Whether the rows were built for the open list: the pinned block is a tile strip while open, icons while folded. */
+    private boolean builtExpanded;
+    /** Set by {@link #collapse}: the rail stays folded until the pointer comes back over it. */
+    private boolean heldClosed;
     /** Whether the rows were built while searching: a search opens every folded group so its matches show. */
     private boolean builtSearching;
     /** The filter text the rows were last built for, part of the rebuild key. */
@@ -146,14 +163,40 @@ final class ChapterRail {
         this.host = host;
     }
 
+    /** What kind of entry a rail row is. */
+    private enum RowKind {
+        /** The pinned chapters as a horizontal strip of icon tiles (only while the list is open). */
+        PIN_TILES,
+        /** The divider under the pinned block while the list is folded to the icon column. */
+        PIN_SEP,
+        /** A group's name, folding the group under it. */
+        HEADER,
+        /** A chapter. */
+        CHAPTER
+    }
+
     /**
-     * A rail entry: a group's header (title while open, a divider while closed) or a chapter row. {@code chapter} is
-     * null on a header, and {@code fold} is the key a click on the header folds the group under, as FTB Quests' chapter
-     * list does (2026-10-20, the player). Mixed heights (chapter rows RAIL_ROW, headers HEADER_H) keep groups readable.
+     * A rail entry: the pinned tile strip, the divider under the pinned icons, a group's header (title while open, a
+     * divider while closed) or a chapter row. {@code chapter} is null unless the row is a chapter, and {@code fold} is
+     * the key a header click folds, as FTB Quests' chapter list does. {@code spaced} keeps 8px and a thin divider above
+     * a header that follows another row; {@code grouped} marks a chapter inside a group, indented while open.
      */
-    private record RailRow(ClientModel.Chapter chapter, Component header, String fold) {
+    private record RailRow(RowKind kind, ClientModel.Chapter chapter, Component header, String fold,
+                           boolean spaced, boolean grouped) {
         boolean isHeader() {
-            return chapter == null;
+            return kind == RowKind.HEADER;
+        }
+
+        boolean isChapter() {
+            return kind == RowKind.CHAPTER;
+        }
+
+        boolean isPinTiles() {
+            return kind == RowKind.PIN_TILES;
+        }
+
+        boolean isPinSep() {
+            return kind == RowKind.PIN_SEP;
         }
     }
 
@@ -223,6 +266,30 @@ final class ChapterRail {
         return widthNow() + 4;
     }
 
+    /** How far open the rail is: 0 folded to the icon column, 1 fully open. */
+    float openProgress() {
+        return railT;
+    }
+
+    /** The rail's width when fully open, for a caller deciding whether the card still fits beside it. */
+    int expandedWidth() {
+        return railOpenW;
+    }
+
+    /**
+     * Folds the rail back to its icon column (2026-12-07, the player: opening the details card on a narrow screen
+     * left three panels fighting for the same edge). It also lets go of the filter field's keyboard, and the rail stays
+     * folded until the pointer comes back over it, so a click on the map that opened the card is not undone by the
+     * pointer sitting where the rail used to be.
+     */
+    void collapse() {
+        railOnly = false;
+        heldClosed = true;
+        if (railBox != null) {
+            railBox.setFocused(false);
+        }
+    }
+
     /**
      * The rail's drawn width, following the hover slide. Drawing and hit tests share this, so the pin slot at a
      * row's right end is where it looks, also mid-slide.
@@ -271,15 +338,20 @@ final class ChapterRail {
 
     /** The hover slide: timed, not stepped per frame, so it is the same smooth 180ms at any frame rate. */
     void tick(int mouseX, int mouseY, float dt) {
-        boolean overRail = mouseX < (railT > 0.5f ? railOpenW : CLOSED_WIDTH) + 8;
-        // a giver that opens at a locked chapter keeps the list open, so the pack's hint can be read there
-        railT = railOnly || host.tourRailOpen() || ClientConfig.keepRailOpen() ? 1
+        boolean overRail = mouseX < (!heldClosed && railT > 0.5f ? railOpenW : CLOSED_WIDTH) + 8;
+        if (overRail) {
+            // the pointer is back on the rail: a collapse asked for by the card no longer holds it shut
+            heldClosed = false;
+        }
+        boolean hold = !heldClosed && (railOnly || host.tourRailOpen() || ClientConfig.keepRailOpen());
+        railT = hold ? 1
                 : Mth.clamp(railT + (overRail || (railBox != null && railBox.isFocused()) ? dt : -dt) / RAIL_MS, 0, 1);
     }
 
     /** Whether the rows already reflect this progress, model, pin version, search and filter. */
     boolean isCurrent(PlayerProgress p, ClientModel m, boolean searching) {
         return p == builtFor && m == builtModel && builtPins == ClientConfig.railPinVersion()
+                && builtExpanded == (railT > 0.6f)
                 && builtSearching == searching && builtFilter.equals(filter);
     }
 
@@ -291,16 +363,19 @@ final class ChapterRail {
         builtFor = ClientProgress.progress();
         builtModel = m;
         builtPins = ClientConfig.railPinVersion();
+        builtExpanded = railT > 0.6f;
         builtSearching = searching;
         builtFilter = filter;
 
         badges.clear();
         chapterCounts.clear();
+        chapterContent.clear();
         claimable.clear();
         doneTotal = 0;
         questTotal = 0;
         railChapters.clear();
         railRows.clear();
+        railPinned.clear();
         railWidest = 0;
         for (ClientModel.Chapter c : m.chapters) {
             boolean locked = ClientProgress.chapterLocked(c.id);
@@ -312,7 +387,12 @@ final class ChapterRail {
             int badge = 0;
             int shown = 0;
             int hidden = 0;
+            boolean content = false;
             for (ClientModel.Node n : c.nodes.values()) {
+                if (QuestBand.has(n, c)) {
+                    // a node a player can work on; a pure reading chapter has none, so its row shows no count or tick
+                    content = true;
+                }
                 if (!ClientProgress.visible(n.key)) {
                     hidden++;
                     continue;
@@ -350,12 +430,15 @@ final class ChapterRail {
             }
             badges.put(c.id, badge);
             chapterCounts.put(c.id, new int[]{done, shown, hidden});
+            chapterContent.put(c.id, content);
             if (!ClientProgress.chapterAlwaysHidden(c.id)) {
                 // the name and what sits right of it in its row (a count like "12/127", or a badge): the open list is
-                // as wide as the widest of these, so a name is cut only when the list hits its limit
+                // as wide as the widest of these, so a name is cut only when the list hits its limit. A chapter in a
+                // group also carries the 10px indent it wears while the list is open.
                 int right = badge > 0 ? Math.max(Ui.BADGE_H, Ui.textWidth(font, String.valueOf(badge)) + 4) + 4
-                        : Ui.textWidth(font, done + "/" + shown) + 6;
-                railWidest = Math.max(railWidest, Ui.textWidth(font, c.title) + right);
+                        : !c.skills && !content ? 0 : Ui.textWidth(font, done + "/" + shown) + 6;
+                int indent = c.group != null && m.groupTitle(c) != null ? GROUP_INDENT : 0;
+                railWidest = Math.max(railWidest, Ui.textWidth(font, c.title) + right + indent);
             }
         }
         // the footer rows under the list carry names too while the rail is open (collect-all with its waiting
@@ -384,7 +467,9 @@ final class ChapterRail {
                 railShown.add(c);
             }
         }
-        // pinned chapters form their own block at the top, in pin order: quick access to the few a player works in
+        // pinned chapters form their own block at the top, in pin order: quick access to the few a player works in.
+        // Open, the block is the Arc-style strip of icon tiles; folded, the same chapters stay in the icon column and a
+        // thin divider closes the block, so a pinned icon is not read as one of the groupless chapters below it.
         List<ClientModel.Chapter> pinnedRail = new ArrayList<>();
         for (String id : ClientConfig.railPinned()) {
             for (ClientModel.Chapter c : railShown) {
@@ -394,16 +479,20 @@ final class ChapterRail {
                 }
             }
         }
+        railPinned.addAll(pinnedRail);
         if (!pinnedRail.isEmpty()) {
-            railRows.add(new RailRow(null, Component.translatable("screen.kuronami_quest_tree.pin"), PINNED_FOLD));
-            if (!folded(PINNED_FOLD, searching)) {
+            if (builtExpanded) {
+                railRows.add(new RailRow(RowKind.PIN_TILES, null, null, null, false, false));
+            } else {
                 for (ClientModel.Chapter c : pinnedRail) {
-                    railRows.add(new RailRow(c, null, null));
+                    railRows.add(new RailRow(RowKind.CHAPTER, c, null, null, false, false));
                 }
+                railRows.add(new RailRow(RowKind.PIN_SEP, null, null, null, false, false));
             }
         }
         // chapters are sorted by group order, so a group's chapters are contiguous: drop its header before the first.
-        // A group without a title (or chapters with no group) simply gets no header, keeping the old rail.
+        // A group without a title (or chapters with no group) simply gets no header, keeping the old rail. A header
+        // that follows another row takes 8px and a thin divider first, so groups read as blocks rather than a flat list.
         String lastGroup = null;
         boolean shut = false;
         for (ClientModel.Chapter c : railShown) {
@@ -414,14 +503,17 @@ final class ChapterRail {
                 Component header = m.groupTitle(c);
                 shut = header != null && folded(c.group, searching);
                 if (header != null) {
-                    railRows.add(new RailRow(null, header, c.group));
+                    RailRow before = railRows.isEmpty() ? null : railRows.get(railRows.size() - 1);
+                    boolean spaced = before != null && (before.isChapter() || before.isHeader());
+                    railRows.add(new RailRow(RowKind.HEADER, null, header, c.group, spaced, false));
                 }
             } else if (c.group == null) {
                 shut = false;
             }
             lastGroup = c.group;
             if (!shut) {
-                railRows.add(new RailRow(c, null, null));
+                boolean grouped = c.group != null && m.groupTitle(c) != null;
+                railRows.add(new RailRow(RowKind.CHAPTER, c, null, null, false, grouped));
             }
         }
     }
@@ -454,9 +546,11 @@ final class ChapterRail {
         for (ClientModel.Chapter c : railShown) {
             if (!ClientProgress.chapterLocked(c.id)) {
                 host.selectChapter(m.chapters.indexOf(c));
+                ProgressFeedback.click();
                 return;
             }
         }
+        ProgressFeedback.locked();
     }
 
     private static boolean hasTakeable(ClientModel.Chapter c) {
@@ -566,10 +660,111 @@ final class ChapterRail {
     /**
      * Height of a rail row. Every chapter name is one line, as FTB Quests shows it (2026-11-02, the player: from
      * 2026-10-22 a long name wrapped to two lines and the rows lost their even height); a name wider than half the
-     * screen is cut and shown whole beside the row on hover.
+     * screen is cut and shown whole beside the row on hover. Headers carry their 8px lead-in, the pinned block carries
+     * its tiles and the divider under them; drawing, scrolling and clicks all read this one number.
      */
     private int railRowHeight(RailRow row) {
-        return row.isHeader() ? HEADER_H : RAIL_ROW;
+        if (row.isHeader()) {
+            return HEADER_H + (row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
+        }
+        if (row.isPinTiles()) {
+            return pinnedTilesHeight() + PIN_SEP_ABOVE + 1 + PIN_SEP_BELOW;
+        }
+        if (row.isPinSep()) {
+            return PIN_SEP_FOLDED;
+        }
+        return RAIL_ROW;
+    }
+
+    /** Inner width of the open rail, where the pinned tiles are laid out. */
+    private int pinnedInnerWidth() {
+        return Math.max(0, railOpenW - 2 * Ui.S1);
+    }
+
+    private int pinnedTilesHeight() {
+        return PinnedTiles.height(pinnedInnerWidth(), railPinned.size());
+    }
+
+    /**
+     * The pinned chapters as the strip of icon tiles at the top of the open list (Arc/Zen's favourites row): the open
+     * chapter wears the selected pill with its hairline, hover a faint pill, a waiting reward a gold dot on the tile's
+     * corner, and a locked chapter the lock. The hover tip carries the whole name and its progress beside the rail.
+     */
+    private void drawPinTiles(GuiGraphics g, ClientModel m, int y, int w, int mouseX, int my, float shown) {
+        int count = railPinned.size();
+        if (count == 0) {
+            return;
+        }
+        int x0 = 4 + Ui.S1;
+        int inner = pinnedInnerWidth();
+        int hovered = mouseX >= 4 && mouseX < 4 + w ? PinnedTiles.indexAt(mouseX, my, x0, y, inner, count) : -1;
+        for (int i = 0; i < count; i++) {
+            ClientModel.Chapter c = railPinned.get(i);
+            int tx = x0 + PinnedTiles.x(i, inner);
+            int ty = y + PinnedTiles.y(i, inner);
+            boolean on = m.chapters.indexOf(c) == host.chapterIndex();
+            boolean hover = i == hovered;
+            boolean locked = ClientProgress.chapterLocked(c.id);
+            Ui.surface(g, tx, ty, PinnedTiles.TILE, PinnedTiles.TILE, Ui.CORNER,
+                    (on || hover) ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+            if (on) {
+                Ui.outline(g, tx, ty, PinnedTiles.TILE, PinnedTiles.TILE, Ui.CORNER, Ui.HAIRLINE);
+            }
+            drawChapterIcon(g, c, tx + 4, ty + 4, 16, locked);
+            int badge = badges.getOrDefault(c.id, 0);
+            g.pose().pushPose();
+            g.pose().translate(0, 0, OVERLAY_Z);
+            if (locked) {
+                Tiles.icon(g, "lock", tx + PinnedTiles.TILE - 9, ty + PinnedTiles.TILE - 10, 8, Ui.DIM);
+            } else if (badge > 0) {
+                Tiles.icon(g, "dot", tx + PinnedTiles.TILE - 8, ty + 2, 6, Tiles.GOLD);
+            }
+            g.pose().popPose();
+            if (hover) {
+                if (locked) {
+                    Component hint = c.lockHint != null ? c.lockHint
+                            : Component.translatable("screen.kuronami_quest_tree.chapter_locked");
+                    railTip = List.of(c.title, hint);
+                } else {
+                    int[] cnt = chapterCounts.getOrDefault(c.id, new int[]{0, 0, 0});
+                    Component progress = c.skills
+                            ? Component.translatable("screen.kuronami_quest_tree.level_short",
+                            ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0))
+                            : chapterContent.getOrDefault(c.id, false) ? Component.literal(cnt[0] + "/" + cnt[1]) : null;
+                    railTip = progress == null ? List.of(c.title) : List.of(c.title, progress);
+                }
+                railTipX = 4 + w + 4;
+                railTipY = Math.round(RAIL_LIST_TOP - shown + ty);
+            }
+        }
+        // the 1px hairline that closes the pinned block, with 5px above it and 6px below
+        int lineY = y + pinnedTilesHeight() + PIN_SEP_ABOVE;
+        g.fill(x0, lineY, 4 + w - Ui.S1, lineY + 1, Ui.HAIRLINE);
+    }
+
+    /** The folded rail's close of the pinned block: a short hairline through the icon column. */
+    private void drawPinSep(GuiGraphics g, int y) {
+        int my = y + PIN_SEP_FOLDED / 2;
+        g.fill(RAIL_ICON_X - 2, my, RAIL_ICON_X + RAIL_ICON + 2, my + 1, Ui.HAIRLINE);
+    }
+
+    /** A chapter's icon (an item or a pack texture) at {@code size}, dimmed while the chapter is locked. */
+    private static void drawChapterIcon(GuiGraphics g, ClientModel.Chapter c, int x, int y, int size, boolean locked) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(size / 16f, size / 16f, 1);
+        if (c.iconTexture != null) {
+            g.setColor(1, 1, 1, locked ? 0.45f : 1f);
+            Tiles.textureIcon(g, c.iconTexture, 0, 0, 16);
+            g.setColor(1, 1, 1, 1);
+        } else {
+            if (locked) {
+                g.setColor(1, 1, 1, 0.45f);
+            }
+            g.renderItem(c.displayIcon(), 0, 0);
+            g.setColor(1, 1, 1, 1);
+        }
+        g.pose().popPose();
     }
 
     /**
@@ -610,15 +805,23 @@ final class ChapterRail {
                 break;
             }
             if (ry + hgt - shown > 0) {
-                if (row.isHeader()) {
-                    boolean hover = !host.searching() && !railFiltering() && mouseX >= 4 && mouseX < 4 + w && my >= ry && my < ry + HEADER_H;
-                    drawRailHeader(g, ry, row.header(), w, hover, folded(row.fold(), host.searching()));
+                if (row.isPinTiles()) {
+                    drawPinTiles(g, m, ry, w, mouseX, my, shown);
+                } else if (row.isPinSep()) {
+                    drawPinSep(g, ry);
+                } else if (row.isHeader()) {
+                    int headTop = ry + (row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
+                    boolean hover = !host.searching() && !railFiltering() && mouseX >= 4 && mouseX < 4 + w && my >= headTop && my < ry + hgt;
+                    drawRailHeader(g, ry, row.header(), w, hover, folded(row.fold(), host.searching()), row.spaced());
                 } else {
                     ClientModel.Chapter c = row.chapter();
                     boolean locked = ClientProgress.chapterLocked(c.id);
                     int[] cnt = chapterCounts.getOrDefault(c.id, new int[]{0, 0, 0});
+                    boolean content = chapterContent.getOrDefault(c.id, false);
+                    // a pure reading chapter has nothing to work on, so it shows neither "0/0" nor a completion tick
                     String right = c.skills ? Component.translatable("screen.kuronami_quest_tree.level_short",
-                            ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0)).getString() : cnt[0] + "/" + cnt[1];
+                            ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0)).getString()
+                            : content ? cnt[0] + "/" + cnt[1] : null;
                     boolean hover = mouseX >= 4 && mouseX < 4 + w && my >= ry && my < ry + hgt;
                     if (hover && locked) {
                         // the pack's own words for why it is closed; the row itself stays a row
@@ -629,14 +832,15 @@ final class ChapterRail {
                         railTipX = 4 + w + 4;
                         railTipY = Math.round(top - shown + ry);
                     }
+                    int indent = row.grouped() ? GROUP_INDENT : 0;
                     boolean cut;
                     if (host.searching()) {
                         // while searching, the rail shows where the matches are instead
                         int hits = host.matchHits(c.id);
-                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked);
+                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked, indent);
                     } else {
                         cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, badges.getOrDefault(c.id, 0),
-                                !c.skills && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked);
+                                !c.skills && content && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked, indent);
                     }
                     if (hover && cut && !locked) {
                         // the name is cut in its row: the whole of it beside the rail, level with the row
@@ -706,6 +910,7 @@ final class ChapterRail {
             feet.add(new RailFoot("team", List.of(ClientTeam.title()), invites > 0 ? Tiles.GOLD : Ui.DIM, invites, false,
                     true, () -> {
                         if (Minecraft.getInstance() != null) {
+                            ProgressFeedback.click();
                             Minecraft.getInstance().setScreen(new PartyScreen(host.screen()));
                         }
                     }));
@@ -729,6 +934,7 @@ final class ChapterRail {
         feet.add(new RailFoot("gear", List.of(Component.translatable("screen.kuronami_quest_tree.settings")),
                 Ui.DIM, 0, false, true, () -> {
                     if (Minecraft.getInstance() != null) {
+                        ProgressFeedback.click();
                         Minecraft.getInstance().setScreen(new SettingsScreen(host.screen()));
                     }
                 }));
@@ -778,7 +984,7 @@ final class ChapterRail {
      * grey box together with a blue bar on the left read cheap and said the same thing twice); hover is a faint pill.
      */
     private boolean rowRail(GuiGraphics g, int y, int hgt, int index, ItemStack icon, ResourceLocation iconTexture, Component label, int w, boolean hover, int badge,
-                            String right, boolean locked) {
+                            String right, boolean locked, int indent) {
         boolean cut = false;
         boolean on = index == host.chapterIndex();
         if ((on || hover) && !locked) {
@@ -786,8 +992,16 @@ final class ChapterRail {
         } else if (hover) {
             Ui.surface(g, 4 + Ui.S1, y, w - 2 * Ui.S1, hgt, Ui.CORNER, Ui.OVERLAY_1);
         }
+        // a chapter inside a group steps right while the list is open, under a 1px guide line at its old icon slot
+        int shift = railT > 0.6f ? indent : 0;
+        int iconX = RAIL_ICON_X + shift;
+        int textX = RAIL_TEXT_X + shift;
+        if (shift > 0) {
+            int gx = RAIL_ICON_X + RAIL_ICON / 2;
+            g.fill(gx, y + 1, gx + 1, y + hgt - 1, Ui.DIVIDER);
+        }
         g.pose().pushPose();
-        g.pose().translate(RAIL_ICON_X, y + (hgt - RAIL_ICON) / 2f, 0);
+        g.pose().translate(iconX, y + (hgt - RAIL_ICON) / 2f, 0);
         g.pose().scale(RAIL_ICON / 16f, RAIL_ICON / 16f, 1);
         if (iconTexture != null) {
             g.setColor(1, 1, 1, locked ? 0.45f : 1f);
@@ -805,10 +1019,10 @@ final class ChapterRail {
         g.pose().translate(0, 0, OVERLAY_Z);
         if (railT <= 0.6f && locked) {
             // closed rail: only icons, so the lock sits on the icon's corner
-            Tiles.icon(g, "lock", RAIL_ICON_X + RAIL_ICON - 7, y + hgt - 8, 7, Ui.DIM);
+            Tiles.icon(g, "lock", iconX + RAIL_ICON - 7, y + hgt - 8, 7, Ui.DIM);
         } else if (railT <= 0.6f && badge > 0) {
             // closed rail: a dot on the icon's corner
-            Tiles.icon(g, "dot", RAIL_ICON_X + RAIL_ICON - 4, y, 6, Tiles.GOLD);
+            Tiles.icon(g, "dot", iconX + RAIL_ICON - 4, y, 6, Tiles.GOLD);
         }
         if (railT > 0.6f) {
             int alpha = (int) (255 * Mth.clamp((railT - 0.6f) / 0.4f, 0, 1)) << 24;
@@ -828,9 +1042,9 @@ final class ChapterRail {
                 Ui.textRight(g, host.font(), right, edge, ty, ((on ? Ui.BRIGHT : Ui.DIM) & 0xFFFFFF) | alpha);
             }
             int color = locked ? Ui.DIM : on ? Ui.BRIGHT : Ui.MUTED;
-            int labelW = w - RAIL_TEXT_X - Ui.S1 - rightW;
+            int labelW = w - textX - Ui.S1 - rightW;
             cut = Ui.textWidth(host.font(), label.getString()) > labelW;
-            Ui.text(g, host.font(), host.trim(label.getString(), labelW), RAIL_TEXT_X, ty, (color & 0xFFFFFF) | alpha);
+            Ui.text(g, host.font(), host.trim(label.getString(), labelW), textX, ty, (color & 0xFFFFFF) | alpha);
         }
         g.pose().popPose();
         return cut;
@@ -842,13 +1056,19 @@ final class ChapterRail {
      * Closed rail: a thin divider so the groups still read as separate blocks while only icons are shown, with the
      * fold mark on it while the group is folded, so a group whose chapters are hidden is not mistaken for an empty one.
      */
-    private void drawRailHeader(GuiGraphics g, int y, Component title, int w, boolean hover, boolean shut) {
+    private void drawRailHeader(GuiGraphics g, int y, Component title, int w, boolean hover, boolean shut, boolean spaced) {
+        // a header after another row takes 8px and a thin divider first, so groups read as separate blocks
+        if (spaced) {
+            int lineY = y + GROUP_GAP;
+            g.fill(4 + Ui.S1, lineY, 4 + w - Ui.S1, lineY + 1, Ui.DIVIDER);
+            y += GROUP_GAP + GROUP_LINE;
+        }
         if (railT > 0.6f) {
             int alpha = (int) (255 * Mth.clamp((railT - 0.6f) / 0.4f, 0, 1)) << 24;
             if (hover) {
                 Ui.surface(g, 4 + Ui.S1, y, w - 2 * Ui.S1, HEADER_H, Ui.CORNER, Ui.OVERLAY_1);
             }
-            int color = ((hover ? Ui.TEXT : Ui.DIM) & 0xFFFFFF) | alpha;
+            int color = ((hover ? Ui.TEXT : Ui.MUTED) & 0xFFFFFF) | alpha;
             foldMark(g, RAIL_ICON_X + (RAIL_ICON - FOLD) / 2f, y + (HEADER_H - FOLD) / 2f, shut, color);
             String s = host.trim(title.getString(), w - RAIL_TEXT_X - Ui.S2);
             // the same row centre as the fold mark and as a chapter row's label: both are at y + (row - 8) / 2
@@ -904,13 +1124,39 @@ final class ChapterRail {
             int hit = RailMetrics.rowAt(heights, (int) Math.floor(at));
             if (hit >= 0) {
                 RailRow row = railRows.get(hit);
-                if (!row.isHeader()) {
+                if (row.isPinTiles()) {
+                    int rowTop = 0;
+                    for (int i = 0; i < hit; i++) {
+                        rowTop += railRowHeight(railRows.get(i));
+                    }
+                    int inner = pinnedInnerWidth();
+                    int index = PinnedTiles.indexAt((int) Math.floor(mx) - (4 + Ui.S1), (int) Math.floor(at) - rowTop,
+                            0, 0, inner, railPinned.size());
+                    if (index >= 0) {
+                        ClientModel.Chapter c = railPinned.get(index);
+                        ClientModel m = host.model();
+                        if (ClientProgress.chapterLocked(c.id)) {
+                            // a locked chapter is listed so its hint can be read, not to be entered
+                            ProgressFeedback.locked();
+                        } else if (m != null) {
+                            ProgressFeedback.click();
+                            host.selectChapter(m.chapters.indexOf(c));
+                        }
+                    }
+                } else if (row.isChapter()) {
                     ClientModel m = host.model();
                     if (m != null) {
-                        host.selectChapter(m.chapters.indexOf(row.chapter()));
+                        if (ClientProgress.chapterLocked(row.chapter().id)) {
+                            // a locked chapter is listed so its hint can be read, not to be entered
+                            ProgressFeedback.locked();
+                        } else {
+                            ProgressFeedback.click();
+                            host.selectChapter(m.chapters.indexOf(row.chapter()));
+                        }
                     }
-                } else if (!host.searching() && !railFiltering()) {
+                } else if (row.isHeader() && !host.searching() && !railFiltering()) {
                     // FTB Quests folds a group shut on its name; while searching every group stays open
+                    ProgressFeedback.click();
                     ClientConfig.toggleRailFold(row.fold());
                 }
             }
@@ -930,7 +1176,19 @@ final class ChapterRail {
         int ry = 0;
         for (RailRow row : railRows) {
             int h = railRowHeight(row);
-            if (!row.isHeader() && row.chapter().id.equals(chapterId)) {
+            if (row.isPinTiles()) {
+                int inner = pinnedInnerWidth();
+                for (int i = 0; i < railPinned.size(); i++) {
+                    if (railPinned.get(i).id.equals(chapterId)) {
+                        int tx = 4 + Ui.S1 + PinnedTiles.x(i, inner) + PinnedTiles.TILE / 2;
+                        int ty = ry + PinnedTiles.y(i, inner) + PinnedTiles.TILE / 2;
+                        float want = Mth.clamp(ty - 20, 0, railMaxScroll());
+                        railScroll = want;
+                        railScrollTarget = want;
+                        return new int[]{tx, RAIL_LIST_TOP + ty - Math.round(railScrollShown())};
+                    }
+                }
+            } else if (row.isChapter() && row.chapter().id.equals(chapterId)) {
                 float want = Mth.clamp(ry - 20, 0, railMaxScroll());
                 railScroll = want;
                 railScrollTarget = want;

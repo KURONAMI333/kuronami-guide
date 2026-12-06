@@ -24,6 +24,7 @@ public final class QtSounds {
     public static final SoundEvent CHAPTER = of("ui.chapter");
     public static final SoundEvent TOAST_IN = of("ui.toast_in");
     public static final SoundEvent TOAST_OUT = of("ui.toast_out");
+    public static final SoundEvent IMPORT_DONE = of("ui.import_done");
 
     private QtSounds() {
     }

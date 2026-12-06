@@ -69,10 +69,12 @@ final class Ui {
     static int DIVIDER = 0x18FFFFFF;
 
     /**
-     * Optional pack-skinnable fills for the page's sub-regions; transparent by default so the page stays one continuous
-     * surface without nested cards.
+     * Pack-skinnable fills for the page's three bands: the fixed header, the full-width task/reward strip and the
+     * footer under the body. Flat colour only, with a 1px divider between a band and the body.
      */
-    static int PAGE_STRIP = 0x00000000;
+    static int PAGE_HEADER = 0xFF232326;
+    static int PAGE_STRIP = 0xFF1F2024;
+    static int PAGE_FOOTER = 0xFF151517;
     static int PAGE_CALLOUT = 0x00000000;
     static int PAGE_CALLOUT_WARN = 0x00000000;
     static int CALLOUT_WARN = 0xFFD6993A;
@@ -228,7 +230,9 @@ final class Ui {
         OVERLAY_3 = color(o, "overlay_pressed", OVERLAY_3);
         HAIRLINE = color(o, "hairline", HAIRLINE);
         DIVIDER = color(o, "divider", DIVIDER);
+        PAGE_HEADER = color(o, "page_header", PAGE_HEADER);
         PAGE_STRIP = color(o, "page_strip", PAGE_STRIP);
+        PAGE_FOOTER = color(o, "page_footer", PAGE_FOOTER);
         PAGE_CALLOUT = color(o, "page_callout", PAGE_CALLOUT);
         PAGE_CALLOUT_WARN = color(o, "page_callout_warn", PAGE_CALLOUT_WARN);
         CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
@@ -296,7 +300,9 @@ final class Ui {
             DIVIDER = 0x33FFFFFF;
             ACCENT = 0xFFFFC400;
             SELECTION = 0xFFFFFFFF;
-            PAGE_STRIP = 0x00000000;
+            PAGE_HEADER = 0xFF1E2026;
+            PAGE_STRIP = 0xFF1B1D23;
+            PAGE_FOOTER = 0xFF111216;
             PAGE_CALLOUT = 0x00000000;
             PAGE_CALLOUT_WARN = 0x00000000;
             CALLOUT_WARN = 0xFFFFC400;
@@ -323,7 +329,7 @@ final class Ui {
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_STRIP, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
+        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
     }
 
     private static void restoreDefaults() {
@@ -392,7 +398,9 @@ final class Ui {
         GLASS_REGULAR = defaults[i++];
         ProgressScreen.LINE_REQUIRES = defaults[i++];
         ProgressScreen.LINE_UNLOCKS = defaults[i++];
+        PAGE_HEADER = defaults[i++];
         PAGE_STRIP = defaults[i++];
+        PAGE_FOOTER = defaults[i++];
         PAGE_CALLOUT = defaults[i++];
         PAGE_CALLOUT_WARN = defaults[i++];
         CALLOUT_WARN = defaults[i++];
@@ -709,6 +717,25 @@ final class Ui {
         g.blit(fill, x, y + h - r, r, r, 0, e, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
         g.blit(fill, x + w - r, y + h - r, r, r, e, e, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
         g.setColor(1, 1, 1, 1);
+    }
+
+    /**
+     * A band across a sheet that rounds only the corners on the sheet's own edge: the header keeps the sheet's top
+     * corners and meets the body straight, the footer is the other way round. A band that rounded all four would leave
+     * the body colour showing through a notch at the edge it meets, and a square one would paint over the sheet's
+     * rounded corners.
+     */
+    static void band(GuiGraphics g, int x, int y, int w, int h, int radius, boolean roundTop, int argb) {
+        surface(g, x, y, w, h, radius, argb);
+        int r = Math.min(radius, Math.min(w, h) / 2);
+        if (r < 1) {
+            return;
+        }
+        if (roundTop) {
+            g.fill(x, y + h - r, x + w, y + h, argb);
+        } else {
+            g.fill(x, y, x + w, y + r, argb);
+        }
     }
 
     /**

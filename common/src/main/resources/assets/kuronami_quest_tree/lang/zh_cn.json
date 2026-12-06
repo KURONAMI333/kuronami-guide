@@ -553,6 +553,8 @@
   "screen.kuronami_quest_tree.settings.theme.paper": "书卷",
   "screen.kuronami_quest_tree.page.recipe_tip": "配方 (R)",
   "screen.kuronami_quest_tree.page.uses_tip": "用途 (U)",
+  "screen.kuronami_quest_tree.page.recipe_tip_item": "%s — 配方 (R)",
+  "screen.kuronami_quest_tree.page.uses_tip_item": "%s — 用途 (U)",
   "screen.kuronami_quest_tree.page.back_tip": "返回 (Esc)",
   "screen.kuronami_quest_tree.page.next": "下一项",
   "screen.kuronami_quest_tree.page.requires": "前置项目",
@@ -732,5 +734,7 @@
   "screen.kuronami_quest_tree.band.state.done": "已完成",
   "screen.kuronami_quest_tree.band.state.excluded": "未选择",
   "screen.kuronami_quest_tree.band.more": "另 %s 项",
+  "screen.kuronami_quest_tree.band.tasks": "任务",
+  "screen.kuronami_quest_tree.band.rewards": "奖励",
   "screen.kuronami_quest_tree.band.stage": "阶段 %s/%s"
 }

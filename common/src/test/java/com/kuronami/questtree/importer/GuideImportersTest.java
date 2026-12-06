@@ -102,6 +102,37 @@ class GuideImportersTest {
     }
 
     @Test
+    void patchouliNamespacedCategoryLandsInItsChapter(@TempDir Path tmp) throws Exception {
+        // an entry's category is the namespaced id the source pack uses, while categories are filed by their own id
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("data/justdirethings/patchouli_books/guide/book.json",
+                "{\"name\":\"Just Dire Things\",\"icon\":\"minecraft:book\"}");
+        files.put("data/justdirethings/patchouli_books/guide/en_us/categories/items.json",
+                "{\"name\":\"Items\",\"icon\":\"minecraft:book\"}");
+        files.put("data/justdirethings/patchouli_books/guide/en_us/entries/items/wand.json",
+                "{\"name\":\"Wand\",\"icon\":\"minecraft:stick\",\"category\":\"justdirethings:items\","
+                        + "\"pages\":[{\"type\":\"text\",\"text\":\"A wand.\"}]}");
+
+        ImportOutput out = new ImportOutput("atm10");
+        PatchouliImporter.convert(files, out);
+        out.writeV2To(tmp);
+
+        Pack pack = readPack(tmp, "atm10");
+        assertValid(pack);
+        // one category file, one chapter: a ghost chapter would show the namespaced category as a second one
+        assertEquals(1, out.chapters.size(), out.chapters.keySet().toString());
+        assertTrue(out.chapters.containsKey("items"), out.chapters.keySet().toString());
+        assertTrue(out.pages.containsKey("items/wand"), out.pages.keySet().toString());
+        assertFalse(out.notes.keySet().toString().contains("has no category file"), out.notes.keySet().toString());
+
+        GuideData data = pack.read().data();
+        assertEquals("Just Dire Things", data.books().get("atm10:guide").raw().get("title").getAsString());
+        Item item = data.items().get("atm10:items/wand");
+        assertNotNull(item, data.items().keySet().toString());
+        assertEquals("atm10:items", item.chapterId());
+    }
+
+    @Test
     void patchouliTextConvertsCodes() {
         assertEquals("Hello **world**\nLine\n- Item",
                 PatchouliImporter.patchouliText("Hello $(bold)world$()$(br)Line$(li)Item"));
@@ -222,6 +253,32 @@ class GuideImportersTest {
         assertEquals("beta_guide", out.chapters.get("beta_guide_basics").get("book").getAsString());
         assertTrue(out.pages.containsKey("alpha_guide_basics/welcome"), out.pages.keySet().toString());
         assertTrue(out.pages.containsKey("beta_guide_basics/welcome"), out.pages.keySet().toString());
+    }
+
+    @Test
+    void patchouliNamespacedAndLocalCategoriesMergeWithoutGridCollision() {
+        String prefix = "data/justdirethings/patchouli_books/justdirethingsbook/";
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put(prefix + "book.json", "{\"name\":\"Just Dire Things\",\"icon\":\"minecraft:book\"}");
+        files.put(prefix + "en_us/categories/items.json", "{\"name\":\"Items\",\"icon\":\"minecraft:apple\"}");
+        files.put(prefix + "en_us/entries/items/a.json",
+                "{\"name\":\"Local A\",\"category\":\"items\",\"sortnum\":1,\"pages\":[{\"type\":\"text\",\"text\":\"A\"}]}");
+        files.put(prefix + "en_us/entries/items/b.json",
+                "{\"name\":\"Namespaced B\",\"category\":\"justdirethings:items\",\"sortnum\":2,\"pages\":[{\"type\":\"text\",\"text\":\"B\"}]}");
+        files.put(prefix + "en_us/entries/items/c.json",
+                "{\"name\":\"Upper C\",\"category\":\"justdirethings:Items\",\"sortnum\":3,\"pages\":[{\"type\":\"text\",\"text\":\"C\"}]}");
+
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+
+        assertEquals(Set.of("items"), out.chapters.keySet());
+        assertEquals(Set.of("items/a", "items/b", "items/c"), out.pages.keySet());
+        JsonObject a = metaOf(out, "items/a");
+        JsonObject b = metaOf(out, "items/b");
+        JsonObject c = metaOf(out, "items/c");
+        assertEquals(0, a.get("x").getAsInt());
+        assertEquals(2, b.get("x").getAsInt());
+        assertEquals(4, c.get("x").getAsInt());
     }
 
     // --------------------------------------------------------------- Modonomicon

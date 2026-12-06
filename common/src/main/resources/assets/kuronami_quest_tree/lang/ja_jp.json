@@ -553,6 +553,8 @@
   "screen.kuronami_quest_tree.settings.theme.paper": "書物",
   "screen.kuronami_quest_tree.page.recipe_tip": "レシピ (R)",
   "screen.kuronami_quest_tree.page.uses_tip": "使い道 (U)",
+  "screen.kuronami_quest_tree.page.recipe_tip_item": "%s — レシピ (R)",
+  "screen.kuronami_quest_tree.page.uses_tip_item": "%s — 使い道 (U)",
   "screen.kuronami_quest_tree.page.back_tip": "戻る (Esc)",
   "screen.kuronami_quest_tree.page.next": "次の項目",
   "screen.kuronami_quest_tree.page.requires": "前提の項目",
@@ -732,5 +734,7 @@
   "screen.kuronami_quest_tree.band.state.done": "完了",
   "screen.kuronami_quest_tree.band.state.excluded": "選択外",
   "screen.kuronami_quest_tree.band.more": "ほか %s",
+  "screen.kuronami_quest_tree.band.tasks": "タスク",
+  "screen.kuronami_quest_tree.band.rewards": "報酬",
   "screen.kuronami_quest_tree.band.stage": "段階 %s/%s"
 }

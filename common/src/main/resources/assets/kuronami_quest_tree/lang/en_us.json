@@ -553,6 +553,8 @@
   "screen.kuronami_quest_tree.settings.theme.paper": "Tome",
   "screen.kuronami_quest_tree.page.recipe_tip": "Recipe (R)",
   "screen.kuronami_quest_tree.page.uses_tip": "Uses (U)",
+  "screen.kuronami_quest_tree.page.recipe_tip_item": "%s — Recipe (R)",
+  "screen.kuronami_quest_tree.page.uses_tip_item": "%s — Uses (U)",
   "screen.kuronami_quest_tree.page.back_tip": "Back (Esc)",
   "screen.kuronami_quest_tree.page.next": "Next",
   "screen.kuronami_quest_tree.page.requires": "Requires",
@@ -732,5 +734,7 @@
   "screen.kuronami_quest_tree.band.state.done": "Done",
   "screen.kuronami_quest_tree.band.state.excluded": "Not chosen",
   "screen.kuronami_quest_tree.band.more": "+%s more",
+  "screen.kuronami_quest_tree.band.tasks": "Tasks",
+  "screen.kuronami_quest_tree.band.rewards": "Rewards",
   "screen.kuronami_quest_tree.band.stage": "Stage %s/%s"
 }

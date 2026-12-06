@@ -107,20 +107,34 @@ public final class ItemTooltips {
         if (target == null || !target.equals(guideFor(stack))) {
             return;
         }
-        lines.add(Component.translatable("tooltip.kuronami_quest_tree.hold_guide",
-                BookKeys.GUIDE_FROM_VIEWER.getTranslatedKeyMessage()).withStyle(net.minecraft.ChatFormatting.GRAY));
-        if (ClientProgress.holdActive()) {
-            lines.add(holdBar(ClientProgress.holdProgress(net.minecraft.Util.getMillis())));
+        boolean holding = ClientProgress.holdActive();
+        float progress = holding ? ClientProgress.holdProgress(net.minecraft.Util.getMillis()) : 0f;
+        lines.addAll(holdHintLines(BookKeys.GUIDE_FROM_VIEWER.getTranslatedKeyMessage(), progress, holding));
+    }
+
+    /**
+     * The single line the hold hint adds. While the key is down it replaces the hint in place with the key and the
+     * bar, so the tooltip never grows a second line under the pointer.
+     */
+    static List<Component> holdHintLines(Component key, float progress, boolean holding) {
+        if (holding) {
+            return List.of(Component.empty()
+                    .append(key.copy())
+                    .append(Component.literal(" "))
+                    .append(holdBar(progress)));
         }
+        return List.of(Component.translatable("tooltip.kuronami_quest_tree.hold_guide", key)
+                .withStyle(net.minecraft.ChatFormatting.GRAY));
     }
 
     /** The hold bar in the tooltip: short bars that fill as the key is held down. */
     private static Component holdBar(float progress) {
         int filled = HoldBar.filledSegments(progress, HoldBar.CELLS);
+        String cells = HoldBar.bar(progress);
         // Vanilla item tooltips always draw on a dark background even under Tome, so use dark-ground safe colours.
         return Component.empty()
-                .append(Component.literal("|".repeat(filled)).withStyle(net.minecraft.ChatFormatting.WHITE))
-                .append(Component.literal("|".repeat(HoldBar.CELLS - filled)).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+                .append(Component.literal(cells.substring(0, filled)).withStyle(net.minecraft.ChatFormatting.WHITE))
+                .append(Component.literal(cells.substring(filled)).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
     }
 
     /** The reason an unmet restriction gives this item, or the generic line when the pack wrote none. */

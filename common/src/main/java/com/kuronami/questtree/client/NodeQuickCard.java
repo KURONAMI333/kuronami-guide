@@ -230,8 +230,9 @@ final class NodeQuickCard {
         }
         int bodyH = first ? 0 : y + 10;
 
-        boolean hasPage = hasPageContent(n);
-        boolean hasGuide = n.guidePage != null && !n.guidePage.isBlank();
+        // a quest whose details are closed shows no page row: the refusal is all a click on it gets
+        boolean hasPage = details && hasPageContent(n);
+        boolean hasGuide = details && n.guidePage != null && !n.guidePage.isBlank();
         int footerRows = (hasPage ? 1 : 0) + (hasGuide ? 1 : 0);
         int footerH = footerRows == 0 ? 0 : 4 + 1 + 4 + footerRows * FOOTER_ROW + (footerRows - 1) * FOOTER_GAP + 6;
 
@@ -315,7 +316,7 @@ final class NodeQuickCard {
         this.interactive = interactive;
         Font font = Minecraft.getInstance().font;
         State state = ClientProgress.state(n.key);
-        boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
+        boolean details = !ProgressScreen.refusesDetails(n);
         int railClosedW = TreeLayout.railClosedWidth();
         int contentW = Math.max(80, TreeLayout.cardWidth(screenW, railClosedW) - 24);
         Plan plan = plan(m, n, ch, font, contentW, showIds, details, state);
@@ -519,13 +520,17 @@ final class NodeQuickCard {
         Ui.divider(g, x, y + 4, w);
         int rowY = y + 9;
         if (plan.hasPage()) {
+            // GuidePageScreen.open plays the click itself once the page is known to open
             footerRow(g, font, Component.translatable("screen.kuronami_quest_tree.open_page"), true,
                     x, rowY, w, mouseX, mouseY, () -> host.openPage(n.key));
             rowY += FOOTER_ROW + FOOTER_GAP;
         }
         if (plan.hasGuide()) {
             footerRow(g, font, Component.translatable("screen.kuronami_quest_tree.open_guide"), false,
-                    x, rowY, w, mouseX, mouseY, () -> host.openGuide(n.guidePage));
+                    x, rowY, w, mouseX, mouseY, () -> {
+                        ProgressFeedback.click();
+                        host.openGuide(n.guidePage);
+                    });
         }
     }
 
@@ -544,10 +549,7 @@ final class NodeQuickCard {
         Ui.text(g, font, text, textX, y + (FOOTER_ROW - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
         Tiles.icon(g, "chevron_right", x + w - 11, y + (FOOTER_ROW - 8) / 2f, 8, over ? Ui.BRIGHT : Ui.DIM);
         if (interactive) {
-            host.click(x, y, w, FOOTER_ROW, () -> {
-                ProgressFeedback.click();
-                run.run();
-            });
+            host.click(x, y, w, FOOTER_ROW, run::run);
         }
     }
 

@@ -40,6 +40,11 @@ final class Cues {
         send(player, new CuePayload("denied", "", ""));
     }
 
+    /** An import is about to reload the data: the client holds its toasts and plays the finished sound afterwards. */
+    static void importStart(ServerPlayer player) {
+        send(player, new CuePayload("import_start", "", ""));
+    }
+
     private static void send(ServerPlayer player, CuePayload payload) {
         if (player != null) {
             Services.PLATFORM.sendToPlayer(player, payload);

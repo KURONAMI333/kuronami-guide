@@ -61,6 +61,11 @@ public final class InventoryQuestButton extends ImageButton {
     }
 
     @Override
+    public void playDownSound(net.minecraft.client.sounds.SoundManager handler) {
+        // ProgressScreen.open() plays the book's own click (or locked) sound.
+    }
+
+    @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         followPanel();
         super.renderWidget(g, mouseX, mouseY, partialTick);

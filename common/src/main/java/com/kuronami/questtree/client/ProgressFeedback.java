@@ -293,7 +293,7 @@ final class ProgressFeedback {
 
     /** A completion, claim, unlock or level sound, only while the player keeps them on (2026-10-20). */
     static void feedback(SoundEvent sound, float pitch, float volume) {
-        if (ClientConfig.completionSounds()) {
+        if (ClientConfig.completionSounds() && !ClientProgress.importPending()) {
             play(sound, pitch, volume);
         }
     }
@@ -303,7 +303,7 @@ final class ProgressFeedback {
     }
 
     private static void feedbackLater(SoundEvent sound, long delay, float pitch) {
-        if (ClientConfig.completionSounds()) {
+        if (ClientConfig.completionSounds() && !ClientProgress.importPending()) {
             Motion.soundLater(sound, delay, pitch);
         }
     }
@@ -323,6 +323,11 @@ final class ProgressFeedback {
 
     static void click() {
         play(QtSounds.CLICK, 1, 0.5f);
+    }
+
+    /** An import has finished reloading and the new chapters are on screen. */
+    static void importDone() {
+        play(QtSounds.IMPORT_DONE, 1, 0.8f);
     }
 
     static ItemStack iconOr(ItemStack a, ItemStack b) {

@@ -553,6 +553,8 @@
   "screen.kuronami_quest_tree.settings.theme.paper": "Foliant",
   "screen.kuronami_quest_tree.page.recipe_tip": "Rezept (R)",
   "screen.kuronami_quest_tree.page.uses_tip": "Verwendung (U)",
+  "screen.kuronami_quest_tree.page.recipe_tip_item": "%s — Rezept (R)",
+  "screen.kuronami_quest_tree.page.uses_tip_item": "%s — Verwendung (U)",
   "screen.kuronami_quest_tree.page.back_tip": "Zurück (Esc)",
   "screen.kuronami_quest_tree.page.next": "Nächstes",
   "screen.kuronami_quest_tree.page.requires": "Voraussetzungen",
@@ -732,5 +734,7 @@
   "screen.kuronami_quest_tree.band.state.done": "Erledigt",
   "screen.kuronami_quest_tree.band.state.excluded": "Nicht gewählt",
   "screen.kuronami_quest_tree.band.more": "+%s weitere",
+  "screen.kuronami_quest_tree.band.tasks": "Aufgaben",
+  "screen.kuronami_quest_tree.band.rewards": "Belohnungen",
   "screen.kuronami_quest_tree.band.stage": "Stufe %s/%s"
 }

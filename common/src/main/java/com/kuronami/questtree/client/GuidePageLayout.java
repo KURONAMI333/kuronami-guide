@@ -33,7 +33,7 @@ final class GuidePageLayout {
     static final int HERO_GAP = 10;
     static final int DIVIDER_GAP = 10;
     static final int PILL_H = 22;
-    static final int PILL_ICON = 14;
+    static final int PILL_ICON = 12;
     static final int PILL_STATUS = 8;
     static final int PILL_CHEVRON = 7;
     static final int PILL_PAD = 4;
