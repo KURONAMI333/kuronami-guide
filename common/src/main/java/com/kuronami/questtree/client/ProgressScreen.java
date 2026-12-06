@@ -1944,7 +1944,9 @@ public class ProgressScreen extends Screen {
     }
 
     private void renderZoomButtons(GuiGraphics g, ClientModel.Chapter ch, float[] v, int mouseX, int mouseY) {
-        int right = cardLeft() - Ui.S2;
+        // Pinned to the screen's bottom-right corner; the floating top-right card stops above it so clicking a node
+        // never drags the zoom controls sideways.
+        int right = width - Ui.S2;
         String[] glyphs = {"center", "minus", "plus"};
         int y = height - BTN - Ui.S2;
         int x = right - 3 * BTN;

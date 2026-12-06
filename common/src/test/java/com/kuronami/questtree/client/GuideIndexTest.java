@@ -86,4 +86,17 @@ class GuideIndexTest {
                 List.of(), List.of("quest/tag"), byItem, ALL, false));
         assertNull(GuideIndex.pickFor("minecraft:coal", List.of(), List.of(), byItem, ALL, true));
     }
+
+    @Test
+    void nodeSubjectItemsStayReachableAfterQuestCompletion() {
+        GuideIndex.Page completed = new GuideIndex.Page("fieldcraft/smelting", "fieldcraft",
+                FtbText.descriptionLines("Plain text without item tokens."), false,
+                List.of("minecraft:raw_iron", "minecraft:iron_ingot"));
+        Map<String, List<GuideIndex.Ref>> byItem = GuideIndex.byItem(List.of(completed), id -> List.of());
+        // wants is empty once the quest is completed, yet the guide key still opens its page
+        assertEquals("fieldcraft/smelting",
+                GuideIndex.pickFor("minecraft:raw_iron", List.of(), List.of(), byItem, ALL, true));
+        assertEquals("fieldcraft/smelting",
+                GuideIndex.pickFor("minecraft:iron_ingot", List.of(), List.of(), byItem, ALL, true));
+    }
 }

@@ -26,8 +26,13 @@ public final class ItemTooltips {
 
     private static final Map<String, List<Want>> BY_ITEM = new HashMap<>();
     private static final List<Want> BY_TAG = new ArrayList<>();
-    /** Items named in a description ({@code {item:}} or {@code {embed:}}) to the page that explains them. */
+    private record GuideTag(String node, ClientModel.Task task) {
+    }
+
+    /** Items named in a description ({@code {item:}} or {@code {embed:}}) or owned by a node's icon/tasks. */
     private static final Map<String, List<GuideIndex.Ref>> GUIDE_BY_ITEM = new HashMap<>();
+    /** Tag/filter item requirements across every node regardless of completion state, for the guide key. */
+    private static final List<GuideTag> GUIDE_BY_TAG = new ArrayList<>();
     private static Object builtFor;
     private static Object builtRules;
     private static int builtPins = -1;
@@ -136,6 +141,16 @@ public final class ItemTooltips {
                 tags.add(w.node);
             }
         }
+        if (preferGuide && tags.isEmpty()) {
+            ClientModel model = ClientProgress.model();
+            for (GuideTag w : GUIDE_BY_TAG) {
+                ClientModel.Chapter ch = model == null ? null : model.chapterOf.get(w.node);
+                if (ch != null && !ClientProgress.chapterHidden(ch.id) && ClientProgress.visible(w.node)
+                        && w.task.matches(stack)) {
+                    tags.add(w.node);
+                }
+            }
+        }
         return GuideIndex.pickFor(id, wants, tags, GUIDE_BY_ITEM,
                 ref -> !ClientProgress.chapterHidden(ref.chapter()) && ClientProgress.visible(ref.key()), preferGuide);
     }
@@ -155,24 +170,54 @@ public final class ItemTooltips {
         }
         if (level == null) {
             GUIDE_BY_ITEM.clear();
+            GUIDE_BY_TAG.clear();
             guideModel = null;
             guideRecipes = null;
             return;
         }
         List<GuideIndex.Page> pages = new ArrayList<>();
+        List<GuideTag> guideTags = new ArrayList<>();
         if (model != null) {
             for (ClientModel.Chapter chapter : model.chapters) {
                 boolean reading = !chapter.nodes.isEmpty() && chapter.nodes.values().stream()
                         .allMatch(n -> n.tasks.isEmpty() && n.rewards.isEmpty());
                 for (ClientModel.Node n : chapter.nodes.values()) {
-                    pages.add(new GuideIndex.Page(n.key, chapter.id, n.description, reading));
+                    List<String> subjects = new ArrayList<>();
+                    if (!n.icon.isEmpty()) {
+                        subjects.add(BuiltInRegistries.ITEM.getKey(n.icon.getItem()).toString());
+                    }
+                    for (int s = 0; s < n.stageCount(); s++) {
+                        collectTaskSubjects(n.key, n.tasksForStage(s), subjects, guideTags);
+                    }
+                    pages.add(new GuideIndex.Page(n.key, chapter.id, n.description, reading, subjects));
                 }
             }
         }
         GUIDE_BY_ITEM.clear();
         GUIDE_BY_ITEM.putAll(GuideIndex.byItem(pages, GuideRecipeView::recipeItems));
+        GUIDE_BY_TAG.clear();
+        GUIDE_BY_TAG.addAll(guideTags);
         guideModel = model;
         guideRecipes = recipes.isEmpty() ? null : recipes;
+    }
+
+    private static void collectTaskSubjects(String nodeKey, List<ClientModel.Task> tasks, List<String> subjects,
+                                            List<GuideTag> guideTags) {
+        for (ClientModel.Task t : tasks) {
+            if (t.skipped || !"item".equals(t.type)) {
+                continue;
+            }
+            if (!t.item.isEmpty()) {
+                subjects.add(BuiltInRegistries.ITEM.getKey(t.item.getItem()).toString());
+            } else {
+                String spec = t.itemSpec();
+                if (spec.startsWith("#") || spec.startsWith("~")) {
+                    guideTags.add(new GuideTag(nodeKey, t));
+                } else if (!spec.isEmpty()) {
+                    subjects.add(spec);
+                }
+            }
+        }
     }
 
     /**

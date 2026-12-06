@@ -36,9 +36,9 @@ class TreeLayoutTest {
             TreeLayout.Card card = TreeLayout.quickCard(screenW, screenH, TreeLayout.railClosedWidth(), 40, 1000, 20, 1f);
             assertTrue(card.scrollable(), "long content scrolls at " + screenH);
             int cardTop = screenH >= 320 ? 38 : 30;
-            assertEquals(Math.max(60, screenH - cardTop - 10), card.bounds().h(),
+            assertEquals(Math.max(60, screenH - cardTop - 40), card.bounds().h(),
                     "card height clamped at " + screenH);
-            assertTrue(card.bounds().bottom() <= screenH - 10, "card bottom keeps its margin at " + screenH);
+            assertTrue(card.bounds().bottom() <= screenH - 40, "card bottom clears the stationary bottom-right zoom bar at " + screenH);
             assertTrue(card.contentBottom() >= card.contentTop(), "body run not inverted when clamped at " + screenH);
             assertEquals(card.bounds().bottom() - 20, card.footerTop(), "footer pinned to the card bottom");
         }

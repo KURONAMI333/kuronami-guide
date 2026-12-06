@@ -73,10 +73,11 @@ final class TreeLayout {
                           float slideT) {
         int cardW = cardWidth(screenW, railClosedW);
         // 38 clears the vanilla toast strip (32px) at the top right; a short screen gives the room to the card,
-        // but 30 still clears the chapter header band (y=8, h=18, bottom 26) so the card never covers its buttons
+        // but 30 still clears the chapter header band (y=8, h=18, bottom 26) so the card never covers its buttons.
+        // 40 at the bottom leaves room for the stationary bottom-right zoom bar (24px + 8px edge + 8px gap).
         int cardTop = screenH >= 320 ? 38 : 30;
         int naturalH = Math.max(0, headerH) + Math.max(0, bodyH) + Math.max(0, footerH);
-        int maxH = Math.max(60, screenH - cardTop - 10);
+        int maxH = Math.max(60, screenH - cardTop - 40);
         int cardH = Math.min(naturalH, maxH);
         int targetX = Math.max(railClosedW + 8, screenW - 8 - cardW);
         int x = Math.round(screenW + (targetX - screenW) * clamp01(slideT));

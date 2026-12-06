@@ -19,8 +19,11 @@ final class GuideIndex {
     private GuideIndex() {
     }
 
-    /** A node's already parsed description (built with the model) and the chapter it sits in. */
-    record Page(String key, String chapter, List<FtbText.Line> description, boolean reading) {
+    /** A node's already parsed description (built with the model), its subject items (icon/tasks) and its chapter. */
+    record Page(String key, String chapter, List<FtbText.Line> description, boolean reading, List<String> subjects) {
+        Page(String key, String chapter, List<FtbText.Line> description, boolean reading) {
+            this(key, chapter, description, reading, List.of());
+        }
     }
 
     /** A page that names an item, kept with its chapter so visibility can be checked at lookup time. */
@@ -28,29 +31,50 @@ final class GuideIndex {
     }
 
     /**
-     * Items named in a description to every page that names them, in the order they should be tried: reading pages
-     * first, then quests that merely mention the item.
+     * Items named in a description (or owned by a node's icon / item tasks) to every page that covers them, in the
+     * order they should be tried: reading pages first, then quests that mention the item in text, then quests whose
+     * icon or task targets the item (regardless of completion state, so the guide key keeps working after a quest is
+     * finished).
      */
     static Map<String, List<Ref>> byItem(List<Page> pages, Function<String, Collection<String>> recipeItems) {
         Map<String, List<Ref>> readings = new LinkedHashMap<>();
         Map<String, List<Ref>> mentions = new LinkedHashMap<>();
+        Map<String, List<Ref>> subjects = new LinkedHashMap<>();
         for (Page page : pages) {
-            if (page.description().isEmpty()) {
-                continue;
-            }
-            Map<String, List<Ref>> target = page.reading() ? readings : mentions;
             Ref ref = new Ref(page.key(), page.chapter());
-            for (String spec : GuideItems.itemsFromLines(page.description(), recipeItems)) {
-                List<Ref> refs = target.computeIfAbsent(spec, k -> new ArrayList<>());
-                if (!refs.contains(ref)) {
-                    refs.add(ref);
+            if (!page.description().isEmpty()) {
+                Map<String, List<Ref>> target = page.reading() ? readings : mentions;
+                for (String spec : GuideItems.itemsFromLines(page.description(), recipeItems)) {
+                    addUnique(target, spec, ref);
+                }
+            }
+            if (page.subjects() != null && !page.subjects().isEmpty()) {
+                Map<String, List<Ref>> target = page.reading() ? readings : subjects;
+                for (String spec : page.subjects()) {
+                    if (spec != null && !spec.isBlank()) {
+                        addUnique(target, spec, ref);
+                    }
                 }
             }
         }
         for (var mention : mentions.entrySet()) {
-            readings.computeIfAbsent(mention.getKey(), k -> new ArrayList<>()).addAll(mention.getValue());
+            for (Ref ref : mention.getValue()) {
+                addUnique(readings, mention.getKey(), ref);
+            }
+        }
+        for (var subject : subjects.entrySet()) {
+            for (Ref ref : subject.getValue()) {
+                addUnique(readings, subject.getKey(), ref);
+            }
         }
         return readings;
+    }
+
+    private static void addUnique(Map<String, List<Ref>> map, String key, Ref ref) {
+        List<Ref> refs = map.computeIfAbsent(key, k -> new ArrayList<>());
+        if (!refs.contains(ref)) {
+            refs.add(ref);
+        }
     }
 
     /** The first page for this item the player can open now, or null. */
