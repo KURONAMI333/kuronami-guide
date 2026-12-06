@@ -818,7 +818,7 @@ public class ProgressScreen extends Screen {
                     // while the card slides out it is no longer the selected node's: draw it, but register no clicks
                     boolean interactive = selected != null && selected.equals(cardNode.key);
                     quickCard.render(g, m, cardNode, m.chapterOf.get(cardNode.key), width, height, cardT,
-                            mouseX, mouseY, dt,
+                            mouseX, mouseY,
                             showIds || (minecraft != null && minecraft.getDebugOverlay().showDebugScreen()),
                             interactive);
                 } else {
@@ -1315,12 +1315,12 @@ public class ProgressScreen extends Screen {
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 200);
             ClientModel.Node hn = model().nodesByKey.get(hovered);
-            Ui.tooltip(g, font, nodeTooltip(hn), mouseX, mouseY);
+            Ui.tooltipAboveRight(g, font, nodeTooltip(hn), mouseX, mouseY);
             g.pose().popPose();
         } else if (decoTip != null && !decoTip.isEmpty()) {
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 200);
-            Ui.tooltip(g, font, decoTip, mouseX, mouseY);
+            Ui.tooltipAboveRight(g, font, decoTip, mouseX, mouseY);
             g.pose().popPose();
         }
     }
@@ -1988,7 +1988,15 @@ public class ProgressScreen extends Screen {
         double k = Math.min((MINIMAP_W - 12) / bw, (MINIMAP_H - 12) / bh);
         int mw = (int) Math.ceil(bw * k) + 12;
         int mh = (int) Math.ceil(bh * k) + 12;
-        int right = cardLeft() - Ui.S2;
+        int right = width - Ui.S2;
+        TreeLayout.Card card = quickCard.card();
+        if (cardT > 0 && card != null) {
+            int minimapTop = height - BTN - Ui.S2 - Ui.S1 - mh;
+            // the card sits over the map's corner while it slides in: move the map clear only then
+            if (card.bounds().bottom() > minimapTop - Ui.S1) {
+                right = cardLeft() - Ui.S2;
+            }
+        }
         return new int[]{right - mw, height - BTN - Ui.S2 - Ui.S1 - mh, mw, mh};
     }
 
@@ -2858,7 +2866,7 @@ public class ProgressScreen extends Screen {
             return true;
         }
         if (cardT > 0 && quickCard.contains(mx, my)) {
-            quickCard.scrollBy(-(float) scrollY * 24);
+            quickCard.scrollBy((float) scrollY);
             return true;
         }
         ClientModel.Chapter ch = chapter();

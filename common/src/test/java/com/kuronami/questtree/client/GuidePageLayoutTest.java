@@ -142,13 +142,35 @@ class GuidePageLayoutTest {
     @Test
     void sheetMetricsAtTheWidestSize() {
         GuidePageLayout.Page page = layout(960, 540, related("next", 2), related("req", 2), 0);
-        assertEquals(440, page.sheet().w());
+        assertEquals(316, page.sheet().w());
         assertEquals(504, page.sheet().h());
-        assertEquals(260, page.sheet().x());
+        assertEquals(322, page.sheet().x());
         assertEquals(18, page.sheet().y());
-        assertEquals(24, page.padX());
+        assertEquals(14, page.padX());
         assertEquals(14, page.padTop());
-        assertEquals(392, page.contentW());
+        assertEquals(288, page.contentW());
+    }
+
+    @Test
+    void aWideScreenKeepsTheColumnNarrowAndRoomAtBothSides() {
+        for (int[] size : new int[][]{{960, 540}, {640, 360}}) {
+            GuidePageLayout.Page page = layout(size[0], size[1], List.of(), List.of(), 0);
+            assertTrue(page.sheet().w() <= 316, "the column grows past its cap at " + size[0] + "x" + size[1]);
+            assertTrue(page.sheet().x() >= 48,
+                    "the sheet leaves too little room on the left at " + size[0] + "x" + size[1] + ": " + page.sheet());
+            assertTrue(size[0] - page.sheet().right() >= 48,
+                    "the sheet leaves too little room on the right at " + size[0] + "x" + size[1] + ": " + page.sheet());
+        }
+    }
+
+    @Test
+    void aNarrowScreenStillGetsAReadableSheet() {
+        GuidePageLayout.Page page = layout(427, 240, List.of(), List.of(), 0);
+        assertTrue(page.sheet().w() >= 160, "the sheet is narrower than the minimum: " + page.sheet());
+        assertTrue(page.sheet().x() >= 16, "the sheet touches the left edge: " + page.sheet());
+        assertTrue(427 - page.sheet().right() >= 16, "the sheet touches the right edge: " + page.sheet());
+        assertTrue(page.contentW() > 100);
+        assertTrue(page.contentBottom() > page.contentTop());
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -210,6 +211,11 @@ public final class GuideRules {
                 if (item == null) {
                     yield Truth.FALSE;
                 }
+                // A reading-only page has no quest task to complete and stays OPEN; treating it as satisfied lets
+                // imported reading books (e.g. Modonomicon parent->child graphs) show arrows without locking children.
+                if (isReadingOnly(item) && leaf.max() == null) {
+                    yield Truth.TRUE;
+                }
                 int done = doneStages(item, state, actor, now);
                 int min = leaf.min() == null ? 1 : leaf.min();
                 // RC5: when min==1 and no max specified, use doneOnce so repeats don't re-lock dependents
@@ -340,9 +346,40 @@ public final class GuideRules {
 
     /** Whether the item may be seen: a completed one stays visible, a locked chapter hides it, then its own gate. */
     public boolean visible(GuideState state, GuideState.Actor actor, GuideState.Time now, Item item) {
+        return visible(state, actor, now, item, new LinkedHashMap<>());
+    }
+
+    /**
+     * The same with one memo shared by a caller that asks about many items. A hidden branch is worked out once per
+     * item; without the memo a chapter whose items sit behind each other costs a walk per item (v1's reason,
+     * {@code ProgressRules.visible}).
+     */
+    public boolean visible(GuideState state, GuideState.Actor actor, GuideState.Time now, Item item,
+                           Map<String, Boolean> memo) {
+        return visible(state, actor, now, item, memo, new HashSet<>());
+    }
+
+    private boolean visible(GuideState state, GuideState.Actor actor, GuideState.Time now, Item item,
+                            Map<String, Boolean> memo, Set<String> path) {
         if (item == null) {
             return false;
         }
+        Boolean known = memo.get(item.key());
+        if (known != null) {
+            return known;
+        }
+        if (!path.add(item.key())) {
+            // a loop of requirements shows nothing by itself
+            return false;
+        }
+        boolean answer = visibleNow(state, actor, now, item, memo, path);
+        path.remove(item.key());
+        memo.put(item.key(), answer);
+        return answer;
+    }
+
+    private boolean visibleNow(GuideState state, GuideState.Actor actor, GuideState.Time now, Item item,
+                               Map<String, Boolean> memo, Set<String> path) {
         if (doneOnce(item, state, actor)) {
             return true;
         }
@@ -350,7 +387,155 @@ public final class GuideRules {
         if (!chapterUnlocked(state, actor, chapter)) {
             return false;
         }
-        return evaluate(item.visible(), state, actor, now);
+        if (item.visible() != null && !evaluate(item.visible(), state, actor, now)) {
+            return false;
+        }
+        JsonObject vis = obj(item.raw().get("visibility"));
+        if (vis != null && vis.has("invisible_until_tasks")) {
+            int need = intOr(vis, "invisible_until_tasks", 0);
+            int done = 0;
+            int counted = 0;
+            if (!item.stages().isEmpty()) {
+                Stage first = item.stages().get(0);
+                for (int i = 0; i < first.tasks().size(); i++) {
+                    // a task kept for a mod that is not here never counts, so it must not hold the item invisible
+                    if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(first.tasks().get(i))) {
+                        continue;
+                    }
+                    counted++;
+                    if (task(state, actor, item, 0, i) >= target(first.tasks().get(i))) {
+                        done++;
+                    }
+                }
+            }
+            // the need cannot exceed the tasks that count, or an item with skipped tasks would stay hidden forever
+            if (done < Math.min(need, counted)) {
+                return false;
+            }
+        }
+        if (vis != null && vis.has("requires") && vis.get("requires").isJsonObject()) {
+            JsonObject requires = vis.getAsJsonObject("requires");
+            for (JsonElement e : arr(requires.get("nodes"))) {
+                String ref = e.isJsonPrimitive() ? e.getAsString() : null;
+                Item required = ref == null ? null : data.item(resolve(ref, item));
+                if (required == null || !doneOnce(required, state, actor)) {
+                    return false;
+                }
+            }
+        }
+        String until = str(vis, "hidden_until");
+        if (until == null) {
+            JsonObject defaults = chapter == null ? null : obj(chapter.raw().get("defaults"));
+            until = str(defaults, "hidden_until");
+        }
+        if (until == null) {
+            until = "";
+        }
+        switch (until) {
+            case "complete" -> {
+                return false;
+            }
+            case "deps_complete" -> {
+                Stage first = item.stages().isEmpty() ? null : item.stages().get(0);
+                Condition opens = first == null ? null : gateForView(first.opens());
+                return evaluate(opens, state, actor, now);
+            }
+            case "deps_visible" -> {
+                for (JsonElement e : requirementRefs(item)) {
+                    Item required = data.item(resolve(e.getAsString(), item));
+                    if (required != null && !visible(state, actor, now, required, memo, path)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            default -> {
+                // "none" clears a chapter-level hidden_until default and falls through here like v1 ProgressRules:
+                // an item behind requirements shows while at least one of them shows, so a hidden branch keeps what
+                // grows from it hidden too (skill trees are exempt: their links run both ways).
+                List<JsonElement> refs = requirementRefs(item);
+                if (refs.isEmpty() || boolOr(item.raw(), "root", false)
+                        || chapter != null && isSkillsChapter(chapter)) {
+                    return true;
+                }
+                for (JsonElement e : refs) {
+                    Item required = data.item(resolve(e.getAsString(), item));
+                    if (required == null || visible(state, actor, now, required, memo, path)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+
+    /** The items named by {@code requires.nodes}; an empty list when the item has no requirements. */
+    private List<JsonElement> requirementRefs(Item item) {
+        JsonObject requires = obj(item.raw().get("requires"));
+        List<JsonElement> refs = new ArrayList<>();
+        for (JsonElement e : arr(requires == null ? null : requires.get("nodes"))) {
+            if (e.isJsonPrimitive()) {
+                refs.add(e);
+            }
+        }
+        return refs;
+    }
+
+    private boolean isSkillsChapter(Chapter chapter) {
+        ValueDecl decl = chapterDeclaration(chapter);
+        if (decl != null && decl.isPoints()) {
+            return true;
+        }
+        JsonElement points = chapter.raw().get("points");
+        return points != null && points.isJsonObject();
+    }
+
+    /** The {@code visibility.hidden_until} the item uses, with the chapter default filled in; empty when neither set it. */
+    public String hiddenUntil(Item item) {
+        if (item == null) {
+            return "";
+        }
+        String own = str(obj(item.raw().get("visibility")), "hidden_until");
+        if (own != null) {
+            return own;
+        }
+        Chapter chapter = data.chapters().get(item.chapterId());
+        String fallback = str(chapter == null ? null : obj(chapter.raw().get("defaults")), "hidden_until");
+        return fallback == null ? "" : fallback;
+    }
+
+    /**
+     * A page that offers nothing to do: the imported reading books (Modonomicon, Patchouli, GuideME) mark their book
+     * {@code features.tasks: false}, and a hand-written item with only a page is read the same way.
+     */
+    public static boolean isReadingOnly(Item item) {
+        if (item == null || item.stages().isEmpty()) {
+            return false;
+        }
+        if (item.features() != null && !item.features().tasks()) {
+            return true;
+        }
+        Stage first = item.stages().get(0);
+        return first.tasks().isEmpty() && first.rewards().isEmpty() && first.cost().isEmpty()
+                && first.page() != null;
+    }
+
+    /**
+     * Whether the login recheck must leave this item to the player or an admin. A reading page never completes on its
+     * own, and a task-less item hidden until completion (FTB Quests' {@code invisible: true}, ATM10's editor-only
+     * "All Rights Reserved" quest) would otherwise finish the moment the world loads and become visible.
+     */
+    public boolean blocksAutoComplete(Item item) {
+        if (item == null) {
+            return true;
+        }
+        if (isReadingOnly(item)) {
+            return true;
+        }
+        if (item.stages().isEmpty() || !item.stages().get(0).tasks().isEmpty()) {
+            return false;
+        }
+        return "complete".equals(hiddenUntil(item));
     }
 
     /** True when every item of the chapter is taken or excluded, so more points would be wasted (see REQUESTS.md). */
@@ -468,6 +653,10 @@ public final class GuideRules {
         }
         if (state.cooldownActive(actor, item.key(), itemScope(item), done, now.realTimeMillis())) {
             return new View(done, State.LOCKED);
+        }
+        // a page with nothing to do is read, not collected: it stays OPEN so no "collect" button appears
+        if (isReadingOnly(item)) {
+            return new View(done, State.OPEN);
         }
         if (tasksDone(item, stage, state, actor)) {
             return new View(done, costAffordable(stage, state, actor) ? State.CLAIM : State.OPEN);

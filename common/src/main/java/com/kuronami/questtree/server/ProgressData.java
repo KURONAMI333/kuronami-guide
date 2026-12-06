@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.bridge.GuideBundleMapper;
+import com.kuronami.guide.bridge.GuidePackMerge;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.data.GuideDataValidator;
@@ -262,6 +263,36 @@ public final class ProgressData {
             }
         }
 
+        // The pack's own chapter groups and book-wide settings live as their own files. The mapper only knows books,
+        // so this is the only place the pack's group ids and order reach the bundle (2026-12-06 ATM10 import).
+        JsonArray packGroups = new JsonArray();
+        JsonObject packSettings = new JsonObject();
+        for (Map.Entry<String, Map<String, String>> e : byNamespace.entrySet()) {
+            for (Map.Entry<String, String> f : e.getValue().entrySet()) {
+                if (!"groups.json".equals(f.getKey()) && !"settings.json".equals(f.getKey())) {
+                    continue;
+                }
+                try {
+                    JsonElement el = JsonParser.parseString(f.getValue());
+                    if ("groups.json".equals(f.getKey())) {
+                        JsonArray fromFile = el.isJsonArray() ? el.getAsJsonArray()
+                                : el.isJsonObject() && el.getAsJsonObject().has("groups")
+                                && el.getAsJsonObject().get("groups").isJsonArray()
+                                ? el.getAsJsonObject().getAsJsonArray("groups") : null;
+                        if (fromFile != null) {
+                            fromFile.forEach(packGroups::add);
+                        }
+                    } else if (el.isJsonObject()) {
+                        for (Map.Entry<String, JsonElement> kv : el.getAsJsonObject().entrySet()) {
+                            packSettings.add(kv.getKey(), kv.getValue());
+                        }
+                    }
+                } catch (RuntimeException ex) {
+                    // the first walk already reported the parse error; a second report would name the same file twice
+                }
+            }
+        }
+
         GuideBundleMapper.Result mapped;
         try {
             mapped = GuideBundleMapper.map(guide, tables);
@@ -278,6 +309,12 @@ public final class ProgressData {
                     p.file(), p.path(), p.message(), 0));
         }
         JsonObject bundle = mapped.bundle();
+        bundle.add("groups", GuidePackMerge.mergeGroups(packGroups,
+                bundle.has("groups") && bundle.get("groups").isJsonArray()
+                        ? bundle.getAsJsonArray("groups") : new JsonArray()));
+        bundle.add("settings", GuidePackMerge.mergeSettings(packSettings,
+                bundle.has("settings") && bundle.get("settings").isJsonObject()
+                        ? bundle.getAsJsonObject("settings") : new JsonObject()));
         // Scene files cannot be listed from the client's own resources: the guide data reaches clients as one bundle,
         // so the scenes travel with it (ClientModel#sceneJson).
         JsonObject scenes = scenesOf(byNamespace);

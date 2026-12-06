@@ -76,9 +76,12 @@ final class ProgressFeedback {
             switch (kind) {
                 case "complete" -> {
                     if (n != null && !m.chapterOf.get(key).skills) {
-                        boolean claim = ClientProgress.state(key) == ProgressRules.State.CLAIM;
-                        notifyCompletion(n, claim ? ProgressRules.State.CLAIM : ProgressRules.State.DONE,
-                                completionTop(event.actor()));
+                        // the pack can hide the toast, and a page with nothing to do has no completion to announce
+                        if (n.toast && (!n.tasks.isEmpty() || !n.rewards.isEmpty())) {
+                            boolean claim = ClientProgress.state(key) == ProgressRules.State.CLAIM;
+                            notifyCompletion(n, claim ? ProgressRules.State.CLAIM : ProgressRules.State.DONE,
+                                    completionTop(event.actor()));
+                        }
                         chapterCompleted(m, key);
                     }
                 }

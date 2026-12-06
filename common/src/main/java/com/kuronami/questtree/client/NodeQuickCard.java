@@ -54,6 +54,8 @@ final class NodeQuickCard {
     private static final int SECTION_GAP = 8;
     private static final int FOOTER_ROW = 18;
     private static final int FOOTER_GAP = 2;
+    /** Room kept free on the body's right while it scrolls, so text does not run under the thumb. */
+    private static final int SCROLL_GUTTER = 8;
 
     private final Host host;
     /** The shared quest band, drawn exactly as the guide page draws it. */
@@ -83,8 +85,7 @@ final class NodeQuickCard {
     private TreeLayout.Card card;
     /** Set per frame by {@link #render}: false while the card slides out, so its clicks register nothing. */
     private boolean interactive;
-    private float scroll;
-    private float scrollTarget;
+    private final SmoothScroll scroll = new SmoothScroll();
     private int contentMax;
     /** The node the current scroll belongs to; a new node starts at its top. */
     private String scrollFor;
@@ -121,13 +122,13 @@ final class NodeQuickCard {
 
     /** Wheel over the card: scrolls its body between the header and the footer. */
     void scrollBy(float dy) {
-        scrollTarget = clamp(scrollTarget + dy, 0, contentMax);
+        scroll.wheel(dy, contentMax);
     }
 
     /** PageUp/PageDown over the selected node: one cardful at a time. */
     void pageScroll(int dir) {
         int step = card == null ? 40 : Math.max(40, card.contentBottom() - card.contentTop() - 32);
-        scrollTarget = clamp(scrollTarget + dir * step, 0, contentMax);
+        scroll.moveTo(scroll.target() + dir * step, contentMax);
     }
 
     // ------------------------------------------------------------------ layout
@@ -309,7 +310,7 @@ final class NodeQuickCard {
     // ------------------------------------------------------------------ drawing
 
     void render(GuiGraphics g, ClientModel m, ClientModel.Node n, ClientModel.Chapter ch,
-                int screenW, int screenH, float slideT, int mouseX, int mouseY, float dt, boolean showIds,
+                int screenW, int screenH, float slideT, int mouseX, int mouseY, boolean showIds,
                 boolean interactive) {
         this.interactive = interactive;
         Font font = Minecraft.getInstance().font;
@@ -321,16 +322,32 @@ final class NodeQuickCard {
 
         if (!n.key.equals(scrollFor)) {
             scrollFor = n.key;
-            scroll = 0;
-            scrollTarget = 0;
+            scroll.jumpTo(0);
         }
         TreeLayout.Card current = TreeLayout.quickCard(screenW, screenH, railClosedW,
                 plan.headerH(), plan.bodyH(), plan.footerH(), slideT);
+        if (current.scrollable() && plan.bandH() > 0) {
+            // Only the quest band height depends on body width: re-measure it at the guttered width without re-wrapping
+            // the header or re-building requirement rows.
+            int narrowedBandH = QuestBand.measureStrip(m, n, Math.max(80, contentW - SCROLL_GUTTER));
+            int delta = narrowedBandH - plan.bandH();
+            if (delta != 0) {
+                plan = new Plan(plan.titleLines(), plan.subtitle(), plan.debugLines(), plan.lh(),
+                        plan.subtitleY(), plan.debugY(), plan.headerTextH(), plan.headerH(),
+                        narrowedBandH, plan.unlockH(), plan.reqs(), plan.leads(),
+                        plan.bandY(),
+                        plan.unlockY() >= 0 ? plan.unlockY() + delta : -1,
+                        plan.reqLabelY() >= 0 ? plan.reqLabelY() + delta : -1,
+                        plan.leadLabelY() >= 0 ? plan.leadLabelY() + delta : -1,
+                        plan.bodyH() + delta, plan.hasPage(), plan.hasGuide(), plan.footerH());
+                current = TreeLayout.quickCard(screenW, screenH, railClosedW,
+                        plan.headerH(), plan.bodyH(), plan.footerH(), slideT);
+            }
+        }
         card = current;
         contentMax = Math.max(0, plan.bodyH() - (current.contentBottom() - current.contentTop()));
-        scrollTarget = clamp(scrollTarget, 0, contentMax);
-        scroll = clamp(scroll + (scrollTarget - scroll) * Math.min(1, dt / 70f), 0, contentMax);
-        int off = -Math.round(scroll);
+        scroll.setMax(contentMax);
+        int off = -scroll.tick(System.nanoTime());
 
         TreeLayout.Rect b = current.bounds();
         Ui.surface(g, b.x(), b.y(), b.w(), b.h(), Ui.R4, Ui.PANEL_TRANSLUCENT);
@@ -339,7 +356,7 @@ final class NodeQuickCard {
         drawHeader(g, font, n, plan, current, mouseX, mouseY);
 
         int x = current.contentX();
-        int w = current.contentW();
+        int w = current.contentW() - (current.scrollable() ? SCROLL_GUTTER : 0);
         g.enableScissor(x, current.contentTop(), x + w, current.contentBottom());
         int top = current.contentTop() + off;
         if (plan.bandY() >= 0) {
@@ -401,7 +418,10 @@ final class NodeQuickCard {
         Tiles.icon(g, "cross", closeX + (CLOSE - 8) / 2f, top + (CLOSE - 8) / 2f, 8,
                 overClose ? Ui.BRIGHT : Ui.MUTED);
         if (interactive) {
-            host.click(closeX, top, CLOSE, CLOSE, host::close);
+            host.click(closeX, top, CLOSE, CLOSE, () -> {
+                ProgressFeedback.click();
+                host.close();
+            });
         }
 
         Ui.divider(g, x, current.contentTop() - 9, current.contentW());
@@ -481,6 +501,7 @@ final class NodeQuickCard {
             }
             if (live) {
                 String key = row.key();
+                // ProgressScreen.goTo plays the click sound (or locked sound if hidden), so do not double-play here.
                 bodyClick(x, y, w, rowH, () -> host.goTo(key));
             }
             y += rowH;
@@ -523,7 +544,10 @@ final class NodeQuickCard {
         Ui.text(g, font, text, textX, y + (FOOTER_ROW - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
         Tiles.icon(g, "chevron_right", x + w - 11, y + (FOOTER_ROW - 8) / 2f, 8, over ? Ui.BRIGHT : Ui.DIM);
         if (interactive) {
-            host.click(x, y, w, FOOTER_ROW, run);
+            host.click(x, y, w, FOOTER_ROW, () -> {
+                ProgressFeedback.click();
+                run.run();
+            });
         }
     }
 
@@ -536,7 +560,7 @@ final class NodeQuickCard {
         int thumbH = Math.min(trackH, Math.max(12, (int) Math.round((double) trackH * trackH / Math.max(1, bodyH))));
         int thumbY = current.contentTop()
                 + (trackH - thumbH <= 0 || contentMax <= 0 ? 0
-                : (int) Math.round(scroll * (trackH - thumbH) / (double) contentMax));
+                : (int) Math.round(scroll.position() * (trackH - thumbH) / (double) contentMax));
         int thumbX = current.contentX() + current.contentW() - 3;
         boolean over = mouseX >= thumbX && mouseX < thumbX + 3
                 && mouseY >= thumbY && mouseY < thumbY + thumbH;
@@ -553,9 +577,5 @@ final class NodeQuickCard {
         if (bottom > top) {
             host.click(x, top, w, bottom - top, run);
         }
-    }
-
-    private static float clamp(float value, float min, float max) {
-        return Math.max(min, Math.min(Math.max(min, max), value));
     }
 }

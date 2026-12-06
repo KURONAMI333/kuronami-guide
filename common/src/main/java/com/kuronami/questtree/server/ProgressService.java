@@ -1592,6 +1592,11 @@ public final class ProgressService {
                     if (n.chapter.isSkills() && n.tasks.isEmpty()) {
                         continue;
                     }
+                    // a reading page, and an FTB Quests item hidden until completion with nothing to do, must not
+                    // finish on its own at login; the player opens the page or an admin completes it
+                    if (ProgressData.guideRules().blocksAutoComplete(guide().item(n.key))) {
+                        continue;
+                    }
                     changed |= completeGuide(player, p, n, false);
                     continue;
                 }

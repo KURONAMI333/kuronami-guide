@@ -204,6 +204,7 @@ final class GuideSearchOverlay {
 
     boolean mouseClicked(double mx, double my, int button) {
         if (mx < panelX || mx >= panelX + panelW || my < panelY || my >= panelY + panelH) {
+            ProgressFeedback.click();
             close();
             return true;
         }
@@ -215,6 +216,7 @@ final class GuideSearchOverlay {
             int index = firstRow + (int) ((my - listY) / ROW_H);
             if (index >= 0 && index < hits.size()) {
                 selected = index;
+                ProgressFeedback.click();
                 openSelected();
             }
         }

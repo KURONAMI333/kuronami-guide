@@ -135,6 +135,7 @@ public final class ModonomiconImporter {
             }
             model.add("chapters", chapters);
             model.addProperty("order", "free");
+            model.add("features", ImportOutput.readingFeatures());
             out.books.put(id, model);
             out.count("books", 1);
         }

@@ -63,6 +63,11 @@ public final class GuideBundleMapper {
             JsonObject group = new JsonObject();
             group.addProperty("id", book.id());
             group.addProperty("order", order++);
+            JsonElement bookTitle = book.raw().get("title");
+            if (bookTitle != null && bookTitle.isJsonPrimitive() && bookTitle.getAsJsonPrimitive().isString()
+                    && !bookTitle.getAsString().isBlank()) {
+                group.addProperty("title", bookTitle.getAsString());
+            }
             groups.add(group);
             if (!settingsCopied) {
                 // the v1 compatibility copy, unchanged: only the first book's settings live here
@@ -82,7 +87,11 @@ public final class GuideBundleMapper {
             String valueName = chapterValueName(chapter);
             JsonObject out = chapter.raw().deepCopy();
             out.addProperty("layout", chapter.layout());
-            out.addProperty("group", chapter.bookId());
+            // a chapter keeps the group its own source wrote: an empty id is FTB Quests' default first group, and a
+            // book id would flatten every imported group back into one book-wide list
+            if (!out.has("group")) {
+                out.addProperty("group", chapter.bookId());
+            }
             out.add("features", features(chapter.features()));
             if (book != null) {
                 ValueDecl decl = book.values().get(valueName);
@@ -269,6 +278,9 @@ public final class GuideBundleMapper {
         out.addProperty("quest_with_text", f.questWithText());
         out.addProperty("reveal", f.reveal());
         out.addProperty("auto_claim", f.autoClaim());
+        out.addProperty("tasks", f.tasks());
+        out.addProperty("rewards", f.rewards());
+        out.addProperty("points", f.points());
         return out;
     }
 

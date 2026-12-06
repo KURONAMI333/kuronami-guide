@@ -54,6 +54,7 @@ public final class ItemTooltips {
             return;
         }
         appendRestriction(stack, lines);
+        appendHoldHint(stack, lines);
         ProgressRules rules = ClientProgress.rules();
         ClientModel model = ClientProgress.model();
         if (!ClientConfig.itemTooltips || rules == null || model == null) {
@@ -91,6 +92,35 @@ public final class ItemTooltips {
                     .append(Component.literal(" " + have + "/" + need).withStyle(net.minecraft.ChatFormatting.GRAY)));
             shown++;
         }
+    }
+
+    /**
+     * The line that says the guide key is a hold, and the bar that fills while it is held (2026-12-06, ATM10: nothing
+     * on screen said a page opens from an item). The hint belongs to the item the hold would open, and it does not
+     * follow the item tooltip setting: it is about the guide key, not about the quest list.
+     */
+    private static void appendHoldHint(ItemStack stack, List<Component> lines) {
+        if (!ClientProgress.guideHoldAllowed() || BookKeys.GUIDE_FROM_VIEWER.isUnbound()) {
+            return;
+        }
+        String target = ClientProgress.holdTarget();
+        if (target == null || !target.equals(guideFor(stack))) {
+            return;
+        }
+        lines.add(Component.translatable("tooltip.kuronami_quest_tree.hold_guide",
+                BookKeys.GUIDE_FROM_VIEWER.getTranslatedKeyMessage()).withStyle(net.minecraft.ChatFormatting.GRAY));
+        if (ClientProgress.holdActive()) {
+            lines.add(holdBar(ClientProgress.holdProgress(net.minecraft.Util.getMillis())));
+        }
+    }
+
+    /** The hold bar in the tooltip: short bars that fill as the key is held down. */
+    private static Component holdBar(float progress) {
+        int filled = HoldBar.filledSegments(progress, HoldBar.CELLS);
+        // Vanilla item tooltips always draw on a dark background even under Tome, so use dark-ground safe colours.
+        return Component.empty()
+                .append(Component.literal("|".repeat(filled)).withStyle(net.minecraft.ChatFormatting.WHITE))
+                .append(Component.literal("|".repeat(HoldBar.CELLS - filled)).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
     }
 
     /** The reason an unmet restriction gives this item, or the generic line when the pack wrote none. */

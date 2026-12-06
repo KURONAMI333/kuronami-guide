@@ -8,7 +8,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
@@ -41,6 +40,7 @@ public final class GuidePageScreen extends Screen {
     private String nodeId = "";
     private List<PageDoc.Block> blocks = List.of();
     private int scroll;
+    private final SmoothScroll smoothScroll = new SmoothScroll();
     private GuidePageLayout.Page page;
     private float partialTick;
     private ItemStack hoverStack = ItemStack.EMPTY;
@@ -194,7 +194,8 @@ public final class GuidePageScreen extends Screen {
                 chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
                 new ScreenMeasurer(), hasPonder, pageProblems);
         page = current;
-        scroll = Mth.clamp(scroll, 0, current.maxScroll());
+        smoothScroll.setMax(current.maxScroll());
+        scroll = smoothScroll.tick(System.nanoTime());
 
         // the book's blur, ground and one sheet, so the page reads as part of the book (and follows its theme and packs)
         renderBlurredBackground(partialTick);
@@ -412,7 +413,10 @@ public final class GuidePageScreen extends Screen {
                         if (over) {
                             hoverStack = stack;
                         }
-                        bodyClick(px, py, 12, 12, () -> showRecipes(stack));
+                        bodyClick(px, py, 12, 12, () -> {
+                            ProgressFeedback.click();
+                            showRecipes(stack);
+                        });
                     }
                     continue;
                 }
@@ -437,14 +441,20 @@ public final class GuidePageScreen extends Screen {
                         }
                     }
                     FtbText.Token linkToken = token;
-                    bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> activate(linkToken));
+                    bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> {
+                        ProgressFeedback.click();
+                        activate(linkToken);
+                    });
                 } else if (kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) {
                     ItemStack stack = stackOf(token);
                     if (!stack.isEmpty()) {
                         if (over) {
                             hoverStack = stack;
                         }
-                        bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> showRecipes(stack));
+                        bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> {
+                            ProgressFeedback.click();
+                            showRecipes(stack);
+                        });
                     }
                 }
             }
@@ -484,7 +494,10 @@ public final class GuidePageScreen extends Screen {
         if (over) {
             hoverStack = stack;
         }
-        bodyClick(row.x(), y, row.w(), row.h(), () -> showRecipes(stack));
+        bodyClick(row.x(), y, row.w(), row.h(), () -> {
+            ProgressFeedback.click();
+            showRecipes(stack);
+        });
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
@@ -527,7 +540,12 @@ public final class GuidePageScreen extends Screen {
         boolean minusDown = scene.visibleMaxY() <= scene.minY();
         boolean plusDown = scene.visibleMaxY() >= scene.maxY();
         layerButton(g, "−", x, rowY, 18, h, mouseX, mouseY, !minusDown);
-        bodyClick(x, rowY, 18, h, () -> scene.setVisibleMaxY(scene.visibleMaxY() - 1));
+        if (!minusDown) {
+            bodyClick(x, rowY, 18, h, () -> {
+                ProgressFeedback.click();
+                scene.setVisibleMaxY(scene.visibleMaxY() - 1);
+            });
+        }
 
         String label = scene.visibleMaxY() >= scene.maxY()
                 ? Component.translatable("screen.kuronami_quest_tree.page.layers_all").getString()
@@ -538,7 +556,10 @@ public final class GuidePageScreen extends Screen {
         int plusW = 18;
         layerButton(g, "+", plusX, rowY, plusW, h, mouseX, mouseY, !plusDown);
         if (!plusDown) {
-            bodyClick(plusX, rowY, plusW, h, () -> scene.setVisibleMaxY(scene.visibleMaxY() + 1));
+            bodyClick(plusX, rowY, plusW, h, () -> {
+                ProgressFeedback.click();
+                scene.setVisibleMaxY(scene.visibleMaxY() + 1);
+            });
         }
 
         int resetX = x + Math.max(0, w - 18);
@@ -547,7 +568,10 @@ public final class GuidePageScreen extends Screen {
             Ui.surface(g, resetX, rowY, 18, h, Ui.R2, Ui.OVERLAY_1);
         }
         Tiles.icon(g, "scene_replay", resetX + 3, rowY + (h - 11) / 2, 11, overReset ? Ui.BRIGHT : Ui.MUTED);
-        bodyClick(resetX, rowY, 18, h, scene::resetView);
+        bodyClick(resetX, rowY, 18, h, () -> {
+            ProgressFeedback.click();
+            scene.resetView();
+        });
     }
 
     private void layerButton(GuiGraphics g, String glyph, int x, int y, int w, int h, int mouseX, int mouseY,
@@ -604,7 +628,10 @@ public final class GuidePageScreen extends Screen {
             Ui.text(g, font, label, textX, y + (PILL_H - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
             Tiles.icon(g, "chevron_right", pill.x() + pill.w() - PILL_PAD - PILL_CHEVRON,
                     y + (PILL_H - PILL_CHEVRON) / 2f, PILL_CHEVRON, Ui.DIM);
-            bodyClick(pill.x(), y, pill.w(), pill.h(), () -> open(this, pill.key()));
+            bodyClick(pill.x(), y, pill.w(), pill.h(), () -> {
+                ProgressFeedback.click();
+                open(this, pill.key());
+            });
         }
     }
 
@@ -650,7 +677,8 @@ public final class GuidePageScreen extends Screen {
         int thumb = scrollThumbH > 0 ? scrollThumbH : 16;
         int travel = Math.max(1, viewH - thumb);
         double ratio = (mouseY - current.contentTop() - thumb / 2.0) / travel;
-        scroll = Mth.clamp((int) Math.round(ratio * current.maxScroll()), 0, current.maxScroll());
+        smoothScroll.jumpTo(Math.max(0, Math.min(current.maxScroll(), ratio * current.maxScroll())));
+        scroll = (int) Math.round(smoothScroll.position());
     }
 
     // ------------------------------------------------------------------ measurement
@@ -848,6 +876,7 @@ public final class GuidePageScreen extends Screen {
         }
         for (Click click : headerClicks) {
             if (hit(mx, my, click.x(), click.y(), click.w(), click.h())) {
+                ProgressFeedback.click();
                 click.action().run();
                 return true;
             }
@@ -872,6 +901,13 @@ public final class GuidePageScreen extends Screen {
                     return true;
                 }
             }
+        }
+        if (button == 0 && page != null && !page.sheet().contains(mx, my)) {
+            // the header, the body, the scrollbar and the scenes above took their presses first; anything beside the
+            // sheet is this page's way back, so the outside works as a button the size of the screen
+            ProgressFeedback.click();
+            back();
+            return true;
         }
         return false;
     }
@@ -909,6 +945,7 @@ public final class GuidePageScreen extends Screen {
                 if (hit != null && !hit.isAir() && hit.getBlock().asItem() != Items.AIR) {
                     ItemStack stack = new ItemStack(hit.getBlock().asItem());
                     String key = ItemTooltips.guideFor(stack);
+                    ProgressFeedback.click();
                     if (key != null) {
                         open(this, key);
                     } else {
@@ -927,7 +964,7 @@ public final class GuidePageScreen extends Screen {
             return true;
         }
         int max = page == null ? 0 : page.maxScroll();
-        scroll = Mth.clamp(scroll - (int) Math.round(deltaY * 12), 0, max);
+        smoothScroll.wheel(deltaY, max);
         return true;
     }
 
@@ -980,26 +1017,28 @@ public final class GuidePageScreen extends Screen {
         if (page != null && page.maxScroll() > 0) {
             int step = Math.max(28, (page.contentBottom() - page.contentTop()) - 32);
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN) {
-                scroll = Mth.clamp(scroll + step, 0, page.maxScroll());
+                smoothScroll.moveTo(smoothScroll.target() + step, page.maxScroll());
                 return true;
             }
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP) {
-                scroll = Mth.clamp(scroll - step, 0, page.maxScroll());
+                smoothScroll.moveTo(smoothScroll.target() - step, page.maxScroll());
                 return true;
             }
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN) {
-                scroll = Mth.clamp(scroll + 28, 0, page.maxScroll());
+                smoothScroll.moveTo(smoothScroll.target() + 28, page.maxScroll());
                 return true;
             }
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_UP) {
-                scroll = Mth.clamp(scroll - 28, 0, page.maxScroll());
+                smoothScroll.moveTo(smoothScroll.target() - 28, page.maxScroll());
                 return true;
             }
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_HOME) {
+                smoothScroll.jumpTo(0);
                 scroll = 0;
                 return true;
             }
             if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_END) {
+                smoothScroll.jumpTo(page.maxScroll());
                 scroll = page.maxScroll();
                 return true;
             }

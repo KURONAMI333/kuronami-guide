@@ -16,12 +16,16 @@ import java.util.function.ToIntFunction;
  */
 final class GuidePageLayout {
 
-    /** The sheet is 440 wide at most; a narrow screen still keeps a readable column. */
-    private static final int MAX_PAGE_W = 440;
+    /** The sheet is 316 wide at most: a text column that reads without tracking the eye across the screen. */
+    private static final int MAX_PAGE_W = 316;
     private static final int MAX_UTIL_W = 260;
     /** A page never falls below these, so the header and one line of body are always there. */
     private static final int MIN_PAGE_W = 160;
     private static final int MIN_PAGE_H = 140;
+    /** A wide screen gives the sheet at most this share of its width, so the outside stays clickable. */
+    private static final float PAGE_W_SHARE = 0.60f;
+    /** Room kept at each side of the sheet, so a click beside it reaches the page's way out. */
+    private static final int SCREEN_MARGIN = 48;
 
     static final int UTIL_H = 18;
     static final int BTN = 18;
@@ -174,9 +178,20 @@ final class GuidePageLayout {
 
     /** Content width inside the sheet for a given screen width, used before laying out the page. */
     static int contentWidth(int screenW) {
-        int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
-        int padX = pageW >= 380 ? 24 : 14;
+        int pageW = pageWidth(screenW);
+        int padX = 14;
         return Math.max(100, pageW - 2 * padX);
+    }
+
+    /**
+     * The sheet's width at a screen size: a readable cap, a share of the screen on the widest ones, and always room
+     * at both sides. A screen too narrow for that keeps {@link #MIN_PAGE_W} so the header still has its line.
+     */
+    static int pageWidth(int screenW) {
+        int floor = Math.min(MIN_PAGE_W, Math.max(1, screenW));
+        int room = Math.max(floor, screenW - SCREEN_MARGIN);
+        int cap = Math.max(floor, Math.min(MAX_PAGE_W, Math.round(screenW * PAGE_W_SHARE)));
+        return clamp(Math.min(room, cap), floor, MAX_PAGE_W);
     }
 
     /**
@@ -213,11 +228,11 @@ final class GuidePageLayout {
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                        List<GuideClientView.Problem> problems) {
-        int pageW = clamp(screenW - 48, Math.min(MAX_UTIL_W, Math.max(MIN_PAGE_W, screenW - 16)), MAX_PAGE_W);
+        int pageW = pageWidth(screenW);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
         int pageY = (screenH - pageH) / 2;
-        int padX = pageW >= 380 ? 24 : 14;
+        int padX = 14;
         int padTop = screenH >= 300 ? 14 : 10;
         int contentX = pageX + padX;
         int contentW = Math.max(100, pageW - 2 * padX);

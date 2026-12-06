@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The client's read-only view of the synced bundle: chapters with their nodes, already resolved to item stacks and
@@ -58,6 +59,8 @@ public final class ClientModel {
     private final Map<String, String> fallback = new LinkedHashMap<>();
     /** Scene JSON by {@code ns:id}, sent with the bundle so datapack scenes render on clients without a resource pack. */
     private final Map<String, String> scenes = new LinkedHashMap<>();
+    /** Inline titles written on {@code bundle.groups} entries (e.g. imported guide books whose group id is a book id). */
+    private final Map<String, Component> groupTitles = new LinkedHashMap<>();
 
     public ClientModel(JsonObject bundle) {
         this.tables = obj(bundle, "reward_tables");
@@ -97,8 +100,12 @@ public final class ClientModel {
         SafeJson.each(arr(bundle, "groups"), g -> {
             if (g.isJsonObject() && g.getAsJsonObject().has("id")) {
                 JsonObject go = g.getAsJsonObject();
-                groupOrder.put(go.get("id").getAsString(),
-                        PackNumbers.intOr(go.get("order"), groupOrder.size()));
+                String gid = go.get("id").getAsString();
+                groupOrder.put(gid, PackNumbers.intOr(go.get("order"), groupOrder.size()));
+                String title = inlineText(go, "title");
+                if (title != null) {
+                    groupTitles.put(gid, parseText(resolveKeyOrLiteral(title, this::translate)));
+                }
             }
         }, ex -> com.kuronami.questtree.Constants.LOG.warn("Skipping a progression group: {}", ex.toString()));
         for (Map.Entry<String, JsonElement> e : obj(bundle, "chapters").entrySet()) {
@@ -188,7 +195,8 @@ public final class ClientModel {
         if (c.group == null) {
             return null;
         }
-        return component("progression." + c.namespace + ".group." + c.group + ".title", null);
+        Component titled = component("progression." + c.namespace + ".group." + c.group + ".title", null);
+        return titled != null ? titled : groupTitles.get(c.group);
     }
 
     /** A string, or page array, written directly into the node; null when the node has no inline text. */
@@ -233,6 +241,33 @@ public final class ClientModel {
             }
         }
         return Component.literal(FtbText.legacyColors(v));
+    }
+
+    /**
+     * A string that is a translation key is resolved, and anything else is kept as written. Modonomicon and Patchouli
+     * export entry names as keys ({@code patchouli.book.<ns>.<book>.<id>.name}); without this the guide showed the key
+     * itself whenever the pack's lang file was not in the bundle. The rule itself is in {@link ClientText}.
+     */
+    static String resolveKeyOrLiteral(String text, Function<String, String> lang) {
+        return ClientText.resolveKeyOrLiteral(text, lang);
+    }
+
+    /**
+     * Resolves {@code $(key)} tokens written inside markdown text. Commands and {@code {item:...}} /
+     * {@code {scene:...}} blocks are left as written. The rule itself is in {@link ClientText}.
+     */
+    static String resolveMarkdownLangKeys(String text, Function<String, String> lang) {
+        return ClientText.resolveMarkdownLangKeys(text, lang);
+    }
+
+    /** Bundle text first (the pack's own lang), then the client's resource pack, or null when neither has the key. */
+    String translate(String key) {
+        String v = lookup(key);
+        if (v != null) {
+            return v;
+        }
+        return net.minecraft.client.resources.language.I18n.exists(key)
+                ? net.minecraft.client.resources.language.I18n.get(key) : null;
     }
 
     public static final class Chapter {
@@ -323,9 +358,12 @@ public final class ClientModel {
                     && defaults.get("hide_details_until_startable").getAsBoolean();
             this.hideLines = defaults.has("hide_lines") && defaults.get("hide_lines").isJsonPrimitive() && defaults.get("hide_lines").getAsBoolean();
             this.defaultSequentialTasks = ProgressModel.boolOf(defaults, "sequential_tasks");
-            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive() ? parseText(o.get("title").getAsString()) : Component.literal(path);
+            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive()
+                    ? parseText(resolveKeyOrLiteral(o.get("title").getAsString(), m::translate))
+                    : Component.literal(path);
             String inlineTitle = inlineText(o, "title");
-            this.title = inlineTitle != null ? parseText(inlineTitle)
+            this.title = inlineTitle != null
+                    ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineTitle, m::translate), m::translate))
                     : m.component("progression." + namespace + "." + path + ".title", fallbackTitle);
             BackgroundLayer.read(o.get("background"), background);
             for (Map.Entry<String, JsonElement> n : obj(o, "nodes").entrySet()) {
@@ -438,6 +476,8 @@ public final class ClientModel {
         /** FTB Quests: show only the title until the quest can be started / show the text only once done. */
         public final boolean hideDetailsUntilStartable;
         public final boolean hideTextUntilComplete;
+        /** Whether a completion shows a toast: {@code toast} on the node or the chapter's {@code defaults.toast}. */
+        public final boolean toast;
         public final boolean hideLinesToDependents;
         public final List<Task> tasks = new ArrayList<>();
         public final List<ItemStack> rewards = new ArrayList<>();
@@ -560,18 +600,29 @@ public final class ClientModel {
                 ic = first.icon();
             }
             this.icon = ic;
+            // node "toast" overrides the chapter default; both default to on
+            JsonElement toastFlag = o.has("toast") ? o.get("toast") : ch.defaults.get("toast");
+            this.toast = !(toastFlag != null && toastFlag.isJsonPrimitive()
+                    && toastFlag.getAsJsonPrimitive().isBoolean() && !toastFlag.getAsBoolean());
             String base = "progression." + ch.namespace + "." + ch.path + "." + id;
-            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive() ? parseText(o.get("title").getAsString())
+            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive()
+                    ? parseText(resolveKeyOrLiteral(o.get("title").getAsString(), m::translate))
                     : first != null ? first.name() : Component.literal(id);
             // text written into the node wins over the translation key the overlay replaced it with: the editor keeps
             // the pack's key in the overlay but shows the text the author just typed
             String inlineTitle = inlineText(o, "title");
-            this.title = inlineTitle != null ? parseText(inlineTitle) : m.component(base + ".title", fallbackTitle);
+            this.title = inlineTitle != null
+                    ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineTitle, m::translate), m::translate))
+                    : m.component(base + ".title", fallbackTitle);
             String inlineSubtitle = inlineText(o, "subtitle");
             String sub = inlineSubtitle != null ? inlineSubtitle : m.lookup(base + ".subtitle");
-            this.subtitle = sub == null ? null : parseText(sub);
+            this.subtitle = sub == null ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(sub, m::translate), m::translate));
             String inlineDescription = inlineText(o, "description");
             String d = inlineDescription != null ? inlineDescription : m.lookup(base + ".desc");
+            if (d != null) {
+                d = resolveMarkdownLangKeys(resolveKeyOrLiteral(d, m::translate), m::translate);
+            }
             // Pufferfish descriptions are JSON text components ({"translate": ..., "fallback": ...}) and FTB Quests
             // keeps one description as an array of lines: resolve each line that is entirely JSON on its own, so a
             // plain line next to a component line still reads as written and the component's clicks survive

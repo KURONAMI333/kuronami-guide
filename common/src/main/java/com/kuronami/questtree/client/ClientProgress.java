@@ -616,6 +616,19 @@ public final class ClientProgress {
     }
 
     /**
+     * Whether the guide key may open a page right now: the same rule as the hold itself. The tooltip's hold hint asks
+     * this, so the hint never offers a key that would do nothing (2026-12-06, ATM10).
+     */
+    public static boolean guideHoldAllowed() {
+        return guideAllowed();
+    }
+
+    /** The page the guide key points at right now, or null when nothing is aimed at; the tooltip's hint uses this. */
+    public static String holdTarget() {
+        return guideTarget(Minecraft.getInstance());
+    }
+
+    /**
      * The page the guide key points at: over an item in another screen, or at the block or entity under the pointer
      * in the world. Null when there is nothing to open.
      */

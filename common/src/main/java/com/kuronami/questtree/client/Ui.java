@@ -1041,6 +1041,31 @@ final class Ui {
         drawTooltip(g, font, lines, x, y, w, h, lineH);
     }
 
+    /**
+     * A tooltip clear of the pointer rather than under it: the map's node tooltip opened over the quest it described,
+     * hiding the icon the player was aiming at (2026-12-06, ATM10). It sits above and right, flips left at the right
+     * edge and below at the top, then stays inside the screen.
+     */
+    static void tooltipAboveRight(GuiGraphics g, Font font, List<Component> lines, int mouseX, int mouseY) {
+        if (lines.isEmpty()) {
+            return;
+        }
+        int w = tooltipWidth(font, lines);
+        int lineH = tooltipLineH();
+        int h = lines.size() * lineH + 2 * S1 - 2;
+        int x = mouseX + 12;
+        int y = mouseY - h - 8;
+        if (x + w > g.guiWidth() - 4) {
+            x = mouseX - 12 - w;
+        }
+        if (y < 4) {
+            y = mouseY + 20;
+        }
+        x = Math.max(4, Math.min(x, g.guiWidth() - w - 4));
+        y = Math.max(4, Math.min(y, g.guiHeight() - h - 4));
+        drawTooltip(g, font, lines, x, y, w, h, lineH);
+    }
+
     private static int tooltipWidth(Font font, List<Component> lines) {
         int textW = 0;
         for (Component c : lines) {

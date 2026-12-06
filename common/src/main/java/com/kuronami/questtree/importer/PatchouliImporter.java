@@ -164,6 +164,7 @@ public final class PatchouliImporter {
         }
         book.add("chapters", chapters);
         book.addProperty("order", "free");
+        book.add("features", ImportOutput.readingFeatures());
         if (json.has("use_resource_pack")) {
             out.unknown("patchouli_book", "use_resource_pack");
         }

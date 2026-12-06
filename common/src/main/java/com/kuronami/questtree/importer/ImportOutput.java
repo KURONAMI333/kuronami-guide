@@ -149,6 +149,13 @@ public final class ImportOutput {
         for (Map.Entry<String, JsonObject> e : patches.entrySet()) {
             write(safeFile(data.resolve("patches"), e.getKey(), ".json"), e.getValue());
         }
+        // chapter groups and book-wide settings keep their own files in v2, as they do in v1's progression/ tree
+        if (!groups.isEmpty()) {
+            write(data.resolve("groups.json"), groups);
+        }
+        if (settings != null) {
+            write(data.resolve("settings.json"), settings);
+        }
         for (Map.Entry<String, JsonObject> e : lang.entrySet()) {
             write(safeFile(data.resolve("lang"), e.getKey(), ".json"), e.getValue());
         }
@@ -187,7 +194,8 @@ public final class ImportOutput {
         return book;
     }
 
-    private static JsonObject defaultFeatures() {
+    /** The features of a book written by the quest importers (FTB Quests, Pufferfish, editor). */
+    public static JsonObject defaultFeatures() {
         JsonObject features = new JsonObject();
         features.addProperty("open_without_book", true);
         features.addProperty("book_item", true);
@@ -197,6 +205,22 @@ public final class ImportOutput {
         features.addProperty("quest_with_text", true);
         features.addProperty("reveal", "same_tier");
         features.addProperty("auto_claim", true);
+        features.addProperty("tasks", true);
+        features.addProperty("rewards", true);
+        features.addProperty("points", true);
+        return features;
+    }
+
+    /**
+     * The features of a book imported from a reading format (Modonomicon, Patchouli, GuideME): its pages carry text and
+     * scenes only, so nothing may auto-complete a page or claim a reward for it.
+     */
+    public static JsonObject readingFeatures() {
+        JsonObject features = new JsonObject();
+        features.addProperty("tasks", false);
+        features.addProperty("rewards", false);
+        features.addProperty("points", false);
+        features.addProperty("auto_claim", false);
         return features;
     }
 

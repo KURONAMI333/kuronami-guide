@@ -42,6 +42,9 @@ final class QuestBand {
     }
 
     static final int BTN = 18;
+    /** The tick drawn inside a check action, and the extra width it takes in front of the label. */
+    private static final int TICK = 10;
+    private static final int TICK_ROOM = 12;
     private static final int PAD = 6;
     private static final int ROW = 20;
     private static final int SLOT = 22;
@@ -195,7 +198,8 @@ final class QuestBand {
             boolean act = open && !met && working && (t.consume || t.type.equals("checkmark"));
             Component actLabel = Component.translatable(t.type.equals("checkmark")
                     ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
-            int actW = act ? Ui.textWidth(font, actLabel) + 2 * Ui.S2 : 0;
+            boolean tick = t.type.equals("checkmark");
+            int actW = act ? actionWidth(font, actLabel, tick) : 0;
             int need = 18 + Ui.textWidth(font, cnt) + (act ? Ui.S1 + actW : 0);
             int moreW = Ui.textWidth(font, "+" + (shown.size() - k));
             if (cx + need > right - (k < shown.size() - 1 ? moreW + Ui.S2 : 0)) {
@@ -230,7 +234,7 @@ final class QuestBand {
             g.pose().popPose();
             if (act && live) {
                 int index = i;
-                button(g, host, font, actLabel, tx + Ui.S1, iy - 1, actW, 0, true, mouseX, mouseY, () -> {
+                button(g, host, font, actLabel, tx + Ui.S1, iy - 1, actW, 0, true, tick, mouseX, mouseY, () -> {
                     ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
                     ProgressFeedback.click();
                 });
@@ -549,7 +553,8 @@ final class QuestBand {
         boolean act = open && !met && working && (t.consume || t.type.equals("checkmark"));
         Component actLabel = Component.translatable(t.type.equals("checkmark")
                 ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
-        int actW = act ? stripActionW(font, actLabel) : 0;
+        boolean tick = t.type.equals("checkmark");
+        int actW = act ? stripActionW(font, actLabel, tick) : 0;
         int countRight = right - (actW > 0 ? actW + 8 : 0);
         int countW = Ui.textWidth(font, cnt);
         int nameX = sx + 20;
@@ -571,7 +576,7 @@ final class QuestBand {
         }
         if (act && stripInside(labelY - 5, BTN, clipTop, clipBottom)) {
             int index = i;
-            stripQuiet(g, host, font, actLabel, countRight + 8, labelY - 5, actW, mouseX, mouseY, () -> {
+            stripQuiet(g, host, font, actLabel, countRight + 8, labelY - 5, actW, mouseX, mouseY, tick, () -> {
                 ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
                 ProgressFeedback.click();
             });
@@ -785,12 +790,18 @@ final class QuestBand {
         }
     }
 
-    /** A quiet 18px action: the overlay alone, no outline. */
+    /** A quiet 18px action: the overlay, a hairline and, for a check, a tick in front of the label. */
     private static void stripQuiet(GuiGraphics g, Host host, Font font, Component label, int x, int y, int w,
-                                   int mouseX, int mouseY, Runnable run) {
+                                   int mouseX, int mouseY, boolean tick, Runnable run) {
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         Ui.surface(g, x, y, w, BTN, Ui.R2, hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-        Ui.textCenter(g, font, label, x + w / 2, y + (BTN - 8) / 2, Ui.TEXT);
+        Ui.outline(g, x, y, w, BTN, Ui.R2, Ui.HAIRLINE);
+        int cx = x + w / 2;
+        if (tick) {
+            Tiles.icon(g, "tick", x + 5, y + (BTN - TICK) / 2f, TICK, hover ? Ui.BRIGHT : Ui.TEXT);
+            cx = x + (w + TICK_ROOM) / 2;
+        }
+        Ui.textCenter(g, font, label, cx, y + (BTN - 8) / 2, Ui.TEXT);
         host.click(x, y, w, BTN, run);
     }
 
@@ -806,7 +817,16 @@ final class QuestBand {
     }
 
     private static int stripActionW(Font font, Component label) {
-        return Ui.textWidth(font, label) + 20;
+        return stripActionW(font, label, false);
+    }
+
+    private static int stripActionW(Font font, Component label, boolean tick) {
+        return Ui.textWidth(font, label) + 20 + (tick ? TICK_ROOM : 0);
+    }
+
+    /** The width of a quiet task action: the label's padding plus the tick when the task is a check. */
+    private static int actionWidth(Font font, Component label, boolean tick) {
+        return Ui.textWidth(font, label) + 2 * Ui.S2 + (tick ? TICK_ROOM : 0);
     }
 
     private static boolean stripInside(int y, int h, int clipTop, int clipBottom) {
@@ -938,9 +958,10 @@ final class QuestBand {
             if (open && !met && working && (t.consume || t.type.equals("checkmark")) && y + ROW > clipTop && y < clipBottom) {
                 Component label = Component.translatable(t.type.equals("checkmark")
                         ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
-                int bw = Ui.textWidth(font, label) + 2 * Ui.S2;
+                boolean tick = t.type.equals("checkmark");
+                int bw = actionWidth(font, label, tick);
                 int index = i;
-                button(g, host, font, label, right - bw, y + 1, bw, 0, true, mouseX, mouseY, () -> {
+                button(g, host, font, label, right - bw, y + 1, bw, 0, true, tick, mouseX, mouseY, () -> {
                     ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
                     ProgressFeedback.click();
                 });
@@ -1220,6 +1241,12 @@ final class QuestBand {
     /** The book's flat button at the band's height: gold for a claim, the accent for an unlock, quiet otherwise. */
     static void button(GuiGraphics g, Host host, Font font, Component label, int x, int y, int w, int accent,
                        boolean enabled, int mouseX, int mouseY, Runnable run) {
+        button(g, host, font, label, x, y, w, accent, enabled, false, mouseX, mouseY, run);
+    }
+
+    /** The same button with a tick in front of the label, for the check a checkmark task asks for. */
+    static void button(GuiGraphics g, Host host, Font font, Component label, int x, int y, int w, int accent,
+                       boolean enabled, boolean tick, int mouseX, int mouseY, Runnable run) {
         boolean primary = accent != 0;
         boolean hover = enabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         if (primary) {
@@ -1228,7 +1255,13 @@ final class QuestBand {
             Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1) : Ui.DISABLED);
             Ui.outline(g, x, y, w, BTN, Ui.R2, Ui.HAIRLINE);
         }
-        Ui.textCenter(g, font, label, x + w / 2, y + (BTN - 8) / 2,
+        int cx = x + w / 2;
+        if (tick) {
+            int color = !enabled ? Ui.DIM : primary ? Tiles.INK : hover ? Ui.BRIGHT : Ui.TEXT;
+            Tiles.icon(g, "tick", x + 5, y + (BTN - TICK) / 2f, TICK, color);
+            cx = x + (w + TICK_ROOM) / 2;
+        }
+        Ui.textCenter(g, font, label, cx, y + (BTN - 8) / 2,
                 !enabled ? Ui.DIM : accent == Ui.ACCENT ? Ui.BRIGHT : primary ? Tiles.INK : Ui.TEXT);
         if (enabled) {
             host.click(x, y, w, BTN, run);

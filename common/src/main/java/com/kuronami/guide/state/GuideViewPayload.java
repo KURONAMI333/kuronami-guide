@@ -8,6 +8,7 @@ import com.kuronami.guide.data.Lifetime;
 import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.data.ValueDecl;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -39,6 +40,9 @@ public final class GuideViewPayload {
         JsonArray unlocked = new JsonArray();
         JsonArray stages = new JsonArray();
 
+        // one memo for the whole payload: a hidden branch is worked out once instead of once per item
+        Map<String, Boolean> visibleMemo = new LinkedHashMap<>();
+
         for (Item item : rules.data().items().values()) {
             String key = item.key();
             GuideRules.View view = rules.view(state, actor, now, item);
@@ -53,7 +57,7 @@ public final class GuideViewPayload {
             }
             views.add(key, v);
 
-            if (rules.visible(state, actor, now, item)) {
+            if (rules.visible(state, actor, now, item, visibleMemo)) {
                 visible.add(key);
                 if (view.state() != GuideRules.State.LOCKED) {
                     unlocked.add(key);
