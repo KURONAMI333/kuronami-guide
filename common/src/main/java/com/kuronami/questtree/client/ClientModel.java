@@ -56,11 +56,18 @@ public final class ClientModel {
     public final Map<String, List<Node>> dependants = new LinkedHashMap<>();
     private final Map<String, String> text = new LinkedHashMap<>();
     private final Map<String, String> fallback = new LinkedHashMap<>();
+    /** Scene JSON by {@code ns:id}, sent with the bundle so datapack scenes render on clients without a resource pack. */
+    private final Map<String, String> scenes = new LinkedHashMap<>();
 
     public ClientModel(JsonObject bundle) {
         this.tables = obj(bundle, "reward_tables");
         this.bookSettings = obj(bundle, "book_settings");
         this.settingsJson = obj(bundle, "settings");
+        for (Map.Entry<String, JsonElement> e : obj(bundle, "scenes").entrySet()) {
+            if (e.getValue().isJsonObject()) {
+                scenes.put(e.getKey(), e.getValue().toString());
+            }
+        }
         this.file = com.kuronami.questtree.data.FileSettings.of(settingsJson);
         JsonObject emergency = settingsJson.has("emergency") && settingsJson.get("emergency").isJsonObject()
                 ? settingsJson.getAsJsonObject("emergency") : settingsJson;
@@ -141,6 +148,11 @@ public final class ClientModel {
     public String lookup(String key) {
         String v = text.get(key);
         return v != null ? v : fallback.get(key);
+    }
+
+    /** The scene JSON sent with the bundle for {@code ns:id}, or null when the server sent none. */
+    public String sceneJson(String id) {
+        return scenes.get(id);
     }
 
     /** A book's own settings value, or null when the book or the key is not in the bundle. */

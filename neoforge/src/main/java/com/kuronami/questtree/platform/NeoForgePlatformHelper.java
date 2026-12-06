@@ -11,6 +11,8 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.TreeMap;
 
 public class NeoForgePlatformHelper implements IPlatformHelper {
 
@@ -56,6 +58,14 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
         }
     }
 
+    @Override
+    public Map<String, String> readClientAssets(String folder, String suffix) {
+        if (FMLEnvironment.dist != Dist.CLIENT) {
+            return Map.of();
+        }
+        return ClientOnly.readAssets(folder, suffix);
+    }
+
     /** Kept in its own class so a dedicated server never loads a client screen. */
     private static final class ClientOnly {
         static void open(String node) {
@@ -64,6 +74,32 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
             } else {
                 com.kuronami.questtree.client.ProgressScreen.openAt(node);
             }
+        }
+
+        /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */
+        static Map<String, String> readAssets(String folder, String suffix) {
+            Map<String, String> files = new TreeMap<>();
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+            if (client == null) {
+                return files;
+            }
+            net.minecraft.server.packs.resources.ResourceManager manager = client.getResourceManager();
+            for (Map.Entry<net.minecraft.resources.ResourceLocation, net.minecraft.server.packs.resources.Resource> e
+                    : manager.listResources(folder, id -> id.getPath().endsWith(suffix)).entrySet()) {
+                net.minecraft.resources.ResourceLocation id = e.getKey();
+                try (java.io.Reader reader = e.getValue().openAsReader()) {
+                    StringBuilder text = new StringBuilder();
+                    char[] buffer = new char[8192];
+                    int read;
+                    while ((read = reader.read(buffer)) >= 0) {
+                        text.append(buffer, 0, read);
+                    }
+                    files.put("assets/" + id.getNamespace() + "/" + id.getPath(), text.toString());
+                } catch (Exception ex) {
+                    com.kuronami.questtree.Constants.LOG.warn("Skipping unreadable client asset {}: {}", id, ex.getMessage());
+                }
+            }
+            return files;
         }
     }
 }

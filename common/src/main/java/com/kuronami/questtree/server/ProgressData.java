@@ -278,6 +278,12 @@ public final class ProgressData {
                     p.file(), p.path(), p.message(), 0));
         }
         JsonObject bundle = mapped.bundle();
+        // Scene files cannot be listed from the client's own resources: the guide data reaches clients as one bundle,
+        // so the scenes travel with it (ClientModel#sceneJson).
+        JsonObject scenes = scenesOf(byNamespace);
+        if (!scenes.isEmpty()) {
+            bundle.add("scenes", scenes);
+        }
         applyPatches(bundle.getAsJsonObject("chapters"), patches);
         Set<String> mods = new LinkedHashSet<>();
         for (var chapter : guide.chapters().values()) {
@@ -828,6 +834,30 @@ public final class ProgressData {
                 }
             }
         }
+    }
+
+    /**
+     * The scene files of every namespace's guide data, keyed {@code <namespace>:<scene id>} the way a guide page
+     * names them ({@code {scene:ns:id}}). They are data, not client resources, so they are sent in the bundle; the
+     * parse of each file already happened when the guide data was read.
+     */
+    static JsonObject scenesOf(Map<String, Map<String, String>> byNamespace) {
+        JsonObject scenes = new JsonObject();
+        String prefix = "scenes/";
+        for (Map.Entry<String, Map<String, String>> namespace : byNamespace.entrySet()) {
+            for (Map.Entry<String, String> file : namespace.getValue().entrySet()) {
+                String relative = file.getKey();
+                if (!relative.startsWith(prefix) || !relative.endsWith(".json")) {
+                    continue;
+                }
+                JsonElement scene = JsonParser.parseString(file.getValue());
+                if (scene.isJsonObject()) {
+                    scenes.add(namespace.getKey() + ":" + relative.substring(prefix.length(), relative.length() - 5),
+                            scene);
+                }
+            }
+        }
+        return scenes;
     }
 
     private static String readText(Resource res) {

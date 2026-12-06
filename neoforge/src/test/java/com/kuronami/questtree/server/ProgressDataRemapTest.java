@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -136,5 +137,34 @@ class ProgressDataRemapTest {
 
         assertTrue(ProgressData.takeRewardRemap().isEmpty(),
                 "the previous world's chapters must not be the baseline for this one");
+    }
+
+    @Test
+    void scenesOfReadsOnlySceneFiles() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("scenes/rig.json", "{\"size\":2,\"blocks\":[]}");
+        files.put("books/guide.json", "{\"name\":\"Guide\"}");
+
+        JsonObject scenes = ProgressData.scenesOf(Map.of("t", files));
+
+        assertEquals(Set.of("t:rig"), scenes.keySet());
+        assertEquals(2, scenes.getAsJsonObject("t:rig").get("size").getAsInt());
+        assertTrue(ProgressData.scenesOf(Map.of("t", Map.of("books/guide.json", "{}"))).isEmpty());
+    }
+
+    @Test
+    void anImportedSceneRidesAlongWithTheBundle() {
+        JsonObject pack = pack("minecraft:apple");
+        JsonObject rig = new JsonObject();
+        rig.addProperty("size", 3);
+        JsonObject scenes = new JsonObject();
+        scenes.add("t:rig", rig);
+        pack.add("scenes", scenes);
+
+        ProgressData.installPack(pack, Map.of(), Set.of(), List.of(), Map.of());
+
+        JsonObject merged = ProgressData.mergedBundle();
+        assertTrue(merged.has("scenes"), merged.keySet().toString());
+        assertEquals(3, merged.getAsJsonObject("scenes").getAsJsonObject("t:rig").get("size").getAsInt());
     }
 }

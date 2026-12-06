@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * One scene embedded in a guide page, drawn with the vanilla block renderer alone: the blocks of its JSON (and of
@@ -171,6 +172,15 @@ public final class GuideScene {
      * final shape. Empty when the file is missing or unreadable, or when nothing was placed.
      */
     public static Optional<GuideScene> load(String target) {
+        return load(target, null);
+    }
+
+    /**
+     * As {@link #load(String)}, with a second source: an imported guide's scene is not in the client's resources, so
+     * its JSON comes from the synced bundle. The resource file wins when a pack ships one, so a resource pack can
+     * replace an imported scene; {@code fallbackJson} is asked only when there is no file, and may return null.
+     */
+    public static Optional<GuideScene> load(String target, Function<String, String> fallbackJson) {
         ResourceLocation rl = ResourceLocation.tryParse(target);
         Minecraft mc = Minecraft.getInstance();
         if (rl == null || mc == null || mc.level == null) {
@@ -178,23 +188,28 @@ public final class GuideScene {
         }
         ResourceLocation file = ResourceLocation.fromNamespaceAndPath(rl.getNamespace(),
                 "kuronami_guide/scenes/" + rl.getPath() + ".json");
+        String json = null;
         Optional<Resource> res = mc.getResourceManager().getResource(file);
-        if (res.isEmpty()) {
+        if (res.isPresent()) {
+            try (Reader reader = res.get().openAsReader()) {
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[4096];
+                for (int n; (n = reader.read(buf)) > 0; ) {
+                    sb.append(buf, 0, n);
+                }
+                json = sb.toString();
+            } catch (IOException e) {
+                LOG.warn("Guide scene {} could not be read", target, e);
+            }
+        }
+        if (json == null && fallbackJson != null) {
+            json = fallbackJson.apply(rl.toString());
+        }
+        if (json == null) {
             LOG.warn("Guide scene {} not found at {}", target, file);
             return Optional.empty();
         }
-        SceneSpec.Result parsed;
-        try (Reader reader = res.get().openAsReader()) {
-            StringBuilder sb = new StringBuilder();
-            char[] buf = new char[4096];
-            for (int n; (n = reader.read(buf)) > 0; ) {
-                sb.append(buf, 0, n);
-            }
-            parsed = SceneSpec.parse(sb.toString());
-        } catch (IOException e) {
-            LOG.warn("Guide scene {} could not be read", target, e);
-            return Optional.empty();
-        }
+        SceneSpec.Result parsed = SceneSpec.parse(json);
         for (String error : parsed.errors()) {
             LOG.warn("Guide scene {}: {}", target, error);
         }

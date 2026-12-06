@@ -5,7 +5,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.questtree.Constants;
 import com.kuronami.questtree.importer.FtbQuestsImporter;
+import com.kuronami.questtree.importer.GuideMeImporter;
 import com.kuronami.questtree.importer.ImportOutput;
+import com.kuronami.questtree.importer.ModonomiconImporter;
+import com.kuronami.questtree.importer.PatchouliImporter;
 import com.kuronami.questtree.importer.PuffishImporter;
 import com.kuronami.questtree.platform.Services;
 import com.mojang.brigadier.CommandDispatcher;
@@ -59,7 +62,19 @@ public final class ProgressCommands {
                         .then(Commands.literal("puffish")
                                 .executes(c -> importPuffish(c, "skills"))
                                 .then(Commands.argument("namespace", StringArgumentType.word())
-                                        .executes(c -> importPuffish(c, StringArgumentType.getString(c, "namespace"))))))
+                                        .executes(c -> importPuffish(c, StringArgumentType.getString(c, "namespace")))))
+                        .then(Commands.literal("patchouli")
+                                .executes(c -> importPatchouli(c, "patchouli"))
+                                .then(Commands.argument("namespace", StringArgumentType.word())
+                                        .executes(c -> importPatchouli(c, StringArgumentType.getString(c, "namespace")))))
+                        .then(Commands.literal("modonomicon")
+                                .executes(c -> importModonomicon(c, "modonomicon"))
+                                .then(Commands.argument("namespace", StringArgumentType.word())
+                                        .executes(c -> importModonomicon(c, StringArgumentType.getString(c, "namespace")))))
+                        .then(Commands.literal("guideme")
+                                .executes(c -> importGuideme(c, "guideme"))
+                                .then(Commands.argument("namespace", StringArgumentType.word())
+                                        .executes(c -> importGuideme(c, StringArgumentType.getString(c, "namespace"))))))
                 .then(Commands.literal("status").requires(ADMIN).executes(c -> {
                     c.getSource().sendSuccess(() -> Component.literal(ProgressData.chapterCount() + " chapters loaded"), false);
                     return ProgressData.chapterCount();
@@ -206,7 +221,7 @@ public final class ProgressCommands {
             return 0;
         }
         warnOverlap(c.getSource(), out);
-        return finish(c, out);
+        return finish(c, out, "ftbquests");
     }
 
     /**
@@ -283,14 +298,142 @@ public final class ProgressCommands {
         }
         ImportOutput out = new ImportOutput(namespace);
         PuffishImporter.convertAll(cats, out);
-        return finish(c, out);
+        return finish(c, out, "puffish");
     }
 
-    private static int finish(CommandContext<CommandSourceStack> c, ImportOutput out) {
+    /** {@code import patchouli}: the book JSON Patchouli ships in a mod's assets, plus any copy in the instance. */
+    private static int importPatchouli(CommandContext<CommandSourceStack> c, String ns) {
+        Map<String, String> files = new TreeMap<>();
+        files.putAll(Services.PLATFORM.readClientAssets("patchouli_books", ".json"));
+        readServerFiles(c.getSource().getServer(), "patchouli_books", ".json", files);
+        Path game = Services.PLATFORM.getGameDir();
+        readDiskFiles(game.resolve("patchouli_books"), "patchouli_books/", ".json", files);
+        readDiskFiles(game.resolve("config/patchouli_books"), "patchouli_books/", ".json", files);
+        return importBooks(c, ns, files, "patchouli");
+    }
+
+    /** {@code import modonomicon}: the book JSON Modonomicon ships as data, plus any copy in the instance. */
+    private static int importModonomicon(CommandContext<CommandSourceStack> c, String ns) {
+        Map<String, String> files = new TreeMap<>();
+        readServerFiles(c.getSource().getServer(), "modonomicon/books", ".json", files);
+        Path game = Services.PLATFORM.getGameDir();
+        readDiskFiles(game.resolve("modonomicon/books"), "modonomicon/books/", ".json", files);
+        readDiskFiles(game.resolve("config/modonomicon/books"), "modonomicon/books/", ".json", files);
+        return importBooks(c, ns, files, "modonomicon");
+    }
+
+    /** {@code import guideme}: the Markdown guides GuideME ships in assets, plus any copy in the instance. */
+    private static int importGuideme(CommandContext<CommandSourceStack> c, String ns) {
+        Map<String, String> files = new TreeMap<>();
+        files.putAll(Services.PLATFORM.readClientAssets("guides", ".md"));
+        readServerFiles(c.getSource().getServer(), "guides", ".md", files);
+        Path game = Services.PLATFORM.getGameDir();
+        readDiskFiles(game.resolve("guides"), "guides/", ".md", files);
+        // a guide book folder given as-is keeps its own relative layout
+        readDiskFiles(game.resolve("config/guideme"), "", ".md", files);
+        // packs that ship guide pages beside other assets only contribute their guides folder
+        Map<String, String> kubejs = new TreeMap<>();
+        readDiskFiles(game.resolve("kubejs/assets"), "assets/", ".md", kubejs);
+        kubejs.forEach((key, text) -> {
+            if (key.contains("/guides/")) {
+                files.put(key, text);
+            }
+        });
+        return importBooks(c, ns, files, "guideme");
+    }
+
+    /** Converts the collected book files and refuses to touch the data pack when the source had nothing to import. */
+    private static int importBooks(CommandContext<CommandSourceStack> c, String ns, Map<String, String> files, String format) {
+        if (files.isEmpty()) {
+            return missingImport(c, format);
+        }
+        String namespace = validNamespace(c.getSource(), ns);
+        if (namespace == null) {
+            return 0;
+        }
+        ImportOutput out = new ImportOutput(namespace);
+        switch (format) {
+            case "patchouli" -> PatchouliImporter.convert(files, out);
+            case "modonomicon" -> ModonomiconImporter.convert(files, out);
+            default -> GuideMeImporter.convert(files, out);
+        }
+        warnOverlap(c.getSource(), out);
+        return finish(c, out, format);
+    }
+
+    private static int missingImport(CommandContext<CommandSourceStack> c, String format) {
+        String fallback = switch (format) {
+            case "ftbquests" -> "No FTB Quests data found in config/ftbquests/quests";
+            case "puffish" -> "No Pufferfish's Skills categories found";
+            case "patchouli" -> "No Patchouli books found";
+            case "modonomicon" -> "No Modonomicon books found";
+            default -> "No GuideME guides found";
+        };
+        c.getSource().sendFailure(Component.translatableWithFallback(
+                "commands.kuronami_quest_tree.import." + format + ".missing", fallback));
+        return 0;
+    }
+
+    /** Data-pack files of a resource folder, keyed {@code data/<namespace>/<path>} so the importers see a pack layout. */
+    static void readServerFiles(MinecraftServer server, String folder, String suffix, Map<String, String> files) {
+        for (Map.Entry<ResourceLocation, Resource> e : server.getResourceManager()
+                .listResources(folder, id -> id.getPath().endsWith(suffix)).entrySet()) {
+            ResourceLocation id = e.getKey();
+            try (Reader reader = e.getValue().openAsReader()) {
+                files.put("data/" + id.getNamespace() + "/" + id.getPath(), readAll(reader));
+            } catch (Exception ex) {
+                Constants.LOG.warn("Skipping unreadable {}: {}", id, ex.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Adds every file under {@code dir} to {@code files} as {@code prefix + relative path}. An absent folder is not an
+     * error: most instances ship only some of the importable book formats.
+     */
+    static void readDiskFiles(Path dir, String prefix, String suffix, Map<String, String> files) {
+        if (dir == null || !Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                if (!file.getFileName().toString().endsWith(suffix)) {
+                    continue;
+                }
+                String relative = dir.relativize(file).toString().replace('\\', '/');
+                try {
+                    files.put(prefix + relative, Files.readString(file, StandardCharsets.UTF_8));
+                } catch (IOException ex) {
+                    Constants.LOG.warn("Skipping unreadable {}: {}", file, ex.getMessage());
+                }
+            }
+        } catch (IOException ex) {
+            Constants.LOG.warn("Could not read {}: {}", dir, ex.getMessage());
+        }
+    }
+
+    private static String readAll(Reader reader) throws IOException {
+        StringBuilder text = new StringBuilder();
+        char[] buffer = new char[8192];
+        int read;
+        while ((read = reader.read(buffer)) >= 0) {
+            text.append(buffer, 0, read);
+        }
+        return text.toString();
+    }
+
+    /**
+     * Writes a converted source and reloads. A source that produced no chapter and no page is refused, because
+     * writing would replace the previous import with an empty one.
+     */
+    private static int finish(CommandContext<CommandSourceStack> c, ImportOutput out, String format) {
+        if (out.chapters.isEmpty() && out.pages.isEmpty()) {
+            return missingImport(c, format);
+        }
         CommandSourceStack src = c.getSource();
         Path root = src.getServer().getWorldPath(LevelResource.DATAPACK_DIR).resolve(PACK_DIR);
         try {
-            out.writeTo(root);
+            out.writeV2To(root);
         } catch (IOException ex) {
             Constants.LOG.error("Writing imported data failed", ex);
             src.sendFailure(Component.translatableWithFallback("commands.kuronami_quest_tree.import.failed", "Import failed: %s", ex.getMessage()));

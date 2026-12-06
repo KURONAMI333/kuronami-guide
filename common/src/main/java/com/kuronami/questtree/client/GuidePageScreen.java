@@ -162,8 +162,8 @@ public final class GuidePageScreen extends Screen {
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
         boolean hasViewer = RecipeViewer.Holder.get() != null;
-        String title = node == null ? nodeKey : node.title.getString();
-        String subtitle = node == null ? "" : node.subtitle.getString();
+        String title = node == null || node.title == null ? nodeKey : node.title.getString();
+        String subtitle = node == null || node.subtitle == null ? "" : node.subtitle.getString();
         List<GuidePageLayout.Related> next = new ArrayList<>();
         List<GuidePageLayout.Related> requires = new ArrayList<>();
         int stripH = 0;
@@ -733,7 +733,10 @@ public final class GuidePageScreen extends Screen {
     // ------------------------------------------------------------------ items and links
 
     private Optional<GuideScene> scene(String target) {
-        return scenes.computeIfAbsent(target, GuideScene::load);
+        return scenes.computeIfAbsent(target, t -> GuideScene.load(t, id -> {
+            ClientModel model = ClientProgress.model();
+            return model == null ? null : model.sceneJson(id);
+        }));
     }
 
     private static ItemStack stackOf(FtbText.Token token) {
