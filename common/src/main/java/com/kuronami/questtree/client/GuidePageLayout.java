@@ -382,7 +382,7 @@ final class GuidePageLayout {
                     List<Line> lines = flow(h.tokens(), contentX, contentW, scale, y, 2, measurer);
                     int blockH = heightOf(lines, y);
                     placed.add(new PlacedHeading(h.level(), contentX, y, contentW, blockH, lines));
-                    y += blockH + 6;
+                    y += blockH + (h.level() <= 2 ? 9 : 6);
                 }
                 case PageDoc.Paragraph p -> {
                     y += first ? 0 : (p.paragraphBreak() ? 10 : 4);
@@ -403,12 +403,13 @@ final class GuidePageLayout {
                 }
                 case PageDoc.Callout c -> {
                     y += first ? 0 : 12;
-                    int inset = c.warning() ? 16 : 0;
-                    int textX = contentX + inset;
-                    int textW = Math.max(40, contentW - inset);
+                    int leftInset = c.warning() ? 22 : 8;
+                    int rightPad = 8;
+                    int textX = contentX + leftInset;
+                    int textW = Math.max(40, contentW - leftInset - rightPad);
                     int lineH = measurer.lineHeight(1f);
                     int advance = lineH + 4;
-                    int cursor = y + 9;
+                    int cursor = y + 8;
                     List<List<FtbText.Token>> source = c.lines();
                     List<Line> lines = new ArrayList<>();
                     for (int i = 0; i < source.size(); i++) {
@@ -418,8 +419,8 @@ final class GuidePageLayout {
                                 ? (one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance)
                                 : cursor;
                     }
-                    int textH = heightOf(lines, y + 9);
-                    int blockH = Math.max(lineH, textH) + 18;
+                    int textH = heightOf(lines, y + 8);
+                    int blockH = Math.max(lineH, textH) + 16;
                     placed.add(new PlacedCallout(c.warning(), contentX, y, contentW, blockH, textX, contentX, lines));
                     y += blockH + 2;
                 }

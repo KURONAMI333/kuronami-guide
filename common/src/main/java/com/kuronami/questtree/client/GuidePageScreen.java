@@ -272,7 +272,7 @@ public final class GuidePageScreen extends Screen {
                     current.contentTop(), current.contentBottom());
         }
         for (GuidePageLayout.Placed placed : current.blocks()) {
-            drawBlock(g, placed, off, mouseX, mouseY);
+            drawBlock(g, placed, off, mouseX, mouseY, glassSheet);
         }
         if (current.flavor() != null) {
             drawFlavorSection(g, current.flavor(), off);
@@ -453,28 +453,33 @@ public final class GuidePageScreen extends Screen {
         }
     }
 
-    private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY) {
+    private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY,
+                           boolean glassSheet) {
         switch (placed) {
-            case GuidePageLayout.PlacedHeading h ->
-                    drawLines(g, h.lines(), off, h.level() >= 3 ? 1f : 1.25f, Ui.BRIGHT, mouseX, mouseY);
+            case GuidePageLayout.PlacedHeading h -> {
+                drawLines(g, h.lines(), off, h.level() >= 3 ? 1f : 1.25f, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+                if (h.level() <= 2) {
+                    int ruleY = h.y() + off + h.h() + 2;
+                    g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1, (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x48000000);
+                }
+            }
             case GuidePageLayout.PlacedParagraph p ->
                     drawLines(g, p.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
             case GuidePageLayout.PlacedBullet b -> {
-                g.fill(b.dotX(), b.dotY() + off, b.dotX() + 2, b.dotY() + off + 2, Ui.DIM);
+                g.fill(b.dotX(), b.dotY() + off, b.dotX() + 2, b.dotY() + off + 2, Ui.PAGE_HEADING);
                 drawLines(g, b.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedCallout c -> {
                 int cy = c.y() + off;
-                int bg = c.warning() ? Ui.PAGE_CALLOUT_WARN : Ui.PAGE_CALLOUT;
+                int bg = glassSheet ? (c.warning() ? Ui.GLASS_PAGE_CALLOUT_WARN : Ui.GLASS_PAGE_CALLOUT)
+                        : (c.warning() ? Ui.PAGE_CALLOUT_WARN : Ui.PAGE_CALLOUT);
                 if ((bg >>> 24) > 0) {
                     Ui.surface(g, c.x(), cy, c.w(), c.h(), Ui.R2, bg);
                 }
-                Ui.divider(g, c.x(), cy, c.w());
-                Ui.divider(g, c.x(), cy + c.h() - 1, c.w());
                 if (c.warning()) {
-                    Tiles.icon(g, "warn", c.x(), cy + 8, 10, Ui.CALLOUT_WARN);
+                    Tiles.icon(g, "warn", c.x() + 7, cy + 8, 10, Ui.CALLOUT_WARN);
                 }
-                drawLines(g, c.lines(), off, 1f, c.warning() ? Ui.TEXT : Ui.MUTED, mouseX, mouseY);
+                drawLines(g, c.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedRule r -> Ui.divider(g, r.x(), r.y() + off, r.w());
             case GuidePageLayout.PlacedFlavor f -> {
@@ -512,11 +517,16 @@ public final class GuidePageScreen extends Screen {
 
     private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
                            int mouseX, int mouseY) {
-        drawLines(g, lines, off, scale, baseColor, mouseX, mouseY, false);
+        drawLines(g, lines, off, scale, baseColor, mouseX, mouseY, false, true);
     }
 
     private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
                            int mouseX, int mouseY, boolean italic) {
+        drawLines(g, lines, off, scale, baseColor, mouseX, mouseY, italic, !italic);
+    }
+
+    private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
+                           int mouseX, int mouseY, boolean italic, boolean boldTint) {
         for (GuidePageLayout.Line line : lines) {
             for (GuidePageLayout.Piece piece : line.pieces()) {
                 int px = piece.x();
@@ -551,6 +561,9 @@ public final class GuidePageScreen extends Screen {
                 }
                 if (italic) {
                     Ui.textScaled(g, font, Ui.italic(piece.text()), px, py, scale, color);
+                } else if (boldTint && !link && (Ui.PAGE_BOLD >>> 24) > 0
+                        && (piece.text().indexOf("§l") >= 0 || piece.text().indexOf("§L") >= 0)) {
+                    Ui.textScaled(g, font, Ui.emphasizeBold(piece.text(), Ui.PAGE_BOLD), px, py, scale, color);
                 } else {
                     Ui.textScaled(g, font, piece.text(), px, py, scale, color);
                 }

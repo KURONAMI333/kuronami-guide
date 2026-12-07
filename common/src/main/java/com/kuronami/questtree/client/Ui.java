@@ -78,9 +78,13 @@ final class Ui {
     static int GLASS_PAGE_HEADER = 0x1AFFFFFF;
     static int GLASS_PAGE_STRIP = 0x38000000;
     static int GLASS_PAGE_FOOTER = 0x4D000000;
-    static int PAGE_CALLOUT = 0x00000000;
-    static int PAGE_CALLOUT_WARN = 0x00000000;
-    static int CALLOUT_WARN = 0xFFD6993A;
+    static int PAGE_HEADING = 0xFF7CC4FF;
+    static int PAGE_BOLD = 0xFFFFE6A3;
+    static int PAGE_CALLOUT = 0xFF192632;
+    static int PAGE_CALLOUT_WARN = 0xFF301F18;
+    static int GLASS_PAGE_CALLOUT = 0x3D2E78B5;
+    static int GLASS_PAGE_CALLOUT_WARN = 0x4DA84222;
+    static int CALLOUT_WARN = 0xFFFFA042;
     static int PAGE_STAGE = 0x00000000;
     /** Task lines read in the accessible blue, reward lines in the reward gold (Wave 9A role colours). */
     static int TASK_ACCENT = 0xFF5CAEFF;
@@ -268,8 +272,12 @@ final class Ui {
         GLASS_PAGE_HEADER = color(o, "glass_page_header", GLASS_PAGE_HEADER);
         GLASS_PAGE_STRIP = color(o, "glass_page_strip", GLASS_PAGE_STRIP);
         GLASS_PAGE_FOOTER = color(o, "glass_page_footer", GLASS_PAGE_FOOTER);
+        PAGE_HEADING = color(o, "page_heading", PAGE_HEADING);
+        PAGE_BOLD = color(o, "page_bold", PAGE_BOLD);
         PAGE_CALLOUT = color(o, "page_callout", PAGE_CALLOUT);
         PAGE_CALLOUT_WARN = color(o, "page_callout_warn", PAGE_CALLOUT_WARN);
+        GLASS_PAGE_CALLOUT = color(o, "glass_page_callout", GLASS_PAGE_CALLOUT);
+        GLASS_PAGE_CALLOUT_WARN = color(o, "glass_page_callout_warn", GLASS_PAGE_CALLOUT_WARN);
         CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
         PAGE_STAGE = color(o, "page_stage", PAGE_STAGE);
         TASK_ACCENT = color(o, "task_accent", TASK_ACCENT);
@@ -348,8 +356,12 @@ final class Ui {
             GLASS_PAGE_HEADER = 0x24FFFFFF;
             GLASS_PAGE_STRIP = 0x48000000;
             GLASS_PAGE_FOOTER = 0x60000000;
-            PAGE_CALLOUT = 0x00000000;
-            PAGE_CALLOUT_WARN = 0x00000000;
+            PAGE_HEADING = 0xFFFFE066;
+            PAGE_BOLD = 0xFFFFFFFF;
+            PAGE_CALLOUT = 0xFF142230;
+            PAGE_CALLOUT_WARN = 0xFF331B12;
+            GLASS_PAGE_CALLOUT = 0x4D2A6CA8;
+            GLASS_PAGE_CALLOUT_WARN = 0x59BA441C;
             CALLOUT_WARN = 0xFFFFC400;
             PAGE_STAGE = 0x00000000;
             TASK_ACCENT = 0xFF8ECFFF;
@@ -412,6 +424,7 @@ final class Ui {
         if (rgb != null) {
             int accent = 0xFF000000 | rgb;
             ACCENT = accent;
+            PAGE_HEADING = ink(PANEL, accent);
             PAGE_HEADER = blendRgb(PAGE_HEADER, accent, 0.12f);
             GLASS_PAGE_HEADER = blendRgb(GLASS_PAGE_HEADER, accent, 0.16f);
             OVERLAY_2 = blendRgb(OVERLAY_2, accent, 0.18f);
@@ -440,7 +453,7 @@ final class Ui {
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE, TASK_ACCENT, REWARD_ACCENT, PAGE_STRIP_DONE, PAGE_STRIP_CLAIM, GLASS_PAGE_STRIP_DONE, GLASS_PAGE_STRIP_CLAIM, FLAVOR_TEXT};
+        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_HEADING, PAGE_BOLD, PAGE_CALLOUT, PAGE_CALLOUT_WARN, GLASS_PAGE_CALLOUT, GLASS_PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE, TASK_ACCENT, REWARD_ACCENT, PAGE_STRIP_DONE, PAGE_STRIP_CLAIM, GLASS_PAGE_STRIP_DONE, GLASS_PAGE_STRIP_CLAIM, FLAVOR_TEXT};
     }
 
     private static void restoreDefaults() {
@@ -515,8 +528,12 @@ final class Ui {
         GLASS_PAGE_HEADER = defaults[i++];
         GLASS_PAGE_STRIP = defaults[i++];
         GLASS_PAGE_FOOTER = defaults[i++];
+        PAGE_HEADING = defaults[i++];
+        PAGE_BOLD = defaults[i++];
         PAGE_CALLOUT = defaults[i++];
         PAGE_CALLOUT_WARN = defaults[i++];
+        GLASS_PAGE_CALLOUT = defaults[i++];
+        GLASS_PAGE_CALLOUT_WARN = defaults[i++];
         CALLOUT_WARN = defaults[i++];
         PAGE_STAGE = defaults[i++];
         TASK_ACCENT = defaults[i++];
@@ -715,6 +732,22 @@ final class Ui {
                 if (style != last[0]) {
                     last[0] = style;
                     last[1] = style.withItalic(true);
+                }
+                return sink.accept(index, last[1], codePoint);
+            });
+        };
+    }
+
+    /** Bold glyphs without an explicit colour take {@code boldArgb}; an explicit colour code is never overridden. */
+    static FormattedCharSequence emphasizeBold(String s, int boldArgb) {
+        FormattedCharSequence base = net.minecraft.locale.Language.getInstance().getVisualOrder(FormattedText.of(s));
+        return sink -> {
+            Style[] last = {null, null};
+            return base.accept((index, style, codePoint) -> {
+                if (style != last[0]) {
+                    last[0] = style;
+                    last[1] = style.isBold() && style.getColor() == null
+                            ? style.withColor(boldArgb & 0xFFFFFF) : style;
                 }
                 return sink.accept(index, last[1], codePoint);
             });

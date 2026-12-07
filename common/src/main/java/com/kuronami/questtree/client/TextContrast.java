@@ -53,8 +53,7 @@ final class TextContrast {
      * {@code argb} made readable on {@code background} whichever way that needs: darkened where black reads better
      * than white, lightened towards white where white does. The turn is near luminance 0.18, not at
      * {@link #LIGHT_BACKGROUND}: on a mid-tone ground only darkening can reach 4.5:1 (independent review, 2026-10-31).
-     * Used only for a light theme (its palette ground, and a chapter's own picture under the title row); the default
-     * dark theme never calls it.
+     * Used for light themes (palette ground and chapter pictures) and author-supplied per-book accents on any panel.
      */
     static int readableAgainst(int background, int argb) {
         if ((argb >>> 24) == 0 || contrast(argb, background) >= MIN_CONTRAST) {

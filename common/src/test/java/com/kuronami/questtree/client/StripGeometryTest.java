@@ -20,13 +20,34 @@ class StripGeometryTest {
 
     @Test
     void rewardIconsAndChoiceSlotsFitByTheirSteps() {
-        // two 16px icons with a 6px gap need 38px; two 20px choice slots with a 4px gap need 44px
-        assertEquals(1, StripGeometry.fixedRewardPerRow(16));
+        // two 22px slots with a 4px gap need 48px, for fixed rewards and choices alike
+        assertEquals(1, StripGeometry.fixedRewardPerRow(22));
         assertEquals(1, StripGeometry.fixedRewardPerRow(37));
-        assertEquals(2, StripGeometry.fixedRewardPerRow(38));
-        assertEquals(1, StripGeometry.choicePerRow(20));
+        assertEquals(1, StripGeometry.fixedRewardPerRow(47));
+        assertEquals(2, StripGeometry.fixedRewardPerRow(48));
+        assertEquals(1, StripGeometry.choicePerRow(22));
         assertEquals(1, StripGeometry.choicePerRow(43));
-        assertEquals(2, StripGeometry.choicePerRow(44));
+        assertEquals(1, StripGeometry.choicePerRow(47));
+        assertEquals(2, StripGeometry.choicePerRow(48));
+    }
+
+    @Test
+    void everyKindSharesThe22pxSlot() {
+        assertEquals(22, StripGeometry.SLOT);
+        assertEquals(4, StripGeometry.SLOT_GAP);
+        assertEquals(26, StripGeometry.SLOT_STEP);
+        assertEquals(35, StripGeometry.TASK_CELL_H);
+        assertEquals(22, StripGeometry.REWARD_SLOT);
+        assertEquals(26, StripGeometry.REWARD_STEP);
+        assertEquals(22, StripGeometry.REWARD_ROW_H);
+        assertEquals(22, StripGeometry.CHOICE_SLOT);
+        assertEquals(26, StripGeometry.CHOICE_STEP);
+        assertEquals(104, StripGeometry.SPLIT_HALF_MAX);
+        // slot rows: one row is one slot, each later row adds its 4px gap, no rows need nothing
+        assertEquals(0, StripGeometry.slotRowsHeight(0, StripGeometry.SLOT, StripGeometry.SLOT_GAP));
+        assertEquals(22, StripGeometry.slotRowsHeight(1, StripGeometry.SLOT, StripGeometry.SLOT_GAP));
+        assertEquals(48, StripGeometry.slotRowsHeight(2, StripGeometry.SLOT, StripGeometry.SLOT_GAP));
+        assertEquals(74, StripGeometry.slotRowsHeight(3, StripGeometry.SLOT, StripGeometry.SLOT_GAP));
     }
 
     @Test
@@ -40,13 +61,19 @@ class StripGeometryTest {
 
     @Test
     void theSplitLeavesTheRuleItsRoom() {
-        int w = 288;
+        // a wide page caps each half at 104px from the central rule instead of spreading to the sheet's edges
+        assertEquals(StripGeometry.SPLIT_HALF_MAX, StripGeometry.splitLeftWidth(290, 8));
+        assertEquals(StripGeometry.SPLIT_HALF_MAX, StripGeometry.splitRightWidth(290, 8));
+        assertEquals(StripGeometry.SPLIT_HALF_MAX, StripGeometry.splitLeftWidth(288, 8));
+        assertEquals(StripGeometry.SPLIT_HALF_MAX, StripGeometry.splitRightWidth(288, 8));
+        // a narrow card still gets the whole available half: left ends 5px before the rule at w/2,
+        // the right column starts 6px after it
+        int w = 176;
         int padX = 8;
         int left = StripGeometry.splitLeftWidth(w, padX);
         int right = StripGeometry.splitRightWidth(w, padX);
         assertEquals(w / 2 - padX - 5, left);
         assertEquals(w - (w / 2 + 6) - padX, right);
-        // left column ends 5px before the rule at w/2; the right column starts 6px after it
         assertTrue(padX + left + 5 == w / 2);
         assertTrue(w / 2 + 6 + right + padX == w);
         // narrow widths never cross the centre rule or the right edge
@@ -77,7 +104,7 @@ class StripGeometryTest {
     @Test
     void rewardColumnStacksItsGroupsWithOneGapBetween() {
         assertEquals(0, StripGeometry.rewardColumnHeight(0, 0, 0, false, 140));
-        // one fixed icon: one 20px row
+        // one fixed icon: one 22px slot row
         assertEquals(StripGeometry.REWARD_ROW_H, StripGeometry.rewardColumnHeight(1, 0, 0, false, 140));
         // fixed + choice + two text lines + claim, each group separated by the one gap
         int expected = StripGeometry.REWARD_ROW_H
@@ -87,7 +114,10 @@ class StripGeometryTest {
         assertEquals(expected, StripGeometry.rewardColumnHeight(1, 1, 2, true, 140));
         // a claim on its own (the skill unlock) is just the button
         assertEquals(StripGeometry.ACTION_H, StripGeometry.rewardColumnHeight(0, 0, 0, true, 140));
-        // choices wrap at two to a narrow row
-        assertEquals(2 * StripGeometry.CHOICE_SLOT, StripGeometry.rewardColumnHeight(0, 3, 0, false, 44));
+        // choices wrap at two to a narrow row: two slot rows plus the gap between them
+        assertEquals(StripGeometry.slotRowsHeight(2, StripGeometry.CHOICE_SLOT, StripGeometry.SLOT_GAP),
+                StripGeometry.rewardColumnHeight(0, 3, 0, false, 48));
+        // at 44px only one 22px slot fits a row, so three choices stack three rows
+        assertEquals(74, StripGeometry.rewardColumnHeight(0, 3, 0, false, 44));
     }
 }

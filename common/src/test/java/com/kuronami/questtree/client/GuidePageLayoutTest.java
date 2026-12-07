@@ -555,4 +555,38 @@ class GuidePageLayoutTest {
         assertTrue(flavor.bottomRuleY() > flavor.topRuleY());
         assertEquals(flavor.y() + flavor.h() - 1, flavor.bottomRuleY());
     }
+
+    @Test
+    void calloutTextSitsBehindTheBoxPadding() {
+        List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Callout(true, List.of(List.of(FtbText.Token.text("mind the gap")))),
+                new PageDoc.Callout(false, List.of(List.of(FtbText.Token.text("a quiet note")))));
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
+        List<GuidePageLayout.PlacedCallout> callouts = page.blocks().stream()
+                .filter(b -> b instanceof GuidePageLayout.PlacedCallout)
+                .map(b -> (GuidePageLayout.PlacedCallout) b).toList();
+        assertEquals(2, callouts.size());
+        // the warning's icon takes 22px on the left; a plain note starts 8px in
+        assertEquals(page.contentX() + 22, callouts.get(0).textX());
+        assertEquals(page.contentX() + 8, callouts.get(1).textX());
+        for (GuidePageLayout.PlacedCallout callout : callouts) {
+            assertFalse(callout.lines().isEmpty());
+            // 8px above the text and 8px below it inside the colour box
+            assertEquals(callout.y() + 8, callout.lines().get(0).y());
+            assertEquals(MEASURER.lineHeight(1f) + 16, callout.h());
+            assertEquals(callout.textX(), callout.lines().get(0).pieces().get(0).x());
+        }
+    }
+
+    @Test
+    void aSecondLevelHeadingLeavesRoomForItsRule() {
+        List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Heading(2, List.of(FtbText.Token.text("Heading"))),
+                new PageDoc.Paragraph(List.of(FtbText.Token.text("After.")), false));
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
+        GuidePageLayout.PlacedHeading heading = (GuidePageLayout.PlacedHeading) page.blocks().get(0);
+        assertEquals(2, heading.level());
+        // an H2 is followed by 9px (not the usual 6) for its 1px rule, then the paragraph's own 4px gap
+        assertEquals(heading.y() + heading.h() + 9 + 4, page.blocks().get(1).y());
+    }
 }

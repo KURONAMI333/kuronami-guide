@@ -72,9 +72,13 @@
   "glass_page_strip_done": "#2E3B7334",
   "glass_page_strip_claim": "#36B88218",
   "flavor_text": "#FF6E5740",
-  "page_callout": "#00000000",
-  "page_callout_warn": "#00000000",
-  "callout_warn": "#FFB87A24",
+  "page_heading": "#FF1B5B8F",
+  "page_bold": "#FF162742",
+  "page_callout": "#FFE4EDE9",
+  "page_callout_warn": "#FFF2DFCC",
+  "glass_page_callout": "#332A789C",
+  "glass_page_callout_warn": "#40D4682A",
+  "callout_warn": "#FFC4431A",
   "page_stage": "#00000000",
   "corner_radius": 1
 }

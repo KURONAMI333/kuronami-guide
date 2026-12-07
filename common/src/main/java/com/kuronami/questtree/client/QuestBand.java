@@ -331,14 +331,15 @@ final class QuestBand {
     static final int STRIP_MAX_TASKS = 6;
     /** A small caption row that names the task list or the reward row under it, and the stage row above them. */
     static final int STRIP_LABEL_H = 12;
-    /** One task cell: a 16px icon over its compact progress, 28px wide, neighbours 4px apart. */
+    /** One task cell: a 22px slot over its compact progress, 28px wide, neighbours 4px apart. */
     static final int STRIP_TASK_CELL_W = StripGeometry.TASK_CELL_W;
     static final int STRIP_TASK_CELL_GAP = StripGeometry.TASK_CELL_GAP;
     static final int STRIP_TASK_CELL_H = StripGeometry.TASK_CELL_H;
-    /** Fixed rewards step 22px (a 16px icon and 6px between), in rows 20px tall. */
+    /** Fixed rewards are 22px slots stepping 26px, in rows one slot tall. */
+    static final int STRIP_REWARD_SLOT = StripGeometry.REWARD_SLOT;
     static final int STRIP_REWARD_STEP = StripGeometry.REWARD_STEP;
     static final int STRIP_REWARD_ROW_H = StripGeometry.REWARD_ROW_H;
-    /** Choice rewards are 20px slots stepping 24px, in rows 20px tall. */
+    /** Choice rewards are the same 22px slots stepping 26px, in rows one slot tall. */
     static final int STRIP_CHOICE_SLOT = StripGeometry.CHOICE_SLOT;
     static final int STRIP_CHOICE_STEP = StripGeometry.CHOICE_STEP;
     static final int STRIP_GROUP_GAP = StripGeometry.GROUP_GAP;
@@ -518,8 +519,8 @@ final class QuestBand {
         if (plan.split()) {
             int mid = x + w / 2;
             g.fill(mid, bodyTop + 2, mid + 1, y + h - 6, Ui.DIVIDER);
-            taskColX = x + padX;
             taskColW = splitLeftWidth(w, padX);
+            taskColX = mid - 5 - taskColW;
             rewardColX = mid + 6;
             rewardColW = splitRightWidth(w, padX);
         } else {
@@ -565,8 +566,10 @@ final class QuestBand {
             int rowW = rowCount * STRIP_TASK_CELL_W + (rowCount - 1) * STRIP_TASK_CELL_GAP;
             int cellX = x + (colW - rowW) / 2 + col * (STRIP_TASK_CELL_W + STRIP_TASK_CELL_GAP);
             int cellY = startY + row * STRIP_TASK_CELL_H;
-            int iconX = cellX + (STRIP_TASK_CELL_W - STRIP_ICON) / 2;
-            int iconY = cellY;
+            int slotX = cellX + (STRIP_TASK_CELL_W - StripGeometry.SLOT) / 2;
+            int slotY = cellY;
+            int iconX = slotX + 3;
+            int iconY = slotY + 3;
             long raw = ClientProgress.progress().task(n.key, i);
             long have = Math.min(raw, t.count);
             boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
@@ -577,31 +580,42 @@ final class QuestBand {
             Component name = look == null || look.name() == null ? ProgressFeedback.taskLine(t) : look.name();
             ItemStack icon = look == null || look.icon().isEmpty() ? t.icon() : look.icon();
             ItemStack hoverItem = t.shown();
+            boolean act = open && !met && working && (t.consume || "checkmark".equals(t.type));
+            RecipeViewer viewer = RecipeViewer.Holder.get();
+            boolean clickable = act || (!hoverItem.isEmpty() && viewer != null);
+            int slot = StripGeometry.SLOT;
+            boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+            boolean overSlot = inClip && mouseX >= slotX && mouseX < slotX + slot
+                    && mouseY >= slotY && mouseY < slotY + slot;
+            if (met) {
+                Ui.surface(g, slotX, slotY, slot, slot, Ui.R2, Tiles.GREEN_DARK);
+                Ui.outline(g, slotX, slotY, slot, slot, Ui.R2, overSlot && clickable ? Ui.SELECTION : Ui.HAIRLINE);
+            } else {
+                Ui.surface(g, slotX, slotY, slot, slot, Ui.R2, overSlot ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+                Ui.outline(g, slotX, slotY, slot, slot, Ui.R2, overSlot && clickable ? Ui.SELECTION : Ui.HAIRLINE);
+            }
             if (!icon.isEmpty()) {
                 g.renderItem(icon, iconX, iconY);
             } else if ("checkmark".equals(t.type)) {
-                Tiles.icon(g, "tick", iconX + 2, iconY + 2, 11, met ? Tiles.GREEN_TEXT : Ui.MUTED);
+                Tiles.icon(g, "tick", slotX + 5, slotY + 5, 11, met ? buttonInk(Tiles.GREEN_DARK) : Ui.MUTED);
             }
             if (t.optional) {
-                dashedOutline(g, iconX - 1, iconY - 1, 18, 18, Ui.OPTIONAL_OUTLINE);
+                dashedOutline(g, slotX - 1, slotY - 1, slot + 2, slot + 2, Ui.OPTIONAL_OUTLINE);
             }
             if (!open) {
                 g.pose().pushPose();
                 g.pose().translate(0, 0, Tiles.OVERLAY_Z);
-                Tiles.icon(g, "lock", iconX + 9, iconY + 9, 7, Ui.MUTED);
+                Tiles.icon(g, "lock", slotX + 13, slotY + 13, 7, Ui.MUTED);
                 g.pose().popPose();
             }
-            boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
-            boolean overIcon = inClip && mouseX >= iconX && mouseX < iconX + STRIP_ICON
-                    && mouseY >= iconY && mouseY < iconY + STRIP_ICON;
-            if (overIcon) {
+            if (overSlot) {
                 if (!hoverItem.isEmpty()) {
                     host.hover(hoverItem);
                 } else {
                     host.hoverTip(List.of(name, cnt));
                 }
             }
-            int progY = cellY + STRIP_ICON + 2;
+            int progY = slotY + slot + 2;
             if (met && t.count == 1) {
                 Tiles.icon(g, "tick", cellX + (STRIP_TASK_CELL_W - 9) / 2, progY, 9, Tiles.GREEN_TEXT);
             } else {
@@ -610,21 +624,17 @@ final class QuestBand {
                 Ui.text(g, font, cntText, cellX + (STRIP_TASK_CELL_W - cntW) / 2, progY,
                         met ? Tiles.GREEN_TEXT : Ui.MUTED);
             }
-            if (stripInside(iconY, STRIP_ICON, clipTop, clipBottom)) {
-                boolean act = open && !met && working && (t.consume || "checkmark".equals(t.type));
+            if (stripInside(slotY, slot, clipTop, clipBottom)) {
                 if (act) {
                     int taskIndex = i;
                     boolean check = "checkmark".equals(t.type);
-                    host.click(iconX, iconY, STRIP_ICON, STRIP_ICON, () -> {
+                    host.click(slotX, slotY, slot, slot, () -> {
                         ClientProgress.send(check ? "check" : "submit", n.key, taskIndex);
                         ProgressFeedback.click();
                     });
-                } else if (!hoverItem.isEmpty()) {
-                    RecipeViewer viewer = RecipeViewer.Holder.get();
-                    if (viewer != null) {
-                        ItemStack it = hoverItem;
-                        host.click(iconX, iconY, STRIP_ICON, STRIP_ICON, () -> viewer.showRecipes(it));
-                    }
+                } else if (!hoverItem.isEmpty() && viewer != null) {
+                    ItemStack it = hoverItem;
+                    host.click(slotX, slotY, slot, slot, () -> viewer.showRecipes(it));
                 }
             }
         }
@@ -665,11 +675,12 @@ final class QuestBand {
         int cy = startY;
         int fixedPerRow = Math.max(1, plan.fixedPerRow());
         int fixedRows = rowsFor(rewards.size(), fixedPerRow);
+        int rSlot = STRIP_REWARD_SLOT;
+        int rGap = StripGeometry.SLOT_GAP;
         for (int row = 0; row < fixedRows; row++) {
             int rowCount = Math.min(fixedPerRow, rewards.size() - row * fixedPerRow);
-            int rowW = rowCount * STRIP_ICON + (rowCount - 1) * 6;
+            int rowW = rowCount * rSlot + (rowCount - 1) * rGap;
             int rx = x + (colW - rowW) / 2;
-            int iy = cy + row * STRIP_REWARD_ROW_H + 2;
             for (int col = 0; col < rowCount; col++) {
                 int k = row * fixedPerRow + col;
                 ItemStack stack = rewards.get(k);
@@ -678,19 +689,39 @@ final class QuestBand {
                 QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
                         n.rewardJsonForStage(stage, k));
                 ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
-                int ix = rx + col * STRIP_REWARD_STEP;
+                if (shown.isEmpty()) {
+                    continue;
+                }
+                int slotX = rx + col * STRIP_REWARD_STEP;
+                int slotY = cy + row * STRIP_REWARD_STEP;
+                boolean canClaim = claim && !skill && !taken && ready;
                 boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
-                stripRewardIcon(g, host, font, shown, ix, iy, mouseX, mouseY, inClip);
-                if (claim && !skill && !taken && ready && stripInside(iy, STRIP_ICON, clipTop, clipBottom)) {
+                boolean over = inClip && mouseX >= slotX && mouseX < slotX + rSlot
+                        && mouseY >= slotY && mouseY < slotY + rSlot;
+                Ui.surface(g, slotX, slotY, rSlot, rSlot, Ui.R2, over ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+                Ui.outline(g, slotX, slotY, rSlot, rSlot, Ui.R2, over && canClaim ? Ui.SELECTION : Ui.HAIRLINE);
+                g.renderItem(shown, slotX + 3, slotY + 3);
+                g.renderItemDecorations(font, shown, slotX + 3, slotY + 3);
+                if (over) {
+                    host.hover(shown);
+                }
+                if (taken) {
+                    g.pose().pushPose();
+                    g.pose().translate(0, 0, Tiles.OVERLAY_Z);
+                    Ui.surface(g, slotX, slotY, rSlot, rSlot, Ui.R2, 0x66000000);
+                    Tiles.icon(g, "tick", slotX + rSlot - 9, slotY + 2, 7, Tiles.WHITE);
+                    g.pose().popPose();
+                }
+                if (canClaim && stripInside(slotY, rSlot, clipTop, clipBottom)) {
                     int pickIndex = index;
-                    host.click(ix, iy, STRIP_ICON, STRIP_ICON, () -> {
+                    host.click(slotX, slotY, rSlot, rSlot, () -> {
                         ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
                         host.claimed(n.key);
                     });
                 }
             }
         }
-        cy += fixedRows * STRIP_REWARD_ROW_H;
+        cy += StripGeometry.slotRowsHeight(fixedRows, StripGeometry.REWARD_SLOT, StripGeometry.SLOT_GAP);
         int choicePerRow = Math.max(1, plan.choicePerRow());
         int choiceRows = rowsFor(choice.size(), choicePerRow);
         if (choiceRows > 0) {
@@ -698,39 +729,38 @@ final class QuestBand {
                 cy += STRIP_GROUP_GAP;
             }
             int chosen = pick(n.key);
+            int cSlot = STRIP_CHOICE_SLOT;
             for (int row = 0; row < choiceRows; row++) {
                 int rowCount = Math.min(choicePerRow, choice.size() - row * choicePerRow);
-                int rowW = rowCount * STRIP_CHOICE_SLOT + (rowCount - 1) * 4;
+                int rowW = rowCount * cSlot + (rowCount - 1) * rGap;
                 int sx = x + (colW - rowW) / 2;
-                int sy = cy + row * STRIP_CHOICE_SLOT;
+                int sy = cy + row * STRIP_CHOICE_STEP;
                 for (int col = 0; col < rowCount; col++) {
                     int k = row * choicePerRow + col;
                     ItemStack stack = choice.get(k);
                     int slotX = sx + col * STRIP_CHOICE_STEP;
                     boolean selected = k == chosen;
                     boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
-                    boolean over = inClip && mouseX >= slotX && mouseX < slotX + STRIP_CHOICE_SLOT
-                            && mouseY >= sy && mouseY < sy + STRIP_CHOICE_SLOT;
-                    if (selected) {
-                        Ui.surface(g, slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, Ui.R2, Ui.OVERLAY_2);
-                    }
-                    Ui.outline(g, slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, Ui.R2,
+                    boolean over = inClip && mouseX >= slotX && mouseX < slotX + cSlot
+                            && mouseY >= sy && mouseY < sy + cSlot;
+                    Ui.surface(g, slotX, sy, cSlot, cSlot, Ui.R2, (over || selected) ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
+                    Ui.outline(g, slotX, sy, cSlot, cSlot, Ui.R2,
                             selected ? Ui.SELECTION : Ui.DIM);
-                    g.renderItem(stack, slotX + 2, sy + 2);
-                    g.renderItemDecorations(font, stack, slotX + 2, sy + 2);
+                    g.renderItem(stack, slotX + 3, sy + 3);
+                    g.renderItemDecorations(font, stack, slotX + 3, sy + 3);
                     if (over) {
                         host.hover(stack);
                     }
-                    if (claim && stripInside(sy, STRIP_CHOICE_SLOT, clipTop, clipBottom)) {
+                    if (claim && stripInside(sy, cSlot, clipTop, clipBottom)) {
                         int choiceIndex = k;
-                        host.click(slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, () -> {
+                        host.click(slotX, sy, cSlot, cSlot, () -> {
                             picks.put(n.key, choiceIndex);
                             ProgressFeedback.click();
                         });
                     }
                 }
             }
-            cy += choiceRows * STRIP_CHOICE_SLOT;
+            cy += StripGeometry.slotRowsHeight(choiceRows, StripGeometry.CHOICE_SLOT, StripGeometry.SLOT_GAP);
         }
         if (plan.textLines() > 0) {
             if (cy > startY) {
@@ -771,19 +801,6 @@ final class QuestBand {
     private static int buttonInk(int fill) {
         return TextContrast.contrast(0xFF141518, fill) >= TextContrast.contrast(0xFFFFFFFF, fill)
                 ? 0xFF141518 : 0xFFFFFFFF;
-    }
-
-    /** A bare reward icon: no surface, no outline, only the item and its count. */
-    private static void stripRewardIcon(GuiGraphics g, Host host, Font font, ItemStack stack, int x, int y,
-                                        int mouseX, int mouseY, boolean inClip) {
-        if (stack.isEmpty()) {
-            return;
-        }
-        g.renderItem(stack, x, y);
-        g.renderItemDecorations(font, stack, x, y);
-        if (inClip && mouseX >= x && mouseX < x + STRIP_ICON && mouseY >= y && mouseY < y + STRIP_ICON) {
-            host.hover(stack);
-        }
     }
 
     /**
