@@ -155,7 +155,7 @@ final class Tiles {
      * returns the mod's id, which is missing and makes the caller draw its flat colour, exactly as before themes existed.
      */
     static ResourceLocation guiTexture(String path) {
-        String themeId = Themes.effective(ClientConfig.theme(), ClientConfig.highContrast());
+        String themeId = Ui.activeTheme();
         if (!themeId.equals(guiTheme)) {
             guiTheme = themeId;
             GUI_TEXTURES.clear();

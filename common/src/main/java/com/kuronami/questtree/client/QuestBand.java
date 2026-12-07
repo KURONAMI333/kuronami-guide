@@ -33,6 +33,10 @@ final class QuestBand {
         /** The item under the mouse, for the screen's tooltip. */
         void hover(ItemStack stack);
 
+        /** A text tooltip for a task that carries no item (a checkmark, experience, a dimension, ...). */
+        default void hoverTip(List<Component> tip) {
+        }
+
         /** Opens another item (a requirement). */
         void goTo(String key);
 
@@ -41,7 +45,7 @@ final class QuestBand {
         }
     }
 
-    static final int BTN = 18;
+    static final int BTN = StripGeometry.ACTION_H;
     /** The tick drawn inside a check action, and the extra width it takes in front of the label. */
     private static final int TICK = 10;
     private static final int TICK_ROOM = 12;
@@ -317,25 +321,41 @@ final class QuestBand {
 
     /**
      * The quests strip the page draws under its header: flush with the column, no box and no left accent bar unless a
-     * resource pack sets {@link Ui#PAGE_STRIP}. A single task stays one compact row; several tasks or a pick-one
-     * reward unfold in place. Fixed rewards are bare item icons; choice rewards sit in thin neutral slot outlines.
+     * resource pack sets {@link Ui#PAGE_STRIP}. Tasks and rewards share one body split by a central rule, each
+     * column centred under its own heading; a strip with only one side falls back to a single centred column.
      */
     static final int STRIP_H = 22;
-    static final int STRIP_DONE_H = 18;
+    static final int STRIP_DONE_H = 28;
     static final int STRIP_PAD_Y = 2;
-    static final int STRIP_ROW = 20;
     static final int STRIP_ICON = 16;
     static final int STRIP_MAX_TASKS = 6;
-    /** A small caption row that names the task list or the reward row under it. */
+    /** A small caption row that names the task list or the reward row under it, and the stage row above them. */
     static final int STRIP_LABEL_H = 12;
+    /** One task cell: a 16px icon over its compact progress, 28px wide, neighbours 4px apart. */
+    static final int STRIP_TASK_CELL_W = StripGeometry.TASK_CELL_W;
+    static final int STRIP_TASK_CELL_GAP = StripGeometry.TASK_CELL_GAP;
+    static final int STRIP_TASK_CELL_H = StripGeometry.TASK_CELL_H;
+    /** Fixed rewards step 22px (a 16px icon and 6px between), in rows 20px tall. */
+    static final int STRIP_REWARD_STEP = StripGeometry.REWARD_STEP;
+    static final int STRIP_REWARD_ROW_H = StripGeometry.REWARD_ROW_H;
+    /** Choice rewards are 20px slots stepping 24px, in rows 20px tall. */
+    static final int STRIP_CHOICE_SLOT = StripGeometry.CHOICE_SLOT;
+    static final int STRIP_CHOICE_STEP = StripGeometry.CHOICE_STEP;
+    static final int STRIP_GROUP_GAP = StripGeometry.GROUP_GAP;
 
     private static int stripPadX() {
         return (Ui.PAGE_STRIP >>> 24) > 0 ? 8 : 0;
     }
 
-    private record StripPlan(int height, boolean done, boolean locked, boolean expanded,
-                             List<Integer> tasks, int hidden, boolean rewardRow, int textLines,
-                             boolean taskLabel, boolean rewardLabel) {
+    /**
+     * The strip as measured, shared by {@link #measureStrip} and {@link #renderStrip} so the drawn height can never
+     * drift from the measured one: {@code leftContent} and {@code rightContent} are the heights under the headings,
+     * and {@code split} is the central two-column body (false is one centred column).
+     */
+    private record StripPlan(int height, boolean done, boolean locked, boolean stageLabel,
+                             List<Integer> tasks, int hidden, int textLines, boolean hasTasks, boolean hasRewards,
+                             boolean split, int actionIndex, int taskPerRow, int fixedPerRow, int choicePerRow,
+                             int leftContent, int rightContent) {
     }
 
     /** The stage this node is on, clamped to the stages the server sent; a v1 node and a one-stage node answer 0. */
@@ -348,18 +368,61 @@ final class QuestBand {
         if (n == null) {
             return 0;
         }
-        Minecraft mc = Minecraft.getInstance();
-        int indent = mc != null && mc.font != null ? stageIndent(mc.font, n, stageOf(n)) : 0;
-        return plan(n, Math.max(0, w - indent)).height();
+        return plan(n, Math.max(0, w)).height();
     }
 
-    private static int stageIndent(Font font, ClientModel.Node n, int stage) {
-        int count = ClientProgress.view().guideStageCount(n.key);
-        if (count <= 1) {
-            return 0;
+    // The strip's column arithmetic lives in StripGeometry (pure, so it is unit-tested without the game);
+    // these delegates keep the band's own calls short.
+    static int taskPerRow(int colW) {
+        return StripGeometry.taskPerRow(colW);
+    }
+
+    static int fixedRewardPerRow(int colW) {
+        return StripGeometry.fixedRewardPerRow(colW);
+    }
+
+    static int choicePerRow(int colW) {
+        return StripGeometry.choicePerRow(colW);
+    }
+
+    static int rowsFor(int count, int perRow) {
+        return StripGeometry.rowsFor(count, perRow);
+    }
+
+    static int splitLeftWidth(int w, int padX) {
+        return StripGeometry.splitLeftWidth(w, padX);
+    }
+
+    static int splitRightWidth(int w, int padX) {
+        return StripGeometry.splitRightWidth(w, padX);
+    }
+
+    static int taskColumnHeight(int shown, int hidden, boolean hasAction, int colW) {
+        return StripGeometry.taskColumnHeight(shown, hidden, hasAction, colW);
+    }
+
+    static int rewardColumnHeight(int fixed, int choice, int textLines, boolean claim, int colW) {
+        return StripGeometry.rewardColumnHeight(fixed, choice, textLines, claim, colW);
+    }
+
+    /** The first task the player can hand in or check right now (including beyond the 6 shown icons), or -1 when none. */
+    private static int firstActionable(ClientModel.Node n, State state, int stage, List<Integer> tasks) {
+        if (state != State.OPEN && state != State.PROGRESS) {
+            return -1;
         }
-        Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, count);
-        return Ui.textWidth(font, label) + 10;
+        PlayerProgress p = ClientProgress.progress();
+        List<ClientModel.Task> stageTasks = n.tasksForStage(stage);
+        for (int k = 0; k < tasks.size(); k++) {
+            int i = tasks.get(k);
+            ClientModel.Task t = stageTasks.get(i);
+            long have = Math.min(p.task(n.key, i), t.count);
+            boolean met = have >= t.count;
+            boolean open = met || ClientProgress.taskOpen(n.key, i);
+            if (open && !met && (t.consume || "checkmark".equals(t.type))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static StripPlan plan(ClientModel.Node n, int w) {
@@ -376,39 +439,44 @@ final class QuestBand {
         List<ItemStack> choice = n.choiceForStage(stage);
         int textLines = rewardNames(n, stage).size() + n.rewardLinesForStage(stage).size();
         if (state == State.DONE) {
-            return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, false, 0, false, false);
+            return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1,
+                    0, 0);
         }
         if (state == State.LOCKED) {
             // a locked strip only says it is locked: no task or reward captions to name
-            return new StripPlan(STRIP_H, false, true, false, tasks, 0, false, 0, false, false);
+            return new StripPlan(STRIP_H, false, true, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0);
         }
-        // a narrow claimable card would crush a single task's name to "..." beside its rewards and the claim
-        // button, so under 210px a claim with rewards unfolds like a multi-task strip instead: the task on its
-        // own row, the rewards and the claim on the next
-        boolean narrowClaim = w > 0 && w < 210 && state == State.CLAIM
-                && (!rewards.isEmpty() || !choice.isEmpty());
-        if (tasks.size() <= 1 && choice.isEmpty() && !narrowClaim) {
-            // one compact row: the "Tasks" caption sits at its left and "Rewards" at its right on one caption line
-            boolean taskLabel = !tasks.isEmpty();
-            boolean rewardLabel = !rewards.isEmpty() || !choice.isEmpty();
-            int labelH = taskLabel || rewardLabel ? STRIP_LABEL_H : 0;
-            return new StripPlan(STRIP_H + textLines * 12 + labelH, false, false, false, tasks, 0, false, textLines,
-                    taskLabel, rewardLabel);
+        boolean hasTasks = !tasks.isEmpty();
+        boolean hasRewards = !rewards.isEmpty() || !choice.isEmpty() || textLines > 0 || state == State.CLAIM;
+        boolean split = hasTasks && hasRewards;
+        int padX = stripPadX();
+        int singleW = Math.max(0, w - 2 * padX);
+        int taskColW = split ? splitLeftWidth(w, padX) : singleW;
+        int rewardColW = split ? splitRightWidth(w, padX) : singleW;
+        int shown = Math.min(tasks.size(), STRIP_MAX_TASKS);
+        int hidden = tasks.size() - shown;
+        int actionIndex = firstActionable(n, state, stage, tasks);
+        int leftContent = taskColumnHeight(shown, hidden, actionIndex >= 0, taskColW);
+        int rightContent = rewardColumnHeight(rewards.size(), choice.size(), textLines, state == State.CLAIM,
+                rewardColW);
+        int body = split ? Math.max(leftContent, rightContent)
+                : hasTasks ? leftContent : hasRewards ? rightContent : 0;
+        boolean stageLabel = ClientProgress.view().guideStageCount(n.key) > 1;
+        if (!hasTasks && !hasRewards && !stageLabel) {
+            return new StripPlan(0, false, false, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0);
         }
-        int rows = Math.min(tasks.size(), STRIP_MAX_TASKS);
-        int hidden = tasks.size() - rows;
-        boolean rewardRow = state == State.CLAIM || !rewards.isEmpty() || !choice.isEmpty();
-        boolean taskLabel = !tasks.isEmpty();
-        boolean rewardLabel = rewardRow && (!rewards.isEmpty() || !choice.isEmpty());
-        int h = 2 * STRIP_PAD_Y + rows * STRIP_ROW + (hidden > 0 ? 12 : 0)
-                + (rewardRow ? 6 + STRIP_ROW : 0) + textLines * 12
-                + (taskLabel ? STRIP_LABEL_H : 0) + (rewardLabel ? STRIP_LABEL_H : 0);
-        return new StripPlan(h, false, false, true, tasks, hidden, rewardRow, textLines, taskLabel, rewardLabel);
+        int heading = hasTasks || hasRewards ? STRIP_LABEL_H : 0;
+        int h = 2 * STRIP_PAD_Y + (stageLabel ? STRIP_LABEL_H : 0) + heading + body;
+        h = Math.max(STRIP_H, h);
+        return new StripPlan(h, false, false, stageLabel, tasks, hidden, textLines, hasTasks, hasRewards, split,
+                actionIndex, taskPerRow(taskColW), fixedRewardPerRow(rewardColW), choicePerRow(rewardColW),
+                leftContent, rightContent);
     }
 
     /**
      * Draws the page's strip and returns the y under it. Transparent by default so the band sits straight on the page
-     * surface with no nested card or accent bar. Clicks are only registered between {@code clipTop} and {@code clipBottom}.
+     * surface with no nested card or accent bar. Clicks are only registered between {@code clipTop} and
+     * {@code clipBottom}. The height drawn is the height {@link #plan} measured: both read the same plan.
      */
     int renderStrip(GuiGraphics g, Host host, ClientModel m, ClientModel.Node n, int x, int y, int w,
                     int mouseX, int mouseY, int clipTop, int clipBottom) {
@@ -418,340 +486,344 @@ final class QuestBand {
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
         boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
         int stage = stageOf(n);
-        int stageCount = ClientProgress.view().guideStageCount(n.key);
-        int indent = stageIndent(font, n, stage);
-        StripPlan plan = plan(n, Math.max(0, w - indent));
+        StripPlan plan = plan(n, Math.max(0, w));
         int h = plan.height();
-        boolean labels = plan.taskLabel() || plan.rewardLabel();
-        int padX = stripPadX();
-        if (stageCount > 1) {
-            int rowH = plan.done() ? STRIP_DONE_H : STRIP_H;
-            int labelY = labels ? y + 2 : y + (rowH - 8) / 2;
-            Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, stageCount);
-            Ui.text(g, font, label, x + padX, labelY, Ui.MUTED);
+        if (h <= 0) {
+            return y;
         }
-        if (labels) {
-            // a caption line over the strip: the task list at the left, the reward row at the right (single row)
-            if (plan.taskLabel()) {
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.tasks"),
-                        x + indent + padX, y + 2, Ui.DIM);
-            }
-            if (plan.rewardLabel() && !plan.expanded()) {
-                Ui.textRight(g, font, Component.translatable("screen.kuronami_quest_tree.band.rewards"),
-                        x + w - padX, y + 2, Ui.DIM);
-            }
-        }
-        int bodyY = plan.expanded() ? y + (plan.taskLabel() ? STRIP_LABEL_H : 0)
-                : y + (labels ? STRIP_LABEL_H : 0);
         if (plan.done()) {
-            stripDone(g, font, n, x + indent, y, w - indent);
-        } else if (plan.locked()) {
-            stripLocked(g, host, font, m, n, stage, x + indent, y, w - indent, details, mouseX, mouseY, clipTop,
-                    clipBottom);
-        } else if (plan.expanded()) {
-            stripExpanded(g, host, font, n, stage, state, skill, plan, x + indent, bodyY, w - indent, mouseX, mouseY,
-                    clipTop, clipBottom);
+            stripDone(g, font, n, x, y, w);
+            return y + h;
+        }
+        if (plan.locked()) {
+            stripLocked(g, host, font, m, n, stage, x, y, w, details, mouseX, mouseY, clipTop, clipBottom);
+            return y + h;
+        }
+        int padX = stripPadX();
+        int stageH = plan.stageLabel() ? STRIP_LABEL_H : 0;
+        int bodyTop = y + stageH;
+        if (plan.stageLabel()) {
+            int stageCount = ClientProgress.view().guideStageCount(n.key);
+            Component label = Component.translatable("screen.kuronami_quest_tree.band.stage", stage + 1, stageCount);
+            Ui.textCenter(g, font, label, x + w / 2, y + STRIP_PAD_Y, Ui.MUTED);
+        }
+        int headingY = bodyTop + STRIP_PAD_Y;
+        int headingH = plan.hasTasks() || plan.hasRewards() ? STRIP_LABEL_H : 0;
+        int contentTop = headingY + headingH;
+        int bodyH = Math.max(0, h - stageH - headingH - 2 * STRIP_PAD_Y);
+        int taskColX;
+        int taskColW;
+        int rewardColX;
+        int rewardColW;
+        if (plan.split()) {
+            int mid = x + w / 2;
+            g.fill(mid, bodyTop + 2, mid + 1, y + h - 6, Ui.DIVIDER);
+            taskColX = x + padX;
+            taskColW = splitLeftWidth(w, padX);
+            rewardColX = mid + 6;
+            rewardColW = splitRightWidth(w, padX);
         } else {
-            stripSingle(g, host, font, n, stage, state, skill, details, plan, x + indent, bodyY, w - indent, mouseX,
+            taskColX = x + padX;
+            taskColW = Math.max(0, w - 2 * padX);
+            rewardColX = taskColX;
+            rewardColW = taskColW;
+        }
+        if (plan.hasTasks()) {
+            Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.band.tasks"),
+                    taskColX + taskColW / 2, headingY, Ui.TASK_ACCENT);
+        }
+        if (plan.hasRewards()) {
+            Ui.textCenter(g, font, Component.translatable("screen.kuronami_quest_tree.band.rewards"),
+                    rewardColX + rewardColW / 2, headingY, Ui.REWARD_ACCENT);
+        }
+        if (plan.hasTasks()) {
+            stripTaskColumn(g, host, font, n, stage, state, plan, taskColX, taskColW, contentTop, bodyH, mouseX,
                     mouseY, clipTop, clipBottom);
+        }
+        if (plan.hasRewards()) {
+            stripRewardColumn(g, host, font, n, stage, state, skill, plan, rewardColX, rewardColW, contentTop, bodyH,
+                    mouseX, mouseY, clipTop, clipBottom);
         }
         return y + h;
     }
 
-    /** One task (or only rewards): icon, name and count on the left; bare rewards and the claim on the right. */
-    private void stripSingle(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
-                             boolean skill, boolean details, StripPlan plan, int x, int y, int w, int mouseX,
-                             int mouseY, int clipTop, int clipBottom) {
-        int padX = stripPadX();
-        int sx = x + padX;
-        int right = x + w - padX;
-        int iconY = y + (STRIP_H - STRIP_ICON) / 2;
-        int labelY = y + (STRIP_H - 8) / 2;
-        int textRight = right;
-        boolean claim = details && state == State.CLAIM;
-        boolean needsChoice = n.choiceRewardForStage(stage);
-        boolean ready = skill || !needsChoice || pick(n.key) >= 0;
-        List<ItemStack> rewards = n.rewardsForStage(stage);
-        List<Integer> rewardIndices = n.rewardIndicesForStage(stage);
-        List<ItemStack> choice = n.choiceForStage(stage);
-        if (claim) {
-            Component action = skill
-                    ? n.cost > 0 ? Component.translatable("screen.kuronami_quest_tree.unlock_cost", n.cost)
-                    : Component.translatable("screen.kuronami_quest_tree.unlock")
-                    : Component.translatable("screen.kuronami_quest_tree.claim");
-            int aw = stripActionW(font, action);
-            stripPrimary(g, host, font, action, right - aw, y + (STRIP_H - BTN) / 2, aw,
-                    skill ? Ui.ACCENT : Ui.BADGE, skill ? Ui.BRIGHT : Ui.BADGE_TEXT, ready, mouseX, mouseY,
-                    () -> claim(host, n, skill));
-            textRight = right - aw - 8;
-        }
-        int count = rewards.size() + choice.size();
-        if (details && count > 0) {
-            int step = claim ? STRIP_ICON + 8 : STRIP_ICON + 4;
-            int room = Math.max(0, (textRight - (sx + 48)) / step);
-            int drawn = Math.min(count, room);
-            int rx = textRight - drawn * step + (step - STRIP_ICON);
-            for (int k = 0; k < drawn; k++) {
-                if (k < rewards.size()) {
-                    ItemStack stack = rewards.get(k);
-                    int index = k < rewardIndices.size() ? rewardIndices.get(k) : k;
-                    boolean taken = ClientProgress.rewardClaimed(n.key, index);
-                    QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
-                            n.rewardJsonForStage(stage, k));
-                    ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
-                    stripRewardIcon(g, host, font, shown, rx, iconY, mouseX, mouseY);
-                    if (claim && !skill && !taken && ready && stripInside(iconY, STRIP_ICON, clipTop, clipBottom)) {
-                        int pickIndex = index;
-                        host.click(rx, iconY, STRIP_ICON, STRIP_ICON, () -> {
-                            ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
-                            host.claimed(n.key);
-                        });
+    /** The task column: a centred grid of icon cells, the hidden count and the one hand-in action under them. */
+    private void stripTaskColumn(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
+                                 StripPlan plan, int x, int colW, int contentTop, int bodyH, int mouseX, int mouseY,
+                                 int clipTop, int clipBottom) {
+        int shown = Math.min(plan.tasks().size(), STRIP_MAX_TASKS);
+        int startY = contentTop + Math.max(0, (bodyH - plan.leftContent()) / 2);
+        boolean working = state == State.OPEN || state == State.PROGRESS;
+        List<ClientModel.Task> stageTasks = n.tasksForStage(stage);
+        int perRow = Math.max(1, plan.taskPerRow());
+        for (int k = 0; k < shown; k++) {
+            int i = plan.tasks().get(k);
+            ClientModel.Task t = stageTasks.get(i);
+            int row = k / perRow;
+            int col = k % perRow;
+            int rowCount = Math.min(perRow, shown - row * perRow);
+            int rowW = rowCount * STRIP_TASK_CELL_W + (rowCount - 1) * STRIP_TASK_CELL_GAP;
+            int cellX = x + (colW - rowW) / 2 + col * (STRIP_TASK_CELL_W + STRIP_TASK_CELL_GAP);
+            int cellY = startY + row * STRIP_TASK_CELL_H;
+            int iconX = cellX + (STRIP_TASK_CELL_W - STRIP_ICON) / 2;
+            int iconY = cellY;
+            long raw = ClientProgress.progress().task(n.key, i);
+            long have = Math.min(raw, t.count);
+            boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
+            boolean open = met || ClientProgress.taskOpen(n.key, i);
+            QuestTreeClientApi.Display look = QuestTreeClientApi.taskDisplay(t.type, t.json(), raw, t.count);
+            Component cnt = look == null || look.progress() == null
+                    ? Component.literal((met ? t.count : have) + "/" + t.count) : look.progress();
+            Component name = look == null || look.name() == null ? ProgressFeedback.taskLine(t) : look.name();
+            ItemStack icon = look == null || look.icon().isEmpty() ? t.icon() : look.icon();
+            ItemStack hoverItem = t.shown();
+            if (!icon.isEmpty()) {
+                g.renderItem(icon, iconX, iconY);
+            } else if ("checkmark".equals(t.type)) {
+                Tiles.icon(g, "tick", iconX + 2, iconY + 2, 11, met ? Tiles.GREEN_TEXT : Ui.MUTED);
+            }
+            if (t.optional) {
+                dashedOutline(g, iconX - 1, iconY - 1, 18, 18, Ui.OPTIONAL_OUTLINE);
+            }
+            if (!open) {
+                g.pose().pushPose();
+                g.pose().translate(0, 0, Tiles.OVERLAY_Z);
+                Tiles.icon(g, "lock", iconX + 9, iconY + 9, 7, Ui.MUTED);
+                g.pose().popPose();
+            }
+            boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+            boolean overIcon = inClip && mouseX >= iconX && mouseX < iconX + STRIP_ICON
+                    && mouseY >= iconY && mouseY < iconY + STRIP_ICON;
+            if (overIcon) {
+                if (!hoverItem.isEmpty()) {
+                    host.hover(hoverItem);
+                } else {
+                    host.hoverTip(List.of(name, cnt));
+                }
+            }
+            int progY = cellY + STRIP_ICON + 2;
+            if (met && t.count == 1) {
+                Tiles.icon(g, "tick", cellX + (STRIP_TASK_CELL_W - 9) / 2, progY, 9, Tiles.GREEN_TEXT);
+            } else {
+                String cntText = trim(font, cnt.getString(), STRIP_TASK_CELL_W + STRIP_TASK_CELL_GAP - 2);
+                int cntW = Ui.textWidth(font, cntText);
+                Ui.text(g, font, cntText, cellX + (STRIP_TASK_CELL_W - cntW) / 2, progY,
+                        met ? Tiles.GREEN_TEXT : Ui.MUTED);
+            }
+            if (stripInside(iconY, STRIP_ICON, clipTop, clipBottom)) {
+                boolean act = open && !met && working && (t.consume || "checkmark".equals(t.type));
+                if (act) {
+                    int taskIndex = i;
+                    boolean check = "checkmark".equals(t.type);
+                    host.click(iconX, iconY, STRIP_ICON, STRIP_ICON, () -> {
+                        ClientProgress.send(check ? "check" : "submit", n.key, taskIndex);
+                        ProgressFeedback.click();
+                    });
+                } else if (!hoverItem.isEmpty()) {
+                    RecipeViewer viewer = RecipeViewer.Holder.get();
+                    if (viewer != null) {
+                        ItemStack it = hoverItem;
+                        host.click(iconX, iconY, STRIP_ICON, STRIP_ICON, () -> viewer.showRecipes(it));
                     }
                 }
-                rx += step;
             }
-            textRight = textRight - drawn * step;
         }
-        if (details && plan.tasks().size() == 1) {
-            stripTask(g, host, font, n, stage, state, plan.tasks().get(0), sx, iconY, labelY, textRight, 0, mouseX,
-                    mouseY, clipTop, clipBottom);
-        }
-        stripTextRewards(g, font, n, stage, sx, y + STRIP_H, w - 2 * padX, plan.textLines());
-    }
-
-    /** Several tasks or a pick-one reward: the strip unfolds into task rows, a reward row and any text rewards. */
-    private void stripExpanded(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
-                               boolean skill, StripPlan plan, int x, int y, int w, int mouseX, int mouseY,
-                               int clipTop, int clipBottom) {
-        int padX = stripPadX();
-        int sx = x + padX;
-        int right = x + w - padX;
-        int cy = y + STRIP_PAD_Y;
-        for (int k = 0; k < plan.tasks().size() && k < STRIP_MAX_TASKS; k++) {
-            stripTask(g, host, font, n, stage, state, plan.tasks().get(k), sx, cy + 2, cy + 6, right, STRIP_ROW,
-                    mouseX, mouseY, clipTop, clipBottom);
-            cy += STRIP_ROW;
-        }
+        int cy = startY + rowsFor(shown, perRow) * STRIP_TASK_CELL_H;
         if (plan.hidden() > 0) {
-            Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.more", plan.hidden()),
-                    sx + 20, cy + 2, Ui.DIM);
+            Ui.textCenter(g, font, Component.literal("+" + plan.hidden()), x + colW / 2, cy + 2, Ui.DIM);
             cy += 12;
         }
-        if (plan.rewardRow()) {
-            Ui.divider(g, sx, cy + 2, w - 2 * padX);
-            cy += 6;
-            if (plan.rewardLabel()) {
-                Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.rewards"), sx, cy + 2, Ui.DIM);
-                cy += STRIP_LABEL_H;
+        if (plan.actionIndex() >= 0) {
+            ClientModel.Task t = stageTasks.get(plan.actionIndex());
+            boolean tick = "checkmark".equals(t.type);
+            Component actLabel = Component.translatable(tick
+                    ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
+            int aw = Math.min(stripActionW(font, actLabel, tick), Math.max(24, colW));
+            int by = cy + STRIP_GROUP_GAP;
+            if (stripInside(by, BTN, clipTop, clipBottom)) {
+                int taskIndex = plan.actionIndex();
+                boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+                stripQuiet(g, host, font, actLabel, x + (colW - aw) / 2, by, aw, mouseX, mouseY, inClip, tick, () -> {
+                    ClientProgress.send(tick ? "check" : "submit", n.key, taskIndex);
+                    ProgressFeedback.click();
+                });
             }
-            stripRewardRow(g, host, font, n, stage, state, skill, x, cy, w, mouseX, mouseY, clipTop, clipBottom);
-            cy += STRIP_ROW;
-        }
-        stripTextRewards(g, font, n, stage, sx, cy, w - 2 * padX, plan.textLines());
-    }
-
-    /** One task in a strip row: its icon, name, count and a quiet action; no boxed slots anywhere. */
-    private void stripTask(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state, int i,
-                           int sx, int iconY, int labelY, int right, int rowH, int mouseX, int mouseY,
-                           int clipTop, int clipBottom) {
-        ClientModel.Task t = n.tasksForStage(stage).get(i);
-        long raw = ClientProgress.progress().task(n.key, i);
-        long have = Math.min(raw, t.count);
-        boolean met = have >= t.count || state == State.DONE || state == State.CLAIM;
-        boolean open = met || ClientProgress.taskOpen(n.key, i);
-        boolean working = state == State.OPEN || state == State.PROGRESS;
-        QuestTreeClientApi.Display look = QuestTreeClientApi.taskDisplay(t.type, t.json(), raw, t.count);
-        ItemStack icon = look == null || look.icon().isEmpty() ? t.icon() : look.icon();
-        ItemStack hoverItem = t.shown();
-        boolean overIcon = mouseX >= sx && mouseX < sx + STRIP_ICON && mouseY >= iconY && mouseY < iconY + STRIP_ICON;
-        if (!icon.isEmpty()) {
-            g.renderItem(icon, sx, iconY);
-        } else if (t.type.equals("checkmark")) {
-            Tiles.icon(g, "tick", sx + 2, iconY + 2, 12, met ? Tiles.GREEN_TEXT : Ui.MUTED);
-        }
-        if (!open && t.type.equals("checkmark")) {
-            Tiles.icon(g, "lock", sx + 9, iconY + 9, 7, Ui.MUTED);
-        }
-        if (overIcon && !hoverItem.isEmpty()) {
-            host.hover(hoverItem);
-        }
-        Component cnt = look == null || look.progress() == null
-                ? Component.literal((met ? t.count : have) + "/" + t.count) : look.progress();
-        Component name = look == null || look.name() == null ? ProgressFeedback.taskLine(t) : look.name();
-        boolean act = open && !met && working && (t.consume || t.type.equals("checkmark"));
-        Component actLabel = Component.translatable(t.type.equals("checkmark")
-                ? "screen.kuronami_quest_tree.check" : "screen.kuronami_quest_tree.submit");
-        boolean tick = t.type.equals("checkmark");
-        int actW = act ? stripActionW(font, actLabel, tick) : 0;
-        int countRight = right - (actW > 0 ? actW + 8 : 0);
-        int countW = Ui.textWidth(font, cnt);
-        int nameX = sx + 20;
-        int nameRoom = countRight - countW - 8 - nameX;
-        int nameColor = met ? Ui.MUTED : (t.optional || !open ? Ui.DIM : Ui.TEXT);
-        if (rowH == 0) {
-            // Single-row page strip: keep the count right beside the task name so a clean gap separates task from rewards.
-            String drawnName = nameRoom > 8 ? trim(font, name.getString(), nameRoom) : "";
-            if (!drawnName.isEmpty()) {
-                Ui.text(g, font, drawnName, nameX, labelY, nameColor);
-            }
-            int cntX = drawnName.isEmpty() ? nameX : nameX + Ui.textWidth(font, drawnName) + 8;
-            Ui.text(g, font, cnt, Math.min(cntX, countRight - countW), labelY, met ? Tiles.GREEN_TEXT : Ui.DIM);
-        } else {
-            Ui.textRight(g, font, cnt, countRight, labelY, met ? Tiles.GREEN_TEXT : Ui.DIM);
-            if (nameRoom > 8) {
-                Ui.text(g, font, trim(font, name.getString(), nameRoom), nameX, labelY, nameColor);
-            }
-        }
-        if (act && stripInside(labelY - 5, BTN, clipTop, clipBottom)) {
-            int index = i;
-            stripQuiet(g, host, font, actLabel, countRight + 8, labelY - 5, actW, mouseX, mouseY, tick, () -> {
-                ClientProgress.send(t.type.equals("checkmark") ? "check" : "submit", n.key, index);
-                ProgressFeedback.click();
-            });
         }
     }
 
-    /** The lower reward row of an unfolded strip: bare fixed rewards, pick-one options and the claim at the right. */
-    private void stripRewardRow(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
-                                boolean skill, int x, int y, int w, int mouseX, int mouseY, int clipTop,
-                                int clipBottom) {
+    /** The reward column: fixed icons, choice slots, text rewards and the claim, each group centred as a row. */
+    private void stripRewardColumn(GuiGraphics g, Host host, Font font, ClientModel.Node n, int stage, State state,
+                                   boolean skill, StripPlan plan, int x, int colW, int contentTop, int bodyH,
+                                   int mouseX, int mouseY, int clipTop, int clipBottom) {
         boolean claim = state == State.CLAIM;
         boolean needsChoice = n.choiceRewardForStage(stage);
         boolean ready = skill || !needsChoice || pick(n.key) >= 0;
         List<ItemStack> rewards = n.rewardsForStage(stage);
         List<Integer> rewardIndices = n.rewardIndicesForStage(stage);
         List<ItemStack> choice = n.choiceForStage(stage);
-        int padX = stripPadX();
-        int right = x + w - padX;
-        int iy = y + (STRIP_ROW - STRIP_ICON) / 2;
+        int startY = contentTop + Math.max(0, (bodyH - plan.rightContent()) / 2);
+        int cy = startY;
+        int fixedPerRow = Math.max(1, plan.fixedPerRow());
+        int fixedRows = rowsFor(rewards.size(), fixedPerRow);
+        for (int row = 0; row < fixedRows; row++) {
+            int rowCount = Math.min(fixedPerRow, rewards.size() - row * fixedPerRow);
+            int rowW = rowCount * STRIP_ICON + (rowCount - 1) * 6;
+            int rx = x + (colW - rowW) / 2;
+            int iy = cy + row * STRIP_REWARD_ROW_H + 2;
+            for (int col = 0; col < rowCount; col++) {
+                int k = row * fixedPerRow + col;
+                ItemStack stack = rewards.get(k);
+                int index = k < rewardIndices.size() ? rewardIndices.get(k) : k;
+                boolean taken = ClientProgress.rewardClaimed(n.key, index);
+                QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
+                        n.rewardJsonForStage(stage, k));
+                ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
+                int ix = rx + col * STRIP_REWARD_STEP;
+                boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+                stripRewardIcon(g, host, font, shown, ix, iy, mouseX, mouseY, inClip);
+                if (claim && !skill && !taken && ready && stripInside(iy, STRIP_ICON, clipTop, clipBottom)) {
+                    int pickIndex = index;
+                    host.click(ix, iy, STRIP_ICON, STRIP_ICON, () -> {
+                        ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
+                        host.claimed(n.key);
+                    });
+                }
+            }
+        }
+        cy += fixedRows * STRIP_REWARD_ROW_H;
+        int choicePerRow = Math.max(1, plan.choicePerRow());
+        int choiceRows = rowsFor(choice.size(), choicePerRow);
+        if (choiceRows > 0) {
+            if (cy > startY) {
+                cy += STRIP_GROUP_GAP;
+            }
+            int chosen = pick(n.key);
+            for (int row = 0; row < choiceRows; row++) {
+                int rowCount = Math.min(choicePerRow, choice.size() - row * choicePerRow);
+                int rowW = rowCount * STRIP_CHOICE_SLOT + (rowCount - 1) * 4;
+                int sx = x + (colW - rowW) / 2;
+                int sy = cy + row * STRIP_CHOICE_SLOT;
+                for (int col = 0; col < rowCount; col++) {
+                    int k = row * choicePerRow + col;
+                    ItemStack stack = choice.get(k);
+                    int slotX = sx + col * STRIP_CHOICE_STEP;
+                    boolean selected = k == chosen;
+                    boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+                    boolean over = inClip && mouseX >= slotX && mouseX < slotX + STRIP_CHOICE_SLOT
+                            && mouseY >= sy && mouseY < sy + STRIP_CHOICE_SLOT;
+                    if (selected) {
+                        Ui.surface(g, slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, Ui.R2, Ui.OVERLAY_2);
+                    }
+                    Ui.outline(g, slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, Ui.R2,
+                            selected ? Ui.SELECTION : Ui.DIM);
+                    g.renderItem(stack, slotX + 2, sy + 2);
+                    g.renderItemDecorations(font, stack, slotX + 2, sy + 2);
+                    if (over) {
+                        host.hover(stack);
+                    }
+                    if (claim && stripInside(sy, STRIP_CHOICE_SLOT, clipTop, clipBottom)) {
+                        int choiceIndex = k;
+                        host.click(slotX, sy, STRIP_CHOICE_SLOT, STRIP_CHOICE_SLOT, () -> {
+                            picks.put(n.key, choiceIndex);
+                            ProgressFeedback.click();
+                        });
+                    }
+                }
+            }
+            cy += choiceRows * STRIP_CHOICE_SLOT;
+        }
+        if (plan.textLines() > 0) {
+            if (cy > startY) {
+                cy += STRIP_GROUP_GAP;
+            }
+            for (Component rewardName : rewardNames(n, stage)) {
+                String s = trim(font, rewardName.getString(), colW);
+                Ui.text(g, font, s, x + (colW - Ui.textWidth(font, s)) / 2, cy, Ui.TEXT);
+                cy += 12;
+            }
+            for (String line : n.rewardLinesForStage(stage)) {
+                String s = trim(font, line, colW);
+                Ui.text(g, font, s, x + (colW - Ui.textWidth(font, s)) / 2, cy, Ui.TEXT);
+                cy += 12;
+            }
+        }
         if (claim) {
+            if (cy > startY) {
+                cy += STRIP_GROUP_GAP;
+            }
             Component action = skill
                     ? n.cost > 0 ? Component.translatable("screen.kuronami_quest_tree.unlock_cost", n.cost)
                     : Component.translatable("screen.kuronami_quest_tree.unlock")
                     : Component.translatable("screen.kuronami_quest_tree.claim");
-            int aw = stripActionW(font, action);
-            stripPrimary(g, host, font, action, right - aw, y + (STRIP_ROW - BTN) / 2, aw,
-                    skill ? Ui.ACCENT : Ui.BADGE, skill ? Ui.BRIGHT : Ui.BADGE_TEXT, ready, mouseX, mouseY,
-                    () -> claim(host, n, skill));
-            right -= aw + 8;
-        }
-        int ix = x + padX;
-        for (int k = 0; k < rewards.size(); k++) {
-            if (ix + STRIP_ICON > right) {
-                break;
-            }
-            ItemStack stack = rewards.get(k);
-            int index = k < rewardIndices.size() ? rewardIndices.get(k) : k;
-            boolean taken = ClientProgress.rewardClaimed(n.key, index);
-            QuestTreeClientApi.Display look = QuestTreeClientApi.rewardDisplay(rewardType(n, stage, k),
-                    n.rewardJsonForStage(stage, k));
-            ItemStack shown = look == null || look.icon().isEmpty() ? stack : look.icon();
-            stripRewardIcon(g, host, font, shown, ix, iy, mouseX, mouseY);
-            if (claim && !skill && !taken && ready && stripInside(iy, STRIP_ICON, clipTop, clipBottom)) {
-                int pickIndex = index;
-                host.click(ix, iy, STRIP_ICON, STRIP_ICON, () -> {
-                    ClientProgress.send("claim_reward", n.key, pickIndex, needsChoice ? pick(n.key) : -1);
-                    host.claimed(n.key);
-                });
-            }
-            ix += STRIP_ICON + 4;
-        }
-        if (!choice.isEmpty()) {
-            if (!rewards.isEmpty()) {
-                int divX = ix + 2;
-                int firstChoiceX = divX + 9;
-                if (firstChoiceX + 18 <= right) {
-                    g.fill(divX, iy + 1, divX + 1, iy + STRIP_ICON - 1, Ui.DIVIDER);
-                    ix = firstChoiceX;
-                } else {
-                    ix = right;
-                }
-            } else {
-                ix += 2;
-            }
-            int chosen = pick(n.key);
-            for (int k = 0; k < n.choice.size(); k++) {
-                if (ix + 18 > right) {
-                    break;
-                }
-                ItemStack stack = n.choice.get(k);
-                boolean selected = k == chosen;
-                boolean over = mouseX >= ix - 2 && mouseX < ix + 18 && mouseY >= iy - 2 && mouseY < iy + 18;
-                if (selected || over) {
-                    Ui.surface(g, ix - 2, iy - 2, 20, 20, Ui.R2, selected ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
-                }
-                Ui.outline(g, ix - 2, iy - 2, 20, 20, Ui.R2, selected ? Ui.SELECTION : Ui.DIM);
-                g.renderItem(stack, ix, iy);
-                g.renderItemDecorations(font, stack, ix, iy);
-                if (over) {
-                    host.hover(stack);
-                }
-                if (claim && stripInside(iy - 2, 20, clipTop, clipBottom)) {
-                    int index = k;
-                    host.click(ix - 2, iy - 2, 20, 20, () -> {
-                        picks.put(n.key, index);
-                        ProgressFeedback.click();
-                    });
-                }
-                ix += 24;
+            int aw = Math.min(stripActionW(font, action), Math.max(24, colW));
+            int fill = skill ? Ui.ACCENT : Ui.BADGE;
+            int ink = skill ? buttonInk(fill) : Ui.BADGE_TEXT;
+            if (stripInside(cy, BTN, clipTop, clipBottom)) {
+                boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+                stripPrimary(g, host, font, action, x + (colW - aw) / 2, cy, aw,
+                        fill, ink, ready, mouseX, mouseY, inClip,
+                        () -> claim(host, n, skill, needsChoice));
             }
         }
     }
 
+    /** Dark or light ink over a filled accent button, whichever clears WCAG contrast better (works with custom accents). */
+    private static int buttonInk(int fill) {
+        return TextContrast.contrast(0xFF141518, fill) >= TextContrast.contrast(0xFFFFFFFF, fill)
+                ? 0xFF141518 : 0xFFFFFFFF;
+    }
+
     /** A bare reward icon: no surface, no outline, only the item and its count. */
     private static void stripRewardIcon(GuiGraphics g, Host host, Font font, ItemStack stack, int x, int y,
-                                        int mouseX, int mouseY) {
+                                        int mouseX, int mouseY, boolean inClip) {
         if (stack.isEmpty()) {
             return;
         }
         g.renderItem(stack, x, y);
         g.renderItemDecorations(font, stack, x, y);
-        if (mouseX >= x && mouseX < x + STRIP_ICON && mouseY >= y && mouseY < y + STRIP_ICON) {
+        if (inClip && mouseX >= x && mouseX < x + STRIP_ICON && mouseY >= y && mouseY < y + STRIP_ICON) {
             host.hover(stack);
         }
     }
 
-    private static void stripTextRewards(GuiGraphics g, Font font, ClientModel.Node n, int stage, int x, int y, int w,
-                                         int count) {
-        if (count <= 0) {
-            return;
-        }
-        int ly = y;
-        for (Component name : rewardNames(n, stage)) {
-            Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
-            ly += 12;
-        }
-        for (String line : n.rewardLinesForStage(stage)) {
-            Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
-            ly += 12;
-        }
-    }
-
-    /** A finished quest's quiet row: a green tick, the word and any repeat count or team mark. */
+    /**
+     * A finished quest's centred row: the green tick and the word, with the cooldown clock, the repeat count and
+     * any team mark beside them, the whole group centred in the strip.
+     */
     private void stripDone(GuiGraphics g, Font font, ClientModel.Node n, int x, int y, int w) {
-        int padX = stripPadX();
-        int sx = x + padX;
         int ly = y + (STRIP_DONE_H - 8) / 2;
-        Tiles.icon(g, "tick", sx, y + (STRIP_DONE_H - 11) / 2, 11, Tiles.GREEN_TEXT);
-        Ui.text(g, font, Component.translatable("screen.kuronami_quest_tree.band.state.done"), sx + 16, ly,
-                Tiles.GREEN_TEXT);
-        int right = x + w - padX;
+        Component done = Component.translatable("screen.kuronami_quest_tree.band.state.done");
         Component clock = cooldown(n.key);
-        if (clock != null) {
-            Ui.textRight(g, font, clock, right, ly, Ui.DIM);
-            right -= Ui.textWidth(font, clock) + 8;
-        }
+        Component times = null;
         if (n.repeatable) {
-            int done = ClientProgress.completions(n.key);
-            if (done >= 1) {
-                Component times = Component.translatable("screen.kuronami_quest_tree.times_done", done);
-                Ui.textRight(g, font, times, right, ly, Ui.DIM);
-                right -= Ui.textWidth(font, times) + 8;
+            int completions = ClientProgress.completions(n.key);
+            if (completions >= 1) {
+                times = Component.translatable("screen.kuronami_quest_tree.times_done", completions);
             }
         }
         TeamStatus.Mark mark = TeamStatus.mark(ClientTeam.view().inTeam(), State.DONE, ClientProgress.progress(), n.key);
-        if (mark != TeamStatus.Mark.NONE) {
-            Ui.textRight(g, font, teamMarkLabel(mark), right, ly, teamMarkColor(mark));
+        Component team = mark == TeamStatus.Mark.NONE ? null : teamMarkLabel(mark);
+        int total = 11 + 5 + Ui.textWidth(font, done)
+                + (clock != null ? 8 + Ui.textWidth(font, clock) : 0)
+                + (times != null ? 8 + Ui.textWidth(font, times) : 0)
+                + (team != null ? 8 + Ui.textWidth(font, team) : 0);
+        int cx = x + Math.max(0, (w - total) / 2);
+        Tiles.icon(g, "tick", cx, y + (STRIP_DONE_H - 11) / 2, 11, Tiles.GREEN_TEXT);
+        Ui.text(g, font, done, cx + 16, ly, Tiles.GREEN_TEXT);
+        cx += 16 + Ui.textWidth(font, done);
+        if (clock != null) {
+            cx += 8;
+            Ui.text(g, font, clock, cx, ly, Ui.DIM);
+            cx += Ui.textWidth(font, clock);
+        }
+        if (times != null) {
+            cx += 8;
+            Ui.text(g, font, times, cx, ly, Ui.DIM);
+            cx += Ui.textWidth(font, times);
+        }
+        if (team != null) {
+            cx += 8;
+            Ui.text(g, font, team, cx, ly, teamMarkColor(mark));
         }
     }
 
@@ -796,7 +868,8 @@ final class QuestBand {
         int moreW = more.isEmpty() ? 0 : Ui.textWidth(font, more) + 6;
         int chevW = named ? 13 : 0;
         String title = named ? req.title.getString() : "???";
-        boolean overLink = named && mouseX >= sx && mouseX < right
+        boolean inClip = mouseY >= clipTop && mouseY < clipBottom;
+        boolean overLink = inClip && named && mouseX >= sx && mouseX < right
                 && mouseY >= y && mouseY < y + STRIP_H;
         if (named && !req.icon.isEmpty()) {
             g.renderItem(req.icon, tx, y + (STRIP_H - 16) / 2);
@@ -820,25 +893,28 @@ final class QuestBand {
 
     /** A quiet 18px action: the overlay, a hairline and, for a check, a tick in front of the label. */
     private static void stripQuiet(GuiGraphics g, Host host, Font font, Component label, int x, int y, int w,
-                                   int mouseX, int mouseY, boolean tick, Runnable run) {
-        boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
+                                   int mouseX, int mouseY, boolean inClip, boolean tick, Runnable run) {
+        boolean hover = inClip && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         Ui.surface(g, x, y, w, BTN, Ui.R2, hover ? Ui.OVERLAY_2 : Ui.OVERLAY_1);
         Ui.outline(g, x, y, w, BTN, Ui.R2, Ui.HAIRLINE);
         int cx = x + w / 2;
+        int labelRoom = Math.max(0, w - 8 - (tick ? TICK_ROOM : 0));
         if (tick) {
             Tiles.icon(g, "tick", x + 5, y + (BTN - TICK) / 2f, TICK, hover ? Ui.BRIGHT : Ui.TEXT);
             cx = x + (w + TICK_ROOM) / 2;
         }
-        Ui.textCenter(g, font, label, cx, y + (BTN - 8) / 2, Ui.TEXT);
+        Ui.textCenter(g, font, trim(font, label.getString(), labelRoom), cx, y + (BTN - 8) / 2, Ui.TEXT);
         host.click(x, y, w, BTN, run);
     }
 
     /** A filled 18px action: a gold claim or an accent unlock, with no outline. */
     private static void stripPrimary(GuiGraphics g, Host host, Font font, Component label, int x, int y, int w,
-                                     int fill, int textColor, boolean enabled, int mouseX, int mouseY, Runnable run) {
-        boolean hover = enabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
+                                     int fill, int textColor, boolean enabled, int mouseX, int mouseY, boolean inClip,
+                                     Runnable run) {
+        boolean hover = enabled && inClip && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + BTN;
         Ui.surface(g, x, y, w, BTN, Ui.R2, enabled ? (hover ? lerp(fill, 0xFFFFFFFF, 0.2f) : fill) : Ui.DISABLED);
-        Ui.textCenter(g, font, label, x + w / 2, y + (BTN - 8) / 2, enabled ? textColor : Ui.DIM);
+        Ui.textCenter(g, font, trim(font, label.getString(), Math.max(0, w - 8)), x + w / 2, y + (BTN - 8) / 2,
+                enabled ? textColor : Ui.DIM);
         if (enabled) {
             host.click(x, y, w, BTN, run);
         }
@@ -861,11 +937,11 @@ final class QuestBand {
         return y + h > clipTop && y < clipBottom;
     }
 
-    private void claim(Host host, ClientModel.Node n, boolean skill) {
+    private void claim(Host host, ClientModel.Node n, boolean skill, boolean needsChoice) {
         if (skill) {
             ClientProgress.send("take", n.key, 0);
         } else {
-            ClientProgress.send("claim", n.key, n.needsChoice() ? pick(n.key) : -1);
+            ClientProgress.send("claim", n.key, needsChoice ? pick(n.key) : -1);
             picks.remove(n.key);
         }
         host.claimed(n.key);

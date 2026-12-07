@@ -100,6 +100,36 @@ class GuideBundleMapperGroupTest {
     }
 
     @Test
+    void aBooksThemeAndAccentReachItsSettingsAndItsChaptersNameTheBook() {
+        GuideBundleMapper.Result mapped = map("""
+                {"theme": "arcane", "accent": "#FFD8A84E"}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        JsonObject bundle = mapped.bundle();
+        JsonObject perBook = bundle.getAsJsonObject("book_settings").getAsJsonObject("test:main");
+        assertEquals("arcane", perBook.get("theme").getAsString());
+        assertEquals("#FFD8A84E", perBook.get("accent").getAsString());
+        JsonObject chapter = bundle.getAsJsonObject("chapters").getAsJsonObject("test:p1");
+        assertEquals("test:main", chapter.get("book").getAsString());
+    }
+
+    @Test
+    void aBlankOrAbsentThemeAndAccentAreNotCopiedButTheChapterStillNamesItsBook() {
+        GuideBundleMapper.Result mapped = map("""
+                {"theme": "   ", "accent": ""}
+                """, """
+                {"book": "test:main", "items": {}}
+                """);
+        JsonObject bundle = mapped.bundle();
+        JsonObject perBook = bundle.getAsJsonObject("book_settings").getAsJsonObject("test:main");
+        assertFalse(perBook.has("theme"), "a blank theme names no look");
+        assertFalse(perBook.has("accent"), "a blank accent names no colour");
+        JsonObject chapter = bundle.getAsJsonObject("chapters").getAsJsonObject("test:p1");
+        assertEquals("test:main", chapter.get("book").getAsString());
+    }
+
+    @Test
     void defaultFeaturesKeepTasksOn() {
         GuideBundleMapper.Result mapped = map("{}", """
                 {"book": "test:main", "items": {"a": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}

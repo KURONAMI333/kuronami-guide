@@ -49,8 +49,8 @@ public final class GuideBundleMapper {
 
     private static String nonBlankString(JsonElement element) {
         if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-            String value = element.getAsString();
-            if (!value.isBlank()) {
+            String value = element.getAsString().trim();
+            if (!value.isEmpty()) {
                 return value;
             }
         }
@@ -90,6 +90,14 @@ public final class GuideBundleMapper {
                 settingsCopied = true;
             }
             JsonObject perBook = book.settings().deepCopy();
+            String bookTheme = nonBlankString(book.raw().get("theme"));
+            if (bookTheme != null) {
+                perBook.addProperty("theme", bookTheme);
+            }
+            String bookAccent = nonBlankString(book.raw().get("accent"));
+            if (bookAccent != null) {
+                perBook.addProperty("accent", bookAccent);
+            }
             perBook.addProperty("default_autoclaim_rewards",
                     book.features().autoClaim() ? "enabled" : "disabled");
             perBook.add("features", features(book.features()));
@@ -99,6 +107,7 @@ public final class GuideBundleMapper {
             Book book = data.books().get(chapter.bookId());
             String valueName = chapterValueName(chapter);
             JsonObject out = chapter.raw().deepCopy();
+            out.addProperty("book", chapter.bookId());
             out.addProperty("layout", chapter.layout());
             // a chapter keeps the group its own source wrote: an empty id is FTB Quests' default first group, and a
             // book id would flatten every imported group back into one book-wide list

@@ -82,6 +82,16 @@ final class Ui {
     static int PAGE_CALLOUT_WARN = 0x00000000;
     static int CALLOUT_WARN = 0xFFD6993A;
     static int PAGE_STAGE = 0x00000000;
+    /** Task lines read in the accessible blue, reward lines in the reward gold (Wave 9A role colours). */
+    static int TASK_ACCENT = 0xFF5CAEFF;
+    static int REWARD_ACCENT = 0xFFF0B941;
+    /** The strip's state bands: a finished page's strip goes quiet green, one awaiting a claim warms to gold. */
+    static int PAGE_STRIP_DONE = 0xFF16271C;
+    static int PAGE_STRIP_CLAIM = 0xFF2C2314;
+    static int GLASS_PAGE_STRIP_DONE = 0x3A287A42;
+    static int GLASS_PAGE_STRIP_CLAIM = 0x40A67618;
+    /** Card-game flavour text: a step under the body, so it reads as the book's voice, not as instruction. */
+    static int FLAVOR_TEXT = 0xFFB8ADA0;
     /** The focused field: white, not the accent, so the accent stays on two things (selection and the spend action). */
     static int FOCUS = 0x66FFFFFF;
     /** Whatever is switched off (a disabled button), and the fade where a list runs under its edge: the panel's own hue. */
@@ -187,14 +197,33 @@ final class Ui {
     private static String paletteTheme = Themes.DEFAULT;
 
     /**
+     * The last {@link #applyBookLook} result: its effective theme, accent, and high-contrast state. A repeat call with
+     * the same three values is a no-op, so a screen may ask on every open without re-reading the palette each time.
+     * {@link #loadPalette} resets it to the player's own look, which is what an unthemed book asks for.
+     */
+    private static String appliedTheme;
+    private static String appliedAccent;
+    private static boolean appliedHighContrast;
+    private static boolean appliedSet;
+
+    /**
      * Reads {@code assets/kuronami_quest_tree/gui/palette.json} so a resource pack can recolour the whole screen
      * (CRAFT_GUI_RULES: the look is replaceable, no colour lives only in code). Missing keys keep their current value;
      * colours are "#RRGGBB" or "#AARRGGBB". Called when the book arrives and whenever the screen opens, so a pack
      * change applies the next time it is opened.
      */
     static void loadPalette(net.minecraft.server.packs.resources.ResourceManager rm) {
-        restoreDefaults();
         String themeId = Themes.effective(ClientConfig.theme(), ClientConfig.highContrast());
+        loadPaletteFor(rm, themeId);
+        appliedTheme = themeId;
+        appliedAccent = null;
+        appliedHighContrast = ClientConfig.highContrast();
+        appliedSet = true;
+    }
+
+    /** Reads the palette layers for one already-effective {@code themeId}; the player's flags are not re-decided. */
+    private static void loadPaletteFor(net.minecraft.server.packs.resources.ResourceManager rm, String themeId) {
+        restoreDefaults();
         // the optional ground and tile-face pictures follow the palette, but only a changed pack list or theme needs
         // the masks read again (a screen open or a resize must not re-read every shape)
         if (!themeId.equals(paletteTheme)) {
@@ -243,6 +272,13 @@ final class Ui {
         PAGE_CALLOUT_WARN = color(o, "page_callout_warn", PAGE_CALLOUT_WARN);
         CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
         PAGE_STAGE = color(o, "page_stage", PAGE_STAGE);
+        TASK_ACCENT = color(o, "task_accent", TASK_ACCENT);
+        REWARD_ACCENT = color(o, "reward_accent", REWARD_ACCENT);
+        PAGE_STRIP_DONE = color(o, "page_strip_done", PAGE_STRIP_DONE);
+        PAGE_STRIP_CLAIM = color(o, "page_strip_claim", PAGE_STRIP_CLAIM);
+        GLASS_PAGE_STRIP_DONE = color(o, "glass_page_strip_done", GLASS_PAGE_STRIP_DONE);
+        GLASS_PAGE_STRIP_CLAIM = color(o, "glass_page_strip_claim", GLASS_PAGE_STRIP_CLAIM);
+        FLAVOR_TEXT = color(o, "flavor_text", FLAVOR_TEXT);
         FOCUS = color(o, "focus", FOCUS);
         DISABLED = color(o, "disabled", DISABLED);
         Tiles.GREEN = color(o, "done", Tiles.GREEN);
@@ -316,6 +352,13 @@ final class Ui {
             PAGE_CALLOUT_WARN = 0x00000000;
             CALLOUT_WARN = 0xFFFFC400;
             PAGE_STAGE = 0x00000000;
+            TASK_ACCENT = 0xFF8ECFFF;
+            REWARD_ACCENT = 0xFFFFC400;
+            PAGE_STRIP_DONE = 0xFF12271A;
+            PAGE_STRIP_CLAIM = 0xFF2A2110;
+            GLASS_PAGE_STRIP_DONE = 0x402A7A42;
+            GLASS_PAGE_STRIP_CLAIM = 0x4DA67618;
+            FLAVOR_TEXT = 0xFFE8E8E8;
             HUD_TEXT = 0xFFFFFFFF;
             HUD_MUTED = 0xFFE0E0E0;
             HUD_TRACKER = 0xFA0B0C0E;
@@ -327,6 +370,11 @@ final class Ui {
         ProgressScreen.paletteChanged();
     }
 
+    /** The theme whose palette and masks are currently loaded, including any per-book override. */
+    static String activeTheme() {
+        return paletteTheme;
+    }
+
     public static void reloadPalette() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         if (mc != null && mc.getResourceManager() != null) {
@@ -334,11 +382,65 @@ final class Ui {
         }
     }
 
+    /** Drops the remembered book look and re-reads the palette after a resource pack reload. */
+    static void invalidatePalette() {
+        appliedSet = false;
+        reloadPalette();
+    }
+
+    /**
+     * The book a screen is showing may carry its author's own look: its theme and an accent colour beside it. The
+     * author wins over the player's theme, but never over high contrast, which is a readability switch the player
+     * turned on for themselves. A call with the same effective theme, accent and contrast as the last one does
+     * nothing, so opening a screen again costs no palette read. Passing {@code null}s asks for the player's own look.
+     */
+    static void applyBookLook(String bookTheme, String bookAccentHex) {
+        boolean highContrast = ClientConfig.highContrast();
+        String effectiveTheme = highContrast ? Themes.DEFAULT
+                : Themes.isKnown(bookTheme) ? Themes.normalize(bookTheme) : ClientConfig.theme();
+        Integer rgb = highContrast ? null : accentRgb(bookAccentHex);
+        String accentKey = rgb == null ? null : Integer.toHexString(rgb);
+        if (appliedSet && effectiveTheme.equals(appliedTheme) && highContrast == appliedHighContrast
+                && java.util.Objects.equals(accentKey, appliedAccent)) {
+            return;
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc == null || mc.getResourceManager() == null) {
+            return;
+        }
+        loadPaletteFor(mc.getResourceManager(), effectiveTheme);
+        if (rgb != null) {
+            int accent = 0xFF000000 | rgb;
+            ACCENT = accent;
+            PAGE_HEADER = blendRgb(PAGE_HEADER, accent, 0.12f);
+            GLASS_PAGE_HEADER = blendRgb(GLASS_PAGE_HEADER, accent, 0.16f);
+            OVERLAY_2 = blendRgb(OVERLAY_2, accent, 0.18f);
+        }
+        appliedTheme = effectiveTheme;
+        appliedAccent = accentKey;
+        appliedHighContrast = highContrast;
+        appliedSet = true;
+    }
+
+    /** The RGB of an author's accent written as a colour, or null when it is not one. */
+    private static Integer accentRgb(String hex) {
+        if (hex == null || hex.isBlank()) {
+            return null;
+        }
+        Integer parsed = ThemeOverrides.parseColor(new com.google.gson.JsonPrimitive(hex));
+        return parsed == null ? null : parsed & 0xFFFFFF;
+    }
+
+    /** Blends the RGB of {@code base} towards {@code tint}; the maths is {@link TextContrast}'s, so tests can reach it. */
+    static int blendRgb(int base, int tint, float amount) {
+        return TextContrast.blendRgb(base, tint, amount);
+    }
+
     /** The colours as compiled, so switching from a pack to one that sets fewer keys does not keep the first pack's. */
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
+        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE, TASK_ACCENT, REWARD_ACCENT, PAGE_STRIP_DONE, PAGE_STRIP_CLAIM, GLASS_PAGE_STRIP_DONE, GLASS_PAGE_STRIP_CLAIM, FLAVOR_TEXT};
     }
 
     private static void restoreDefaults() {
@@ -417,6 +519,13 @@ final class Ui {
         PAGE_CALLOUT_WARN = defaults[i++];
         CALLOUT_WARN = defaults[i++];
         PAGE_STAGE = defaults[i++];
+        TASK_ACCENT = defaults[i++];
+        REWARD_ACCENT = defaults[i++];
+        PAGE_STRIP_DONE = defaults[i++];
+        PAGE_STRIP_CLAIM = defaults[i++];
+        GLASS_PAGE_STRIP_DONE = defaults[i++];
+        GLASS_PAGE_STRIP_CLAIM = defaults[i++];
+        FLAVOR_TEXT = defaults[i++];
     }
 
     /**
@@ -595,6 +704,21 @@ final class Ui {
         }
         int rgb = ink(background, 0xFF000000 | color.getValue()) & 0xFFFFFF;
         return rgb == color.getValue() ? style : style.withColor(rgb);
+    }
+
+    /** Every glyph of {@code s} set in italic, surviving inline {@code §l...§r} or colour codes that reset {@code §o}. */
+    static FormattedCharSequence italic(String s) {
+        FormattedCharSequence base = net.minecraft.locale.Language.getInstance().getVisualOrder(FormattedText.of(s));
+        return sink -> {
+            Style[] last = {null, null};
+            return base.accept((index, style, codePoint) -> {
+                if (style != last[0]) {
+                    last[0] = style;
+                    last[1] = style.withItalic(true);
+                }
+                return sink.accept(index, last[1], codePoint);
+            });
+        };
     }
 
     /**
@@ -1064,8 +1188,20 @@ final class Ui {
         text(g, font, s, (int) Math.round(right - font.width(s) * ClientConfig.textScale()), y, argb);
     }
 
+    static void textRight(GuiGraphics g, Font font, FormattedCharSequence s, int right, int y, int argb) {
+        text(g, font, s, (int) Math.round(right - font.width(s) * ClientConfig.textScale()), y, argb);
+    }
+
     static void textCenter(GuiGraphics g, Font font, Component c, int cx, int y, int argb) {
         text(g, font, c, (int) Math.round(cx - font.width(c) * ClientConfig.textScale() / 2), y, argb);
+    }
+
+    static void textCenter(GuiGraphics g, Font font, String s, int cx, int y, int argb) {
+        text(g, font, s, (int) Math.round(cx - font.width(s) * ClientConfig.textScale() / 2), y, argb);
+    }
+
+    static void textCenter(GuiGraphics g, Font font, FormattedCharSequence s, int cx, int y, int argb) {
+        text(g, font, s, (int) Math.round(cx - font.width(s) * ClientConfig.textScale() / 2), y, argb);
     }
 
     /**

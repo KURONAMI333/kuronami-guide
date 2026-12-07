@@ -24,7 +24,7 @@ final class Themes {
     static final String DEFAULT = "default";
 
     /** The ids the settings screen offers, in order. */
-    private static final List<String> IDS = List.of(DEFAULT, "paper");
+    private static final List<String> IDS = List.of(DEFAULT, "paper", "arcane", "forge", "verdant");
 
     private Themes() {
     }
@@ -49,6 +49,11 @@ final class Themes {
 
     static boolean isDefault(String id) {
         return DEFAULT.equals(normalize(id));
+    }
+
+    /** Whether {@code id} names a theme the settings screen offers, with no fallback to {@link #DEFAULT}. */
+    static boolean isKnown(String id) {
+        return id != null && IDS.contains(id);
     }
 
     /** The next id in the settings list, wrapping round. */

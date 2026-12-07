@@ -26,6 +26,11 @@ final class NodeQuickCard {
 
     /** What the tree screen gives the card. Extends the band's host, so band clicks land in the same list. */
     interface Host extends QuestBand.Host {
+        /** A text tooltip from the band for a task that carries no item; the tree screen shows it as its tip. */
+        @Override
+        default void hoverTip(List<Component> tip) {
+        }
+
         /** The card's cross: clears the selection. */
         void close();
 
@@ -72,6 +77,11 @@ final class NodeQuickCard {
         }
 
         @Override
+        public void hoverTip(List<Component> tip) {
+            host.hoverTip(tip);
+        }
+
+        @Override
         public void goTo(String key) {
             host.goTo(key);
         }
@@ -101,6 +111,9 @@ final class NodeQuickCard {
     static boolean hasPageContent(ClientModel.Node n) {
         if (n == null) {
             return false;
+        }
+        if (n.flavor != null && !n.flavor.getString().isBlank()) {
+            return true;
         }
         return PAGE_CONTENT.computeIfAbsent(n.key, k -> !PageDoc.parse(n.description).isEmpty());
     }

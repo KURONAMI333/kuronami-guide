@@ -17,14 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The shipped {@code paper} theme (2026-10-31) has to carry a complete palette and the two pictures that make it a
- * paper surface. A missing key would silently keep the default dark colour, and a wrongly sized picture would be
- * stretched or skipped, so both are checked from the classpath the game reads.
+ * Every shipped non-default theme has to carry a complete palette, and {@code paper} (2026-10-31) also carries the two
+ * pictures that make it a paper surface. A missing key would silently keep the default dark colour, and a wrongly
+ * sized picture would be stretched or skipped, so both are checked from the classpath the game reads.
  */
 class ThemeAssetsTest {
 
     private static final String ASSETS = "/assets/kuronami_quest_tree/";
     private static final String PAPER = ASSETS + "themes/paper/";
+    private static final java.util.List<String> THEMES = java.util.List.of("paper", "arcane", "forge", "verdant");
 
     private static JsonObject palette(String path) throws Exception {
         try (InputStream in = ThemeAssetsTest.class.getResourceAsStream(path)) {
@@ -34,28 +35,31 @@ class ThemeAssetsTest {
     }
 
     @Test
-    void thePaperPaletteCarriesEveryKeyOfTheShippedPalette() throws Exception {
+    void everyThemePaletteCarriesEveryKeyOfTheShippedPalette() throws Exception {
         JsonObject shipped = palette(ASSETS + "gui/palette.json");
-        JsonObject paper = palette(PAPER + "palette.json");
 
-        for (Map.Entry<String, JsonElement> e : shipped.entrySet()) {
-            assertTrue(paper.has(e.getKey()), "paper/palette.json is missing " + e.getKey());
+        for (String theme : THEMES) {
+            JsonObject themed = palette(ASSETS + "themes/" + theme + "/palette.json");
+            for (Map.Entry<String, JsonElement> e : shipped.entrySet()) {
+                assertTrue(themed.has(e.getKey()), theme + "/palette.json is missing " + e.getKey());
+            }
+            assertTrue(themed.has("corner_radius"), theme + "/palette.json is missing corner_radius");
         }
-        assertTrue(paper.has("corner_radius"), "paper/palette.json is missing corner_radius");
     }
 
     @Test
-    void everyPaperPaletteValueIsAColourOrTheRadius() throws Exception {
-        JsonObject paper = palette(PAPER + "palette.json");
-
-        for (Map.Entry<String, JsonElement> e : paper.entrySet()) {
-            if (e.getKey().equals("corner_radius")) {
-                assertEquals(1, e.getValue().getAsInt(), "the paper corners are 1 pixel");
-                continue;
+    void everyThemePaletteValueIsAColourOrTheRadius() throws Exception {
+        for (String theme : THEMES) {
+            JsonObject themed = palette(ASSETS + "themes/" + theme + "/palette.json");
+            for (Map.Entry<String, JsonElement> e : themed.entrySet()) {
+                if (e.getKey().equals("corner_radius")) {
+                    assertEquals(1, e.getValue().getAsInt(), theme + " corners are 1 pixel");
+                    continue;
+                }
+                String value = e.getValue().getAsString();
+                assertTrue(value.matches("#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"),
+                        theme + " " + e.getKey() + " is not #RRGGBB or #AARRGGBB: " + value);
             }
-            String value = e.getValue().getAsString();
-            assertTrue(value.matches("#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"),
-                    e.getKey() + " is not #RRGGBB or #AARRGGBB: " + value);
         }
     }
 

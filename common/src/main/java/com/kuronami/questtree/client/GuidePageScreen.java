@@ -79,6 +79,11 @@ public final class GuidePageScreen extends Screen {
         }
 
         @Override
+        public void hoverTip(List<Component> tip) {
+            hoverTip = tip;
+        }
+
+        @Override
         public void goTo(String key) {
             open(GuidePageScreen.this, key);
         }
@@ -114,16 +119,17 @@ public final class GuidePageScreen extends Screen {
     protected void init() {
         // settle a suspension a refused hop left behind (see ProgressScreen.init)
         PendingToasts.clearSuspend();
-        Ui.reloadPalette();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
         if (node != null) {
             ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
+            Ui.applyBookLook(m.bookTheme(chapter), m.bookAccent(chapter));
             chapterTitle = chapter == null ? "" : chapter.title.getString();
             chapterId = chapter == null ? "" : chapter.id;
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
         } else {
+            Ui.applyBookLook(null, null);
             chapterTitle = "";
             chapterId = "";
             nodeId = "";
@@ -210,9 +216,11 @@ public final class GuidePageScreen extends Screen {
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
         List<GuideClientView.Problem> pageProblems = node == null ? List.of()
                 : GuideDiagnostics.forPage(ClientProgress.view().problems(), chapterId, nodeId);
+        String flavorText = node == null || node.flavor == null ? null : node.flavor.getString();
+        String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
         GuidePageLayout.Page current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                 chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                new ScreenMeasurer(), hasPonder, pageProblems);
+                new ScreenMeasurer(), hasPonder, pageProblems, flavorText, flavorByText);
         page = current;
         smoothScroll.setMax(current.maxScroll());
         scroll = smoothScroll.tick(System.nanoTime());
@@ -251,7 +259,12 @@ public final class GuidePageScreen extends Screen {
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
             int by = strip.y() + off;
-            int stripBg = glassSheet ? Ui.GLASS_PAGE_STRIP : Ui.PAGE_STRIP;
+            State stripState = ClientProgress.state(nodeKey);
+            int stripBg = stripState == State.DONE
+                    ? glassSheet ? Ui.GLASS_PAGE_STRIP_DONE : Ui.PAGE_STRIP_DONE
+                    : stripState == State.CLAIM
+                    ? glassSheet ? Ui.GLASS_PAGE_STRIP_CLAIM : Ui.PAGE_STRIP_CLAIM
+                    : glassSheet ? Ui.GLASS_PAGE_STRIP : Ui.PAGE_STRIP;
             if ((stripBg >>> 24) > 0) {
                 Ui.surface(g, bx, by, bw, strip.h(), 0, stripBg);
             }
@@ -260,6 +273,9 @@ public final class GuidePageScreen extends Screen {
         }
         for (GuidePageLayout.Placed placed : current.blocks()) {
             drawBlock(g, placed, off, mouseX, mouseY);
+        }
+        if (current.flavor() != null) {
+            drawFlavorSection(g, current.flavor(), off);
         }
         g.disableScissor();
 
@@ -461,14 +477,46 @@ public final class GuidePageScreen extends Screen {
                 drawLines(g, c.lines(), off, 1f, c.warning() ? Ui.TEXT : Ui.MUTED, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedRule r -> Ui.divider(g, r.x(), r.y() + off, r.w());
+            case GuidePageLayout.PlacedFlavor f -> {
+                int ruleColor = (Ui.ACCENT & 0x00FFFFFF) | 0x55000000;
+                g.fill(f.ruleX(), f.topRuleY() + off, f.ruleX() + f.ruleW(), f.topRuleY() + off + 1, ruleColor);
+                g.fill(f.ruleX(), f.bottomRuleY() + off, f.ruleX() + f.ruleW(), f.bottomRuleY() + off + 1, ruleColor);
+                drawLines(g, f.lines(), off, 1f, Ui.FLAVOR_TEXT, mouseX, mouseY, true);
+                drawLines(g, f.attributionLines(), off, 1f, Ui.DIM, mouseX, mouseY, true);
+            }
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off);
             case GuidePageLayout.PlacedRecipeRow row -> drawRecipeRow(g, row, off, mouseX, mouseY);
         }
     }
 
+    /** The node's flavour under the body: the short rule, the italic lines and the signature at the right. */
+    private void drawFlavorSection(GuiGraphics g, GuidePageLayout.FlavorSection fs, int off) {
+        int ruleColor = (Ui.ACCENT & 0x00FFFFFF) | 0x55000000;
+        g.fill(fs.ruleX(), fs.ruleY() + off, fs.ruleX() + fs.ruleW(), fs.ruleY() + off + 1, ruleColor);
+        int advance = lineHeight(1f) + 4;
+        for (int i = 0; i < fs.lines().size(); i++) {
+            var line = Ui.italic(fs.lines().get(i));
+            int y = fs.textY() + off + i * advance;
+            if (fs.centered()) {
+                Ui.textCenter(g, font, line, fs.textX() + fs.textW() / 2, y, Ui.FLAVOR_TEXT);
+            } else {
+                Ui.text(g, font, line, fs.textX(), y, Ui.FLAVOR_TEXT);
+            }
+        }
+        for (int i = 0; i < fs.attributionLines().size(); i++) {
+            int y = fs.attrY() + off + i * advance;
+            Ui.textRight(g, font, Ui.italic(fs.attributionLines().get(i)), fs.textX() + fs.textW(), y, Ui.DIM);
+        }
+    }
+
     private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
                            int mouseX, int mouseY) {
+        drawLines(g, lines, off, scale, baseColor, mouseX, mouseY, false);
+    }
+
+    private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
+                           int mouseX, int mouseY, boolean italic) {
         for (GuidePageLayout.Line line : lines) {
             for (GuidePageLayout.Piece piece : line.pieces()) {
                 int px = piece.x();
@@ -501,7 +549,11 @@ public final class GuidePageScreen extends Screen {
                 } else if ((kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) && over) {
                     color = Ui.ACCENT;
                 }
-                Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                if (italic) {
+                    Ui.textScaled(g, font, Ui.italic(piece.text()), px, py, scale, color);
+                } else {
+                    Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                }
                 if (link) {
                     if (over) {
                         g.fill(px, py + ph, px + pw, py + ph + 1, Ui.ACCENT);
@@ -1127,6 +1179,7 @@ public final class GuidePageScreen extends Screen {
         super.removed();
         // the book is closed for good only when no transition suspended the flush (see PendingToasts)
         PendingToasts.flushIfNotSuspended(() -> {
+            Ui.applyBookLook(null, null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

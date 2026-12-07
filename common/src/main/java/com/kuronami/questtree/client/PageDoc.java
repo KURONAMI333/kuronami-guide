@@ -15,7 +15,7 @@ import java.util.List;
 final class PageDoc {
 
     /** One block of the page, in source order. */
-    sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, Paragraph {
+    sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, Paragraph, Flavor {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -32,6 +32,13 @@ final class PageDoc {
 
     /** A line of {@code ---} or {@code ***}. */
     record Rule() implements Block {
+    }
+
+    /**
+     * Card flavour: consecutive {@code > ~ } (or {@code >~ }) lines. When the last line opens with {@code -- } or
+     * {@code — }, that line is the attribution with its marker removed, and {@code null} when the block signs nothing.
+     */
+    record Flavor(List<List<FtbText.Token>> lines, List<FtbText.Token> attribution) implements Block {
     }
 
     /** A standalone {@code {scene:...}} token; surrounding text stays a paragraph. */
@@ -65,6 +72,30 @@ final class PageDoc {
             if (line.blank()) {
                 blankBefore = true;
                 i++;
+                continue;
+            }
+            int flavorPrefix = flavorPrefix(line);
+            if (flavorPrefix > 0) {
+                List<List<FtbText.Token>> content = new ArrayList<>();
+                content.add(bold(strip(line, flavorPrefix)));
+                i++;
+                while (i < lines.size()) {
+                    int nextPrefix = flavorPrefix(lines.get(i));
+                    if (nextPrefix <= 0) {
+                        break;
+                    }
+                    content.add(bold(strip(lines.get(i), nextPrefix)));
+                    i++;
+                }
+                List<FtbText.Token> attribution = null;
+                if (!content.isEmpty()) {
+                    int sign = attributionPrefix(content.get(content.size() - 1));
+                    if (sign > 0) {
+                        attribution = bold(stripTokens(content.remove(content.size() - 1), sign));
+                    }
+                }
+                out.add(new Flavor(List.copyOf(content), attribution));
+                blankBefore = false;
                 continue;
             }
             CalloutLine callout = callout(line);
@@ -161,6 +192,30 @@ final class PageDoc {
     private record CalloutLine(boolean warning, List<FtbText.Token> tokens) {
     }
 
+    /** The flavour marker's length at the head of a line ({@code > ~ } or {@code >~ }), or 0 when there is none. */
+    private static int flavorPrefix(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return 0;
+        }
+        if (head.startsWith("> ~ ")) {
+            return 4;
+        }
+        return head.startsWith(">~ ") ? 3 : 0;
+    }
+
+    /** The signature marker's length at the head of a flavour line ({@code -- } or {@code — }), or 0. */
+    private static int attributionPrefix(List<FtbText.Token> tokens) {
+        if (tokens.isEmpty() || tokens.get(0).kind() != FtbText.Token.Kind.TEXT) {
+            return 0;
+        }
+        String head = tokens.get(0).text();
+        if (head.startsWith("-- ")) {
+            return 3;
+        }
+        return head.startsWith("— ") ? 2 : 0;
+    }
+
     private static CalloutLine callout(FtbText.Line line) {
         String head = headText(line);
         if (head == null) {
@@ -229,9 +284,14 @@ final class PageDoc {
 
     /** Removes {@code count} characters of the line's head, which always live in its first TEXT token. */
     private static List<FtbText.Token> strip(FtbText.Line line, int count) {
-        List<FtbText.Token> out = new ArrayList<>(line.tokens().size());
+        return stripTokens(line.tokens(), count);
+    }
+
+    /** Removes {@code count} characters of the tokens' head, which always live in the first TEXT token. */
+    private static List<FtbText.Token> stripTokens(List<FtbText.Token> tokens, int count) {
+        List<FtbText.Token> out = new ArrayList<>(tokens.size());
         int left = count;
-        for (FtbText.Token token : line.tokens()) {
+        for (FtbText.Token token : tokens) {
             if (left > 0 && token.kind() == FtbText.Token.Kind.TEXT) {
                 String text = token.text();
                 if (text.length() <= left) {

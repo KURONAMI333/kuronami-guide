@@ -32,6 +32,12 @@ public final class SettingsScreen extends Screen {
         void click();
     }
 
+    @Override
+    protected void init() {
+        // the settings preview is always the player's own look, never the book the player came from
+        Ui.applyBookLook(null, null);
+    }
+
     public SettingsScreen(Screen parent) {
         super(Component.translatable("screen.kuronami_quest_tree.settings"));
         this.parent = parent;

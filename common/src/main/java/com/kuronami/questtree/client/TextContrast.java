@@ -95,6 +95,22 @@ final class TextContrast {
                 | (b * scale / 255);
     }
 
+    /**
+     * {@code base} with its RGB moved {@code amount} (clamped to 0..1) of the way towards {@code tint}; the base's
+     * alpha is kept. Lives here with the other palette maths so {@code Ui} can be judged without the game.
+     */
+    static int blendRgb(int base, int tint, float amount) {
+        float a = Math.max(0f, Math.min(1f, amount));
+        int r = blendChannel((base >> 16) & 0xFF, (tint >> 16) & 0xFF, a);
+        int g = blendChannel((base >> 8) & 0xFF, (tint >> 8) & 0xFF, a);
+        int b = blendChannel(base & 0xFF, tint & 0xFF, a);
+        return (base & 0xFF000000) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int blendChannel(int base, int tint, float amount) {
+        return Math.round(base + (tint - base) * amount);
+    }
+
     /** WCAG relative luminance of an sRGB colour, 0 (black) to 1 (white); alpha is ignored. */
     static double luminance(int rgb) {
         return 0.2126 * linear((rgb >> 16) & 255)

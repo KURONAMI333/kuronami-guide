@@ -111,7 +111,7 @@ final class GuidePageLayout {
 
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
-            PlacedScene, PlacedImage, PlacedRecipeRow {
+            PlacedScene, PlacedImage, PlacedRecipeRow, PlacedFlavor {
         int x();
 
         int y();
@@ -149,6 +149,29 @@ final class GuidePageLayout {
     record PlacedRecipeRow(String target, int x, int y, int w, int h) implements Placed {
     }
 
+    /**
+     * Flavour text: its lines, then the signature's lines (empty when the block signs nothing), with a short
+     * centred rule above the text ({@code topRuleY}) and below it ({@code bottomRuleY}). The old six-argument form
+     * keeps the rules the equal-width formula gives a block at {@code x}/{@code w}.
+     */
+    record PlacedFlavor(int x, int y, int w, int h, List<Line> lines, List<Line> attributionLines,
+                        int ruleX, int ruleW, int topRuleY, int bottomRuleY) implements Placed {
+        PlacedFlavor(int x, int y, int w, int h, List<Line> lines, List<Line> attributionLines) {
+            this(x, y, w, h, lines, attributionLines,
+                    x + (w - Math.min(48, Math.max(20, w / 3))) / 2,
+                    Math.min(48, Math.max(20, w / 3)), y, y + h - 1);
+        }
+    }
+
+    /**
+     * The node's own flavour ({@code flavor} / {@code flavor_by}) under the body and over the footer: a short
+     * centred rule, the wrapped lines (centred while they run to two lines, left-aligned past that) and the
+     * wrapped signature lines starting at {@code attrY} under them (empty and {@code attrY} 0 when unsigned).
+     */
+    record FlavorSection(int ruleX, int ruleY, int ruleW, List<String> lines, int textX, int textY, int textW,
+                         boolean centered, List<String> attributionLines, int attrY) {
+    }
+
     /** A related node at the footer: its key, the title it shows and whether a status icon sits beside the chevron. */
     record Related(String key, String title, boolean badged) {
         Related(String key, String title) {
@@ -172,8 +195,8 @@ final class GuidePageLayout {
     }
 
     record Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
-                int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, Footer footer,
-                int totalHeight, int maxScroll, ProblemCard problemCard) {
+                int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, FlavorSection flavor,
+                Footer footer, int totalHeight, int maxScroll, ProblemCard problemCard) {
     }
 
     /** Content width inside the sheet for a given screen width, used before laying out the page. */
@@ -228,6 +251,20 @@ final class GuidePageLayout {
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                        List<GuideClientView.Problem> problems) {
+        return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, problems, null, null);
+    }
+
+    /**
+     * Works out a page with the node's own flavour under the body: {@code flavor} is the frontmatter text and
+     * {@code flavorBy} who it is attributed to, either null when the node carries none. Without a flavour the page
+     * is the one the shorter overload works out, pixel for pixel.
+     */
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                       List<GuideClientView.Problem> problems, String flavor, String flavorBy) {
         int pageW = pageWidth(screenW);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
@@ -414,8 +451,88 @@ final class GuidePageLayout {
                     placed.add(new PlacedRecipeRow(r.target(), contentX, y, contentW, PILL_H));
                     y += PILL_H + 6;
                 }
+                case PageDoc.Flavor f -> {
+                    y += first ? 0 : 12;
+                    int lineH = measurer.lineHeight(1f);
+                    int advance = lineH + 4;
+                    int ruleW = Math.min(48, Math.max(20, contentW / 3));
+                    int ruleX = contentX + (contentW - ruleW) / 2;
+                    int topRuleY = y;
+                    int inset = Math.min(10, contentW / 12);
+                    int textX = contentX + inset;
+                    int textW = Math.max(40, contentW - 2 * inset);
+                    int cursor = y + 10;
+                    List<Line> flavorLines = new ArrayList<>();
+                    for (int i = 0; i < f.lines().size(); i++) {
+                        List<Line> one = flow(f.lines().get(i), textX, textW, 1f, cursor, 4, measurer);
+                        flavorLines.addAll(one);
+                        if (i + 1 < f.lines().size()) {
+                            cursor = one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance;
+                        }
+                    }
+                    if (flavorLines.size() <= 2) {
+                        flavorLines = centeredLines(flavorLines, textX, textW);
+                    }
+                    int textBottom = y + 10 + heightOf(flavorLines, y + 10);
+                    List<Line> attributionLines = List.of();
+                    int bottomRuleY;
+                    int blockBottom;
+                    if (f.attribution() != null) {
+                        int attrY = (flavorLines.isEmpty() ? cursor : textBottom) + 5;
+                        attributionLines = rightAlignedLines(
+                                flow(signedAttribution(f.attribution()), textX, textW, 1f, attrY, 4, measurer),
+                                textX, textW);
+                        int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
+                        bottomRuleY = attrBottom + 8;
+                        blockBottom = bottomRuleY + 1;
+                    } else {
+                        bottomRuleY = textBottom + 8;
+                        blockBottom = bottomRuleY + 1;
+                    }
+                    int blockH = blockBottom - y;
+                    placed.add(new PlacedFlavor(contentX, y, contentW, blockH,
+                            List.copyOf(flavorLines), List.copyOf(attributionLines), ruleX, ruleW, topRuleY,
+                            bottomRuleY));
+                    y += blockH + 2;
+                }
             }
             first = false;
+        }
+
+        FlavorSection flavorSection = null;
+        if (flavor != null && !flavor.isBlank()) {
+            y += blocks.isEmpty() ? 8 : 16;
+            int ruleW = Math.min(56, Math.max(24, contentW / 3));
+            int ruleX = contentX + (contentW - ruleW) / 2;
+            int ruleY = y;
+            y += 10;
+            int inset = Math.min(10, contentW / 12);
+            int textX = contentX + inset;
+            int textW = Math.max(40, contentW - 2 * inset);
+            List<String> flavorLines = new ArrayList<>();
+            for (String paragraph : flavor.strip().split("\\r?\\n")) {
+                if (paragraph.isBlank()) {
+                    flavorLines.add("");
+                } else {
+                    flavorLines.addAll(measurer.wrap(paragraph.strip(), textW, textW, 1f));
+                }
+            }
+            boolean centered = flavorLines.size() <= 2;
+            int textY = y;
+            int lineH = measurer.lineHeight(1f);
+            int advance = lineH + 4;
+            int textH = flavorLines.isEmpty() ? 0 : (flavorLines.size() - 1) * advance + lineH;
+            y = textY + textH;
+            List<String> attributionLines = List.of();
+            int attrY = 0;
+            if (flavorBy != null && !flavorBy.isBlank()) {
+                attributionLines = measurer.wrap("— " + flavorBy.strip(), textW, textW, 1f);
+                attrY = y + 5;
+                int attrH = attributionLines.isEmpty() ? 0 : (attributionLines.size() - 1) * advance + lineH;
+                y = attrY + attrH;
+            }
+            flavorSection = new FlavorSection(ruleX, ruleY, ruleW, List.copyOf(flavorLines), textX, textY, textW,
+                    centered, List.copyOf(attributionLines), attrY);
         }
 
         Footer footer = null;
@@ -449,7 +566,7 @@ final class GuidePageLayout {
         int totalHeight = Math.max(0, y - contentTop);
         int maxScroll = Math.max(0, totalHeight - (contentBottom - contentTop));
         return new Page(sheet, padX, padTop, contentX, contentW, contentTop, contentBottom, scrollbarX,
-                strip, header, List.copyOf(placed), footer, totalHeight, maxScroll, problemCard);
+                strip, header, List.copyOf(placed), flavorSection, footer, totalHeight, maxScroll, problemCard);
     }
 
     /**
@@ -525,6 +642,65 @@ final class GuidePageLayout {
             lastBottom = cy + PILL_H;
         }
         return new PillResult(List.copyOf(out), lastBottom);
+    }
+
+    /** The signature tokens with their dash: the parser strips the author's marker, the layout puts it back. */
+    private static List<FtbText.Token> signedAttribution(List<FtbText.Token> attribution) {
+        if (attribution.isEmpty()) {
+            return attribution;
+        }
+        FtbText.Token first = attribution.get(0);
+        List<FtbText.Token> out = new ArrayList<>(attribution.size() + 1);
+        if (first.kind() == FtbText.Token.Kind.TEXT) {
+            String text = first.text().startsWith("—") ? first.text() : "— " + first.text();
+            out.add(new FtbText.Token(first.kind(), text, first.target(), first.width(), first.height(),
+                    first.count()));
+            out.addAll(attribution.subList(1, attribution.size()));
+        } else {
+            out.add(FtbText.Token.text("— "));
+            out.addAll(attribution);
+        }
+        return out;
+    }
+
+    /** Each line shifted so its drawn pieces sit in the middle of {@code [textX, textX + textW]}. */
+    private static List<Line> centeredLines(List<Line> lines, int textX, int textW) {
+        return shiftedLines(lines, textX, textW, true);
+    }
+
+    /** Each line shifted so its drawn pieces end at the right edge of {@code [textX, textX + textW]}. */
+    private static List<Line> rightAlignedLines(List<Line> lines, int textX, int textW) {
+        return shiftedLines(lines, textX, textW, false);
+    }
+
+    private static List<Line> shiftedLines(List<Line> lines, int textX, int textW, boolean centered) {
+        List<Line> out = new ArrayList<>(lines.size());
+        for (Line line : lines) {
+            if (line.pieces().isEmpty()) {
+                out.add(line);
+                continue;
+            }
+            int start = Integer.MAX_VALUE;
+            int end = Integer.MIN_VALUE;
+            for (Piece piece : line.pieces()) {
+                start = Math.min(start, piece.x());
+                end = Math.max(end, piece.x() + piece.w());
+            }
+            int shift = centered
+                    ? textX + (textW - (end - start)) / 2 - start
+                    : textX + textW - end;
+            if (shift == 0) {
+                out.add(line);
+                continue;
+            }
+            List<Piece> pieces = new ArrayList<>(line.pieces().size());
+            for (Piece piece : line.pieces()) {
+                pieces.add(new Piece(piece.token(), piece.text(), piece.x() + shift, piece.y(), piece.w(),
+                        piece.h(), piece.icon()));
+            }
+            out.add(new Line(line.y(), line.h(), List.copyOf(pieces)));
+        }
+        return out;
     }
 
     /** The block's height: its last line's bottom less where it started. */

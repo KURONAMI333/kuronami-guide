@@ -161,6 +161,46 @@ class PageDocTest {
     }
 
     @Test
+    void flavourLinesGroupAndTheirSignatureLeavesTheLines() {
+        List<PageDoc.Block> blocks = parse("> ~ The forge remembers every hammer.\n> ~ -- Old Marta");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(1, flavor.lines().size());
+        assertEquals("The forge remembers every hammer.", textOf(flavor.lines().get(0)));
+        assertTrue(flavor.attribution() != null, "the signed line is the attribution");
+        assertEquals("Old Marta", textOf(flavor.attribution()));
+    }
+
+    @Test
+    void flavourWithoutASignatureHasNoAttribution() {
+        List<PageDoc.Block> blocks = parse(">~ First voice.\n>~ Second voice.");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(2, flavor.lines().size());
+        assertEquals("First voice.", textOf(flavor.lines().get(0)));
+        assertEquals("Second voice.", textOf(flavor.lines().get(1)));
+        assertEquals(null, flavor.attribution());
+    }
+
+    @Test
+    void flavourWithAnEmDashSignature() {
+        List<PageDoc.Block> blocks = parse("> ~ A quiet line.\n> ~ — a quiet hand");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(1, flavor.lines().size());
+        assertEquals("A quiet line.", textOf(flavor.lines().get(0)));
+        assertEquals("a quiet hand", textOf(flavor.attribution()));
+    }
+
+    @Test
+    void aPlainCalloutAfterFlavourStaysACallout() {
+        List<PageDoc.Block> blocks = parse("> ~ flavour\n> note");
+        assertEquals(2, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Flavor);
+        assertTrue(blocks.get(1) instanceof PageDoc.Callout);
+    }
+
+    @Test
     void aSceneAloneIsOneBlock() {
         List<PageDoc.Block> blocks = parse("{scene:test:one}");
         assertEquals(1, blocks.size());

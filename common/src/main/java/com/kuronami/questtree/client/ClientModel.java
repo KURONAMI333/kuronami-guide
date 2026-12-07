@@ -179,6 +179,16 @@ public final class ClientModel {
         return "enabled".equals(bookSetting(bookId, "default_autoclaim_rewards"));
     }
 
+    /** The author's theme for the chapter's book ({@code books/*.json}'s {@code theme}), or null when it names none. */
+    public String bookTheme(Chapter ch) {
+        return ch == null ? null : bookSetting(ch.bookId, "theme");
+    }
+
+    /** The author's accent colour for the chapter's book ({@code accent}), or null when it names none. */
+    public String bookAccent(Chapter ch) {
+        return ch == null ? null : bookSetting(ch.bookId, "accent");
+    }
+
     Component component(String key, Component orElse) {
         String v = lookup(key);
         if (v != null) {
@@ -272,6 +282,8 @@ public final class ClientModel {
 
     public static final class Chapter {
         public final String id;
+        /** The book this chapter belongs to (the bundle's {@code book}), or null when the bundle names none. */
+        public final String bookId;
         public final String namespace;
         public final String path;
         public final ItemStack icon;
@@ -319,6 +331,8 @@ public final class ClientModel {
 
         Chapter(ClientModel m, String id, JsonObject o, Map<String, Integer> groupOrder) {
             this.id = id;
+            String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
+            this.bookId = book == null || book.isBlank() ? null : book;
             int colon = id.indexOf(':');
             this.namespace = id.substring(0, colon);
             this.path = id.substring(colon + 1);
@@ -506,6 +520,10 @@ public final class ClientModel {
         public final Component title;
         /** FTB Quests' subtitle: one step under the title in the sheet and on the map's hover tooltip, or null. */
         public final Component subtitle;
+        /** Card flavour ({@code flavor}): the book's voice under the facts, or null. */
+        public final Component flavor;
+        /** Who the flavour is attributed to ({@code flavor_by}), or null. */
+        public final Component flavorBy;
         /** {@code icon_scale}: how much of the tile the icon fills, 1 = FTB Quests' own size. */
         public final double iconScale;
         /** {@code detail_width} (FTB Quests' {@code min_width}); 0 = the sheet keeps its usual width. */
@@ -618,6 +636,16 @@ public final class ClientModel {
             String sub = inlineSubtitle != null ? inlineSubtitle : m.lookup(base + ".subtitle");
             this.subtitle = sub == null ? null
                     : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(sub, m::translate), m::translate));
+            String inlineFlavor = inlineText(o, "flavor");
+            String flavorText = inlineFlavor != null ? inlineFlavor : m.lookup(base + ".flavor");
+            Component parsedFlavor = flavorText == null || flavorText.isBlank() ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(flavorText, m::translate), m::translate));
+            this.flavor = parsedFlavor != null && !parsedFlavor.getString().isBlank() ? parsedFlavor : null;
+            String inlineFlavorBy = inlineText(o, "flavor_by");
+            String flavorByText = inlineFlavorBy != null ? inlineFlavorBy : m.lookup(base + ".flavor_by");
+            Component parsedFlavorBy = flavorByText == null || flavorByText.isBlank() ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(flavorByText, m::translate), m::translate));
+            this.flavorBy = parsedFlavorBy != null && !parsedFlavorBy.getString().isBlank() ? parsedFlavorBy : null;
             String inlineDescription = inlineText(o, "description");
             String d = inlineDescription != null ? inlineDescription : m.lookup(base + ".desc");
             if (d != null) {
@@ -665,6 +693,12 @@ public final class ClientModel {
                         rewards.stream().map(r -> r.getHoverName().getString()).toList(),
                         choice.stream().map(r -> r.getHoverName().getString()).toList(),
                         descriptionText);
+                if (flavor != null) {
+                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString());
+                }
+                if (flavorBy != null) {
+                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString());
+                }
                 searchLanguage = language;
             }
             return searchText;

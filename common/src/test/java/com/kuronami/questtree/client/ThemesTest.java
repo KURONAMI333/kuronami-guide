@@ -31,9 +31,38 @@ class ThemesTest {
     @Test
     void theSettingsListWrapsRound() {
         assertEquals("paper", Themes.next("default"));
-        assertEquals("default", Themes.next("paper"));
+        assertEquals("arcane", Themes.next("paper"));
+        assertEquals("forge", Themes.next("arcane"));
+        assertEquals("verdant", Themes.next("forge"));
+        assertEquals("default", Themes.next("verdant"));
         assertEquals("paper", Themes.next("no_such_theme"));
         assertEquals("paper", Themes.next("pixel"));
+    }
+
+    @Test
+    void knownIdsAreTheSettingsListExactly() {
+        assertTrue(Themes.isKnown("default"));
+        assertTrue(Themes.isKnown("paper"));
+        assertTrue(Themes.isKnown("arcane"));
+        assertTrue(Themes.isKnown("forge"));
+        assertTrue(Themes.isKnown("verdant"));
+        assertTrue(!Themes.isKnown(null));
+        assertTrue(!Themes.isKnown(""));
+        assertTrue(!Themes.isKnown("no_such_theme"));
+        assertTrue(!Themes.isKnown("pixel"));
+        assertEquals(List.of("default", "paper", "arcane", "forge", "verdant"), Themes.ids());
+    }
+
+    @Test
+    void blendRgbKeepsTheBaseAlphaAndMovesOnlyRgb() {
+        // Ui.blendRgb delegates here: Ui itself cannot load in the test runtime (TextContrast's class note).
+        // halfway from #102030 (alpha 0x80) towards #405060 lands on #283848 with the base's alpha kept
+        assertEquals(0x80283848, TextContrast.blendRgb(0x80102030, 0xFF405060, 0.5f));
+        assertEquals(0x80102030, TextContrast.blendRgb(0x80102030, 0xFF405060, 0f));
+        assertEquals(0x80405060, TextContrast.blendRgb(0x80102030, 0xFF405060, 1f));
+        // an amount outside 0..1 clamps instead of overshooting the tint
+        assertEquals(0x80102030, TextContrast.blendRgb(0x80102030, 0xFF405060, -1f));
+        assertEquals(0x80405060, TextContrast.blendRgb(0x80102030, 0xFF405060, 2f));
     }
 
     @Test
@@ -47,6 +76,9 @@ class ThemesTest {
         assertEquals("themes/paper/palette.json", Themes.palette("paper"));
         assertEquals("themes/paper/textures/gui/shape/rsquare.png",
                 Themes.texture("paper", "shape/rsquare"));
+        assertEquals("themes/arcane/palette.json", Themes.palette("arcane"));
+        assertEquals("themes/forge/palette.json", Themes.palette("forge"));
+        assertEquals("themes/verdant/palette.json", Themes.palette("verdant"));
     }
 
     @Test

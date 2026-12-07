@@ -552,10 +552,12 @@ public final class ClientProgress {
         Motion.clear();
         QuestViewerData.clear();
         IMPORT_SOUND.clear();
+        Ui.applyBookLook(null, null);
     }
 
     /** A client resource reload finished: masks, pictures and open scenes are measured again from the new pack contents. */
     public static void onResourceReload() {
+        Ui.invalidatePalette();
         Tiles.reload();
         reloadOpenScreens();
     }

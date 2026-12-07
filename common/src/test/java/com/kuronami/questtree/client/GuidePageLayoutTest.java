@@ -130,6 +130,13 @@ class GuidePageLayoutTest {
                 "Back (Esc)", sampleBlocks(), strip, next, requires, MEASURER);
     }
 
+    private static GuidePageLayout.Page layoutWithFlavor(int w, int h, List<PageDoc.Block> blocks,
+                                                         List<GuidePageLayout.Related> next,
+                                                         String flavor, String flavorBy) {
+        return GuidePageLayout.layout(w, h, true, true, "Machines", "The Steam Press", "A press that steams",
+                "Back (Esc)", blocks, 0, next, List.of(), MEASURER, false, List.of(), flavor, flavorBy);
+    }
+
     private static void assertInside(String what, GuidePageLayout.Rect rect, GuidePageLayout.Rect sheet) {
         assertTrue(rect.x() >= sheet.x(), what + " starts left of the sheet: " + rect);
         assertTrue(rect.right() <= sheet.right(), what + " ends right of the sheet: " + rect);
@@ -426,5 +433,126 @@ class GuidePageLayoutTest {
                 || overlaps(h.ponder(), h.back()), "the ponder rect overlaps another header rect: " + h);
         assertTrue(h.breadcrumb().w() <= plain.header().breadcrumb().w(),
                 "the breadcrumb gives the button its room");
+    }
+
+    @Test
+    void frontmatterFlavorSitsBelowTheBodyAndAboveTheFooter() {
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, sampleBlocks(), related("next", 1),
+                "Short flavour line.", "A. Author");
+        GuidePageLayout.FlavorSection flavor = page.flavor();
+        assertNotNull(flavor);
+        GuidePageLayout.Placed last = page.blocks().get(page.blocks().size() - 1);
+        assertTrue(flavor.ruleY() > last.y() + last.h(), "the rule clears the last body block: " + flavor);
+        assertEquals(56, flavor.ruleW());
+        assertEquals(page.contentX() + (page.contentW() - flavor.ruleW()) / 2, flavor.ruleX());
+        assertEquals(flavor.ruleY() + 10, flavor.textY());
+        assertEquals(List.of("Short flavour line."), flavor.lines());
+        assertTrue(flavor.centered(), "a one-line flavour is centred");
+        assertEquals(List.of("— A. Author"), flavor.attributionLines());
+        assertEquals(flavor.textY() + MEASURER.lineHeight(1f) + 5, flavor.attrY());
+        assertNotNull(page.footer());
+        int flavorBottom = flavor.attrY() + MEASURER.lineHeight(1f);
+        assertTrue(page.footer().dividerY() > flavorBottom,
+                "the footer divider clears the signature: " + page.footer());
+    }
+
+    @Test
+    void aShortFlavorIsCenteredAndALongOneIsNot() {
+        GuidePageLayout.Page shortPage = layoutWithFlavor(960, 540, sampleBlocks(), List.of(),
+                "Short.", null);
+        assertTrue(shortPage.flavor().centered());
+        assertTrue(shortPage.flavor().lines().size() <= 2);
+        assertEquals(List.of(), shortPage.flavor().attributionLines());
+        assertEquals(0, shortPage.flavor().attrY());
+
+        GuidePageLayout.Page twoLinePage = layoutWithFlavor(960, 540, sampleBlocks(), List.of(),
+                "flavour ".repeat(10).strip(), null);
+        assertEquals(2, twoLinePage.flavor().lines().size(), "ten short words wrap to two lines here");
+        assertTrue(twoLinePage.flavor().centered(), "a two-line flavour is still centred");
+
+        String longText = "flavour ".repeat(30).strip();
+        GuidePageLayout.Page longPage = layoutWithFlavor(960, 540, sampleBlocks(), List.of(), longText, null);
+        assertFalse(longPage.flavor().centered(), "three lines or more stay left-aligned: " + longPage.flavor());
+        assertTrue(longPage.flavor().lines().size() >= 3);
+    }
+
+    @Test
+    void aFlavorOnlyPageLaysOutWithoutABody() {
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, List.of(), List.of(),
+                "Only the flavour remains.", "The Book");
+        assertTrue(page.blocks().isEmpty());
+        assertNotNull(page.flavor());
+        assertTrue(page.flavor().ruleY() >= page.contentTop(), "the rule sits inside the body");
+        assertEquals(List.of("— The Book"), page.flavor().attributionLines());
+        assertTrue(page.totalHeight() > page.flavor().attrY() - page.contentTop());
+    }
+
+    @Test
+    void multilineFlavorAndLongAttributionWrapInsideTextWidth() {
+        String longAttr = "Archivist of the Seventh High Foundry of the Eastern Rim, Third Ledger";
+        GuidePageLayout.Page page = layoutWithFlavor(420, 480, sampleBlocks(), related("next", 1),
+                "First line.\nSecond line.\nThird line.", longAttr);
+        GuidePageLayout.FlavorSection flavor = page.flavor();
+        assertNotNull(flavor);
+        assertEquals(List.of("First line.", "Second line.", "Third line."), flavor.lines());
+        assertFalse(flavor.centered(), "three explicit lines stay left-aligned");
+        assertTrue(flavor.attributionLines().size() >= 2, "a long signature wraps inside textW: " + flavor.attributionLines());
+        int lineH = MEASURER.lineHeight(1f);
+        int advance = lineH + 4;
+        int attrBottom = flavor.attrY() + (flavor.attributionLines().size() - 1) * advance + lineH;
+        assertTrue(page.footer().dividerY() > attrBottom, "footer clears wrapped attribution");
+    }
+
+    @Test
+    void withoutFlavorThePageIsUnchanged() {
+        GuidePageLayout.Page plain = layout(960, 540, List.of(), List.of(), 0);
+        GuidePageLayout.Page explicit = layoutWithFlavor(960, 540, sampleBlocks(), List.of(), null, null);
+        assertEquals(null, plain.flavor());
+        assertEquals(plain, explicit, "a null flavour must not move a single rect");
+    }
+
+    @Test
+    void inlineFlavorGetsRulesACenteredQuoteAndARightSignature() {
+        List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Paragraph(List.of(FtbText.Token.text("Body first.")), false),
+                new PageDoc.Flavor(List.of(List.of(FtbText.Token.text("A short inline flavour."))),
+                        List.of(FtbText.Token.text("Someone"))));
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
+        GuidePageLayout.PlacedFlavor flavor = (GuidePageLayout.PlacedFlavor) page.blocks().stream()
+                .filter(b -> b instanceof GuidePageLayout.PlacedFlavor).findFirst().orElseThrow();
+        assertEquals(flavor.y(), flavor.topRuleY());
+        assertTrue(flavor.bottomRuleY() > flavor.topRuleY(), "the closing rule sits under the quote");
+        assertTrue(flavor.bottomRuleY() < flavor.y() + flavor.h(), "the closing rule closes the block");
+        assertEquals(48, flavor.ruleW());
+        assertEquals(flavor.x() + (flavor.w() - flavor.ruleW()) / 2, flavor.ruleX());
+        assertFalse(flavor.lines().isEmpty());
+        int inset = Math.min(10, page.contentW() / 12);
+        for (GuidePageLayout.Line line : flavor.lines()) {
+            for (GuidePageLayout.Piece piece : line.pieces()) {
+                assertTrue(piece.x() >= page.contentX() + inset, "quote text stays inside its inset: " + piece);
+            }
+        }
+        assertFalse(flavor.attributionLines().isEmpty());
+        assertEquals("— Someone", flavor.attributionLines().get(0).pieces().stream()
+                .map(GuidePageLayout.Piece::text).reduce("", String::concat));
+        for (GuidePageLayout.Line line : flavor.attributionLines()) {
+            int end = line.pieces().stream().mapToInt(p -> p.x() + p.w()).max().orElse(0);
+            assertEquals(page.contentX() + page.contentW() - inset, end,
+                    "the signature ends at the quote's right inset");
+            assertTrue(line.y() > flavor.lines().get(flavor.lines().size() - 1).y(),
+                    "the signature sits under the quote");
+            assertTrue(line.y() < flavor.bottomRuleY(), "the signature sits over the closing rule");
+        }
+    }
+
+    @Test
+    void inlineFlavorWithoutASignatureStillGetsItsRules() {
+        List<PageDoc.Block> blocks = List.of(new PageDoc.Flavor(
+                List.of(List.of(FtbText.Token.text("Unsigned and short."))), null));
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
+        GuidePageLayout.PlacedFlavor flavor = (GuidePageLayout.PlacedFlavor) page.blocks().get(0);
+        assertTrue(flavor.attributionLines().isEmpty());
+        assertTrue(flavor.bottomRuleY() > flavor.topRuleY());
+        assertEquals(flavor.y() + flavor.h() - 1, flavor.bottomRuleY());
     }
 }

@@ -121,7 +121,6 @@ public class ProgressScreen extends Screen {
         // a hop that was refused never left its screen, so its suspension would otherwise linger and swallow
         // the flush of the next real close; opening a book screen settles it (the hop's own removed() ran first)
         PendingToasts.clearSuspend();
-        Ui.loadPalette(net.minecraft.client.Minecraft.getInstance().getResourceManager());
         Ui.textScale = ClientConfig.textScale();
         // a resource reload calls init on the open screen: shapes a pack replaced are measured again (only then, not on
         // every resize or return from another screen)
@@ -153,6 +152,10 @@ public class ProgressScreen extends Screen {
                 pendingChapter = null;
             }
         }
+        ClientModel currentModel = model();
+        ClientModel.Chapter current = chapter();
+        Ui.applyBookLook(currentModel == null ? null : currentModel.bookTheme(current),
+                currentModel == null ? null : currentModel.bookAccent(current));
     }
 
     /** A live bundle change: rebuild the widgets and the search cache, keeping the chapter and the picked quest. */
@@ -474,6 +477,11 @@ public class ProgressScreen extends Screen {
         @Override
         public void hover(ItemStack stack) {
             hoverStack = stack;
+        }
+
+        @Override
+        public void hoverTip(List<Component> tip) {
+            pendingTip = tip;
         }
 
         @Override
@@ -2661,6 +2669,9 @@ public class ProgressScreen extends Screen {
         selected = null;
         cardT = 0;
         editor.resetForChapter();
+        ClientModel m = model();
+        ClientModel.Chapter ch = chapter();
+        Ui.applyBookLook(m == null ? null : m.bookTheme(ch), m == null ? null : m.bookAccent(ch));
     }
 
     /** Backspace: the previous quest, else the previous chapter (FTB Quests' {@code BACKSPACE_HISTORY}). */
@@ -3197,6 +3208,7 @@ public class ProgressScreen extends Screen {
         // release the toasts queued while the book was up, unless this leave is a hop to a page or a confirm
         // screen (the screen is still current when removed() runs, so the flush bypasses the suppression)
         PendingToasts.flushIfNotSuspended(() -> {
+            Ui.applyBookLook(null, null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();
