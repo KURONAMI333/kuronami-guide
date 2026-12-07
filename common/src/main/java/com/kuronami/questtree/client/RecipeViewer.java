@@ -87,5 +87,10 @@ public interface RecipeViewer {
         public static RecipeViewer get() {
             return viewer;
         }
+
+        /** Whether JEI itself is currently registered (only JEI fires reload start/end lifecycle hooks). */
+        public static boolean hasJei() {
+            return viewers.containsKey("jei");
+        }
     }
 }

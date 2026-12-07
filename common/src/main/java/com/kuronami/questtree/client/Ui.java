@@ -72,9 +72,12 @@ final class Ui {
      * Pack-skinnable fills for the page's three bands: the fixed header, the full-width task/reward strip and the
      * footer under the body. Flat colour only, with a 1px divider between a band and the body.
      */
-    static int PAGE_HEADER = 0xFF232326;
-    static int PAGE_STRIP = 0xFF1F2024;
-    static int PAGE_FOOTER = 0xFF151517;
+    static int PAGE_HEADER = 0xFF262629;
+    static int PAGE_STRIP = 0xFF17181B;
+    static int PAGE_FOOTER = 0xFF131315;
+    static int GLASS_PAGE_HEADER = 0x1AFFFFFF;
+    static int GLASS_PAGE_STRIP = 0x38000000;
+    static int GLASS_PAGE_FOOTER = 0x4D000000;
     static int PAGE_CALLOUT = 0x00000000;
     static int PAGE_CALLOUT_WARN = 0x00000000;
     static int CALLOUT_WARN = 0xFFD6993A;
@@ -233,6 +236,9 @@ final class Ui {
         PAGE_HEADER = color(o, "page_header", PAGE_HEADER);
         PAGE_STRIP = color(o, "page_strip", PAGE_STRIP);
         PAGE_FOOTER = color(o, "page_footer", PAGE_FOOTER);
+        GLASS_PAGE_HEADER = color(o, "glass_page_header", GLASS_PAGE_HEADER);
+        GLASS_PAGE_STRIP = color(o, "glass_page_strip", GLASS_PAGE_STRIP);
+        GLASS_PAGE_FOOTER = color(o, "glass_page_footer", GLASS_PAGE_FOOTER);
         PAGE_CALLOUT = color(o, "page_callout", PAGE_CALLOUT);
         PAGE_CALLOUT_WARN = color(o, "page_callout_warn", PAGE_CALLOUT_WARN);
         CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
@@ -300,9 +306,12 @@ final class Ui {
             DIVIDER = 0x33FFFFFF;
             ACCENT = 0xFFFFC400;
             SELECTION = 0xFFFFFFFF;
-            PAGE_HEADER = 0xFF1E2026;
-            PAGE_STRIP = 0xFF1B1D23;
-            PAGE_FOOTER = 0xFF111216;
+            PAGE_HEADER = 0xFF22242B;
+            PAGE_STRIP = 0xFF121318;
+            PAGE_FOOTER = 0xFF0D0E12;
+            GLASS_PAGE_HEADER = 0x24FFFFFF;
+            GLASS_PAGE_STRIP = 0x48000000;
+            GLASS_PAGE_FOOTER = 0x60000000;
             PAGE_CALLOUT = 0x00000000;
             PAGE_CALLOUT_WARN = 0x00000000;
             CALLOUT_WARN = 0xFFFFC400;
@@ -329,7 +338,7 @@ final class Ui {
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
+        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_CALLOUT, PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE};
     }
 
     private static void restoreDefaults() {
@@ -401,6 +410,9 @@ final class Ui {
         PAGE_HEADER = defaults[i++];
         PAGE_STRIP = defaults[i++];
         PAGE_FOOTER = defaults[i++];
+        GLASS_PAGE_HEADER = defaults[i++];
+        GLASS_PAGE_STRIP = defaults[i++];
+        GLASS_PAGE_FOOTER = defaults[i++];
         PAGE_CALLOUT = defaults[i++];
         PAGE_CALLOUT_WARN = defaults[i++];
         CALLOUT_WARN = defaults[i++];
@@ -726,15 +738,43 @@ final class Ui {
      * rounded corners.
      */
     static void band(GuiGraphics g, int x, int y, int w, int h, int radius, boolean roundTop, int argb) {
-        surface(g, x, y, w, h, radius, argb);
-        int r = Math.min(radius, Math.min(w, h) / 2);
-        if (r < 1) {
+        if (w <= 0 || h <= 0) {
             return;
         }
+        int r = Math.min(Math.min(radius, Math.min(w, h) / 2), FILL_CORNER);
+        if (r < 1) {
+            g.fill(x, y, x + w, y + h, argb);
+            return;
+        }
+        if (PIXEL) {
+            surface(g, x, y, w, h, r, argb);
+            if (roundTop) {
+                g.fill(x, y + h - r, x + w, y + h, argb);
+            } else {
+                g.fill(x, y, x + w, y + r, argb);
+            }
+            return;
+        }
+        // single non-overlapping pass: rounded caps on the outer edge and one flat fill for the rest, so translucent
+        // Liquid Glass tints never double-blend a darker stripe across the flat edge
+        int m = FILL_TEX - 2 * FILL_CORNER;
+        int e = FILL_TEX - FILL_CORNER;
+        ResourceLocation fill = Tiles.guiTexture("shape/rsquare");
         if (roundTop) {
-            g.fill(x, y + h - r, x + w, y + h, argb);
+            tint(g, argb);
+            g.blit(fill, x, y, r, r, 0, 0, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.blit(fill, x + r, y, w - 2 * r, r, FILL_CORNER, 0, m, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.blit(fill, x + w - r, y, r, r, e, 0, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.setColor(1, 1, 1, 1);
+            g.fill(x, y + r, x + w, y + h, argb);
         } else {
-            g.fill(x, y, x + w, y + r, argb);
+            g.fill(x, y, x + w, y + h - r, argb);
+            int by = y + h - r;
+            tint(g, argb);
+            g.blit(fill, x, by, r, r, 0, e, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.blit(fill, x + r, by, w - 2 * r, r, FILL_CORNER, e, m, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.blit(fill, x + w - r, by, r, r, e, e, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            g.setColor(1, 1, 1, 1);
         }
     }
 

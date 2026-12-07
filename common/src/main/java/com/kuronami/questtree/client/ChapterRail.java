@@ -496,15 +496,14 @@ final class ChapterRail {
         String lastGroup = null;
         boolean shut = false;
         for (ClientModel.Chapter c : railShown) {
-            if (ClientConfig.railPinned(c.id)) {
-                continue;
-            }
             if (c.group != null && !c.group.equals(lastGroup)) {
                 Component header = m.groupTitle(c);
                 shut = header != null && folded(c.group, searching);
                 if (header != null) {
                     RailRow before = railRows.isEmpty() ? null : railRows.get(railRows.size() - 1);
-                    boolean spaced = before != null && (before.isChapter() || before.isHeader());
+                    // only open lists take the 8px gap + thin divider before the next group header; consecutive folded
+                    // headers and the collapsed icon rail stay compact without stacking double horizontal lines
+                    boolean spaced = builtExpanded && before != null && before.isChapter();
                     railRows.add(new RailRow(RowKind.HEADER, null, header, c.group, spaced, false));
                 }
             } else if (c.group == null) {
@@ -665,7 +664,7 @@ final class ChapterRail {
      */
     private int railRowHeight(RailRow row) {
         if (row.isHeader()) {
-            return HEADER_H + (row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
+            return HEADER_H + (builtExpanded && row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
         }
         if (row.isPinTiles()) {
             return pinnedTilesHeight() + PIN_SEP_ABOVE + 1 + PIN_SEP_BELOW;
@@ -810,9 +809,11 @@ final class ChapterRail {
                 } else if (row.isPinSep()) {
                     drawPinSep(g, ry);
                 } else if (row.isHeader()) {
-                    int headTop = ry + (row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
+                    int headTop = ry + (railT > 0.6f && row.spaced() ? GROUP_GAP + GROUP_LINE : 0);
                     boolean hover = !host.searching() && !railFiltering() && mouseX >= 4 && mouseX < 4 + w && my >= headTop && my < ry + hgt;
-                    drawRailHeader(g, ry, row.header(), w, hover, folded(row.fold(), host.searching()), row.spaced());
+                    int idx = railRows.indexOf(row);
+                    boolean afterPinSep = idx > 0 && railRows.get(idx - 1).isPinSep();
+                    drawRailHeader(g, ry, row.header(), w, hover, folded(row.fold(), host.searching()), row.spaced(), afterPinSep);
                 } else {
                     ClientModel.Chapter c = row.chapter();
                     boolean locked = ClientProgress.chapterLocked(c.id);
@@ -853,17 +854,16 @@ final class ChapterRail {
             ry += hgt;
         }
         g.pose().popPose();
-        if (max > 0) {
+        if (max > 0 && !GlassPanel.on()) {
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z + 1);
-            // soft edges where rows run under, so rows leaving the list fade instead of being cut; no scrollbar: it
-            // could not be grabbed, and a bar that does not move under the pointer promises a drag it cannot do
-            // (2026-11-02). The wheel still scrolls the list.
+            // soft edges where rows run under on flat panels; inset inside the 1px border (on Liquid Glass an opaque
+            // fillGradient would clash with the frosted backdrop and cut notches out of the lit glass rim)
             if (railScroll > 1) {
-                g.fillGradient(4, top, 4 + w, top + 8, 0xCC000000 | (Ui.PANEL & 0xFFFFFF), Ui.PANEL & 0xFFFFFF);
+                g.fillGradient(5, top, 4 + w - 1, top + 8, 0xCC000000 | (Ui.PANEL & 0xFFFFFF), Ui.PANEL & 0xFFFFFF);
             }
             if (railScroll < max - 1) {
-                g.fillGradient(4, bottom - 10, 4 + w, bottom, Ui.PANEL & 0xFFFFFF, 0xCC000000 | (Ui.PANEL & 0xFFFFFF));
+                g.fillGradient(5, bottom - 10, 4 + w - 1, bottom, Ui.PANEL & 0xFFFFFF, 0xCC000000 | (Ui.PANEL & 0xFFFFFF));
             }
             g.pose().popPose();
         }
@@ -1056,9 +1056,10 @@ final class ChapterRail {
      * Closed rail: a thin divider so the groups still read as separate blocks while only icons are shown, with the
      * fold mark on it while the group is folded, so a group whose chapters are hidden is not mistaken for an empty one.
      */
-    private void drawRailHeader(GuiGraphics g, int y, Component title, int w, boolean hover, boolean shut, boolean spaced) {
-        // a header after another row takes 8px and a thin divider first, so groups read as separate blocks
-        if (spaced) {
+    private void drawRailHeader(GuiGraphics g, int y, Component title, int w, boolean hover, boolean shut,
+                                boolean spaced, boolean afterPinSep) {
+        // a header after an open chapter list takes 8px and a thin divider first while expanded
+        if (spaced && railT > 0.6f) {
             int lineY = y + GROUP_GAP;
             g.fill(4 + Ui.S1, lineY, 4 + w - Ui.S1, lineY + 1, Ui.DIVIDER);
             y += GROUP_GAP + GROUP_LINE;
@@ -1079,7 +1080,7 @@ final class ChapterRail {
                 g.fill(8, my, RAIL_ICON_X, my + 1, Ui.HAIRLINE);
                 foldMark(g, RAIL_ICON_X + (RAIL_ICON - FOLD) / 2f, y + (HEADER_H - FOLD) / 2f, true, Ui.DIM);
                 g.fill(RAIL_ICON_X + RAIL_ICON, my, 4 + w - 4, my + 1, Ui.HAIRLINE);
-            } else {
+            } else if (!afterPinSep) {
                 g.fill(8, my, 4 + w - 4, my + 1, Ui.HAIRLINE);
             }
         }

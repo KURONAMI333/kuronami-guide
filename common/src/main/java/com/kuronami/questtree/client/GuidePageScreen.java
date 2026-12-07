@@ -229,16 +229,21 @@ public final class GuidePageScreen extends Screen {
             Ui.surface(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.PANEL);
         }
 
-        // the header band: a flat colour from the sheet's top to its divider, so the title reads as a strip of its own
+        // surface bands: on solid panels they run edge-to-edge under the final hairline outline; on Liquid Glass they
+        // sit 1px inside the lit glass rim with translucent palette tones so all four tiers stay clear without cutting the rim
+        int bx = glassSheet ? sheet.x() + 1 : sheet.x();
+        int bw = glassSheet ? Math.max(0, sheet.w() - 2) : sheet.w();
+        int bandR = glassSheet ? Math.max(0, Ui.R4 - 1) : Ui.R4;
+        int headerBg = glassSheet ? Ui.GLASS_PAGE_HEADER : Ui.PAGE_HEADER;
+        int headerTop = glassSheet ? sheet.y() + 1 : sheet.y();
         GuidePageLayout.Header head = current.header();
-        if (!glassSheet && head.dividerY() > sheet.y()) {
-            Ui.band(g, sheet.x(), sheet.y(), sheet.w(), head.dividerY() - sheet.y(), Ui.R4, true, Ui.PAGE_HEADER);
+        if (head.dividerY() > headerTop && (headerBg >>> 24) > 0) {
+            Ui.band(g, bx, headerTop, bw, head.dividerY() - headerTop, bandR, true, headerBg);
         }
         drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
 
-        // the body scissor spans the whole sheet so the strip and footer bands can run edge to edge, while the text
-        // itself stays inside the content column
-        g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), current.contentBottom());
+        // the body scissor spans the band width so the strip runs flush edge to edge while text keeps the content column
+        g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
         int off = -scroll;
         if (current.problemCard() != null) {
             drawProblemCard(g, current.problemCard(), off);
@@ -246,12 +251,10 @@ public final class GuidePageScreen extends Screen {
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
             int by = strip.y() + off;
-            // a full-width band with a 1px divider at each edge; the task and reward rows keep the content column
-            if (!glassSheet) {
-                Ui.surface(g, sheet.x(), by, sheet.w(), strip.h(), 0, Ui.PAGE_STRIP);
+            int stripBg = glassSheet ? Ui.GLASS_PAGE_STRIP : Ui.PAGE_STRIP;
+            if ((stripBg >>> 24) > 0) {
+                Ui.surface(g, bx, by, bw, strip.h(), 0, stripBg);
             }
-            g.fill(sheet.x(), by, sheet.x() + sheet.w(), by + 1, Ui.DIVIDER);
-            g.fill(sheet.x(), by + strip.h() - 1, sheet.x() + sheet.w(), by + strip.h(), Ui.DIVIDER);
             band.renderStrip(g, bandHost, m, node, strip.x(), by, strip.w(), mouseX, mouseY,
                     current.contentTop(), current.contentBottom());
         }
@@ -262,17 +265,15 @@ public final class GuidePageScreen extends Screen {
 
         if (current.footer() != null) {
             int fy = current.footer().dividerY() + off;
-            int sheetBottom = sheet.y() + sheet.h();
-            if (fy < sheetBottom) {
-                // the recessed footer band runs flush to the sheet's bottom edge (including the bottom margin)
-                g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), sheetBottom);
-                if (!glassSheet) {
-                    Ui.band(g, sheet.x(), fy, sheet.w(), sheetBottom - fy, Ui.R4, false, Ui.PAGE_FOOTER);
-                }
-                Ui.divider(g, sheet.x(), fy, sheet.w());
+            int sheetBottom = glassSheet ? sheet.y() + sheet.h() - 1 : sheet.y() + sheet.h();
+            int footerBg = glassSheet ? Ui.GLASS_PAGE_FOOTER : Ui.PAGE_FOOTER;
+            if (fy < sheetBottom && (footerBg >>> 24) > 0) {
+                // the recessed footer band runs flush to the sheet's bottom edge (1px inside on Liquid Glass)
+                g.enableScissor(bx, current.contentTop(), bx + bw, sheetBottom);
+                Ui.band(g, bx, fy, bw, sheetBottom - fy, bandR, false, footerBg);
                 g.disableScissor();
             }
-            g.enableScissor(sheet.x(), current.contentTop(), sheet.x() + sheet.w(), current.contentBottom());
+            g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
             drawFooter(g, current.footer(), off, m, mouseX, mouseY);
             g.disableScissor();
         }
@@ -379,7 +380,6 @@ public final class GuidePageScreen extends Screen {
         if (h.subtitleH() > 0) {
             drawWrapped(g, subtitle, h.subtitleX(), h.subtitleY(), h.subtitleW(), 1f, Ui.MUTED, 2);
         }
-        Ui.divider(g, page.sheet().x(), h.dividerY(), page.sheet().w());
     }
 
     private void headerButton(GuiGraphics g, String icon, GuidePageLayout.Rect rect, Component tip, int mouseX,

@@ -24,6 +24,10 @@ final class ProgressFeedback {
     }
 
     static void onUpdate(GuideClientView oldView, GuideClientView nowView, List<String> events) {
+        if (ClientProgress.importPending()) {
+            // an import reload re-reads progress: drop its ghost toasts and completion sounds completely
+            return;
+        }
         PlayerProgress old = oldView.progress();
         PlayerProgress now = nowView.progress();
         ClientModel m = ClientProgress.model();
@@ -322,7 +326,8 @@ final class ProgressFeedback {
     }
 
     static void click() {
-        play(QtSounds.CLICK, 1, 0.5f);
+        Minecraft.getInstance().getSoundManager()
+                .play(SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
     }
 
     /** An import has finished reloading and the new chapters are on screen. */

@@ -297,7 +297,7 @@ final class GuidePageLayout {
             subtitleY = titleY + titleH + 3;
             heroBottom = heroY + heroH;
             dividerY = heroBottom + DIVIDER_GAP;
-            contentTop = dividerY + DIVIDER_GAP;
+            contentTop = dividerY;
             if (contentBottom > contentTop + 40 || (!showSubtitle && titleLines == 1)) {
                 break;
             }
@@ -310,7 +310,7 @@ final class GuidePageLayout {
         if (contentBottom <= contentTop + 40) {
             // last resort for a screen no bigger than the header: keep the body one line tall
             contentTop = Math.max(pageY + padTop, contentBottom - 41);
-            dividerY = Math.min(dividerY, contentTop - DIVIDER_GAP);
+            dividerY = Math.min(dividerY, contentTop);
         }
 
         int heroH = Math.max(hasIcon ? HERO_ICON : 0, titleH + (showSubtitle ? 3 + subtitleH : 0));
@@ -323,13 +323,17 @@ final class GuidePageLayout {
         int y = contentTop;
         ProblemCard problemCard = null;
         if (problems != null && !problems.isEmpty()) {
-            problemCard = layoutProblemCard(problems, contentX, contentTop, contentW, measurer);
+            y += 8;
+            problemCard = layoutProblemCard(problems, contentX, y, contentW, measurer);
             y = problemCard.y() + problemCard.h() + 10;
         }
         Rect strip = null;
         if (questStripHeight > 0) {
             strip = new Rect(contentX, y, contentW, questStripHeight);
             y += questStripHeight + STRIP_GAP;
+        } else if (problemCard == null) {
+            // pure reading pages keep breathing room between the header band and the first paragraph
+            y += DIVIDER_GAP;
         }
         List<Placed> placed = new ArrayList<>(blocks.size());
         boolean first = true;

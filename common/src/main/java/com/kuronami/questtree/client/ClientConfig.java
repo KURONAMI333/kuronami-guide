@@ -229,6 +229,12 @@ public final class ClientConfig {
         return glass;
     }
 
+    /** Turns Liquid Glass on or off in memory without touching disk, for scripted visual checks. */
+    public static void setGlass(boolean on) {
+        ensureLoaded();
+        glass = on;
+    }
+
     public static NotificationStyle notificationStyle() {
         ensureLoaded();
         return notificationStyle;

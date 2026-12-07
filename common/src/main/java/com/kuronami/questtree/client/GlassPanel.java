@@ -309,8 +309,13 @@ public final class GlassPanel {
         RenderSystem.viewport(0, 0, dw, dh);
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
         RenderSystem.setShaderTexture(0, from.getColorTextureId());
+        // stay half a texel inside the active sw x sh region so shrinking panels never bleed stale pixels from wider frames
+        float u0 = sw > 1 ? 0.5f / from.width : 0f;
+        float u1 = sw > 1 ? (sw - 0.5f) / from.width : sw / (float) from.width;
+        float v0 = sh > 1 ? (sh - 0.5f) / from.height : sh / (float) from.height;
+        float v1 = sh > 1 ? 0.5f / from.height : 0f;
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        quad(bb, 0f, 0f, 1f, 1f, 0f, sw / (float) from.width, sh / (float) from.height, 0f);
+        quad(bb, 0f, 0f, 1f, 1f, u0, u1, v0, v1);
         BufferUploader.drawWithShader(bb.buildOrThrow());
     }
 
@@ -331,12 +336,12 @@ public final class GlassPanel {
                              int texH) {
         boolean clear = kind == Kind.CLEAR;
         double radius = Math.min(radiusGui * scale, Math.min(pw, ph) * 0.5);
-        double rimDepth = Math.min((clear ? 12.0 : 7.0) * scale, Math.min(pw, ph) * 0.45);
+        double rimDepth = Math.min((clear ? 12.0 : 5.5) * scale, Math.min(pw, ph) * 0.45);
         // fine cells where the rim bends and lights; the regular kind has nothing else going on inside, so its middle
         // is one cell (the clear one keeps the fine grid for the glow under the pointer)
         double band = clear ? -1 : Math.max(radius, rimDepth) + CELL * scale;
-        double[] xs = axis(pw, band, CELL * scale);
-        double[] ys = axis(ph, band, CELL * scale);
+        double[] xs = axis(pw, band, CELL * scale, scale);
+        double[] ys = axis(ph, band, CELL * scale, scale);
         int vw = xs.length;
         int vh = ys.length;
         int n = vw * vh;
@@ -347,13 +352,13 @@ public final class GlassPanel {
         float[] mul = new float[n * 3];
         float[] add = new float[n * 3];
 
-        double refract = (clear ? 11.0 : 5.0) * scale;
+        double refract = (clear ? 11.0 : 4.5) * scale;
         double halfW = pw * 0.5;
         double halfH = ph * 0.5;
         double boxW = Math.max(halfW - radius, 0.0);
         double boxH = Math.max(halfH - radius, 0.0);
         double cap = rimDepth * 1.2;
-        double rimWidth = Math.max(1.0, 1.2 * scale);
+        double rimWidth = Math.max(1.0, 1.0 * scale);
 
         // the light: one brightness per side, from where the pointer is, eased between frames
         double[] lit = rimLight(slot, lx, ly, scale, halfW, halfH);
@@ -424,9 +429,9 @@ public final class GlassPanel {
                 double rim = 1.0 - smooth(0.0, rimWidth, depth);
                 double facing = Math.min(1.0, lit[Rim.TOP] * Math.max(0.0, -nyv) + lit[Rim.BOTTOM] * Math.max(0.0, nyv)
                         + lit[Rim.LEFT] * Math.max(0.0, -nxv) + lit[Rim.RIGHT] * Math.max(0.0, nxv));
-                double spec = rim * (0.03 + 0.20 * facing + 0.07 * (1.0 - facing));
+                double spec = rim * (0.02 + 0.14 * facing + 0.04 * (1.0 - facing));
                 // a soft sheen across the rim band, so the lens reads as a curved edge and not a cut
-                spec += (1.0 - t) * (clear ? 0.03 : 0.015) * (0.5 + 0.5 * facing);
+                spec += (1.0 - t) * (clear ? 0.025 : 0.01) * (0.5 + 0.5 * facing);
                 if (hover) {
                     double gd = Math.sqrt((vx - lx) * (vx - lx) + (vy - ly) * (vy - ly));
                     spec += 0.07 * (1.0 - smooth(0.0, glowR, gd));
@@ -519,8 +524,11 @@ public final class GlassPanel {
         return rim.side;
     }
 
-    /** Vertex positions along one side: every {@code cell} within {@code band} of either end, nothing in between. */
-    private static double[] axis(int len, double band, double cell) {
+    /**
+     * Vertex positions along one side: tight stops at the outer specular rim (0.75 / 1.5 GUI px) so the 1px rim
+     * highlight never smears across a 3px cell into a blurry bevel, then {@code cell} steps within {@code band}.
+     */
+    private static double[] axis(int len, double band, double cell, double scale) {
         java.util.List<Double> at = new java.util.ArrayList<>();
         if (band < 0 || 2 * band >= len) {
             int n = Math.max(2, (int) Math.ceil(len / cell));
@@ -536,9 +544,26 @@ public final class GlassPanel {
                 at.add(len - band + band * i / n);
             }
         }
-        double[] out = new double[at.size()];
+        double r1 = 0.75 * scale;
+        double r2 = 1.5 * scale;
+        if (r1 < len * 0.5) {
+            at.add(r1);
+            at.add(len - r1);
+        }
+        if (r2 < len * 0.5) {
+            at.add(r2);
+            at.add(len - r2);
+        }
+        java.util.Collections.sort(at);
+        java.util.List<Double> unique = new java.util.ArrayList<>(at.size());
+        for (double v : at) {
+            if (unique.isEmpty() || v - unique.get(unique.size() - 1) > 1e-3) {
+                unique.add(v);
+            }
+        }
+        double[] out = new double[unique.size()];
         for (int i = 0; i < out.length; i++) {
-            out[i] = at.get(i);
+            out[i] = unique.get(i);
         }
         return out;
     }

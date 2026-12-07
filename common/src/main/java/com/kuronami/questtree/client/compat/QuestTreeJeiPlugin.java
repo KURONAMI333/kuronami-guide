@@ -1,6 +1,7 @@
 package com.kuronami.questtree.client.compat;
 
 import com.kuronami.questtree.Constants;
+import com.kuronami.questtree.client.ClientProgress;
 import com.kuronami.questtree.client.RecipeViewer;
 import com.kuronami.questtree.client.viewer.QuestViewerData;
 import com.kuronami.questtree.client.viewer.QuestViewerIndex;
@@ -19,6 +20,7 @@ import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -60,7 +62,8 @@ public final class QuestTreeJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
-        RecipeViewer.Holder.set("jei", new RecipeViewer() {
+        try {
+            RecipeViewer.Holder.set("jei", new RecipeViewer() {
             @Override
             public void showRecipes(ItemStack stack) {
                 show(runtime, stack, RecipeIngredientRole.OUTPUT);
@@ -145,11 +148,25 @@ public final class QuestTreeJeiPlugin implements IModPlugin {
                 return s;
             }
         });
+        } finally {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(ClientProgress::onViewerReloadEnd);
+            } else {
+                ClientProgress.onViewerReloadEnd();
+            }
+        }
     }
 
     @Override
     public void onRuntimeUnavailable() {
         RecipeViewer.Holder.set("jei", null);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.execute(ClientProgress::onViewerReloadStart);
+        } else {
+            ClientProgress.onViewerReloadStart();
+        }
     }
 
     private static void show(IJeiRuntime runtime, ItemStack stack, RecipeIngredientRole role) {

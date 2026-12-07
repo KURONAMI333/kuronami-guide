@@ -72,7 +72,17 @@ public final class ClientProgress {
 
     /** The server is about to reload an import: hold the toasts and wait for the finished sound. */
     public static void importStarted() {
-        IMPORT_SOUND.begin(net.minecraft.Util.getMillis());
+        IMPORT_SOUND.begin(net.minecraft.Util.getMillis(), RecipeViewer.Holder.hasJei());
+    }
+
+    /** A recipe viewer (JEI) tore down its runtime for a datapack reload. */
+    public static void onViewerReloadStart() {
+        IMPORT_SOUND.onViewerReloadStart(net.minecraft.Util.getMillis());
+    }
+
+    /** A recipe viewer (JEI) finished rebuilding its runtime after a datapack reload. */
+    public static void onViewerReloadEnd() {
+        IMPORT_SOUND.onViewerReloadEnd();
     }
 
     /** Whether an import's reload is still on its way; the guide's toasts stay silent until it lands. */
@@ -142,7 +152,10 @@ public final class ClientProgress {
                     Constants.LOG.error("Could not rebuild the recipe-viewer index", ex);
                 }
                 reloadOpenScreens();
-                IMPORT_SOUND.onSyncComplete();
+                IMPORT_SOUND.onSyncComplete(net.minecraft.Util.getMillis());
+            } else {
+                // a failed bundle decode must not leave the guide muted until the long reload timeout
+                IMPORT_SOUND.clear();
             }
             buffer = null;
         }
