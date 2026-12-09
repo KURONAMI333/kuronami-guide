@@ -12,4 +12,9 @@ final class RewardAttempts {
     boolean first(String key) {
         return logged.add(key);
     }
+
+    /** Forgets every key, so the next server run logs a still-broken reward once again. */
+    void clear() {
+        logged.clear();
+    }
 }

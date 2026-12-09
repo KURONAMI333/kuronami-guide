@@ -59,6 +59,7 @@ public final class CommonClass {
 
     /** The server stopped: forget the world and every editing session. */
     public static void onServerStopped() {
+        com.kuronami.guide.server.GuideProgressStore.clearCurrentServer();
         BarrierTeleports.clear();
         EditorService.onServerStopped();
     }

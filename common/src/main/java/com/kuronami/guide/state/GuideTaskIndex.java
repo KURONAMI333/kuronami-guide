@@ -65,6 +65,26 @@ public final class GuideTaskIndex {
         return out;
     }
 
+    /** Every task type present in the data, in first-seen order. */
+    public java.util.Set<String> types() {
+        return byType.keySet();
+    }
+
+    /**
+     * The selection restricted to {@code types} first (2026-12-09 review A3): a periodic scan that only moves a few
+     * kinds must not judge the conditions of every other kind on every pass. Index order is kept.
+     */
+    public List<Ref> currentTypes(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
+                                  java.util.Collection<String> types, Predicate<JsonObject> match) {
+        List<Ref> out = new ArrayList<>();
+        for (Map.Entry<String, List<Ref>> entry : byType.entrySet()) {
+            if (types.contains(entry.getKey())) {
+                out.addAll(select(entry.getValue(), rules, state, actor, now, match));
+            }
+        }
+        return out;
+    }
+
     private List<Ref> select(List<Ref> candidates, GuideRules rules, GuideState state, GuideState.Actor actor,
                              GuideState.Time now, Predicate<JsonObject> match) {
         List<Ref> out = new ArrayList<>();

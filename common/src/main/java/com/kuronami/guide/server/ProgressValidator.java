@@ -414,6 +414,105 @@ public final class ProgressValidator {
     // ------------------------------------------------------------------ one node
 
     /**
+     * The skill chapter's experience {@code points.sources} (Pufferfish's Skills format, read by SkillExperience on
+     * every mine/kill/damage event): a source whose variables or expressions cannot be read gives no experience, so
+     * each broken piece is a WARNING here, naming the source, instead of a silent 0 or a tick exception at runtime
+     * (2026-12-09 review A1). Unknown operation types are left alone: the runtime logs those once itself.
+     */
+    private static void checkSources(Result out, ChapterRef ref, String path, JsonObject points) {
+        JsonElement sourcesElement = points.get("sources");
+        if (sourcesElement == null) {
+            return;
+        }
+        String at = path + ".sources";
+        if (!sourcesElement.isJsonArray()) {
+            problem(out, Severity.WARNING, ref, at, "\"sources\" is not an array, so no experience is given");
+            return;
+        }
+        JsonArray sources = sourcesElement.getAsJsonArray();
+        for (int i = 0; i < sources.size(); i++) {
+            String where = at + "[" + i + "]";
+            JsonElement entry = sources.get(i);
+            if (!entry.isJsonObject()) {
+                problem(out, Severity.WARNING, ref, where, "an experience source must be an object, so it is skipped");
+                continue;
+            }
+            JsonObject source = entry.getAsJsonObject();
+            JsonObject data = source.has("data") && source.get("data").isJsonObject()
+                    ? source.getAsJsonObject("data") : source;
+            JsonElement variables = data.get("variables");
+            if (variables != null && !variables.isJsonObject()) {
+                problem(out, Severity.WARNING, ref, where + ".data.variables",
+                        "\"variables\" is not an object, so none of them is read");
+            } else if (variables != null) {
+                for (Map.Entry<String, JsonElement> variable : variables.getAsJsonObject().entrySet()) {
+                    String vat = where + ".data.variables." + variable.getKey();
+                    JsonElement def = variable.getValue();
+                    if (!def.isJsonObject()) {
+                        problem(out, Severity.WARNING, ref, vat, "a variable must be an object, so it reads as 0");
+                        continue;
+                    }
+                    JsonElement operations = def.getAsJsonObject().get("operations");
+                    if (operations == null || !operations.isJsonArray()) {
+                        problem(out, Severity.WARNING, ref, vat + ".operations",
+                                "\"operations\" is not an array, so the variable reads as 0");
+                        continue;
+                    }
+                    JsonArray ops = operations.getAsJsonArray();
+                    for (int j = 0; j < ops.size(); j++) {
+                        if (!ops.get(j).isJsonObject()) {
+                            problem(out, Severity.WARNING, ref, vat + ".operations[" + j + "]",
+                                    "an operation must be an object, so the variable reads as 0");
+                            break;
+                        }
+                    }
+                }
+            }
+            JsonElement experience = data.get("experience");
+            if (experience == null) {
+                continue;
+            }
+            if (experience.isJsonArray()) {
+                JsonArray cases = experience.getAsJsonArray();
+                for (int j = 0; j < cases.size(); j++) {
+                    String cat = where + ".data.experience[" + j + "]";
+                    JsonElement chosen = cases.get(j);
+                    if (!chosen.isJsonObject()) {
+                        problem(out, Severity.WARNING, ref, cat, "an experience case must be an object, so it is skipped");
+                        continue;
+                    }
+                    JsonObject chosenObject = chosen.getAsJsonObject();
+                    expressionSource(out, ref, cat + ".condition", chosenObject.get("condition"));
+                    expressionSource(out, ref, cat + ".expression", chosenObject.get("expression"));
+                }
+            } else {
+                expressionSource(out, ref, where + ".data.experience", experience);
+            }
+        }
+    }
+
+    /** One experience expression as SkillExperience will read it: a string the parser accepts within the size limits. */
+    private static void expressionSource(Result out, ChapterRef ref, String path, JsonElement expression) {
+        if (expression == null || !isText(expression)) {
+            problem(out, Severity.WARNING, ref, path, "expression is not a string, so it gives no experience");
+            return;
+        }
+        String text = expression.getAsString();
+        if (Expression.tooComplex(text)) {
+            problem(out, Severity.WARNING, ref, path,
+                    "expression is longer than " + Expression.MAX_LENGTH + " characters or nests deeper than "
+                            + Expression.MAX_DEPTH + ", so it gives no experience");
+            return;
+        }
+        try {
+            Expression.parse(text);
+        } catch (RuntimeException ex) {
+            problem(out, Severity.WARNING, ref, path,
+                    "expression cannot be parsed (" + ex.getMessage() + "), so it gives no experience");
+        }
+    }
+
+    /**
      * A chapter's own settings. Only {@code points.exchange.cost_per_level} is checked here: it decides the price of
      * the next exchange purchase, and a shape {@code ProgressRules.Exchange.costAt} cannot read falls back to the
      * fixed {@code xp_levels} cost. That is a WARNING (the chapter still works), not an ERROR.
@@ -446,6 +545,7 @@ public final class ProgressValidator {
             return;
         }
         JsonObject points = pointsElement.getAsJsonObject();
+        checkSources(out, ref, path, points);
         JsonElement exchangeElement = points.get("exchange");
         if (exchangeElement == null) {
             return;
@@ -747,6 +847,9 @@ public final class ProgressValidator {
         if (count != null && (!jsonNumber(count) || count.getAsDouble() < 1)) {
             problem(out, Severity.WARNING, ref, path + ".count",
                     "\"count\" is not a number of 1 or more, so one is handed out");
+        } else if (count != null && count.getAsDouble() > Rewards.MAX_ITEM_COUNT) {
+            problem(out, Severity.WARNING, ref, path + ".count",
+                    "\"count\" is more than the " + Rewards.MAX_ITEM_COUNT + " one reward can hand out, so it is clamped");
         }
     }
 
@@ -1515,6 +1618,28 @@ public final class ProgressValidator {
             return;
         }
         id(out, ref, path + ".item", "item", s.text(), registry);
+        // the counts a claim turns into stacks: beyond the reward's own cap they are clamped, not handed out
+        // (2026-12-09 review); the count sits on the item object, the bonus on the reward itself
+        if (it.isJsonObject()) {
+            rewardCountBound(out, ref, path + ".item.count", it.getAsJsonObject().get("count"), Rewards.MAX_ITEM_COUNT);
+        }
+        rewardCountBound(out, ref, path + ".random_bonus", rw.get("random_bonus"), Rewards.MAX_RANDOM_BONUS);
+    }
+
+    /** A reward count field: not a number reads as the default, and past the cap it is clamped when paid. */
+    private static void rewardCountBound(Result out, ChapterRef ref, String path, JsonElement value, int cap) {
+        if (value == null) {
+            return;
+        }
+        if (!numeric(value)) {
+            problem(out, Severity.WARNING, ref, path, "value is not a number, so it is not read");
+            return;
+        }
+        double amount = value.getAsDouble();
+        if (amount > cap) {
+            problem(out, Severity.WARNING, ref, path,
+                    "value is " + trim(amount) + ", more than the " + cap + " one reward can hand out, so it is clamped");
+        }
     }
 
     /** {@code Rewards.intOf} keeps only a number, so a missing or unusable amount gives 0 (xp) or 1 (points). */

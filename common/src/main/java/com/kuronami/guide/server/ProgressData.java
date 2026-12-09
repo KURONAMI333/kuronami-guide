@@ -500,7 +500,8 @@ public final class ProgressData {
             }
         }
 
-        langs = mergedLangs;
+        // the merged langs are published together with the bundle below, never before it: a rebuild that fails
+        // here must keep the old langs next to the old base (2026-12-09 review)
 
         // the sync key belongs to the copy sent to clients: nothing the server decides from may carry it
         com.kuronami.guide.progress.UnmappedTypes.strip(bundle);
@@ -562,6 +563,7 @@ public final class ProgressData {
         GuideRules nextRules = new GuideRules(nextGuide, packMods,
                 new ServerGameConditions(GuideProgressStore::current));
         base = bundle;
+        langs = mergedLangs;
         COMPRESSED.clear();
         builtRegistryVersion = com.kuronami.guide.api.GuideApi.registryVersion();
         guide = nextGuide;

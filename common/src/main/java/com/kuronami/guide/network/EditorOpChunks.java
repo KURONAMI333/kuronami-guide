@@ -24,6 +24,12 @@ public final class EditorOpChunks {
     /** The largest args text a request may carry at all, split or not. */
     public static final int MAX_ARGS_CHARS = 262144;
 
+    /**
+     * The most split requests one player may have half-arrived at once: an editor sends its edits one after another,
+     * so more than this is a client piling up memory until logout (2026-12-09 review).
+     */
+    public static final int MAX_PENDING = 16;
+
     private EditorOpChunks() {
     }
 
@@ -131,6 +137,9 @@ public final class EditorOpChunks {
             Pending p = pending.get(payload.requestId());
             if (p == null || p.parts != parts || !p.chapterId.equals(payload.chapterId())
                     || p.revision != payload.chapterRevision() || !p.op.equals(payload.op())) {
+                if (p == null && pending.size() >= MAX_PENDING) {
+                    throw new IllegalArgumentException("too many unfinished edits; finish or reopen the editor");
+                }
                 p = new Pending(payload, parts);
                 pending.put(payload.requestId(), p);
             }

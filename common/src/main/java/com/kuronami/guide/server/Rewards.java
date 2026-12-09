@@ -38,7 +38,21 @@ public final class Rewards {
 
     private static final RewardAttempts FAILED = new RewardAttempts();
 
+    /**
+     * The most items one item reward hands out (2026-12-09 review A-light): a pack count or random bonus beyond
+     * this is clamped instead of building that many stacks on a claim. 4,096 items is 64 full stacks of 64.
+     */
+    public static final int MAX_ITEM_COUNT = 4096;
+    /** The most a {@code random_bonus} adds on top of the count, clamped the same way as the count itself. */
+    public static final int MAX_RANDOM_BONUS = 4096;
+
     private Rewards() {
+    }
+
+    /** Server stopping: the one-time failure memory does not carry into the next world (2026-12-09 review). */
+    public static void clearState() {
+        FAILED.clear();
+        CURRENCY_WARNED.set(false);
     }
 
     /** Hands out one reward. False when it could not be paid (a missing provider or a failed payment). */
@@ -795,10 +809,13 @@ public final class Rewards {
         } else {
             return List.of();
         }
-        int bonus = intOf(rw, "random_bonus", 0);
+        // clamp a pack's counts before they become stacks: an extreme value must not freeze or starve a claim
+        count = Math.max(0, Math.min(count, MAX_ITEM_COUNT));
+        int bonus = Math.max(0, Math.min(intOf(rw, "random_bonus", 0), MAX_RANDOM_BONUS));
         if (bonus > 0) {
             count += player.getRandom().nextInt(bonus + 1);
         }
+        count = Math.min(count, MAX_ITEM_COUNT + MAX_RANDOM_BONUS);
         ResourceLocation rl = ResourceLocation.tryParse(id);
         Item item = rl == null ? Items.AIR : BuiltInRegistries.ITEM.get(rl);
         if (item == Items.AIR) {

@@ -51,6 +51,11 @@ public final class GuideProgressStore extends SavedData {
         return SavedDataFiles.get(server, NAME, GuideProgressStore::load, GuideProgressStore::new);
     }
 
+    /** The server stopped: a closed single-player world must not stay reachable (and uncollectable) through this. */
+    public static void clearCurrentServer() {
+        currentServer = null;
+    }
+
     public GuideState state() {
         return state;
     }

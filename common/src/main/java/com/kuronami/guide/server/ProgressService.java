@@ -94,6 +94,15 @@ public final class ProgressService {
     private static final Map<UUID, Boolean> DIRTY = new HashMap<>();
     /** Bumped when a player's progress changes, so the restriction check knows its cached equipment answer is stale. */
     private static final Map<UUID, Long> REVISIONS = new HashMap<>();
+    /**
+     * The revision and world day each player's last full recheck ran at (2026-12-09 review A3): a recheck with
+     * neither changed would only re-walk the catalog and find nothing new, so it is skipped. Anything that moves a
+     * task or marks a player dirty bumps the revision, and a new day can end a round on its own, hence both keys.
+     */
+    private static final Map<UUID, long[]> RECHECKED_AT = new HashMap<>();
+    /** Pack Stages answers within one tick, player → stage → has: conditions ask per node, the answer is the same. */
+    private static final Map<UUID, Map<String, Boolean>> STAGE_MEMO = new HashMap<>();
+    private static final Map<UUID, Integer> STAGE_MEMO_TICK = new HashMap<>();
     /** Observation tasks being watched right now: player → {@code <node key>#<task index>} → consecutive ticks. */
     private static final Map<UUID, Map<String, Integer>> OBSERVED = new HashMap<>();
     /** Player progress already migrated for one loaded data model, so a save is not folded into its pool twice. */
@@ -359,11 +368,10 @@ public final class ProgressService {
         for (Item item : chapter.items().values()) {
             int taken = ops.takenStages(state, actor, item);
             // v1 refunds before it takes the skill's effects back, so the scoreboard still sees the old ranks
-            ops.refundItem(state, actor, item, true);
+            changed |= ops.refundItem(state, actor, item, true);
             if (taken > 0) {
                 revokeGuideSkill(player, item, taken);
             }
-            changed = true;
         }
         if (changed) {
             GuideProgressStore.get(player.server).setDirty();
@@ -410,7 +418,7 @@ public final class ProgressService {
         GuideOps ops = guideOps();
         GuideRules.View view = rules.view(state, actor, now, item);
         int stage = view.state() == GuideRules.State.DONE ? item.stages().size() - 1 : view.stageIndex();
-        if (stage < 0 || (!force && view.state() != GuideRules.State.CLAIM)) {
+        if (stage < 0 || stage >= item.stages().size() || (!force && view.state() != GuideRules.State.CLAIM)) {
             return false;
         }
         Stage current = item.stages().get(stage);
@@ -1250,7 +1258,9 @@ public final class ProgressService {
         // FTBQ counts what a member holds toward the team's value and only ever raises it (ItemTask.submitTask), so one
         // member with an empty bag cannot undo another's count. A solo player keeps the "what you hold now" rule.
         boolean team = TeamResolver.members(player.server, TeamResolver.teamId(player.server, player.getUUID())).size() > 1;
-        List<GuideTaskIndex.Ref> refs = guideRefsAll(player, (ref, t) -> {
+        // only these three kinds move from the bag: select them by type before any condition is judged
+        // (2026-12-09 review A3), instead of judging every kind in the catalog and dropping most of them
+        List<GuideTaskIndex.Ref> refs = guideRefsOfTypes(player, List.of("item", "fluid", "energy"), (ref, t) -> {
             if (guideConsumes(ref) || !conditionsMet(player, p, guideNode(ref), t, true)) {
                 return false;
             }
@@ -1364,16 +1374,24 @@ public final class ProgressService {
         return out;
     }
 
-    /** The same across all types, for the periodic world and inventory scans. */
-    private static List<GuideTaskIndex.Ref> guideRefsAll(ServerPlayer player,
-                                                          java.util.function.BiPredicate<GuideTaskIndex.Ref, JsonObject> match) {
+    /** The loaded task index, rebuilt only on a data reload. */
+    private static GuideTaskIndex guideIndex() {
         GuideData data = guide();
         if (guideIndex == null || guideIndexData != data) {
             guideIndex = new GuideTaskIndex(data);
             guideIndexData = data;
         }
-        List<GuideTaskIndex.Ref> base = guideIndex.currentAll(ProgressData.guideRules(), guideState(player),
-                guideActor(player), guideNow(player), t -> true);
+        return guideIndex;
+    }
+
+    /**
+     * The refs of only the named types that may move for this player now (2026-12-09 review A3): the periodic
+     * scans select by type first, so conditions are judged only for kinds the scan can actually move.
+     */
+    private static List<GuideTaskIndex.Ref> guideRefsOfTypes(ServerPlayer player, java.util.Collection<String> types,
+                                                             java.util.function.BiPredicate<GuideTaskIndex.Ref, JsonObject> match) {
+        List<GuideTaskIndex.Ref> base = guideIndex().currentTypes(ProgressData.guideRules(), guideState(player),
+                guideActor(player), guideNow(player), types, t -> true);
         List<GuideTaskIndex.Ref> out = new ArrayList<>();
         for (GuideTaskIndex.Ref ref : base) {
             if (match.test(ref, ref.task())) {
@@ -1490,7 +1508,17 @@ public final class ProgressService {
             return;
         }
         BlockPos pos = player.blockPosition();
-        List<GuideTaskIndex.Ref> refs = guideRefsAll(player, (ref, t) ->
+        // the kinds this scan reads itself, plus any kind an addon registered a handler for (asked through the
+        // same default branch below); every other kind could only ever read as "no move here", so its conditions
+        // are not judged on every pass (2026-12-09 review A3)
+        java.util.Set<String> worldTypes = new java.util.LinkedHashSet<>(List.of("dimension", "biome", "structure",
+                "location", "advancement", "stat", "stage", "reach_day", ProgressAccess.EVENT_TASK_TYPE));
+        for (String candidate : guideIndex().types()) {
+            if (GuideApi.taskType(candidate) != null) {
+                worldTypes.add(candidate);
+            }
+        }
+        List<GuideTaskIndex.Ref> refs = guideRefsOfTypes(player, worldTypes, (ref, t) ->
                 conditionsMet(player, p, guideNode(ref), t, true));
         for (GuideTaskIndex.Ref ref : refs) {
             JsonObject t = ref.task();
@@ -1645,6 +1673,16 @@ public final class ProgressService {
      * without tasks complete as soon as they are open, like FTB Quests).
      */
     static void recheck(ServerPlayer player, PlayerProgress p) {
+        // Nothing that moves progress has changed since the last full walk (and the day has not turned, which can
+        // end a round on its own): walking the whole catalog again would find the same states (2026-12-09 review
+        // A3). The stamp is taken before the walk, so a change made by the walk itself still re-runs next time.
+        long revision = REVISIONS.getOrDefault(player.getUUID(), 0L);
+        long day = ProgressRules.worldDay(player.serverLevel().getDayTime());
+        long[] stamped = RECHECKED_AT.get(player.getUUID());
+        if (stamped != null && stamped[0] == revision && stamped[1] == day) {
+            return;
+        }
+        RECHECKED_AT.put(player.getUUID(), new long[]{revision, day});
         ProgressRules r = rules();
         boolean changed = true;
         int guard = 0;
@@ -2011,7 +2049,14 @@ public final class ProgressService {
             ServerPlayer online = server.getPlayerList().getPlayer(id);
             if (online != null && recipients.contains(id)) {
                 String third = detail != null ? detail : player.getUUID().toString();
-                PENDING.computeIfAbsent(id, k -> new ArrayList<>()).add(kind + "|" + node + "|" + third);
+                // the wire caps one event at 1024 UTF-8 bytes and one packet at 64 events: cut here, where the
+                // event is queued, so encoding can never fail on the tick (2026-12-09 review A2)
+                String text = HintLimits.truncateBytes(kind + "|" + node + "|" + third, 1024);
+                List<String> queued = PENDING.computeIfAbsent(id, k -> new ArrayList<>());
+                while (queued.size() >= 64) {
+                    queued.remove(0);
+                }
+                queued.add(text);
                 DIRTY.put(id, true);
             }
         }
@@ -2170,17 +2215,25 @@ public final class ProgressService {
             return;
         }
         // measure before taking anything off the queues: an oversize payload must not swallow the queued events,
-        // which include the completion toast and its sound and cannot be rebuilt later (2026-10-23 review)
-        ProgressPayloadFit.Result fit = ProgressPayloadFit.fit(
-                guideView(player), ProgressPayload.MAX);
+        // which include the completion toast and its sound and cannot be rebuilt later (2026-10-23 review).
+        // The queued events are peeked (not taken) and measured into the same budget as the data, with the hint
+        // reserve kept whole, so data + events + hints stay under the payload limit together (2026-12-09 review A2).
+        List<String> queuedEvents = PENDING.getOrDefault(player.getUUID(), List.of());
+        List<String> events = new ArrayList<>();
+        for (int i = Math.max(0, queuedEvents.size() - 64); i < queuedEvents.size(); i++) {
+            events.add(HintLimits.truncateBytes(queuedEvents.get(i), 1024));
+        }
+        int dataBudget = Math.max(0, ProgressPayload.MAX - HintLimits.eventBytes(events)
+                - HintLimits.RESERVED_BYTES);
+        ProgressPayloadFit.Result fit = ProgressPayloadFit.fit(guideView(player), dataBudget);
         byte[] data = fit.data();
-        if (fit.droppedRecent() > 0 && !fit.tooLarge(ProgressPayload.MAX)
+        if (fit.droppedRecent() > 0 && !fit.tooLarge(dataBudget)
                 && RECENT_TRIM_LOGGED.add(player.getUUID())) {
             // the recent list is display-only, so it is cut before the progress itself would ever be
             Constants.LOG.warn("Recent list for {} was trimmed: {} oldest entries left out to fit the progress packet",
                     player.getGameProfile().getName(), fit.droppedRecent());
         }
-        if (data.length > ProgressPayload.MAX) {
+        if (data.length > dataBudget) {
             // stay dirty so a later send tries again: a silent stop would leave the client's book stale until the
             // next change, which the player reads as "clicking does nothing"
             DIRTY.put(player.getUUID(), false);
@@ -2195,12 +2248,7 @@ public final class ProgressService {
         DIRTY.remove(player.getUUID());
         TOO_LARGE_AT.remove(player.getUUID());
         TOO_LARGE_LOGGED.remove(player.getUUID());
-        List<String> events = PENDING.remove(player.getUUID());
-        if (events == null) {
-            events = List.of();
-        } else if (events.size() > 64) {
-            events = events.subList(events.size() - 64, events.size());
-        }
+        PENDING.remove(player.getUUID());
         List<String> hints = Restrictions.lockedHints(player);
         HintLimits.Result limited = HintLimits.limit(hints, data.length,
                 HintLimits.eventBytes(events), ProgressPayload.MAX);
@@ -2235,6 +2283,9 @@ public final class ProgressService {
         SCREEN_PENDING.remove(player.getUUID());
         OBSERVED.remove(player.getUUID());
         REVISIONS.remove(player.getUUID());
+        RECHECKED_AT.remove(player.getUUID());
+        STAGE_MEMO.remove(player.getUUID());
+        STAGE_MEMO_TICK.remove(player.getUUID());
         HINT_TRUNCATION_LOGGED.remove(player.getUUID());
         TOO_LARGE_LOGGED.remove(player.getUUID());
         RECENT_TRIM_LOGGED.remove(player.getUUID());
@@ -2248,9 +2299,17 @@ public final class ProgressService {
     /** Server stopping: the anti-farming windows are runtime state and must not outlive the server (2026-10-20). */
     public static void onServerStopping() {
         SkillExperience.clearState();
+        Rewards.clearState();
+        GuideProgressStore.clearCurrentServer();
+        FAILED_ADDON_TASKS.clear();
+        NBT_FILTERS.clear();
         PENDING.clear();
         DIRTY.clear();
         REVISIONS.clear();
+        RECHECKED_AT.clear();
+        STAGE_MEMO.clear();
+        STAGE_MEMO_TICK.clear();
+        TOO_LARGE_AT.clear();
         OBSERVED.clear();
         HINT_TRUNCATION_LOGGED.clear();
         TOO_LARGE_LOGGED.clear();
@@ -2590,6 +2649,21 @@ public final class ProgressService {
         if (!SAFE_STAGE.matcher(stage).matches()) {
             return false;
         }
-        return ServerCommands.run(player, "pack_stages has " + player.getGameProfile().getName() + " " + stage, 2, true) > 0;
+        // one command per stage per player per tick (2026-12-09 review A3): conditions ask about the same stage
+        // for every node they judge in a tick, and the answer cannot change inside it
+        UUID id = player.getUUID();
+        int tick = player.server.getTickCount();
+        if (STAGE_MEMO_TICK.getOrDefault(id, -1) != tick) {
+            STAGE_MEMO_TICK.put(id, tick);
+            STAGE_MEMO.remove(id);
+        }
+        Map<String, Boolean> memo = STAGE_MEMO.computeIfAbsent(id, k -> new HashMap<>());
+        Boolean cached = memo.get(stage);
+        if (cached != null) {
+            return cached;
+        }
+        boolean has = ServerCommands.run(player, "pack_stages has " + player.getGameProfile().getName() + " " + stage, 2, true) > 0;
+        memo.put(stage, has);
+        return has;
     }
 }

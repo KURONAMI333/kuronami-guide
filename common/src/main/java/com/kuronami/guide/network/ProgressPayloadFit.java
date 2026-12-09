@@ -54,27 +54,47 @@ public final class ProgressPayloadFit {
         if (recent == null || recent.isEmpty()) {
             return new Result(progress, data, 0);
         }
-        // the list is newest first, so the oldest entry is the last one
-        JsonObject emptied = progress.deepCopy();
-        JsonArray emptiedRecent = recent(emptied);
-        int total = emptiedRecent.size();
-        while (!emptiedRecent.isEmpty()) {
-            emptiedRecent.remove(emptiedRecent.size() - 1);
-        }
-        byte[] smallest = compress(emptied.toString());
-        if (smallest.length > payloadMax) {
-            return new Result(emptied, smallest, total);
-        }
+        // the list is newest first, so the oldest entry is the last one. Keeping fewer entries can only shrink
+        // the text, so the kept count is found by binary search: a few compressions of the whole book, not one
+        // per dropped entry on the tick that retries (2026-12-09 review A4).
         JsonObject fitted = progress.deepCopy();
         JsonArray fittedRecent = recent(fitted);
-        byte[] best = data;
-        int dropped = 0;
-        while (!fittedRecent.isEmpty() && best.length > payloadMax) {
-            fittedRecent.remove(fittedRecent.size() - 1);
-            dropped++;
-            best = compress(fitted.toString());
+        java.util.List<JsonElement> all = new java.util.ArrayList<>();
+        for (JsonElement entry : fittedRecent) {
+            all.add(entry);
         }
-        return new Result(fitted, best, dropped);
+        int total = all.size();
+        byte[] smallest = compress(withRecent(fitted, fittedRecent, all, 0));
+        if (smallest.length > payloadMax) {
+            return new Result(fitted, smallest, total);
+        }
+        int keepLo = -1; // known not to fit (the full list, just measured)
+        int keepHi = 0; // known to fit (the empty list, just measured)
+        byte[] best = smallest;
+        while (keepHi - keepLo > 1) {
+            int keep = (keepLo + keepHi) / 2;
+            byte[] probe = compress(withRecent(fitted, fittedRecent, all, keep));
+            if (probe.length <= payloadMax) {
+                keepHi = keep;
+                best = probe;
+            } else {
+                keepLo = keep;
+            }
+        }
+        withRecent(fitted, fittedRecent, all, keepHi);
+        return new Result(fitted, best, total - keepHi);
+    }
+
+    /** Reshapes {@code fitted}'s recent list to its first {@code keep} entries and returns the JSON text. */
+    private static String withRecent(JsonObject fitted, JsonArray fittedRecent, java.util.List<JsonElement> all,
+                                     int keep) {
+        while (fittedRecent.size() > keep) {
+            fittedRecent.remove(fittedRecent.size() - 1);
+        }
+        while (fittedRecent.size() < keep) {
+            fittedRecent.add(all.get(fittedRecent.size()));
+        }
+        return fitted.toString();
     }
 
     private static JsonArray recent(JsonObject progress) {

@@ -164,7 +164,9 @@ public final class SkillExperience {
             if (!c.isSkills() || !c.points.has("sources") || !c.points.get("sources").isJsonArray()) {
                 continue;
             }
-            if (c.points.has("experience_enabled") && !c.points.get("experience_enabled").getAsBoolean()) {
+            if (c.points.has("experience_enabled") && c.points.get("experience_enabled").isJsonPrimitive()
+                    && c.points.get("experience_enabled").getAsJsonPrimitive().isBoolean()
+                    && !c.points.get("experience_enabled").getAsBoolean()) {
                 continue;
             }
             PlayerProgress progress = ProgressService.progress(player);
@@ -255,7 +257,9 @@ public final class SkillExperience {
         if (source.equals("deal_damage") && entity == null) {
             entity = object(data, "anti_farming");
         }
-        if (chunk != null && chunk.has("enabled") && !chunk.get("enabled").getAsBoolean()) {
+        if (chunk != null && chunk.has("enabled") && chunk.get("enabled").isJsonPrimitive()
+                && chunk.get("enabled").getAsJsonPrimitive().isBoolean()
+                && !chunk.get("enabled").getAsBoolean()) {
             chunk = null;
         }
         if (chunk != null) {
@@ -298,15 +302,29 @@ public final class SkillExperience {
     }
 
     private static int intOf(JsonObject o, String key, int fallback) {
-        return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsInt() : fallback;
+        // a pack value of the wrong type falls back instead of throwing into the tick (2026-12-09 review A1)
+        return o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsJsonPrimitive().isNumber()
+                ? o.get(key).getAsInt() : fallback;
     }
 
     private static float floatOf(JsonObject o, String key, float fallback) {
-        return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsFloat() : fallback;
+        return o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsJsonPrimitive().isNumber()
+                ? o.get(key).getAsFloat() : fallback;
     }
 
     /** Experience for one event: evaluates the variables, then the expression (or the first case whose condition holds). */
     static double amount(String where, JsonObject data, Map<String, Object> ctx) {
+        // A pack's variables and expressions are untrusted input on the tick path: one broken source gives no
+        // experience instead of taking the tick down, and is logged once per chapter (2026-12-09 review A1).
+        try {
+            return amountInner(where, data, ctx);
+        } catch (RuntimeException | StackOverflowError | LinkageError ex) {
+            warn(where, "source", String.valueOf(ex.getMessage()));
+            return 0;
+        }
+    }
+
+    private static double amountInner(String where, JsonObject data, Map<String, Object> ctx) {
         Map<String, Double> vars = new HashMap<>();
         if (data.has("variables") && data.get("variables").isJsonObject()) {
             for (Map.Entry<String, JsonElement> v : data.getAsJsonObject("variables").entrySet()) {
@@ -317,27 +335,50 @@ public final class SkillExperience {
         if (exp == null) {
             return 0;
         }
-        try {
-            if (exp.isJsonArray()) {
-                for (JsonElement ce : exp.getAsJsonArray()) {
-                    JsonObject cs = ce.getAsJsonObject();
-                    String cond = cs.has("condition") ? cs.get("condition").getAsString() : "true";
-                    if (cond.equals("true") || eval(cond, vars) != 0) {
-                        return Math.max(0, eval(cs.get("expression").getAsString(), vars));
-                    }
+        if (exp.isJsonArray()) {
+            for (JsonElement ce : exp.getAsJsonArray()) {
+                if (!ce.isJsonObject()) {
+                    warn(where, "experience case", ce.toString());
+                    continue;
                 }
-                return 0;
+                JsonObject cs = ce.getAsJsonObject();
+                String cond = textOf(cs, "condition");
+                if (cond == null || cond.equals("true") || evalGuarded(where, cond, vars) != 0) {
+                    return Math.max(0, evalGuarded(where, textOf(cs, "expression"), vars));
+                }
             }
-            return Math.max(0, eval(exp.getAsString(), vars));
-        } catch (RuntimeException ex) {
-            warn(where, "expression", ex.getMessage());
             return 0;
         }
+        return Math.max(0, evalGuarded(where, textOf(exp), vars));
     }
 
-    private static double eval(String expr, Map<String, Double> vars) {
-        Expression e = PARSED.computeIfAbsent(expr, Expression::parse);
-        return e.eval(vars);
+    /** The string a JSON element holds, or null when it is not a string; pack data may use any shape. */
+    private static String textOf(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        return textOf(e);
+    }
+
+    private static String textOf(JsonElement e) {
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
+    }
+
+    /**
+     * Parses and evaluates one pack expression behind the same guard every other reader uses: too long or too deep
+     * is refused before parsing, and a syntax error or a blown stack gives 0 with one warning, never an exception
+     * into the tick (2026-12-09 review A1).
+     */
+    private static double evalGuarded(String where, String expr, Map<String, Double> vars) {
+        if (expr == null || Expression.tooComplex(expr)) {
+            warn(where, "expression", expr == null ? "missing or not a string"
+                    : "too long or too deep: " + expr.substring(0, Math.min(expr.length(), 80)));
+            return 0;
+        }
+        try {
+            return PARSED.computeIfAbsent(expr, Expression::parse).eval(vars);
+        } catch (RuntimeException | StackOverflowError | LinkageError ex) {
+            warn(where, "expression", String.valueOf(ex.getMessage()));
+            return 0;
+        }
     }
 
     private static double variable(String where, JsonElement def, Map<String, Object> ctx) {
@@ -345,8 +386,17 @@ public final class SkillExperience {
             warn(where, "variable", def.toString());
             return 0;
         }
+        JsonElement opsElement = def.getAsJsonObject().get("operations");
+        if (opsElement == null || !opsElement.isJsonArray()) {
+            warn(where, "variable operations", opsElement == null ? "missing" : opsElement.toString());
+            return 0;
+        }
         Object value = null;
-        for (JsonElement oe : def.getAsJsonObject().getAsJsonArray("operations")) {
+        for (JsonElement oe : opsElement.getAsJsonArray()) {
+            if (!oe.isJsonObject()) {
+                warn(where, "variable operation", oe.toString());
+                return 0;
+            }
             JsonObject op = oe.getAsJsonObject();
             String type = strip(ProgressService.str(op, "type"));
             JsonObject data = op.has("data") && op.get("data").isJsonObject() ? op.getAsJsonObject("data") : new JsonObject();

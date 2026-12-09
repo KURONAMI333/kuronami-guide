@@ -68,6 +68,28 @@ public final class HintLimits {
         return hint.substring(0, end);
     }
 
+    /**
+     * Cuts a string to at most {@code maxBytes} of UTF-8, whole code points only, so the result always encodes under
+     * a byte-counted codec limit (progress events carry a 1024-byte limit; 2026-12-09 review A2).
+     */
+    public static String truncateBytes(String value, int maxBytes) {
+        if (value == null || value.isEmpty() || utf8Bytes(value) <= maxBytes) {
+            return value == null ? "" : value;
+        }
+        int end = 0;
+        int bytes = 0;
+        while (end < value.length()) {
+            int codePoint = value.codePointAt(end);
+            int size = utf8Size(codePoint);
+            if (bytes + size > maxBytes) {
+                break;
+            }
+            bytes += size;
+            end += Character.charCount(codePoint);
+        }
+        return value.substring(0, end);
+    }
+
     /** The UTF-8 size of one code point. */
     private static int utf8Size(int codePoint) {
         if (codePoint < 0x80) {
