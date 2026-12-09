@@ -165,14 +165,13 @@ public final class GuideViewPayload {
         state.stagesSeen(actor, GuideState.Scope.TEAM).forEach(stages::add);
         out.add("stages", stages);
         JsonArray recent = new JsonArray();
-        state.recent(actor, GuideState.Scope.PLAYER).forEach(recent::add);
+        state.recentSeen(actor, GuideState.Scope.PLAYER).forEach(recent::add);
         out.add("recent", recent);
 
         JsonObject flags = new JsonObject();
         flags.addProperty("book_locked", state.bookLocked(actor, GuideState.Scope.TEAM));
         flags.addProperty("rewards_blocked", state.rewardsBlocked(actor, GuideState.Scope.PLAYER));
-        GuideState.Extras extra = state.extras(GuideState.Scope.PLAYER, actor.id(GuideState.Scope.PLAYER));
-        flags.addProperty("emergency_ready_at", extra.emergencyReadyAt);
+        flags.addProperty("emergency_ready_at", state.emergencyReadyAt(actor, GuideState.Scope.PLAYER));
         out.add("flags", flags);
 
         if (extras != null) {
@@ -208,7 +207,9 @@ public final class GuideViewPayload {
             if (day == null) {
                 return null;
             }
-            long remainingTicks = day * 24000L - now.gameTick();
+            // the stored day is a world-day boundary (GuideOps writes it from dayTime), so the remaining ticks come
+            // from dayTime, not the monotonic game tick a restart or /time set would make them disagree with
+            long remainingTicks = day * 24000L - now.dayTime();
             if (remainingTicks <= 0) {
                 return null;
             }

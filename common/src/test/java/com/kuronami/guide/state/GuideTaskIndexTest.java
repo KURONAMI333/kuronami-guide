@@ -61,6 +61,48 @@ class GuideTaskIndexTest {
                 "once the whole item is done its tasks stop moving");
     }
 
+    /**
+     * One selection judges each item once: an item with refs of three task types asks the condition port (once per
+     * view) the same number of times whether one ref or all three are selected, because the views are memoized
+     * across the whole {@code currentAll}/{@code currentTypes} pass.
+     */
+    @Test
+    void oneSelectionJudgesEachItemOnce() {
+        GuideData data = GuideDataReader.read("test", Map.of("books/main.json", "{}"),
+                Map.of("chapters/p1.json", """
+                        {"book":"test:main","items":{"q":{
+                          "opens":{"type":"item","item":"minecraft:stone"},
+                          "tasks":[{"type":"checkmark"},
+                                   {"type":"item","item":{"id":"minecraft:stone"}},
+                                   {"type":"custom_kind"}]}}}
+                        """));
+        java.util.concurrent.atomic.AtomicInteger portCalls = new java.util.concurrent.atomic.AtomicInteger();
+        GuideRules rules = new GuideRules(data, Set.of(), (leaf, s, actor, now) -> {
+            portCalls.incrementAndGet();
+            return true;
+        });
+        GuideState state = new GuideState();
+        GuideTaskIndex index = new GuideTaskIndex(data);
+
+        portCalls.set(0);
+        List<GuideTaskIndex.Ref> one = index.current(rules, state, SOLO, NOW, "checkmark", t -> true);
+        int singleViewCalls = portCalls.get();
+        assertEquals(1, one.size());
+        assertTrue(singleViewCalls > 0, "judging the item's gate reached the port");
+
+        portCalls.set(0);
+        List<GuideTaskIndex.Ref> all = index.currentAll(rules, state, SOLO, NOW, t -> true);
+        assertEquals(3, all.size());
+        assertEquals(singleViewCalls, portCalls.get(),
+                "all three refs of the one item share a single view judgement");
+
+        portCalls.set(0);
+        List<GuideTaskIndex.Ref> typed = index.currentTypes(rules, state, SOLO, NOW,
+                java.util.List.of("checkmark", "item"), t -> true);
+        assertEquals(2, typed.size());
+        assertEquals(singleViewCalls, portCalls.get(), "currentTypes memoizes the same way");
+    }
+
     private static void complete(GuideOps ops, GuideRules rules, GuideState state, String key) {
         int tasks = rules.data().item(key).stages().get(0).tasks().size();
         for (int i = 0; i < tasks; i++) {

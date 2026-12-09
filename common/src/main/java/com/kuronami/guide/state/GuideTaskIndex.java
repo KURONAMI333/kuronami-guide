@@ -52,15 +52,17 @@ public final class GuideTaskIndex {
      */
     public List<Ref> current(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
                              String type, Predicate<JsonObject> match) {
-        return select(ofType(type), rules, state, actor, now, match);
+        return select(ofType(type), rules, state, actor, now, match, new LinkedHashMap<>());
     }
 
     /** The same selection across every task type, for the periodic scans that judge all kinds at once. */
     public List<Ref> currentAll(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
                                 Predicate<JsonObject> match) {
         List<Ref> out = new ArrayList<>();
+        // one view memo for the whole selection: an item with k task refs is judged once, not k times
+        Map<String, GuideRules.View> views = new LinkedHashMap<>();
         for (List<Ref> refs : byType.values()) {
-            out.addAll(select(refs, rules, state, actor, now, match));
+            out.addAll(select(refs, rules, state, actor, now, match, views));
         }
         return out;
     }
@@ -77,23 +79,25 @@ public final class GuideTaskIndex {
     public List<Ref> currentTypes(GuideRules rules, GuideState state, GuideState.Actor actor, GuideState.Time now,
                                   java.util.Collection<String> types, Predicate<JsonObject> match) {
         List<Ref> out = new ArrayList<>();
+        Map<String, GuideRules.View> views = new LinkedHashMap<>();
         for (Map.Entry<String, List<Ref>> entry : byType.entrySet()) {
             if (types.contains(entry.getKey())) {
-                out.addAll(select(entry.getValue(), rules, state, actor, now, match));
+                out.addAll(select(entry.getValue(), rules, state, actor, now, match, views));
             }
         }
         return out;
     }
 
     private List<Ref> select(List<Ref> candidates, GuideRules rules, GuideState state, GuideState.Actor actor,
-                             GuideState.Time now, Predicate<JsonObject> match) {
+                             GuideState.Time now, Predicate<JsonObject> match, Map<String, GuideRules.View> views) {
         List<Ref> out = new ArrayList<>();
         for (Ref ref : candidates) {
             Item item = data.item(ref.itemKey());
             if (item == null) {
                 continue;
             }
-            GuideRules.View view = rules.view(state, actor, now, item);
+            // the same (state, actor, now) judges every ref of this selection, so one view per item is enough
+            GuideRules.View view = views.computeIfAbsent(ref.itemKey(), k -> rules.view(state, actor, now, item));
             if (view.stageIndex() != ref.stage()
                     || view.state() == GuideRules.State.DONE
                     || view.state() == GuideRules.State.CLAIM

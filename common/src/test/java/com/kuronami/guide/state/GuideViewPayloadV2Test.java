@@ -87,6 +87,27 @@ class GuideViewPayloadV2Test {
                         .getAsJsonObject("views").getAsJsonObject(weeklyKey).get("reset_at_ms").getAsLong());
     }
 
+    /**
+     * The stored reset day is a world-day boundary written from {@code dayTime}, so the remaining time comes from
+     * {@code dayTime} — a monotonic game tick that a restart or {@code /time set} moved must not eat the reset.
+     */
+    @Test
+    void dailyResetCountsDownFromDayTimeNotGameTick() {
+        String dailyKey = "test:c/daily";
+        GuideOps daily = ops("""
+                {"items": {"daily": {"tasks": [{"type": "checkmark"}], "lifetime": {"reset": "daily"}}}}
+                """);
+        GuideState state = new GuideState();
+        daily.setTask(state, SOLO, dailyKey, 0, 0, 1);
+        daily.completeStage(state, SOLO, NOW, dailyKey, new Random());
+        // midday of day 0, while the monotonic game tick has run far past the boundary
+        GuideState.Time midday = new GuideState.Time(999_999_999L, 2_000_000L, 12_000L);
+        long remainingTicks = 24_000L - 12_000L;
+        assertEquals(midday.realTimeMillis() + remainingTicks * 50L,
+                GuideViewPayload.build(state, daily.rules(), SOLO, midday, null)
+                        .getAsJsonObject("views").getAsJsonObject(dailyKey).get("reset_at_ms").getAsLong());
+    }
+
     @Test
     void aRepeatAtItsMaxSendsNoReset() {
         String key = "test:c/once";

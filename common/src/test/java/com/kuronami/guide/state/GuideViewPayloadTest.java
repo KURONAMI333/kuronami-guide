@@ -90,6 +90,23 @@ class GuideViewPayloadTest {
         assertFalse(has(out.getAsJsonArray("chapter_hidden"), "test:missing"));
     }
 
+    /** Building a payload for a player who never had a record must not write an empty bucket into the save. */
+    @Test
+    void payloadForNeverSeenPlayerCreatesNoBucket() throws IOException {
+        GuideData data = shippedPack();
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideState state = new GuideState();
+
+        GuideViewPayload.build(state, rules, SOLO, NOW, null);
+
+        org.junit.jupiter.api.Assertions.assertTrue(state.ownersOf(GuideState.Scope.PLAYER).isEmpty(),
+                "no PLAYER bucket is created by merely asking");
+        org.junit.jupiter.api.Assertions.assertTrue(state.ownersOf(GuideState.Scope.TEAM).isEmpty(),
+                "no TEAM bucket is created by merely asking");
+        assertFalse(state.toJson().getAsJsonObject("buckets").has("PLAYER:p"),
+                "the saved shape carries no record for the never-seen player");
+    }
+
     private static void complete(GuideOps ops, GuideState state, String key) {
         int tasks = ops.rules().data().item(key).stages().get(0).tasks().size();
         for (int i = 0; i < tasks; i++) {
