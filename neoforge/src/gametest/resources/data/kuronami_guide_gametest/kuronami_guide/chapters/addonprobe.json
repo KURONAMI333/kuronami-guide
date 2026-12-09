@@ -1,0 +1,69 @@
+{
+  "icon": {
+    "id": "minecraft:redstone"
+  },
+  "nodes": {
+    "seq_probe": {
+      "x": 0,
+      "y": 0,
+      "sequential_tasks": true,
+      "icon": {
+        "id": "minecraft:redstone"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:connected_pipe",
+          "count": 1
+        },
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:connected_pipe",
+          "count": 1
+        }
+      ]
+    },
+    "reader_probe": {
+      "x": 1,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:piston"
+      },
+      "tasks": [
+        {
+          "type": "checkmark",
+          "conditions": [
+            {
+              "type": "fantasyindustrial:machine_running",
+              "args": {
+                "machine": "press"
+              },
+              "min": 1
+            }
+          ]
+        }
+      ]
+    },
+    "invalid_probe": {
+      "x": 2,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:barrier"
+      },
+      "tasks": [
+        {
+          "type": "checkmark",
+          "conditions": [
+            {
+              "type": "fantasyindustrial:tank_level",
+              "args": {
+                "tank": "main"
+              },
+              "min": "lots"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

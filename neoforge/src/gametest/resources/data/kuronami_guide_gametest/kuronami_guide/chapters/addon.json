@@ -1,0 +1,170 @@
+{
+  "icon": {
+    "id": "minecraft:furnace"
+  },
+  "nodes": {
+    "manganese": {
+      "x": 0,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:raw_iron_block"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:mined_manganese",
+          "count": 3
+        }
+      ]
+    },
+    "smelter": {
+      "x": 1,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:furnace"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:liquefied_crystal",
+          "count": 1
+        }
+      ]
+    },
+    "fluid_pipe": {
+      "x": 2,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:copper_block"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:connected_pipe",
+          "count": 1
+        }
+      ]
+    },
+    "tank": {
+      "x": 3,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:water_bucket"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:stored_aether",
+          "count": 1
+        }
+      ]
+    },
+    "container": {
+      "x": 4,
+      "y": 0,
+      "icon": {
+        "id": "minecraft:chest"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:equipped_container",
+          "count": 1
+        }
+      ]
+    },
+    "item_pipe": {
+      "x": 0,
+      "y": 1,
+      "icon": {
+        "id": "minecraft:hopper"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:connected_pipe",
+          "count": 1
+        }
+      ]
+    },
+    "wrench": {
+      "x": 1,
+      "y": 1,
+      "icon": {
+        "id": "minecraft:iron_hoe"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:face_toggled",
+          "count": 2
+        }
+      ]
+    },
+    "warehouse": {
+      "x": 2,
+      "y": 1,
+      "icon": {
+        "id": "minecraft:barrel"
+      },
+      "tasks": [
+        {
+          "type": "checkmark",
+          "conditions": [
+            {
+              "type": "fantasyindustrial:warehouse_count",
+              "args": {
+                "item": "minecraft:iron_ingot"
+              },
+              "min": 1
+            }
+          ]
+        }
+      ]
+    },
+    "press": {
+      "x": 3,
+      "y": 1,
+      "icon": {
+        "id": "minecraft:piston"
+      },
+      "opens": {
+        "all": [
+          {
+            "type": "item_stage",
+            "item": "kuronami_guide_gametest:addon/smelter",
+            "min": 1
+          },
+          {
+            "type": "fantasyindustrial:machine_running",
+            "args": {
+              "machine": "press"
+            },
+            "min": 1
+          }
+        ]
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:pressed_plate",
+          "count": 1
+        }
+      ]
+    },
+    "gun": {
+      "x": 4,
+      "y": 1,
+      "icon": {
+        "id": "minecraft:crossbow"
+      },
+      "tasks": [
+        {
+          "type": "kuronami_guide:event",
+          "event": "fantasyindustrial:crafted_gun",
+          "count": 1
+        }
+      ]
+    }
+  }
+}

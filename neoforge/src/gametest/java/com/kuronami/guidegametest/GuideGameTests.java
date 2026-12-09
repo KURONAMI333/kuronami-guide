@@ -10,9 +10,13 @@ import com.kuronami.guide.network.ActionPayload;
 import com.kuronami.guide.network.PartDataRequestPayload;
 import com.kuronami.guide.network.PartEventPayload;
 import com.kuronami.guide.network.PartTagBytes;
+import com.google.gson.JsonParser;
 import com.kuronami.guide.progress.PlayerProgress;
 import com.kuronami.guide.server.PartDataService;
+import com.kuronami.guide.server.PartyActions;
 import com.kuronami.guide.server.ProgressService;
+import com.kuronami.guidegametest.addon.AddonIds;
+import com.kuronami.guidegametest.addon.TrialState;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
@@ -20,6 +24,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,7 +55,21 @@ public final class GuideGameTests {
     private static final String T = "kuronami_guide_gametest:types/";
     private static final String A = "kuronami_guide_gametest:v2_attrs/";
     private static final String LA = "kuronami_guide_gametest:locked_attrs/";
+    private static final String AD = "kuronami_guide_gametest:addon/";
+    private static final String PROBE = "kuronami_guide_gametest:addonprobe/";
     private static final BlockPos POS = new BlockPos(1, 1, 1);
+
+    private static double addonEventCount(ServerPlayer p, ResourceLocation event) {
+        return GuideApi.progress(p).value(AddonIds.eventValue(event));
+    }
+
+    private static boolean addonCompleted(ServerPlayer p, String key) {
+        return ProgressService.progress(p).completed.contains(key);
+    }
+
+    private static long addonTask(ServerPlayer p, String key, int index) {
+        return ProgressService.progress(p).task(key, index);
+    }
 
     /**
      * A plain ServerPlayer with a real (embedded) connection. GameTest's own mock player is an anonymous ServerPlayer
@@ -1040,5 +1059,262 @@ public final class GuideGameTests {
                 return Optional.ofNullable(recipe);
             }
         };
+    }
+
+    // ---------------------------------------------------------------- stage-4 trial addon (fantasyindustrial)
+
+    private static final ResourceLocation ADDON_WRENCH_PREDICATE =
+            ResourceLocation.fromNamespaceAndPath("kuronami_guide_gametest", "addon_wrench");
+    private static final ResourceLocation ADDON_WRENCH_ADVANCEMENT =
+            ResourceLocation.fromNamespaceAndPath("kuronami_guide_gametest", "addon_wrench");
+
+    /** The trial events complete their book items live or in total, exactly as their specs declare. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonEventsLiveAndTotalCompleteTasks(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+
+            GuideApi.event(p, AddonIds.MINED_MANGANESE, 2);
+            ProgressService.checkNow(p);
+            helper.assertTrue(addonTask(p, AD + "manganese", 0) == 2,
+                    "total task should read the counter at 2, was " + addonTask(p, AD + "manganese", 0));
+            helper.assertTrue(!addonCompleted(p, AD + "manganese"), "manganese completed before its count");
+            helper.assertTrue(addonEventCount(p, AddonIds.MINED_MANGANESE) == 2,
+                    "mined_manganese counter should be 2, was " + addonEventCount(p, AddonIds.MINED_MANGANESE));
+            GuideApi.event(p, AddonIds.MINED_MANGANESE, 1);
+            ProgressService.checkNow(p);
+            helper.assertTrue(addonCompleted(p, AD + "manganese"), "total manganese task did not complete");
+
+            GuideApi.event(p, AddonIds.LIQUEFIED_CRYSTAL, 1);
+            helper.assertTrue(addonCompleted(p, AD + "smelter"), "live liquefied_crystal did not complete the smelter");
+            GuideApi.event(p, AddonIds.CONNECTED_PIPE, 1);
+            helper.assertTrue(addonCompleted(p, AD + "fluid_pipe"), "connected_pipe did not complete the fluid pipe item");
+            helper.assertTrue(addonCompleted(p, AD + "item_pipe"), "connected_pipe did not complete the item pipe item");
+            GuideApi.event(p, AddonIds.STORED_AETHER, 1);
+            helper.assertTrue(addonCompleted(p, AD + "tank"), "total stored_aether did not complete the tank item");
+            GuideApi.event(p, AddonIds.EQUIPPED_CONTAINER, 1);
+            helper.assertTrue(addonCompleted(p, AD + "container"), "player-owned equipped_container did not complete");
+            GuideApi.event(p, AddonIds.CRAFTED_GUN, 1);
+            helper.assertTrue(addonCompleted(p, AD + "gun"), "total crafted_gun did not complete the gun item");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** One event firing moves only the first of two sequential tasks that name the same event. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonSequentialTasksDoNotSkip(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+            GuideApi.event(p, AddonIds.CONNECTED_PIPE, 1);
+            ProgressService.checkNow(p);
+            helper.assertTrue(addonTask(p, PROBE + "seq_probe", 0) == 1, "first sequential task should be done");
+            helper.assertTrue(addonTask(p, PROBE + "seq_probe", 1) == 0,
+                    "one firing skipped into the second sequential task");
+            helper.assertTrue(!addonCompleted(p, PROBE + "seq_probe"), "sequence completed after one firing");
+            GuideApi.event(p, AddonIds.CONNECTED_PIPE, 1);
+            helper.assertTrue(addonCompleted(p, PROBE + "seq_probe"), "second firing did not finish the sequence");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** A registered reader gates both the display route and a task condition, through the same table. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonReaderGatesTaskAndDisplayRoutes(GameTestHelper helper) {
+        TrialState.reset();
+        TrialState.setMachine("press", false);
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        helper.runAfterDelay(1, () -> {
+            var stopped = JsonParser.parseString(
+                    "{\"type\":\"fantasyindustrial:machine_running\",\"args\":{\"machine\":\"press\"},\"min\":1}")
+                    .getAsJsonObject();
+            helper.assertFalse(ProgressService.gameCondition(p, stopped),
+                    "display route read a stopped machine as running");
+            act(p, "check", PROBE + "reader_probe", 0);
+            helper.assertTrue(!addonCompleted(p, PROBE + "reader_probe"),
+                    "task condition passed for a stopped machine");
+            TrialState.setMachine("press", true);
+            helper.runAfterDelay(1, () -> {
+                var running = JsonParser.parseString(
+                        "{\"type\":\"fantasyindustrial:machine_running\",\"args\":{\"machine\":\"press\"},\"min\":1}")
+                        .getAsJsonObject();
+                helper.assertTrue(ProgressService.gameCondition(p, running),
+                        "display route did not read the running machine");
+                var maxed = JsonParser.parseString(
+                        "{\"type\":\"fantasyindustrial:machine_running\",\"args\":{\"machine\":\"press\"},\"max\":0}")
+                        .getAsJsonObject();
+                helper.assertFalse(ProgressService.gameCondition(p, maxed),
+                        "display route ignored the max bound");
+                act(p, "check", PROBE + "reader_probe", 0);
+                helper.assertTrue(addonCompleted(p, PROBE + "reader_probe"),
+                        "task condition did not pass for the running machine");
+                TrialState.reset();
+                helper.succeed();
+            });
+        });
+    }
+
+    /** A bound that cannot be read invalidates the whole condition instead of opening it. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonInvalidBoundFailsClosed(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            TrialState.setTank("main", TrialState.TANK_CAPACITY);
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+            var broken = JsonParser.parseString(
+                    "{\"type\":\"fantasyindustrial:tank_level\",\"args\":{\"tank\":\"main\"},\"min\":\"lots\"}")
+                    .getAsJsonObject();
+            helper.assertFalse(ProgressService.gameCondition(p, broken),
+                    "a broken bound opened the display route");
+            act(p, "check", PROBE + "invalid_probe", 0);
+            helper.assertTrue(!addonCompleted(p, PROBE + "invalid_probe"),
+                    "a broken bound opened the task gate");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** Only the trial event whose spec allows a client origin counts when a part fires it. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonClientEventGateAndWrenchCompletion(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+            firePartEvent(p, "fantasyindustrial:face_toggled");
+            firePartEvent(p, "fantasyindustrial:face_toggled");
+            helper.assertTrue(addonEventCount(p, AddonIds.FACE_TOGGLED) == 2,
+                    "allowed client event should count 2, was " + addonEventCount(p, AddonIds.FACE_TOGGLED));
+            helper.assertTrue(addonCompleted(p, AD + "wrench"), "client-fired face_toggled did not complete the wrench");
+            firePartEvent(p, "fantasyindustrial:crafted_gun");
+            firePartEvent(p, "fantasyindustrial:crafted_gun");
+            double crafted = addonEventCount(p, AddonIds.CRAFTED_GUN);
+            helper.assertTrue(Double.isNaN(crafted) || crafted == 0,
+                    "a client-forbidden event counted from a part: " + crafted);
+            helper.assertTrue(!addonCompleted(p, AD + "gun"), "gun completed from a forbidden client event");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** The trial part providers answer from the trial table for the opening player and the page arguments. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonPartDataComesFromTrialState(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+            TrialState.setSlots("press", 2, 3, 80);
+            TrialState.setMachine("press", true);
+            TrialState.setTank("main", 1234);
+            TrialState.setWarehouse("minecraft:iron_ingot", 7);
+            TrialState.setFace("north", false);
+            TrialState.setContainer(p.getUUID(), "chest", 321);
+
+            var slots = GuideApi.evaluatePartData(AddonIds.MACHINE_SLOTS,
+                    new PartDataContext(p, java.util.Map.of("machine", "press")));
+            helper.assertTrue(slots.getInt("input_slots") == 2, "machine_slots input count missing");
+            helper.assertTrue(slots.getInt("output_slots") == 3, "machine_slots output count missing");
+            helper.assertTrue(slots.getInt("yield_percent") == 80, "machine_slots yield missing");
+            helper.assertTrue(slots.getInt("running") == 1, "machine_slots running flag missing");
+
+            var tank = GuideApi.evaluatePartData(AddonIds.AETHER_BAR,
+                    new PartDataContext(p, java.util.Map.of("tank", "main")));
+            helper.assertTrue(tank.getLong("value") == 1234, "aether_bar tank value missing");
+            helper.assertTrue(tank.getLong("capacity") == TrialState.TANK_CAPACITY, "aether_bar capacity missing");
+
+            var worn = GuideApi.evaluatePartData(AddonIds.AETHER_BAR,
+                    new PartDataContext(p, java.util.Map.of("slot", "chest")));
+            helper.assertTrue(worn.getLong("value") == 321, "aether_bar container value is not the opening player's");
+
+            var warehouse = GuideApi.evaluatePartData(AddonIds.WAREHOUSE_LIST,
+                    new PartDataContext(p, java.util.Map.of()));
+            int iron = 0;
+            for (net.minecraft.nbt.Tag entry : warehouse.getList("entries", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                var row = (net.minecraft.nbt.CompoundTag) entry;
+                if ("minecraft:iron_ingot".equals(row.getString("id"))) {
+                    iron = row.getInt("count");
+                }
+            }
+            helper.assertTrue(iron == 7, "warehouse_list iron count should be 7, was " + iron);
+
+            var face = GuideApi.evaluatePartData(AddonIds.FACE_BUTTON,
+                    new PartDataContext(p, java.util.Map.of("face", "north")));
+            helper.assertTrue(face.getInt("extracting") == 0, "face_button should read the north face as intake");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** The datapack progress predicate follows the trial wrench item's stage. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonProgressPredicateFollowsWrench(GameTestHelper helper) {
+        TrialState.reset();
+        try {
+            ServerPlayer p = player(helper);
+            ProgressService.progress(p);
+            ensureStageScore(p);
+            String run = "execute if predicate kuronami_guide_gametest:addon_wrench "
+                    + "run scoreboard players set #kg_stage kg_stage 1";
+            cmd(p, "scoreboard players set #kg_stage kg_stage 0");
+            helper.assertTrue(cmd(p, run) == 0, "addon predicate passed before the wrench stage");
+            GuideApi.event(p, AddonIds.FACE_TOGGLED, 2);
+            helper.assertTrue(addonCompleted(p, AD + "wrench"), "wrench item did not complete");
+            helper.assertTrue(cmd(p, run) == 1, "addon predicate failed after the wrench stage");
+            helper.succeed();
+        } finally {
+            TrialState.reset();
+        }
+    }
+
+    /** The item_stage trigger fires for the online team and catches a later joiner up on sync. */
+    @GameTest(template = "empty3x3x3")
+    public static void addonItemStageTeamFireAndLoginCatchup(GameTestHelper helper) {
+        TrialState.reset();
+        ServerPlayer p1 = player(helper);
+        ServerPlayer p2 = player(helper);
+        ProgressService.progress(p1);
+        ProgressService.progress(p2);
+        ensureStageScore(p1);
+        var server = helper.getLevel().getServer();
+        var advancement = server.getAdvancements().get(ADDON_WRENCH_ADVANCEMENT);
+        helper.assertTrue(advancement != null, "addon_wrench advancement not loaded");
+        helper.assertTrue(PartyActions.create(server, p1.getUUID()).ok(), "party create failed");
+        helper.assertTrue(PartyActions.invite(server, p1.getUUID(), p2.getUUID()).ok(), "party invite failed");
+        helper.assertTrue(PartyActions.accept(server, p2.getUUID()).ok(), "party accept failed");
+        helper.assertFalse(p2.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "teammate advancement done before completion");
+        GuideApi.event(p1, AddonIds.FACE_TOGGLED, 2);
+        ProgressService.checkNow(p1);
+        ProgressService.checkNow(p2);
+        helper.assertTrue(p1.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "actor did not get the team item_stage advancement");
+        helper.assertTrue(p2.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "teammate did not get the team item_stage advancement live");
+
+        ServerPlayer p3 = player(helper);
+        ProgressService.progress(p3);
+        helper.assertTrue(PartyActions.invite(server, p1.getUUID(), p3.getUUID()).ok(), "late invite failed");
+        helper.assertTrue(PartyActions.accept(server, p3.getUUID()).ok(), "late accept failed");
+        helper.assertFalse(p3.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "late joiner was already caught up before sync");
+        CommonClass.onSyncToPlayer(p3);
+        helper.assertTrue(p3.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "late joiner did not catch up on sync");
+        PartyActions.disband(server, p1.getUUID());
+        TrialState.reset();
+        helper.succeed();
     }
 }

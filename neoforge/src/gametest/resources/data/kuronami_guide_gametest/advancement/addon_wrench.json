@@ -1,0 +1,14 @@
+{
+  "criteria": {
+    "reached": {
+      "trigger": "kuronami_guide:item_stage",
+      "conditions": {
+        "item": "kuronami_guide_gametest:addon/wrench",
+        "min_stage": 1
+      }
+    }
+  },
+  "rewards": {
+    "function": "kuronami_guide_gametest:stage_count"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "condition": "kuronami_guide:progress",
+  "check": {
+    "type": "item_stage",
+    "item": "kuronami_guide_gametest:addon/wrench",
+    "min": 1
+  }
+}

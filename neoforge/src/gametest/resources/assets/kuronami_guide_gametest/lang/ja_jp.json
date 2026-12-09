@@ -1,0 +1,17 @@
+{
+  "progression.kuronami_guide_gametest.addon.title": "試作アドロンの本",
+  "progression.kuronami_guide_gametest.addon.manganese.title": "マンガン鉱石",
+  "progression.kuronami_guide_gametest.addon.smelter.title": "最初の溶かし器",
+  "progression.kuronami_guide_gametest.addon.fluid_pipe.title": "液体の管",
+  "progression.kuronami_guide_gametest.addon.tank.title": "エーテルタンク",
+  "progression.kuronami_guide_gametest.addon.container.title": "エーテル容器",
+  "progression.kuronami_guide_gametest.addon.item_pipe.title": "アイテムの管",
+  "progression.kuronami_guide_gametest.addon.wrench.title": "レンチ",
+  "progression.kuronami_guide_gametest.addon.warehouse.title": "工場の倉庫",
+  "progression.kuronami_guide_gametest.addon.press.title": "押す機械",
+  "progression.kuronami_guide_gametest.addon.gun.title": "エーテルの銃",
+  "progression.kuronami_guide_gametest.addonprobe.title": "試作の探査項目",
+  "progression.kuronami_guide_gametest.addonprobe.seq_probe.title": "逐次探査",
+  "progression.kuronami_guide_gametest.addonprobe.reader_probe.title": "読み方探査",
+  "progression.kuronami_guide_gametest.addonprobe.invalid_probe.title": "不正な境界の探査"
+}

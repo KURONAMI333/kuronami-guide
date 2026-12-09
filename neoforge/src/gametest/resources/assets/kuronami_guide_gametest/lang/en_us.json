@@ -1,0 +1,17 @@
+{
+  "progression.kuronami_guide_gametest.addon.title": "Addon Trial",
+  "progression.kuronami_guide_gametest.addon.manganese.title": "Manganese Ore",
+  "progression.kuronami_guide_gametest.addon.smelter.title": "First Smelter",
+  "progression.kuronami_guide_gametest.addon.fluid_pipe.title": "Liquid Pipe",
+  "progression.kuronami_guide_gametest.addon.tank.title": "Aether Tank",
+  "progression.kuronami_guide_gametest.addon.container.title": "Aether Container",
+  "progression.kuronami_guide_gametest.addon.item_pipe.title": "Item Pipe",
+  "progression.kuronami_guide_gametest.addon.wrench.title": "Wrench",
+  "progression.kuronami_guide_gametest.addon.warehouse.title": "Factory Warehouse",
+  "progression.kuronami_guide_gametest.addon.press.title": "Press Machine",
+  "progression.kuronami_guide_gametest.addon.gun.title": "Aether Gun",
+  "progression.kuronami_guide_gametest.addonprobe.title": "Addon Probes",
+  "progression.kuronami_guide_gametest.addonprobe.seq_probe.title": "Sequence Probe",
+  "progression.kuronami_guide_gametest.addonprobe.reader_probe.title": "Reader Probe",
+  "progression.kuronami_guide_gametest.addonprobe.invalid_probe.title": "Invalid Bound Probe"
+}

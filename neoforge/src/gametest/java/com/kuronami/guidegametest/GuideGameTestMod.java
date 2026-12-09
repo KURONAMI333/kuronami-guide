@@ -1,17 +1,23 @@
 package com.kuronami.guidegametest;
 
+import com.kuronami.guidegametest.addon.AddonCommand;
+import com.kuronami.guidegametest.addon.AddonRegistration;
 import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /** Dev-only companion mod; the GameTests are found through {@code @GameTestHolder}. */
 @Mod("kuronami_guide_gametest")
 public final class GuideGameTestMod {
 
     public GuideGameTestMod(IEventBus bus) {
+        AddonRegistration.registerAll();
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (RegisterCommandsEvent event) -> AddonCommand.register(event.getDispatcher()));
         bus.addListener(this::registerEnergy);
         String diffSteps = System.getProperty("kguide.ftbqDiff");
         if (diffSteps != null) {
