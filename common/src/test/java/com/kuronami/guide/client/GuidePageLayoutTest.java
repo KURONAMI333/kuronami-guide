@@ -95,6 +95,11 @@ class GuidePageLayoutTest {
             int w = Math.min(maxWidth, 200);
             return new GuidePageLayout.Size(w, 100);
         }
+
+        @Override
+        public GuidePageLayout.Size recipeSize(String target) {
+            return new GuidePageLayout.Size(120, 60);
+        }
     }
 
     private static final Fake MEASURER = new Fake();
@@ -576,6 +581,60 @@ class GuidePageLayoutTest {
             assertEquals(MEASURER.lineHeight(1f) + 16, callout.h());
             assertEquals(callout.textX(), callout.lines().get(0).pieces().get(0).x());
         }
+    }
+
+    @Test
+    void anEmbedWithoutARecipeViewerTakesNoHeight() {
+        // the default recipeSize answers 0x0, as it does when no recipe viewer is installed
+        GuidePageLayout.Measurer noViewer = new GuidePageLayout.Measurer() {
+            @Override public int lineHeight(float scale) { return MEASURER.lineHeight(scale); }
+            @Override public int width(String text, float scale) { return MEASURER.width(text, scale); }
+            @Override public List<String> wrap(String text, int firstWidth, int width, float scale) {
+                return MEASURER.wrap(text, firstWidth, width, scale);
+            }
+            @Override public String display(FtbText.Token token) { return MEASURER.display(token); }
+            @Override public int sceneHeight(String target, int width) { return MEASURER.sceneHeight(target, width); }
+            @Override public GuidePageLayout.Size imageSize(String target, int dw, int dh, int maxW) {
+                return MEASURER.imageSize(target, dw, dh, maxW);
+            }
+        };
+        GuidePageLayout.Page withRow = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(new PageDoc.RecipeRow("minecraft:iron_pickaxe")), 0, List.of(), List.of(), noViewer);
+        GuidePageLayout.Page withoutRow = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(), 0, List.of(), List.of(), noViewer);
+        assertTrue(withRow.blocks().isEmpty(), "an embed with nothing to draw must not reserve a row");
+        assertEquals(withoutRow.totalHeight(), withRow.totalHeight());
+    }
+
+    @Test
+    void aWideEmbedShrinksToTheColumnAndThePointerUnscales() {
+        GuidePageLayout.Measurer wide = new GuidePageLayout.Measurer() {
+            @Override public int lineHeight(float scale) { return MEASURER.lineHeight(scale); }
+            @Override public int width(String text, float scale) { return MEASURER.width(text, scale); }
+            @Override public List<String> wrap(String text, int firstWidth, int width, float scale) {
+                return MEASURER.wrap(text, firstWidth, width, scale);
+            }
+            @Override public String display(FtbText.Token token) { return MEASURER.display(token); }
+            @Override public int sceneHeight(String target, int width) { return MEASURER.sceneHeight(target, width); }
+            @Override public GuidePageLayout.Size imageSize(String target, int dw, int dh, int maxW) {
+                return MEASURER.imageSize(target, dw, dh, maxW);
+            }
+            @Override public GuidePageLayout.Size recipeSize(String target) {
+                return new GuidePageLayout.Size(576, 100);
+            }
+        };
+        GuidePageLayout.Page page = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(new PageDoc.RecipeRow("minecraft:iron_pickaxe")), 0, List.of(), List.of(), wide);
+        assertEquals(1, page.blocks().size());
+        GuidePageLayout.PlacedRecipeEmbed embed = (GuidePageLayout.PlacedRecipeEmbed) page.blocks().get(0);
+        // the column at this screen size is 288 wide, so a 576-wide recipe halves and its height follows
+        assertEquals(0.5f, embed.scale(), 0.001f);
+        assertEquals(50, embed.h());
+        assertEquals(page.contentX(), embed.embedX(), "a recipe shrunk to the column width starts at the column");
+        // the inverse transform the screen applies to the pointer lands back in the recipe's own coordinates
+        assertEquals(0, GuidePageLayout.embedLocal(embed.embedX(), embed.embedX(), embed.scale()));
+        assertEquals(576, GuidePageLayout.embedLocal(embed.embedX() + 288, embed.embedX(), embed.scale()));
+        assertEquals(100, GuidePageLayout.embedLocal(embed.embedX() + 50, embed.embedX(), embed.scale()));
     }
 
     @Test

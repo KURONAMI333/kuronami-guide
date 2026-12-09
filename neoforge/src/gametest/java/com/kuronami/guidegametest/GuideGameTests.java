@@ -1,6 +1,8 @@
 package com.kuronami.guidegametest;
 
 import com.kuronami.guide.CommonClass;
+import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.network.ActionPayload;
 import com.kuronami.guide.progress.PlayerProgress;
 import com.kuronami.guide.server.ProgressService;
@@ -27,6 +29,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /** Uses the test data pack under {@code data/kuronami_guide_gametest/kuronami_guide/}. */
@@ -880,5 +883,64 @@ public final class GuideGameTests {
         CommonClass.onSyncToPlayer(p);
         helper.assertTrue(stageScore(p) == 1, "repeated catch-up fired again, score was " + stageScore(p));
         helper.succeed();
+    }
+
+    /**
+     * The page talks to one viewer: EMI first, then REI, then JEI, and that viewer's embed is the one drawn.
+     * Runs here rather than in the unit tests, which compile without the game classes these signatures name.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void viewerHolderChoosesEmiThenReiThenJei(GameTestHelper helper) {
+        EmbeddedRecipe emiRecipe = dummyRecipe(10, 10);
+        EmbeddedRecipe reiRecipe = dummyRecipe(20, 20);
+        EmbeddedRecipe jeiRecipe = dummyRecipe(30, 30);
+        RecipeViewer emi = dummyViewer(emiRecipe);
+        RecipeViewer rei = dummyViewer(reiRecipe);
+        RecipeViewer jei = dummyViewer(jeiRecipe);
+        var id = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("minecraft", "iron_pickaxe");
+        try {
+            RecipeViewer.Holder.set("jei", jei);
+            RecipeViewer.Holder.set("rei", rei);
+            RecipeViewer.Holder.set("emi", emi);
+            helper.assertTrue(RecipeViewer.Holder.get() == emi, "EMI did not win over REI and JEI");
+            helper.assertTrue(RecipeViewer.Holder.get().embed(id).orElseThrow() == emiRecipe, "EMI embed not handed over");
+            RecipeViewer.Holder.set("emi", null);
+            helper.assertTrue(RecipeViewer.Holder.get() == rei, "REI did not win over JEI once EMI was gone");
+            helper.assertTrue(RecipeViewer.Holder.get().embed(id).orElseThrow() == reiRecipe, "REI embed not handed over");
+            RecipeViewer.Holder.set("rei", null);
+            helper.assertTrue(RecipeViewer.Holder.get() == jei, "JEI was not the last resort");
+            helper.assertTrue(RecipeViewer.Holder.get().embed(id).orElseThrow() == jeiRecipe, "JEI embed not handed over");
+            RecipeViewer.Holder.set("jei", null);
+            helper.assertTrue(RecipeViewer.Holder.get() == null, "a viewer stayed chosen with none registered");
+        } finally {
+            RecipeViewer.Holder.set("emi", null);
+            RecipeViewer.Holder.set("rei", null);
+            RecipeViewer.Holder.set("jei", null);
+        }
+        helper.succeed();
+    }
+
+    private static EmbeddedRecipe dummyRecipe(int w, int h) {
+        return new EmbeddedRecipe() {
+            @Override public int width() { return w; }
+            @Override public int height() { return h; }
+            @Override public void render(net.minecraft.client.gui.GuiGraphics g, int x, int y, int mouseX, int mouseY,
+                    float partialTick) {
+            }
+        };
+    }
+
+    private static RecipeViewer dummyViewer(EmbeddedRecipe recipe) {
+        return new RecipeViewer() {
+            @Override public void showRecipes(ItemStack stack) {
+            }
+            @Override public void showUses(ItemStack stack) {
+            }
+            @Override public boolean typing() { return false; }
+            @Override public ItemStack underMouse() { return null; }
+            @Override public Optional<EmbeddedRecipe> embed(net.minecraft.resources.ResourceLocation recipeId) {
+                return Optional.ofNullable(recipe);
+            }
+        };
     }
 }

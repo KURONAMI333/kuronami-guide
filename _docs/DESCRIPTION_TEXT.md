@@ -31,7 +31,7 @@ The target cannot contain spaces; the display text can.
 
 ## Embedded recipes
 
-`{embed:<recipe id>}` draws a recipe in the description instead of linking to a viewer. It takes a whole line; shaped and shapeless crafting keep their grid, and smelting, blasting, smoking and campfire cooking draw an input and a result. Hovering a slot shows the item tooltip and clicking it opens that item's recipes. A recipe type the book cannot lay out becomes an item row with a "Open in recipe viewer" link. An unknown id falls back to the `{recipe:}` link. No recipe viewer is required to read the slots.
+`{embed:<recipe id>}` shows a recipe in the description instead of linking to a viewer. It takes a whole line. When JEI / REI / EMI is installed, that viewer draws the recipe itself, slots, tooltip and clicks included; the guide only places its picture in the column. With no viewer installed, or for an id the viewer does not have, nothing is shown and the line takes no space.
 
 ```json
 "description": "Smelt it:\n{embed:minecraft:iron_ingot}"

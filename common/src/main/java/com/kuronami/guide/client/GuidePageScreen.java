@@ -57,12 +57,17 @@ public final class GuidePageScreen extends Screen {
     private final List<Click> headerClicks = new ArrayList<>();
     private final List<Click> clicks = new ArrayList<>();
     private final List<SceneHit> sceneHits = new ArrayList<>();
+    private final List<EmbedHit> embedHits = new ArrayList<>();
     private final Map<String, Optional<GuideScene>> scenes = new LinkedHashMap<>();
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
     }
 
     private record SceneHit(GuideScene scene, GuidePageLayout.Rect rect) {
+    }
+
+    /** An embedded recipe's clickable rect on screen; {@code originY} is its unclipped top, for the inverse transform. */
+    private record EmbedHit(EmbeddedRecipe recipe, int x, int hitY, int w, int h, int originY, float scale) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -184,6 +189,7 @@ public final class GuidePageScreen extends Screen {
         headerClicks.clear();
         clicks.clear();
         sceneHits.clear();
+        embedHits.clear();
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
         // a plain book is the page's stand-in, not a thing with a recipe of its own: no viewer buttons for it
@@ -491,7 +497,7 @@ public final class GuidePageScreen extends Screen {
             }
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off);
-            case GuidePageLayout.PlacedRecipeRow row -> drawRecipeRow(g, row, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
         }
     }
 
@@ -613,33 +619,46 @@ public final class GuidePageScreen extends Screen {
         g.blit(tex, img.imageX(), img.imageY() + off, w, h, 0, 0, w, h, w, h);
     }
 
-    private void drawRecipeRow(GuiGraphics g, GuidePageLayout.PlacedRecipeRow row, int off, int mouseX, int mouseY) {
-        ItemStack stack = recipeStack(row.target());
-        if (stack.isEmpty()) {
+    /**
+     * An embedded recipe is the installed viewer's own drawing, scaled into the column when it is wider than the
+     * column: the pose stack carries the scale and the pointer is turned back into the recipe's own coordinates, so
+     * slots, tooltips and clicks land where the viewer expects them. The body's scissor clips it like any block.
+     */
+    private void drawRecipeEmbed(GuiGraphics g, GuidePageLayout.PlacedRecipeEmbed row, int off, int mouseX, int mouseY) {
+        RecipeViewer viewer = RecipeViewer.Holder.get();
+        ResourceLocation id = ResourceLocation.tryParse(row.target());
+        if (viewer == null || id == null) {
             return;
         }
+        Optional<EmbeddedRecipe> found = viewer.embed(id);
+        if (found.isEmpty()) {
+            return;
+        }
+        EmbeddedRecipe recipe = found.get();
         int y = row.y() + off;
-        boolean over = hit(mouseX, mouseY, row.x(), y, row.w(), row.h()) && inBody(y, row.h());
-        if (over) {
-            Ui.surface(g, row.x(), y, row.w(), row.h(), Ui.R2, Ui.OVERLAY_1);
+        float scale = row.scale();
+        int drawnW = Math.max(1, Math.round(recipe.width() * scale));
+        int localX = GuidePageLayout.embedLocal(mouseX, row.embedX(), scale);
+        int localY = GuidePageLayout.embedLocal(mouseY, y, scale);
+        recipe.tick();
+        g.pose().pushPose();
+        g.pose().translate(row.embedX(), y, 0);
+        g.pose().scale(scale, scale, 1f);
+        recipe.render(g, 0, 0, localX, localY, partialTick);
+        g.pose().popPose();
+        if (page != null) {
+            int top = Math.max(y, page.contentTop());
+            int bottom = Math.min(y + row.h(), page.contentBottom());
+            if (bottom > top) {
+                embedHits.add(new EmbedHit(recipe, row.embedX(), top, drawnW, bottom - top, y, scale));
+            }
         }
-        drawItem(g, stack, row.x() + 4, y + 3, 16);
-        Ui.text(g, font, stack.getHoverName(), row.x() + 26, y + (row.h() - 8) / 2, over ? Ui.BRIGHT : Ui.TEXT);
-        RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (viewer != null) {
-            String label = Component.translatable("screen.kuronami_guide.page.open_recipe").getString();
-            int lw = Ui.textWidth(font, label);
-            int right = row.x() + row.w() - 4;
-            Ui.text(g, font, label, right - PILL_CHEVRON - 4 - lw, y + (row.h() - 8) / 2, Ui.MUTED);
-            Tiles.icon(g, "chevron_right", right - PILL_CHEVRON, y + (row.h() - 7) / 2f, PILL_CHEVRON, Ui.DIM);
+        if (hit(mouseX, mouseY, row.embedX(), y, drawnW, row.h()) && inBody(y, row.h())) {
+            List<Component> tip = recipe.tooltip(localX, localY);
+            if (tip != null && !tip.isEmpty()) {
+                hoverTip = tip;
+            }
         }
-        if (over) {
-            hoverStack = stack;
-        }
-        bodyClick(row.x(), y, row.w(), row.h(), () -> {
-            ProgressFeedback.click();
-            showRecipes(stack);
-        });
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
@@ -866,6 +885,18 @@ public final class GuidePageScreen extends Screen {
         }
 
         @Override
+        public GuidePageLayout.Size recipeSize(String target) {
+            RecipeViewer viewer = RecipeViewer.Holder.get();
+            ResourceLocation id = ResourceLocation.tryParse(target);
+            if (viewer == null || id == null) {
+                return new GuidePageLayout.Size(0, 0);
+            }
+            return viewer.embed(id)
+                    .map(recipe -> new GuidePageLayout.Size(recipe.width(), recipe.height()))
+                    .orElse(new GuidePageLayout.Size(0, 0));
+        }
+
+        @Override
         public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
             ResourceLocation rl = ResourceLocation.tryParse(target);
             int tw = 0;
@@ -911,12 +942,7 @@ public final class GuidePageScreen extends Screen {
 
     private static ItemStack recipeStack(String target) {
         ItemStack item = itemStack(target);
-        if (!item.isEmpty()) {
-            return item;
-        }
-        ResourceLocation id = ResourceLocation.tryParse(target);
-        GuideRecipe recipe = id == null ? null : GuideRecipeView.resolve(id).orElse(null);
-        return recipe == null ? ItemStack.EMPTY : itemStack(recipe.result());
+        return !item.isEmpty() ? item : RecipeItems.resultStack(target);
     }
 
     private void activate(FtbText.Token token) {
@@ -1009,6 +1035,18 @@ public final class GuidePageScreen extends Screen {
         }
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (page != null && my >= page.contentTop() && my < page.contentBottom()) {
+            // an embedded recipe takes any button: left and right mean recipes and uses in the viewer's own handling
+            for (EmbedHit region : embedHits) {
+                if (hit(mx, my, region.x(), region.hitY(), region.w(), region.h())) {
+                    int localX = GuidePageLayout.embedLocal(mx, region.x(), region.scale());
+                    int localY = GuidePageLayout.embedLocal(my, region.originY(), region.scale());
+                    if (region.recipe().mouseClicked(localX, localY, button)) {
+                        return true;
+                    }
+                }
+            }
+        }
         if (button != 0) {
             return false;
         }

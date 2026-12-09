@@ -65,6 +65,14 @@ final class GuidePageLayout {
 
         /** The drawn size of an image inside {@code maxWidth}; the declared size is honoured when it fits. */
         Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth);
+
+        /**
+         * The natural size of the recipe viewer's drawing of {@code target}, or 0x0 when there is nothing to draw
+         * (no viewer installed, or the viewer has no such recipe). The layout scales it into the column.
+         */
+        default Size recipeSize(String target) {
+            return new Size(0, 0);
+        }
     }
 
     record Size(int w, int h) {
@@ -111,7 +119,7 @@ final class GuidePageLayout {
 
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
-            PlacedScene, PlacedImage, PlacedRecipeRow, PlacedFlavor {
+            PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedFlavor {
         int x();
 
         int y();
@@ -146,7 +154,11 @@ final class GuidePageLayout {
                        int imageX, int imageY, int imageW, int imageH) implements Placed {
     }
 
-    record PlacedRecipeRow(String target, int x, int y, int w, int h) implements Placed {
+    /**
+     * A recipe drawn by the installed recipe viewer. {@code embedX} is where its top-left lands on the page and
+     * {@code scale} shrinks its natural size into the column; the block itself covers the whole column width.
+     */
+    record PlacedRecipeEmbed(String target, int x, int y, int w, int h, int embedX, float scale) implements Placed {
     }
 
     /**
@@ -197,6 +209,22 @@ final class GuidePageLayout {
     record Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
                 int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, FlavorSection flavor,
                 Footer footer, int totalHeight, int maxScroll, ProblemCard problemCard) {
+    }
+
+    /** How far an embedded recipe shrinks to fit a column: never upscale, and never wider than the column. */
+    static float embedScale(int naturalW, int contentW) {
+        if (naturalW <= 0 || contentW <= 0) {
+            return 1f;
+        }
+        return Math.min(1f, contentW / (float) naturalW);
+    }
+
+    /** A screen-space pointer turned back into an embedded recipe's own coordinates at {@code origin} and {@code scale}. */
+    static int embedLocal(int mouse, int origin, float scale) {
+        if (scale <= 0f) {
+            return mouse - origin;
+        }
+        return Math.round((mouse - origin) / scale);
     }
 
     /** Content width inside the sheet for a given screen width, used before laying out the page. */
@@ -448,9 +476,17 @@ final class GuidePageLayout {
                     y += h + SCENE_GAP;
                 }
                 case PageDoc.RecipeRow r -> {
-                    y += first ? 0 : 8;
-                    placed.add(new PlacedRecipeRow(r.target(), contentX, y, contentW, PILL_H));
-                    y += PILL_H + 6;
+                    Size natural = measurer.recipeSize(r.target());
+                    if (natural.w() <= 0 || natural.h() <= 0) {
+                        continue;
+                    }
+                    float scale = embedScale(natural.w(), contentW);
+                    int drawnW = Math.max(1, Math.round(natural.w() * scale));
+                    int drawnH = Math.max(1, Math.round(natural.h() * scale));
+                    y += first ? 0 : SCENE_GAP;
+                    placed.add(new PlacedRecipeEmbed(r.target(), contentX, y, contentW, drawnH,
+                            contentX + (contentW - drawnW) / 2, scale));
+                    y += drawnH + SCENE_GAP;
                 }
                 case PageDoc.Flavor f -> {
                     y += first ? 0 : 12;

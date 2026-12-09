@@ -2,6 +2,7 @@ package com.kuronami.guide.client.compat;
 
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.ClientProgress;
+import com.kuronami.guide.client.EmbeddedRecipe;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
 import com.kuronami.guide.client.viewer.QuestViewerIndex;
@@ -9,6 +10,8 @@ import com.kuronami.guide.client.viewer.QuestViewerIndex.Hit;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.inputs.IJeiUserInput;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IFocus;
 import mezz.jei.api.recipe.advanced.IRecipeManagerPlugin;
@@ -19,12 +22,17 @@ import mezz.jei.api.registration.IAdvancedRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import com.mojang.blaze3d.platform.InputConstants;
+import mezz.jei.api.runtime.IJeiKeyMapping;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -33,6 +41,9 @@ import java.util.Optional;
  */
 @JeiPlugin
 public final class GuideJeiPlugin implements IModPlugin {
+
+    /** Embedded layouts by recipe id, rebuilt per runtime; cleared when the runtime goes away. */
+    private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
 
     @Override
     public ResourceLocation getPluginUid() {
@@ -147,6 +158,11 @@ public final class GuideJeiPlugin implements IModPlugin {
                 }
                 return s;
             }
+
+            @Override
+            public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
+                return embeds.computeIfAbsent(recipeId, id -> lookup(runtime, id));
+            }
         });
         } finally {
             Minecraft mc = Minecraft.getInstance();
@@ -160,6 +176,7 @@ public final class GuideJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeUnavailable() {
+        embeds.clear();
         RecipeViewer.Holder.set("jei", null);
         Minecraft mc = Minecraft.getInstance();
         if (mc != null) {
@@ -177,6 +194,109 @@ public final class GuideJeiPlugin implements IModPlugin {
 
     private static ItemStack stackOf(Optional<ITypedIngredient<?>> typed) {
         return typed.flatMap(t -> t.getIngredient(VanillaTypes.ITEM_STACK)).orElse(ItemStack.EMPTY);
+    }
+
+    /**
+     * Finds the recipe whose category registry name is {@code id} and wraps JEI's own layout drawable for it. JEI has
+     * no by-id lookup, so the categories are walked once and the page's per-frame calls hit the cache afterwards.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Optional<EmbeddedRecipe> lookup(IJeiRuntime runtime, ResourceLocation id) {
+        var manager = runtime.getRecipeManager();
+        var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
+        for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+            try {
+                Optional<Object> match = manager.createRecipeLookup(category.getRecipeType()).includeHidden().get()
+                        .filter(recipe -> id.equals(category.getRegistryName(recipe)))
+                        .findFirst();
+                if (match.isEmpty()) {
+                    continue;
+                }
+                Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(category, match.get(), focusGroup);
+                if (drawable.isPresent()) {
+                    return Optional.of(new JeiEmbedded(drawable.get()));
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("JEI category {} could not be searched for recipe {}", category.getRecipeType(), id, ex);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** JEI's layout drawable as an {@link EmbeddedRecipe}; tooltips stay JEI's own, drawn by {@code drawOverlays}. */
+    private static final class JeiEmbedded implements EmbeddedRecipe {
+
+        private final IRecipeLayoutDrawable<?> drawable;
+        private final int width;
+        private final int height;
+
+        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable) {
+            this.drawable = drawable;
+            var withBorder = drawable.getRectWithBorder();
+            this.width = Math.max(1, withBorder.getWidth());
+            this.height = Math.max(1, withBorder.getHeight());
+        }
+
+        @Override
+        public int width() {
+            return width;
+        }
+
+        @Override
+        public int height() {
+            return height;
+        }
+
+        @Override
+        public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            var rect = drawable.getRect();
+            var withBorder = drawable.getRectWithBorder();
+            int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
+            int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
+            drawable.setPosition(x + offX, y + offY);
+            drawable.drawRecipe(g, mouseX, mouseY);
+            drawable.drawOverlays(g, mouseX, mouseY);
+        }
+
+        @Override
+        public boolean mouseClicked(int mouseX, int mouseY, int button) {
+            var input = new MouseInput(InputConstants.Type.MOUSE.getOrCreate(button));
+            return drawable.getInputHandler().handleInput(mouseX, mouseY, input);
+        }
+
+        @Override
+        public void tick() {
+            drawable.tick();
+        }
+    }
+
+    /** A mouse press as JEI's input handlers expect it; not simulated, so handlers act on it for real. */
+    private record MouseInput(InputConstants.Key key) implements IJeiUserInput {
+
+        @Override
+        public InputConstants.Key getKey() {
+            return key;
+        }
+
+        @Override
+        public int getModifiers() {
+            return 0;
+        }
+
+        @Override
+        public boolean isSimulate() {
+            return false;
+        }
+
+        @Override
+        public boolean is(KeyMapping mapping) {
+            return key.getType() == InputConstants.Type.MOUSE && mapping.matchesMouse(key.getValue());
+        }
+
+        @Override
+        public boolean is(IJeiKeyMapping mapping) {
+            return mapping.isActiveAndMatches(key);
+        }
     }
 
     /**

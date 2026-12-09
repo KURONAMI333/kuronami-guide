@@ -238,7 +238,7 @@ public final class ItemTooltips {
             }
         }
         GUIDE_BY_ITEM.clear();
-        GUIDE_BY_ITEM.putAll(GuideIndex.byItem(pages, GuideRecipeView::recipeItems));
+        GUIDE_BY_ITEM.putAll(GuideIndex.byItem(pages, RecipeItems::recipeItems));
         GUIDE_BY_TAG.clear();
         GUIDE_BY_TAG.addAll(guideTags);
         guideModel = model;

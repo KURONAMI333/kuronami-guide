@@ -1,9 +1,11 @@
 package com.kuronami.guide.client;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The bridge to a recipe viewer (JEI), set by its plugin when the viewer is installed and left empty otherwise, so the
@@ -49,6 +51,15 @@ public interface RecipeViewer {
 
     /** The item under the pointer in the viewer's own lists, or empty. */
     ItemStack underMouse();
+
+    /**
+     * The viewer's own drawing of one recipe, for a page's {@code {embed:}} row, or empty when this viewer has no
+     * such recipe. Viewers that cannot draw a layout outside their own screens leave the default empty, and the
+     * page then shows nothing for the row.
+     */
+    default Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
+        return Optional.empty();
+    }
 
     /**
      * The installed viewers, keyed by plugin. More than one can be present (a pack may ship JEI and a viewer that

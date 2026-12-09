@@ -49,7 +49,7 @@ final class PageDoc {
     record Image(String target, int width, int height) implements Block {
     }
 
-    /** A standalone {@code {embed:...}} token, drawn as its own quiet reference row. */
+    /** A standalone {@code {embed:...}} token, drawn by the installed recipe viewer's own layout when one is present. */
     record RecipeRow(String target) implements Block {
     }
 

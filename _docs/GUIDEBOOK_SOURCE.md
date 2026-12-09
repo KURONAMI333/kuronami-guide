@@ -1,7 +1,7 @@
 ---
 name: guidebook-source
 description: How one per-language Markdown manuscript becomes both the in-game KQT chapter (data pack plus lang) and a static web page. Prototype converter and sample under _docs/guidebook_sample/.
-updated: 2026-11-24
+updated: 2026-12-09
 ---
 
 # Guidebook source
@@ -87,5 +87,6 @@ To add a language, copy the manuscript directory, translate the body and change 
 - One source per language keeps translations independent while the node ids stay identical, so links do not break.
 - Game and web outputs share node ids, so a web link can point at the same section the game shows.
 - The converter uses only the Python standard library; it runs without a Gradle build or a Minecraft client.
-- Inline recipes use the same `{embed:}` token the game renders, so the web preview cannot promise a picture the game
-  does not draw. A recipe type the client cannot lay out falls back to an item row and a recipe-viewer link.
+- Inline recipes use the same `{embed:}` token the game renders. In the game an installed recipe viewer (JEI / REI /
+  EMI) draws the recipe; with none installed the line shows nothing. The web page always draws its own grid, so a
+  preview can show a recipe the game would leave out when no viewer is installed.

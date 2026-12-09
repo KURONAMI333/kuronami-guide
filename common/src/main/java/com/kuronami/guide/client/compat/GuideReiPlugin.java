@@ -1,22 +1,41 @@
 package com.kuronami.guide.client.compat;
 
+import com.kuronami.guide.Constants;
+import com.kuronami.guide.client.EmbeddedRecipe;
 import com.kuronami.guide.client.RecipeViewer;
 import me.shedaniel.math.Point;
+import me.shedaniel.math.Rectangle;
 import me.shedaniel.rei.api.client.ClientHelper;
 import me.shedaniel.rei.api.client.REIRuntime;
+import me.shedaniel.rei.api.client.gui.widgets.Slot;
+import me.shedaniel.rei.api.client.gui.widgets.Tooltip;
+import me.shedaniel.rei.api.client.gui.widgets.TooltipContext;
+import me.shedaniel.rei.api.client.gui.widgets.Widget;
 import me.shedaniel.rei.api.client.plugins.REIClientPlugin;
 import me.shedaniel.rei.api.client.registry.category.CategoryRegistry;
+import me.shedaniel.rei.api.client.registry.display.DisplayCategory;
 import me.shedaniel.rei.api.client.registry.display.DisplayRegistry;
 import me.shedaniel.rei.api.client.registry.screen.ScreenRegistry;
 import me.shedaniel.rei.api.client.view.ViewSearchBuilder;
+import me.shedaniel.rei.api.common.display.Display;
 import me.shedaniel.rei.api.common.display.DisplaySerializerRegistry;
 import me.shedaniel.rei.api.common.entry.EntryStack;
 import me.shedaniel.rei.api.common.plugins.PluginManager;
 import me.shedaniel.rei.api.common.registry.ReloadStage;
 import me.shedaniel.rei.api.common.util.EntryStacks;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * REI's side of {@link RecipeViewer}. The class carries no annotation: the Fabric entrypoint names it, and the NeoForge
@@ -54,6 +73,48 @@ public class GuideReiPlugin implements REIClientPlugin {
     }
 
     private static final class Viewer implements RecipeViewer {
+
+        /** Displays are looked up once per id; a fresh viewer is made on every REI reload, so misses do not stick. */
+        private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
+
+        @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
+            return embeds.computeIfAbsent(recipeId, id -> {
+                Display display = null;
+                for (List<Display> displays : DisplayRegistry.getInstance().getAll().values()) {
+                    for (Display candidate : displays) {
+                        if (candidate.getDisplayLocation().filter(id::equals).isPresent()) {
+                            display = candidate;
+                            break;
+                        }
+                    }
+                    if (display != null) {
+                        break;
+                    }
+                }
+                if (display == null) {
+                    return Optional.empty();
+                }
+                var config = CategoryRegistry.getInstance().tryGet(display.getCategoryIdentifier());
+                if (config.isEmpty()) {
+                    return Optional.empty();
+                }
+                DisplayCategory category = config.get().getCategory();
+                try {
+                    int w = category.getDisplayWidth(display);
+                    int h = category.getDisplayHeight();
+                    if (w <= 0 || h <= 0) {
+                        return Optional.empty();
+                    }
+                    List<Widget> widgets = category.setupDisplay(display, new Rectangle(0, 0, w, h));
+                    return Optional.of(new ReiEmbedded(w, h, List.copyOf(widgets)));
+                } catch (RuntimeException ex) {
+                    Constants.LOG.warn("REI display {} could not be laid out for embedding", id, ex);
+                    return Optional.empty();
+                }
+            });
+        }
 
         @Override
         public void showRecipes(ItemStack stack) {
@@ -97,6 +158,95 @@ public class GuideReiPlugin implements REIClientPlugin {
             Point point = new Point((int) (mc.mouseHandler.xpos() * sx), (int) (mc.mouseHandler.ypos() * sy));
             EntryStack<?> stack = ScreenRegistry.getInstance().getFocusedStack(screen, point);
             return stack != null && stack.getValue() instanceof ItemStack item ? item : ItemStack.EMPTY;
+        }
+    }
+
+    /**
+     * One REI display's widgets, laid out at the origin and drawn at the caller's place. REI widgets read the
+     * pointer from a static stack, so the caller's local pointer is pushed for the duration of each call.
+     */
+    private static final class ReiEmbedded implements EmbeddedRecipe {
+
+        private final int width;
+        private final int height;
+        private final List<Widget> widgets;
+
+        private ReiEmbedded(int width, int height, List<Widget> widgets) {
+            this.width = width;
+            this.height = height;
+            this.widgets = widgets;
+        }
+
+        @Override
+        public int width() {
+            return width;
+        }
+
+        @Override
+        public int height() {
+            return height;
+        }
+
+        @Override
+        public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            g.pose().pushPose();
+            g.pose().translate(x, y, 0);
+            Widget.pushMouse(new Point(mouseX - x, mouseY - y));
+            try {
+                Rectangle bounds = new Rectangle(0, 0, width, height);
+                for (Widget widget : widgets) {
+                    widget.render(g, bounds, mouseX - x, mouseY - y, partialTick);
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("REI widget failed to render", ex);
+            } finally {
+                Widget.popMouse();
+                g.pose().popPose();
+            }
+        }
+
+        @Override
+        public List<Component> tooltip(int mouseX, int mouseY) {
+            Widget.pushMouse(new Point(mouseX, mouseY));
+            try {
+                var context = TooltipContext.of(new Point(mouseX, mouseY), Item.TooltipContext.EMPTY);
+                for (Widget widget : widgets) {
+                    if (!widget.containsMouse(mouseX, mouseY)) {
+                        continue;
+                    }
+                    Tooltip tip = widget instanceof Slot slot ? slot.getCurrentTooltip(context) : widget.getTooltip(context);
+                    if (tip == null) {
+                        continue;
+                    }
+                    List<Component> lines = new ArrayList<>();
+                    for (Tooltip.Entry entry : tip.entries()) {
+                        if (entry.isText() && entry.getAsText() != null) {
+                            lines.add(entry.getAsText());
+                        }
+                    }
+                    if (!lines.isEmpty()) {
+                        return lines;
+                    }
+                }
+                return List.of();
+            } finally {
+                Widget.popMouse();
+            }
+        }
+
+        @Override
+        public boolean mouseClicked(int mouseX, int mouseY, int button) {
+            Widget.pushMouse(new Point(mouseX, mouseY));
+            try {
+                for (int i = widgets.size() - 1; i >= 0; i--) {
+                    if (widgets.get(i).mouseClicked(mouseX, mouseY, button)) {
+                        return true;
+                    }
+                }
+                return false;
+            } finally {
+                Widget.popMouse();
+            }
         }
     }
 }
