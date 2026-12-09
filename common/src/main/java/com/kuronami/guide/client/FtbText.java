@@ -1,8 +1,10 @@
 package com.kuronami.guide.client;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -31,40 +33,51 @@ final class FtbText {
     /**
      * One run of a description line. TEXT carries markup colour codes; links carry their target. An ITEM token
      * carries the id in {@code target} and its stack size in {@code count} (1 when the description gives none).
+     * A PART token carries the piece id in {@code target} and its page arguments in {@code args} (empty for every
+     * other kind).
      */
-    record Token(Kind kind, String text, String target, int width, int height, int count) {
+    record Token(Kind kind, String text, String target, int width, int height, int count, Map<String, String> args) {
         enum Kind {
-            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE
+            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART
+        }
+
+        Token {
+            args = args == null ? Map.of() : Map.copyOf(args);
         }
 
         static Token text(String text) {
-            return new Token(Kind.TEXT, text, "", 0, 0, 1);
+            return new Token(Kind.TEXT, text, "", 0, 0, 1, Map.of());
         }
 
         static Token image(String target, int width, int height) {
-            return new Token(Kind.IMAGE, "", target, width, height, 1);
+            return new Token(Kind.IMAGE, "", target, width, height, 1, Map.of());
         }
 
         static Token link(Kind kind, String target, String label) {
-            return new Token(kind, label, target, 0, 0, 1);
+            return new Token(kind, label, target, 0, 0, 1, Map.of());
         }
 
         static Token item(String target, int count) {
-            return new Token(Kind.ITEM, "", target, 0, 0, count);
+            return new Token(Kind.ITEM, "", target, 0, 0, count, Map.of());
         }
 
         static Token entity(String target) {
-            return new Token(Kind.ENTITY, "", target, 0, 0, 1);
+            return new Token(Kind.ENTITY, "", target, 0, 0, 1, Map.of());
         }
 
         /** An embedded recipe: {@code target} is a recipe id, drawn inline instead of opening a viewer. */
         static Token embed(String target) {
-            return new Token(Kind.RECIPE_EMBED, "", target, 0, 0, 1);
+            return new Token(Kind.RECIPE_EMBED, "", target, 0, 0, 1, Map.of());
         }
 
         /** An embedded scene: {@code target} names {@code assets/<ns>/kuronami_guide/scenes/<scene>.json}. */
         static Token scene(String target) {
-            return new Token(Kind.SCENE, "", target, 0, 0, 1);
+            return new Token(Kind.SCENE, "", target, 0, 0, 1, Map.of());
+        }
+
+        /** A page piece: {@code target} is the piece id and {@code args} its page arguments. */
+        static Token part(String target, Map<String, String> args) {
+            return new Token(Kind.PART, "", target, 0, 0, 1, args);
         }
     }
 
@@ -74,7 +87,7 @@ final class FtbText {
             for (Token t : tokens) {
                 if (t.kind() == Token.Kind.IMAGE || t.kind() == Token.Kind.ITEM
                         || t.kind() == Token.Kind.ENTITY || t.kind() == Token.Kind.RECIPE_EMBED
-                        || t.kind() == Token.Kind.SCENE
+                        || t.kind() == Token.Kind.SCENE || t.kind() == Token.Kind.PART
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -443,7 +456,109 @@ final class FtbText {
             String id = body.substring("scene:".length()).strip();
             return ITEM_TARGET.matcher(id).matches() ? Token.scene(id) : null;
         }
+        if (body.startsWith("part:")) {
+            return part(body.substring("part:".length()));
+        }
         return null;
+    }
+
+    /**
+     * A page piece: {@code <id>} then {@code key=value} pairs. A value is one run of non-space characters, or a
+     * double-quoted run that may hold spaces (with {@code \"} and {@code \\} escapes); a repeated key keeps its
+     * last value. Anything malformed — no id, a word without {@code =}, an empty unquoted value, an unclosed
+     * quote — stays prose, like every token this parser declines. The closing brace itself cannot be quoted: a
+     * value ends the token at the first {@code }} either way.
+     */
+    private static Token part(String rest) {
+        String value = rest.strip();
+        if (value.isEmpty()) {
+            return null;
+        }
+        int split = firstSpace(value);
+        String id = split < 0 ? value : value.substring(0, split);
+        if (!ITEM_TARGET.matcher(id).matches()) {
+            return null;
+        }
+        Map<String, String> args = new LinkedHashMap<>();
+        int i = split < 0 ? value.length() : split;
+        while (true) {
+            while (i < value.length() && value.charAt(i) == ' ') {
+                i++;
+            }
+            if (i >= value.length()) {
+                break;
+            }
+            int keyStart = i;
+            while (i < value.length() && value.charAt(i) != '=' && value.charAt(i) != ' ') {
+                i++;
+            }
+            if (i >= value.length() || value.charAt(i) != '=' || !validPartKey(value.substring(keyStart, i))) {
+                return null;
+            }
+            String key = value.substring(keyStart, i);
+            i++;
+            if (i >= value.length()) {
+                return null;
+            }
+            String arg;
+            if (value.charAt(i) == '"') {
+                i++;
+                StringBuilder quoted = new StringBuilder();
+                boolean closed = false;
+                while (i < value.length()) {
+                    char c = value.charAt(i);
+                    if (c == '\\' && i + 1 < value.length()
+                            && (value.charAt(i + 1) == '"' || value.charAt(i + 1) == '\\')) {
+                        quoted.append(value.charAt(i + 1));
+                        i += 2;
+                    } else if (c == '"') {
+                        closed = true;
+                        i++;
+                        break;
+                    } else {
+                        quoted.append(c);
+                        i++;
+                    }
+                }
+                if (!closed || (i < value.length() && value.charAt(i) != ' ')) {
+                    return null;
+                }
+                arg = quoted.toString();
+            } else {
+                int valueStart = i;
+                while (i < value.length() && value.charAt(i) != ' ') {
+                    i++;
+                }
+                if (i == valueStart) {
+                    return null;
+                }
+                arg = value.substring(valueStart, i);
+            }
+            args.put(key, arg);
+        }
+        return Token.part(id, args);
+    }
+
+    private static int firstSpace(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) == ' ') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean validPartKey(String key) {
+        if (key.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_' && c != '-' && c != '.') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** A link token's body is {@code target} or {@code target label}. */

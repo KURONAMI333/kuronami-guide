@@ -15,7 +15,7 @@ import java.util.List;
 final class PageDoc {
 
     /** One block of the page, in source order. */
-    sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, Paragraph, Flavor {
+    sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -51,6 +51,16 @@ final class PageDoc {
 
     /** A standalone {@code {embed:...}} token, drawn by the installed recipe viewer's own layout when one is present. */
     record RecipeRow(String target) implements Block {
+    }
+
+    /**
+     * A standalone {@code {part:<id> key=value}} token: a piece another mod draws in the page, with the arguments
+     * the line wrote. An id with no registered piece draws no row.
+     */
+    record PartRow(String target, java.util.Map<String, String> args) implements Block {
+        PartRow {
+            args = args == null ? java.util.Map.of() : java.util.Map.copyOf(args);
+        }
     }
 
     /**
@@ -168,6 +178,7 @@ final class PageDoc {
             case SCENE -> new Scene(token.target());
             case IMAGE -> new Image(token.target(), token.width(), token.height());
             case RECIPE_EMBED -> new RecipeRow(token.target());
+            case PART -> new PartRow(token.target(), token.args());
             default -> null;
         };
     }
@@ -343,6 +354,6 @@ final class PageDoc {
     }
 
     private static FtbText.Token withText(FtbText.Token token, String text) {
-        return new FtbText.Token(token.kind(), text, token.target(), token.width(), token.height(), token.count());
+        return new FtbText.Token(token.kind(), text, token.target(), token.width(), token.height(), token.count(), token.args());
     }
 }

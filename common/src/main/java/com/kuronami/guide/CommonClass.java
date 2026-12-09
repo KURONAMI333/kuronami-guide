@@ -11,6 +11,9 @@ import com.kuronami.guide.server.SkillExperience;
 import com.kuronami.guide.network.ActionPayload;
 import com.kuronami.guide.progress.ActionRateLimiter;
 import com.kuronami.guide.network.EditorOpPayload;
+import com.kuronami.guide.network.PartDataRequestPayload;
+import com.kuronami.guide.network.PartEventPayload;
+import com.kuronami.guide.server.PartDataService;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import com.mojang.brigadier.CommandDispatcher;
@@ -110,6 +113,16 @@ public final class CommonClass {
         ProgressService.onAction(player, action);
     }
 
+    /** A page piece asked its data: the server evaluates its providers for this player and answers. */
+    public static void onPartDataRequest(ServerPlayer player, PartDataRequestPayload request) {
+        PartDataService.onRequest(player, request);
+    }
+
+    /** A page piece fired an event: accepted only when the event's spec allows a client origin. */
+    public static void onPartEvent(ServerPlayer player, PartEventPayload payload) {
+        PartDataService.onClientEvent(player, payload);
+    }
+
     /** A player took damage (after armour and absorption). */
     public static void onTakeDamage(ServerPlayer player, net.minecraft.world.damagesource.DamageSource source, float amount) {
         SkillExperience.onTakeDamage(player, source, amount);
@@ -134,6 +147,7 @@ public final class CommonClass {
         ProgressService.onLogout(player);
         EditorService.onLogout(player);
         ActionRateLimiter.forget(player.getUUID());
+        PartDataService.forget(player.getUUID());
         Restrictions.forget(player.getUUID());
     }
 

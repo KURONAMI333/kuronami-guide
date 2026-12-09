@@ -65,6 +65,18 @@ public final class GuideClient {
                     net.neoforged.neoforge.network.PacketDistributor.sendToServer(p);
                 }
             };
+            com.kuronami.guide.client.PartClient.eventSender = p -> {
+                var conn = net.minecraft.client.Minecraft.getInstance().getConnection();
+                if (conn != null && conn.hasChannel(p.type())) {
+                    net.neoforged.neoforge.network.PacketDistributor.sendToServer(p);
+                }
+            };
+            com.kuronami.guide.client.PartClient.requestSender = p -> {
+                var conn = net.minecraft.client.Minecraft.getInstance().getConnection();
+                if (conn != null && conn.hasChannel(p.type())) {
+                    net.neoforged.neoforge.network.PacketDistributor.sendToServer(p);
+                }
+            };
         }
 
         @SubscribeEvent

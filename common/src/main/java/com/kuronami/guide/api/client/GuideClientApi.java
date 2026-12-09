@@ -2,6 +2,8 @@ package com.kuronami.guide.api.client;
 
 import com.google.gson.JsonObject;
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.client.PartClient;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -173,6 +175,129 @@ public final class GuideClientApi {
         } catch (RuntimeException ex) {
             fail(key, "reward", ex);
             return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ page parts
+
+    /** The height a piece's row keeps when measuring it threw, so the failure still draws as a visible frame. */
+    public static final int PART_FAILURE_HEIGHT = 18;
+
+    private static final Map<String, PagePart> PARTS = new ConcurrentHashMap<>();
+    static final Set<String> PART_FAILURES_LOGGED = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Registers one page piece: a pack then puts it on a page with a {@code {part:<id> key=value}} line and the
+     * page screen measures, draws and presses it through {@link PagePart}. Registering an id again replaces the
+     * piece (and lets a piece whose failure was already logged be logged afresh). Client only, like the rest of
+     * this class.
+     */
+    public static void registerPart(ResourceLocation id, PagePart part) {
+        String key = id == null ? null : id.toString();
+        if (key == null || part == null) {
+            Constants.LOG.warn("Page part registration needs an id and a piece (id {}, part {})", id, part);
+            return;
+        }
+        PARTS.put(key, part);
+        PART_FAILURES_LOGGED.remove(key);
+    }
+
+    /** Removes a page piece, for a reload: pages naming it draw no row for it. Returns whether one was there. */
+    public static boolean unregisterPart(String id) {
+        String key = key(id);
+        if (key == null) {
+            return false;
+        }
+        PART_FAILURES_LOGGED.remove(key);
+        return PARTS.remove(key) != null;
+    }
+
+    /** Whether a piece is registered under this id, so the page screen gives its row a place. Called by the screen. */
+    public static boolean hasPart(String id) {
+        String key = key(id);
+        return key != null && PARTS.containsKey(key);
+    }
+
+    /**
+     * Fires a named event from the client — what a pressable piece does. The server accepts it only when the
+     * event's spec allows a client origin, counts it as exactly 1, and caps the firings per player per tick;
+     * anything else is dropped silently. With no connection the event goes nowhere.
+     */
+    public static void sendEvent(ResourceLocation event) {
+        if (event == null) {
+            return;
+        }
+        PartClient.sendEvent(event.toString());
+    }
+
+    /**
+     * Asks the server again for one piece's data snapshot — the explicit refresh a piece that must stay current
+     * calls instead of being re-asked on a timer. The answer lands in the context's data for the next call.
+     */
+    public static void requestPartData(PartContext context) {
+        PartClient.requestRefresh(context);
+    }
+
+    /**
+     * The height of one piece occurrence, or 0 when no piece is registered under its id (the screen then draws
+     * no row). A throwing {@code measure} keeps {@link #PART_FAILURE_HEIGHT} for this layout, is logged once per
+     * piece type, and is asked again next frame. Called by the page screen; an addon does not need it.
+     */
+    public static int measurePart(PartContext context, int maxWidth) {
+        PagePart part = context == null ? null : PARTS.get(context.partId().toString());
+        if (part == null) {
+            return 0;
+        }
+        try {
+            return Math.max(0, part.measure(context, maxWidth));
+        } catch (RuntimeException ex) {
+            failPart(context.partId().toString(), ex);
+            return PART_FAILURE_HEIGHT;
+        }
+    }
+
+    /**
+     * Draws one piece occurrence; false when there is no piece or it threw (the screen then draws the empty
+     * frame). A throwing {@code render} fails only this frame: it is logged once per piece type and the piece is
+     * drawn again next frame. Called by the page screen; an addon does not need it.
+     */
+    public static boolean renderPart(PartContext context, GuiGraphics graphics, int x, int y, int width,
+                                     int mouseX, int mouseY) {
+        PagePart part = context == null ? null : PARTS.get(context.partId().toString());
+        if (part == null) {
+            return false;
+        }
+        try {
+            part.render(context, graphics, x, y, width, mouseX, mouseY);
+            return true;
+        } catch (RuntimeException ex) {
+            failPart(context.partId().toString(), ex);
+            return false;
+        }
+    }
+
+    /**
+     * Offers one press to one piece occurrence at part-local coordinates; whether the piece took it. A throwing
+     * {@code mouseClicked} fails only this press: logged once per piece type, the press falls through. Called by
+     * the page screen; an addon does not need it.
+     */
+    public static boolean clickPart(PartContext context, double x, double y, int button) {
+        PagePart part = context == null ? null : PARTS.get(context.partId().toString());
+        if (part == null) {
+            return false;
+        }
+        try {
+            return part.mouseClicked(context, x, y, button);
+        } catch (RuntimeException ex) {
+            failPart(context.partId().toString(), ex);
+            return false;
+        }
+    }
+
+    private static void failPart(String key, RuntimeException ex) {
+        if (PART_FAILURES_LOGGED.add(key)) {
+            Constants.LOG.warn("Page part '{}' failed; its row draws as an empty frame this frame and the piece is asked again: {}",
+                    key, ex.toString());
         }
     }
 

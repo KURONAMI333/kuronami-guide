@@ -13,8 +13,9 @@ package com.kuronami.guide.api;
  * @param mode          how an event (or a task that does not name its own mode) counts: {@link Mode#LIVE} counts only
  *                      firings after the task's stage opened; {@link Mode#TOTAL} reads the accumulated counter
  * @param owner         who the accumulated counter belongs to: one player, or the player's whole team
- * @param clientAllowed whether a client origin (a part on a page) may fire this event; the server-side
- *                      {@link GuideApi#event} never consults it, and no client sender exists yet
+ * @param clientAllowed whether a client origin (a page part firing an event) may fire this event: the server
+ *                      accepts such an event only when this is true, always counts it as 1, and caps how many one
+ *                      player may fire per tick; the server-side {@link GuideApi#event} never consults it
  */
 public record EventSpec(Mode mode, Owner owner, boolean clientAllowed) {
 

@@ -1,10 +1,17 @@
 package com.kuronami.guidegametest;
 
 import com.kuronami.guide.CommonClass;
+import com.kuronami.guide.api.EventSpec;
+import com.kuronami.guide.api.GuideApi;
+import com.kuronami.guide.api.PartDataContext;
 import com.kuronami.guide.client.EmbeddedRecipe;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.network.ActionPayload;
+import com.kuronami.guide.network.PartDataRequestPayload;
+import com.kuronami.guide.network.PartEventPayload;
+import com.kuronami.guide.network.PartTagBytes;
 import com.kuronami.guide.progress.PlayerProgress;
+import com.kuronami.guide.server.PartDataService;
 import com.kuronami.guide.server.ProgressService;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -918,6 +925,97 @@ public final class GuideGameTests {
             RecipeViewer.Holder.set("jei", null);
         }
         helper.succeed();
+    }
+
+    /**
+     * A client-fired part event counts only when its spec allows a client origin, exactly once per firing, and
+     * only up to the per-tick cap; a forbidden or unregistered event is dropped before it counts.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void partEventsAreGatedServerSide(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        var tap = net.minecraft.resources.ResourceLocation.parse("kqt_part_test:tap");
+        var secret = net.minecraft.resources.ResourceLocation.parse("kqt_part_test:secret");
+        var tapValue = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                "kuronami_guide", "event/kqt_part_test/tap");
+        var secretValue = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                "kuronami_guide", "event/kqt_part_test/secret");
+        var noneValue = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+                "kuronami_guide", "event/kqt_part_test/none");
+        try {
+            GuideApi.registerEvent(tap, new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.PLAYER, true));
+            GuideApi.registerEvent(secret, new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.PLAYER, false));
+            firePartEvent(p, "kqt_part_test:tap");
+            firePartEvent(p, "kqt_part_test:tap");
+            firePartEvent(p, "kqt_part_test:tap");
+            double tapCount = GuideApi.progress(p).value(tapValue);
+            helper.assertTrue(tapCount == 3, "allowed client events should count 3, was " + tapCount);
+            firePartEvent(p, "kqt_part_test:secret");
+            firePartEvent(p, "kqt_part_test:secret");
+            firePartEvent(p, "kqt_part_test:none");
+            firePartEvent(p, "kqt_part_test:none");
+            double secretCount = GuideApi.progress(p).value(secretValue);
+            helper.assertTrue(Double.isNaN(secretCount) || secretCount == 0,
+                    "a forbidden client event counted: " + secretCount);
+            double noneCount = GuideApi.progress(p).value(noneValue);
+            helper.assertTrue(Double.isNaN(noneCount) || noneCount == 0,
+                    "an unregistered client event counted: " + noneCount);
+            // the per-tick cap: five accepted in one tick, the rest of this tick's firings are dropped
+            firePartEvent(p, "kqt_part_test:tap");
+            firePartEvent(p, "kqt_part_test:tap");
+            firePartEvent(p, "kqt_part_test:tap");
+            double capped = GuideApi.progress(p).value(tapValue);
+            helper.assertTrue(capped == 5, "the per-tick cap should stop the counter at 5, was " + capped);
+        } finally {
+            GuideApi.unregisterEvent("kqt_part_test:tap");
+            GuideApi.unregisterEvent("kqt_part_test:secret");
+        }
+        helper.succeed();
+    }
+
+    /** Part data is evaluated on the server for the opening player, and an oversize snapshot answers empty. */
+    @GameTest(template = "empty3x3x3")
+    public static void partDataEvaluatesForTheOpeningPlayer(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        var asked = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            GuideApi.registerPartData(net.minecraft.resources.ResourceLocation.parse("kqt_part_test:count"), ctx -> {
+                asked.set(true);
+                net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+                tag.putInt("count", 5);
+                tag.putString("label", ctx.arg("label"));
+                tag.putString("player", ctx.player() == null ? "" : ctx.player().getName().getString());
+                return tag;
+            });
+            net.minecraft.nbt.CompoundTag tag = GuideApi.evaluatePartData(
+                    net.minecraft.resources.ResourceLocation.parse("kqt_part_test:count"),
+                    new PartDataContext(p, java.util.Map.of("label", "rings")));
+            helper.assertTrue(tag.getInt("count") == 5, "the provider tag did not come back");
+            helper.assertTrue("rings".equals(tag.getString("label")), "the provider did not see the page argument");
+            helper.assertTrue("test-mock-player".equals(tag.getString("player")),
+                    "the provider did not see the opening player");
+            // the wire path evaluates the provider too (the reply itself is the client's to read)
+            CommonClass.onPartDataRequest(p, new PartDataRequestPayload("guide:a",
+                    java.util.List.of(new PartDataRequestPayload.Entry("kqt_part_test:count",
+                            PartTagBytes.toBytes(PartTagBytes.tagOf(java.util.Map.of("label", "rings")))))));
+            helper.assertTrue(asked.get(), "the data request never reached the provider");
+            // an oversize snapshot is cut to empty before it travels
+            net.minecraft.nbt.CompoundTag big = new net.minecraft.nbt.CompoundTag();
+            byte[] blob = new byte[PartTagBytes.MAX_DATA_BYTES];
+            java.util.Arrays.fill(blob, (byte) 7);
+            big.put("blob", new net.minecraft.nbt.ByteArrayTag(blob));
+            helper.assertTrue(PartDataService.sanitize("kqt_part_test:count", big).isEmpty(),
+                    "oversize part data was not cut to empty");
+        } finally {
+            GuideApi.unregisterPartData("kqt_part_test:count");
+        }
+        helper.succeed();
+    }
+
+    private static void firePartEvent(ServerPlayer p, String event) {
+        CommonClass.onPartEvent(p, new PartEventPayload(event));
     }
 
     private static EmbeddedRecipe dummyRecipe(int w, int h) {

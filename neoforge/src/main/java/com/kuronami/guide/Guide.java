@@ -329,9 +329,10 @@ public class Guide {
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         // the guide_book item is synced as a registry entry, so the client mod is required (like FTB Quests). The
         // version is bumped when a payload changes shape (2: ActionPayload gained its choice field; 3: the editor
-        // gained its state payload; 4: the team view; 5: quest givers; 6: non-chat cues and restriction tooltips), so
-        // an older client fails the handshake instead of silently missing a feature.
-        var r = event.registrar("8");
+        // gained its state payload; 4: the team view; 5: quest givers; 6: non-chat cues and restriction tooltips;
+        // 9: page-part data requests, answers and client-fired events), so an older client fails the handshake
+        // instead of silently missing a feature.
+        var r = event.registrar("9");
         r.playToClient(SyncPayload.TYPE, SyncPayload.STREAM_CODEC, (payload, context) -> ClientProgress.onSync(payload));
         r.playToClient(com.kuronami.guide.network.CrateLootPayload.TYPE,
                 com.kuronami.guide.network.CrateLootPayload.STREAM_CODEC,
@@ -365,6 +366,21 @@ public class Guide {
                 TaskScreenService.bind(sp, payload.pos(), payload.node(), payload.index());
             }
         });
+        r.playToClient(com.kuronami.guide.network.PartDataPayload.TYPE,
+                com.kuronami.guide.network.PartDataPayload.STREAM_CODEC,
+                (payload, context) -> com.kuronami.guide.client.PartClient.onData(payload));
+        r.playToServer(com.kuronami.guide.network.PartDataRequestPayload.TYPE,
+                com.kuronami.guide.network.PartDataRequestPayload.STREAM_CODEC, (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer sp) {
+                        CommonClass.onPartDataRequest(sp, payload);
+                    }
+                });
+        r.playToServer(com.kuronami.guide.network.PartEventPayload.TYPE,
+                com.kuronami.guide.network.PartEventPayload.STREAM_CODEC, (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer sp) {
+                        CommonClass.onPartEvent(sp, payload);
+                    }
+                });
     }
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {

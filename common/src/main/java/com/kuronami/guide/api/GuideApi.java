@@ -4,6 +4,7 @@ import com.kuronami.guide.Constants;
 import com.kuronami.guide.server.ConditionGauge;
 import com.kuronami.guide.server.ProgressNotifier;
 import com.kuronami.guide.server.ProgressService;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -95,12 +96,16 @@ public final class GuideApi {
         /** Numeric state readers judged beside conditions: {@link #registerStateReader}. */
         STATE_READERS,
         /** The outward read: {@link #progress(ServerPlayer)} and {@link #onProgress}. */
-        PROGRESS_READ
+        PROGRESS_READ,
+        /** Page pieces: {@link #registerPartData} on the server and {@code GuideClientApi.registerPart} on the client. */
+        PARTS
     }
 
     private static final Map<String, GuideTaskType> TASKS = new ConcurrentHashMap<>();
     private static final Map<String, GuideRewardType> REWARDS = new ConcurrentHashMap<>();
     private static final Map<String, EventSpec> EVENTS = new ConcurrentHashMap<>();
+    private static final Map<String, PartDataProvider> PART_DATA = new ConcurrentHashMap<>();
+    static final java.util.Set<String> PART_DATA_LOGGED = ConcurrentHashMap.newKeySet();
     private static final AtomicLong CONDITION_CHANGES = new AtomicLong();
 
     private GuideApi() {
@@ -108,7 +113,7 @@ public final class GuideApi {
 
     /** The API version of this build. A method on purpose (see the class doc): callers must not bake it in. */
     public static int apiVersion() {
-        return 1;
+        return 2;
     }
 
     /** Whether this build carries {@code feature}. An addon that needs one it lacks should stand down, not crash. */
@@ -369,6 +374,61 @@ public final class GuideApi {
     public static boolean event(ServerPlayer player, ResourceLocation event, long amount) {
         requireServerThread(player, "event");
         return ProgressService.guideEvent(player, event, amount);
+    }
+
+    // ------------------------------------------------------------------ page-part data
+
+    /**
+     * Registers the server half of one page piece (see {@link PartDataProvider}): when a client opens a page
+     * holding the piece, this provider is evaluated for that player and its snapshot travels back to the piece.
+     * Registering an id again replaces the provider. The size cap and the per-tick request cap are Guide's, applied
+     * on the wire.
+     */
+    public static void registerPartData(ResourceLocation id, PartDataProvider provider) {
+        if (id == null || provider == null) {
+            Constants.LOG.warn("Part data registration needs an id and a provider (id {}, provider {})", id, provider);
+            return;
+        }
+        PART_DATA.put(key(id), provider);
+    }
+
+    /** Removes a part-data provider, for a script reload. Returns whether one was there. */
+    public static boolean unregisterPartData(String id) {
+        String key = key(id);
+        if (key == null) {
+            return false;
+        }
+        PART_DATA_LOGGED.remove(key);
+        return PART_DATA.remove(key) != null;
+    }
+
+    /** The registered part-data provider, or null when the piece has none on this side. */
+    public static @Nullable PartDataProvider partDataProvider(String id) {
+        String key = key(id);
+        return key == null ? null : PART_DATA.get(key);
+    }
+
+    /**
+     * Evaluates one piece's provider for one page opening and returns its snapshot: an empty tag when the piece
+     * has no provider, the provider returned null, or the provider threw (logged once per piece; the provider is
+     * asked again next time, never stopped). Called by Guide's part-data wire on the server thread; the size cap
+     * is applied there, on the way out.
+     */
+    public static CompoundTag evaluatePartData(ResourceLocation id, PartDataContext context) {
+        PartDataProvider provider = id == null ? null : PART_DATA.get(key(id));
+        if (provider == null) {
+            return new CompoundTag();
+        }
+        try {
+            CompoundTag data = provider.data(context);
+            return data == null ? new CompoundTag() : data;
+        } catch (RuntimeException ex) {
+            if (PART_DATA_LOGGED.add(key(id))) {
+                Constants.LOG.warn("Part data provider for '{}' failed; it answers empty and is asked again next time: {}",
+                        id, ex.toString());
+            }
+            return new CompoundTag();
+        }
     }
 
     // ------------------------------------------------------------------ outward read and progress moments

@@ -68,6 +68,8 @@ public class GuideClient implements ClientModInitializer {
                 (payload, context) -> com.kuronami.guide.client.EditorChangelog.on(payload));
         ClientPlayNetworking.registerGlobalReceiver(ScreenBindOpenPayload.TYPE,
                 (payload, context) -> ClientTaskScreens.onOpen(payload));
+        ClientPlayNetworking.registerGlobalReceiver(com.kuronami.guide.network.PartDataPayload.TYPE,
+                (payload, context) -> com.kuronami.guide.client.PartClient.onData(payload));
         ClientProgress.sender = a -> {
             if (ClientPlayNetworking.canSend(a.type())) {
                 ClientPlayNetworking.send(a);
@@ -79,6 +81,16 @@ public class GuideClient implements ClientModInitializer {
             }
         };
         ClientTaskScreens.sender = p -> {
+            if (ClientPlayNetworking.canSend(p.type())) {
+                ClientPlayNetworking.send(p);
+            }
+        };
+        com.kuronami.guide.client.PartClient.eventSender = p -> {
+            if (ClientPlayNetworking.canSend(p.type())) {
+                ClientPlayNetworking.send(p);
+            }
+        };
+        com.kuronami.guide.client.PartClient.requestSender = p -> {
             if (ClientPlayNetworking.canSend(p.type())) {
                 ClientPlayNetworking.send(p);
             }

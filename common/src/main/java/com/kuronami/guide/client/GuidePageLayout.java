@@ -2,6 +2,7 @@ package com.kuronami.guide.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.ToIntFunction;
 
 /**
@@ -73,6 +74,15 @@ final class GuidePageLayout {
         default Size recipeSize(String target) {
             return new Size(0, 0);
         }
+
+        /**
+         * The height of a page piece ({@code {part:<id> ...}}) at {@code maxWidth} (the column width), or 0 when
+         * there is nothing to draw — no piece registered under {@code target}, or the piece measured no height.
+         * A 0 takes no row, gap included.
+         */
+        default int partHeight(String target, Map<String, String> args, int maxWidth) {
+            return 0;
+        }
     }
 
     record Size(int w, int h) {
@@ -119,7 +129,7 @@ final class GuidePageLayout {
 
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
-            PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedFlavor {
+            PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor {
         int x();
 
         int y();
@@ -159,6 +169,16 @@ final class GuidePageLayout {
      * {@code scale} shrinks its natural size into the column; the block itself covers the whole column width.
      */
     record PlacedRecipeEmbed(String target, int x, int y, int w, int h, int embedX, float scale) implements Placed {
+    }
+
+    /**
+     * A piece another mod draws itself: {@code target} is its id and {@code args} the arguments its page line
+     * wrote. The block covers the whole column width; {@code h} is the height the piece measured at that width.
+     */
+    record PlacedPart(String target, Map<String, String> args, int x, int y, int w, int h) implements Placed {
+        PlacedPart {
+            args = args == null ? Map.of() : Map.copyOf(args);
+        }
     }
 
     /**
@@ -488,6 +508,15 @@ final class GuidePageLayout {
                             contentX + (contentW - drawnW) / 2, scale));
                     y += drawnH + SCENE_GAP;
                 }
+                case PageDoc.PartRow p -> {
+                    int h = measurer.partHeight(p.target(), p.args(), contentW);
+                    if (h <= 0) {
+                        continue;
+                    }
+                    y += first ? 0 : SCENE_GAP;
+                    placed.add(new PlacedPart(p.target(), p.args(), contentX, y, contentW, h));
+                    y += h + SCENE_GAP;
+                }
                 case PageDoc.Flavor f -> {
                     y += first ? 0 : 12;
                     int lineH = measurer.lineHeight(1f);
@@ -691,7 +720,7 @@ final class GuidePageLayout {
         if (first.kind() == FtbText.Token.Kind.TEXT) {
             String text = first.text().startsWith("—") ? first.text() : "— " + first.text();
             out.add(new FtbText.Token(first.kind(), text, first.target(), first.width(), first.height(),
-                    first.count()));
+                    first.count(), first.args()));
             out.addAll(attribution.subList(1, attribution.size()));
         } else {
             out.add(FtbText.Token.text("— "));

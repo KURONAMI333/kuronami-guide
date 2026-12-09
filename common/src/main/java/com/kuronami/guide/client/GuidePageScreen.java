@@ -1,5 +1,7 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.GuideClientApi;
+import com.kuronami.guide.api.client.PartContext;
 import com.kuronami.guide.scene.GuideScene;
 import com.kuronami.guide.client.compat.PonderBridge;
 import com.kuronami.guide.progress.ProgressRules.State;
@@ -58,6 +60,7 @@ public final class GuidePageScreen extends Screen {
     private final List<Click> clicks = new ArrayList<>();
     private final List<SceneHit> sceneHits = new ArrayList<>();
     private final List<EmbedHit> embedHits = new ArrayList<>();
+    private final List<PartHit> partHits = new ArrayList<>();
     private final Map<String, Optional<GuideScene>> scenes = new LinkedHashMap<>();
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
@@ -68,6 +71,10 @@ public final class GuidePageScreen extends Screen {
 
     /** An embedded recipe's clickable rect on screen; {@code originY} is its unclipped top, for the inverse transform. */
     private record EmbedHit(EmbeddedRecipe recipe, int x, int hitY, int w, int h, int originY, float scale) {
+    }
+
+    /** A page piece's clickable rect on screen; {@code originY} is its unclipped top, so a press converts to part-local coordinates. */
+    private record PartHit(GuidePageLayout.PlacedPart row, int x, int hitY, int h, int originY) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -133,6 +140,11 @@ public final class GuidePageScreen extends Screen {
             chapterId = chapter == null ? "" : chapter.id;
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
+            // opening the page asks once for every piece on it; until the answer lands each piece reads empty data
+            PartClient.requestPage(nodeKey, blocks.stream()
+                    .filter(b -> b instanceof PageDoc.PartRow)
+                    .map(b -> (PageDoc.PartRow) b)
+                    .toList());
         } else {
             Ui.applyBookLook(null, null);
             chapterTitle = "";
@@ -190,6 +202,7 @@ public final class GuidePageScreen extends Screen {
         clicks.clear();
         sceneHits.clear();
         embedHits.clear();
+        partHits.clear();
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
         // a plain book is the page's stand-in, not a thing with a recipe of its own: no viewer buttons for it
@@ -498,6 +511,7 @@ public final class GuidePageScreen extends Screen {
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off);
             case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedPart row -> drawPart(g, row, off, mouseX, mouseY);
         }
     }
 
@@ -659,6 +673,36 @@ public final class GuidePageScreen extends Screen {
                 hoverTip = tip;
             }
         }
+    }
+
+    /**
+     * A piece another mod draws itself, inside the body's scissor like every block. Its failure this frame (or no
+     * piece registered any more) leaves only the empty frame standing in its measured place; the piece is asked
+     * again next frame. The part is built from the data snapshot filed for this occurrence — empty until the
+     * server answers, which is drawn the same way.
+     */
+    private void drawPart(GuiGraphics g, GuidePageLayout.PlacedPart row, int off, int mouseX, int mouseY) {
+        int y = row.y() + off;
+        PartContext context = partContext(row.target(), row.args());
+        boolean drawn = context != null
+                && GuideClientApi.renderPart(context, g, row.x(), y, row.w(), mouseX, mouseY);
+        if (!drawn) {
+            Ui.outline(g, row.x(), y, row.w(), row.h(), Ui.R2, Ui.HAIRLINE);
+        }
+        if (page != null) {
+            int top = Math.max(y, page.contentTop());
+            int bottom = Math.min(y + row.h(), page.contentBottom());
+            if (bottom > top) {
+                partHits.add(new PartHit(row, row.x(), top, bottom - top, y));
+            }
+        }
+    }
+
+    /** The context of one piece occurrence on this page, or null when its id cannot be read. */
+    private PartContext partContext(String target, Map<String, String> args) {
+        ResourceLocation id = target == null ? null : ResourceLocation.tryParse(target);
+        return id == null ? null
+                : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args));
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
@@ -897,6 +941,15 @@ public final class GuidePageScreen extends Screen {
         }
 
         @Override
+        public int partHeight(String target, Map<String, String> args, int maxWidth) {
+            if (!GuideClientApi.hasPart(target)) {
+                return 0;
+            }
+            PartContext context = partContext(target, args);
+            return context == null ? 0 : GuideClientApi.measurePart(context, maxWidth);
+        }
+
+        @Override
         public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
             ResourceLocation rl = ResourceLocation.tryParse(target);
             int tw = 0;
@@ -1042,6 +1095,16 @@ public final class GuidePageScreen extends Screen {
                     int localX = GuidePageLayout.embedLocal(mx, region.x(), region.scale());
                     int localY = GuidePageLayout.embedLocal(my, region.originY(), region.scale());
                     if (region.recipe().mouseClicked(localX, localY, button)) {
+                        return true;
+                    }
+                }
+            }
+            // a page piece takes any button too, at part-local coordinates rebuilt from its unclipped top
+            for (PartHit region : partHits) {
+                if (hit(mx, my, region.x(), region.hitY(), region.row().w(), region.h())) {
+                    PartContext context = partContext(region.row().target(), region.row().args());
+                    if (context != null && GuideClientApi.clickPart(context,
+                            mx - region.x(), my - region.originY(), button)) {
                         return true;
                     }
                 }

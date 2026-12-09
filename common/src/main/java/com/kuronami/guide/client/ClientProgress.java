@@ -546,6 +546,7 @@ public final class ClientProgress {
         guideKeyWasDown = false;
         EditorSession.onLogout();
         ClientTeam.onLogout();
+        PartClient.clear();
         ClientCues.clear();
         ProgressScreen.clearViews();
         ProgressHud.clear();

@@ -201,6 +201,45 @@ class PageDocTest {
     }
 
     @Test
+    void aPartBecomesAPartRowWithItsArguments() {
+        List<PageDoc.Block> blocks = parse("{part:test:machine_slots machine=fantasyindustrial:press label=\"steam press\"}");
+        assertEquals(1, blocks.size());
+        PageDoc.PartRow row = (PageDoc.PartRow) blocks.get(0);
+        assertEquals("test:machine_slots", row.target());
+        assertEquals("fantasyindustrial:press", row.args().get("machine"));
+        assertEquals("steam press", row.args().get("label"));
+    }
+
+    @Test
+    void aPartSplitsSurroundingTextLikeAnEmbed() {
+        List<PageDoc.Block> blocks = parse("x {part:test:meter level=3} y");
+        assertEquals(3, blocks.size());
+        assertTrue(blocks.get(1) instanceof PageDoc.PartRow);
+        assertEquals("3", ((PageDoc.PartRow) blocks.get(1)).args().get("level"));
+    }
+
+    @Test
+    void aRepeatedPartArgumentKeepsItsLastValue() {
+        List<PageDoc.Block> blocks = parse("{part:test:meter level=1 level=2}");
+        assertEquals("2", ((PageDoc.PartRow) blocks.get(0)).args().get("level"));
+    }
+
+    @Test
+    void malformedPartSyntaxStaysProse() {
+        for (String raw : List.of(
+                "{part:test:meter level}",
+                "{part:test:meter level=}",
+                "{part:test:meter label=\"unclosed}",
+                "{part: level=1}",
+                "{part:TEST:meter level=1}")) {
+            List<PageDoc.Block> blocks = parse(raw);
+            assertEquals(1, blocks.size(), raw);
+            assertTrue(blocks.get(0) instanceof PageDoc.Paragraph, raw + " -> " + blocks.get(0));
+            assertTrue(textOf(((PageDoc.Paragraph) blocks.get(0)).tokens()).contains("{part:"), raw);
+        }
+    }
+
+    @Test
     void aSceneAloneIsOneBlock() {
         List<PageDoc.Block> blocks = parse("{scene:test:one}");
         assertEquals(1, blocks.size());

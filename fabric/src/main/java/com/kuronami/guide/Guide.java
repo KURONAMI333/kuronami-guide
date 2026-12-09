@@ -248,10 +248,20 @@ public class Guide implements ModInitializer {
                 com.kuronami.guide.network.EditorChangePayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(com.kuronami.guide.network.CrateLootPayload.TYPE,
                 com.kuronami.guide.network.CrateLootPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(com.kuronami.guide.network.PartDataPayload.TYPE,
+                com.kuronami.guide.network.PartDataPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(com.kuronami.guide.network.PartDataRequestPayload.TYPE,
+                com.kuronami.guide.network.PartDataRequestPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(com.kuronami.guide.network.PartEventPayload.TYPE,
+                com.kuronami.guide.network.PartEventPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(ActionPayload.TYPE, ActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(EditorOpPayload.TYPE, EditorOpPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(ScreenBindOpenPayload.TYPE, ScreenBindOpenPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(ScreenBindPayload.TYPE, ScreenBindPayload.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(com.kuronami.guide.network.PartDataRequestPayload.TYPE,
+                (payload, context) -> CommonClass.onPartDataRequest(context.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(com.kuronami.guide.network.PartEventPayload.TYPE,
+                (payload, context) -> CommonClass.onPartEvent(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(ActionPayload.TYPE, (payload, context) -> CommonClass.onAction(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(EditorOpPayload.TYPE, (payload, context) -> CommonClass.onEditorOp(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(ScreenBindPayload.TYPE, (payload, context) ->

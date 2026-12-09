@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GuideApiVersionTest {
 
     @Test
-    void apiVersionIsOne() {
-        assertEquals(1, GuideApi.apiVersion());
+    void apiVersionIsTwo() {
+        assertEquals(2, GuideApi.apiVersion());
     }
 
     @Test
@@ -22,6 +22,7 @@ class GuideApiVersionTest {
         assertTrue(GuideApi.supports(GuideApi.Feature.EVENTS));
         assertTrue(GuideApi.supports(GuideApi.Feature.STATE_READERS));
         assertTrue(GuideApi.supports(GuideApi.Feature.PROGRESS_READ));
+        assertTrue(GuideApi.supports(GuideApi.Feature.PARTS));
         assertFalse(GuideApi.supports(null));
     }
 }

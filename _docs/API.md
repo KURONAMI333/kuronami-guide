@@ -133,6 +133,53 @@ GuideClientApi.unregisterTaskDisplay(level.toString()); // back to the built-in 
 
 Registering an id again replaces the handler. If a callback throws, that row falls back to the built-in look, the first failure of that type is logged once, and the type is not asked again for the rest of the session. The class is client-only: a dedicated server never loads it.
 
+## Page parts
+
+A page part is a piece of a guide page that another mod draws itself — a machine's slots, a tank's remaining amount, a pressable button. It has a client half (how tall it is, how it draws, how it answers a press) and a server half (the data snapshot the piece reads). Both halves are keyed by the same namespaced id.
+
+```java
+ResourceLocation slots = ResourceLocation.fromNamespaceAndPath("example", "machine_slots");
+
+// Client: register once, before the book is opened.
+GuideClientApi.registerPart(slots, new PagePart() {
+    @Override public int measure(PartContext ctx, int maxWidth) { return 40; }
+    @Override public void render(PartContext ctx, GuiGraphics g, int x, int y, int width,
+                                 int mouseX, int mouseY) {
+        int level = ctx.data().getInt("level");
+        // draw slots...
+    }
+    @Override public boolean mouseClicked(PartContext ctx, double x, double y, int button) {
+        GuideClientApi.sendEvent(ResourceLocation.fromNamespaceAndPath("example", "tap"));
+        return true;
+    }
+});
+
+// Server: the snapshot for one page opening.
+GuideApi.registerPartData(slots, ctx -> {
+    CompoundTag tag = new CompoundTag();
+    tag.putInt("level", machineLevel(ctx.player(), ctx.arg("machine")));
+    return tag;
+});
+```
+
+A pack puts the piece on a page with one line. The arguments are `key=value` pairs; a double-quoted value may contain spaces (`\"` and `\\` escape). A repeated key keeps the last value. A line whose id or arguments do not parse stays ordinary text, and a piece with no client registration draws no row at all.
+
+```
+{part:example:machine_slots machine=example:press label="Iron press"}
+```
+
+What a piece sees is the `PartContext` (client) / `PartDataContext` (server): the page id, the piece id, the arguments (`arg(key)`, empty string when the line wrote none), and on the client the data snapshot (`ctx.data()`, a copy each read). Opening a page asks the server once for every piece on it; the provider runs on the server thread for the player who opened the page, and the snapshot (a plain `CompoundTag`) travels back. A piece that must stay current asks again explicitly with `GuideClientApi.requestPartData(ctx)`; the answer lands in the next call's context. Until an answer arrives the snapshot is an empty tag, which is not a failure.
+
+Caps and failures, on both sides:
+
+- A snapshot over 32 KiB is cut to an empty tag and logged once per piece; the args a line may carry are capped at 4 KiB and a page may ask for at most 16 pieces.
+- A provider that returns null or throws answers an empty tag for that request; the first failure of that piece is logged once and the provider is asked again next time — it is never stopped for good.
+- A piece whose `measure` throws keeps a frame-height row (18px) for that layout, a piece whose `render` throws draws as an empty frame for that frame; each is logged once per piece id and asked again next frame. A broken piece never stops the page.
+- `GuideClientApi.sendEvent(id)` fires a named event from the client. The server accepts it only when the event's spec (`GuideApi.registerEvent`) allows a client origin, counts it as exactly 1, and caps a player at 5 accepted firings per tick; anything else is dropped. The payload carries no amount.
+- `GuideClientApi.unregisterPart(String id)` / `GuideApi.unregisterPartData(String id)` remove a registration, for a reload. Pages naming a removed piece draw no row for it.
+
+Page parts are API v2 (`GuideApi.apiVersion()` returns 2, `GuideApi.supports(GuideApi.Feature.PARTS)`); a build without them answers false, so an addon that needs them should stand down rather than crash.
+
 ## KubeJS (NeoForge only)
 
 KubeJS 7 is NeoForge-only on 1.21.1, so the integration class lives only in `:neoforge`. KubeJS reads `kubejs.plugins.txt` from the jar; without KubeJS the classes are never loaded.

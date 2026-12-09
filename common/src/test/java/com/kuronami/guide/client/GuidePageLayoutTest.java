@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -99,6 +100,11 @@ class GuidePageLayoutTest {
         @Override
         public GuidePageLayout.Size recipeSize(String target) {
             return new GuidePageLayout.Size(120, 60);
+        }
+
+        @Override
+        public int partHeight(String target, Map<String, String> args, int maxWidth) {
+            return "test:meter".equals(target) ? 42 : 0;
         }
     }
 
@@ -635,6 +641,29 @@ class GuidePageLayoutTest {
         assertEquals(0, GuidePageLayout.embedLocal(embed.embedX(), embed.embedX(), embed.scale()));
         assertEquals(576, GuidePageLayout.embedLocal(embed.embedX() + 288, embed.embedX(), embed.scale()));
         assertEquals(100, GuidePageLayout.embedLocal(embed.embedX() + 50, embed.embedX(), embed.scale()));
+    }
+
+    @Test
+    void aPartRowKeepsTheMeasuredHeightAcrossTheColumn() {
+        List<PageDoc.Block> blocks = List.of(new PageDoc.PartRow("test:meter", Map.of("machine", "press")));
+        GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
+        assertEquals(1, page.blocks().size());
+        GuidePageLayout.PlacedPart part = (GuidePageLayout.PlacedPart) page.blocks().get(0);
+        assertEquals("test:meter", part.target());
+        assertEquals("press", part.args().get("machine"));
+        assertEquals(42, part.h());
+        assertEquals(page.contentX(), part.x());
+        assertEquals(page.contentW(), part.w());
+    }
+
+    @Test
+    void anUnregisteredPartRowTakesNoHeight() {
+        // the measurer answers 0 for an id with no piece behind it, as the screen does for an unregistered part
+        GuidePageLayout.Page withRow = layoutWithFlavor(960, 540,
+                List.of(new PageDoc.PartRow("test:missing", Map.of())), List.of(), null, null);
+        GuidePageLayout.Page withoutRow = layoutWithFlavor(960, 540, List.of(), List.of(), null, null);
+        assertTrue(withRow.blocks().isEmpty(), "a part with nothing behind it must not reserve a row");
+        assertEquals(withoutRow.totalHeight(), withRow.totalHeight());
     }
 
     @Test
