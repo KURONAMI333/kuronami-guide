@@ -116,6 +116,37 @@ class SceneSpecTest {
     }
 
     @Test
+    void refusesASetBlockThatWouldUseTheWholeBudget() {
+        SceneSpec.Result r = SceneSpec.parse("""
+                {"blocks": [{"from": [0,0,0], "to": [4,0,4], "state": "minecraft:stone"}],
+                 "steps": [
+                   {"type": "set_block", "pos": [0,1,0], "state": "minecraft:dirt"},
+                   {"type": "set_block", "from": [0,0,0], "to": [64,64,64], "state": "minecraft:dirt"}
+                 ]}
+                """);
+        assertTrue(r.ok(), "the small step still plays");
+        assertEquals(1, r.spec().steps().size(), "the huge set_block is dropped");
+        assertTrue(r.errors().stream().anyMatch(e -> e.startsWith("steps[1]") && e.contains("" + SceneSpec.MAX_BLOCKS)),
+                r.errors().toString());
+    }
+
+    @Test
+    void capsTheStepCount() {
+        StringBuilder json = new StringBuilder("{\"blocks\": [{\"pos\": [0,0,0], \"state\": \"minecraft:stone\"}], \"steps\": [");
+        for (int i = 0; i < SceneSpec.MAX_STEPS + 5; i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"type\": \"wait\", \"ticks\": 1}");
+        }
+        json.append("]}");
+        SceneSpec.Result r = SceneSpec.parse(json.toString());
+        assertTrue(r.ok(), r.errors().toString());
+        assertEquals(SceneSpec.MAX_STEPS, r.spec().steps().size());
+        assertTrue(r.errors().stream().anyMatch(e -> e.contains("steps")), r.errors().toString());
+    }
+
+    @Test
     void aStructureIdIsReadAlongsideBlocks() {
         SceneSpec.Result r = SceneSpec.parse("""
                 {"structure": "mymod:machines/press",

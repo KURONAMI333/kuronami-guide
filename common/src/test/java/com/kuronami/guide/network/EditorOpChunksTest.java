@@ -82,4 +82,16 @@ class EditorOpChunksTest {
         assertThrows(IllegalArgumentException.class,
                 () -> assembler.accept(new Part(1, "t:basics", 0, "undo", "{}", 3, 2)));
     }
+
+    @Test
+    void unfinishedRequestsAreCappedPerPlayer() {
+        String args = "x".repeat(EditorOpChunks.MAX_PART_CHARS + 1);
+        EditorOpChunks.Assembler assembler = new EditorOpChunks.Assembler();
+        for (int i = 1; i <= EditorOpChunks.MAX_PENDING; i++) {
+            List<Part> parts = EditorOpChunks.split(i, "t:basics", 0, "update_node", args);
+            assertNull(assembler.accept(parts.get(0)));
+        }
+        List<Part> oneTooMany = EditorOpChunks.split(EditorOpChunks.MAX_PENDING + 1, "t:basics", 0, "update_node", args);
+        assertThrows(IllegalArgumentException.class, () -> assembler.accept(oneTooMany.get(0)));
+    }
 }

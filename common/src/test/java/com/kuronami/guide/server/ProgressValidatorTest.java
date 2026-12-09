@@ -1174,4 +1174,50 @@ class ProgressValidatorTest {
         assertEquals(2, plain.problems.stream().filter(p -> p.message().contains("unknown reward type")).count(),
                 "a v1 rank 0 is still checked: " + plain.problems);
     }
+
+    @Test
+    void brokenExperienceSourcesWarnWithoutDroppingTheChapter() {
+        ProgressValidator.Result r = validate("""
+                {"chapters": {"t:skills": {"id": "skills",
+                  "points": {"sources": [
+                    {"type": "puffish_skills:mine_block", "data": {
+                      "variables": {"v": {"operations": "not an array"}},
+                      "experience": "1 +"}},
+                    {"type": "puffish_skills:kill_entity", "data": {
+                      "variables": {"v": {"operations": [7]}},
+                      "experience": [{"condition": "true"}]}},
+                    "not an object"]},
+                  "nodes": {"a": {"id": "a", "tasks": [], "rewards": []}}}},
+                 "reward_tables": {}}""");
+        assertEquals(0, errors(r), r.problems.toString());
+        assertTrue(says(r, "\"operations\" is not an array"), r.problems.toString());
+        assertTrue(says(r, "expression cannot be parsed"), r.problems.toString());
+        assertTrue(says(r, "an operation must be an object"), r.problems.toString());
+        assertTrue(says(r, "expression is not a string"), r.problems.toString());
+        assertTrue(says(r, "an experience source must be an object"), r.problems.toString());
+        assertTrue(r.droppedNodes.isEmpty());
+    }
+
+    @Test
+    void aWellFormedExperienceSourceIsQuiet() {
+        ProgressValidator.Result r = validate("""
+                {"chapters": {"t:skills": {"id": "skills",
+                  "points": {"sources": [
+                    {"type": "puffish_skills:mine_block", "data": {
+                      "variables": {"v": {"operations": [{"type": "get_mined_block_state"}]}},
+                      "experience": "1"}},
+                    {"type": "puffish_skills:kill_entity", "data": {
+                      "experience": [{"condition": "killed_xp > 0", "expression": "2"}]}}]},
+                  "nodes": {"a": {"id": "a", "tasks": [], "rewards": []}}}},
+                 "reward_tables": {}}""");
+        assertEquals(List.of(), r.problems, r.problems.toString());
+    }
+
+    @Test
+    void anItemRewardCountPastTheCapWarnsItWillBeClamped() {
+        ProgressValidator.Result r = validate(chapter("{\"type\": \"checkmark\"}",
+                "{\"type\": \"item\", \"item\": {\"id\": \"minecraft:stone\", \"count\": 100000}, \"random_bonus\": 5000}"));
+        assertEquals(0, errors(r), r.problems.toString());
+        assertTrue(says(r, "one reward can hand out"), r.problems.toString());
+    }
 }

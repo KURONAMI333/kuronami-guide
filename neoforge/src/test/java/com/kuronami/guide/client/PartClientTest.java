@@ -119,4 +119,29 @@ class PartClientTest {
                 new PartDataPayload.Entry("test:p", new byte[0], PartTagBytes.toBytes(fresh)))));
         assertEquals(2, PartClient.dataFor("guide:a", "test:p", Map.of()).getInt("count"));
     }
+
+    @Test
+    void forgetPageDropsSnapshotsAndStaleAnswers() {
+        CompoundTag data = new CompoundTag();
+        data.putInt("k", 7);
+        long before = PartClient.dataGeneration();
+        // no opening was asked, so the current generation is 0 and this answer lands
+        PartClient.onData(new PartDataPayload("guide:closed", List.of(new PartDataPayload.Entry(
+                "minecraft:x", PartTagBytes.toBytes(PartTagBytes.tagOf(Map.of())),
+                PartTagBytes.toBytes(data)))));
+        assertEquals(7, PartClient.dataFor("guide:closed", "minecraft:x", Map.of()).getInt("k"));
+        assertTrue(PartClient.dataGeneration() > before, "filing an answer moves the data generation");
+
+        PartClient.forgetPage("guide:closed");
+        assertTrue(PartClient.dataFor("guide:closed", "minecraft:x", Map.of()).isEmpty(),
+                "the closed page's snapshots are gone");
+        assertTrue(PartClient.dataGeneration() > before, "forgetting a page moves the data generation");
+
+        // an answer to the forgotten opening carries the old generation and is dropped whole
+        PartClient.onData(new PartDataPayload("guide:closed", List.of(new PartDataPayload.Entry(
+                "minecraft:x", PartTagBytes.toBytes(PartTagBytes.tagOf(Map.of())),
+                PartTagBytes.toBytes(data)))));
+        assertTrue(PartClient.dataFor("guide:closed", "minecraft:x", Map.of()).isEmpty(),
+                "a late answer does not resurrect the closed page's data");
+    }
 }
