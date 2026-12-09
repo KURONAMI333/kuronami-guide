@@ -44,6 +44,33 @@ class PartDataRequestPayloadTest {
     }
 
     @Test
+    void keepsTheGeneration() {
+        PartDataRequestPayload back = roundTrip(new PartDataRequestPayload("guide:a", 9007199254740993L,
+                List.of(new PartDataRequestPayload.Entry("ns:part", new byte[]{5})), Optional.empty()));
+        assertEquals(9007199254740993L, back.generation(), "a generation past double precision survives the wire");
+        assertEquals(0L, new PartDataRequestPayload("guide:a", List.of(), Optional.empty()).generation());
+    }
+
+    @Test
+    void answerKeepsTheGeneration() {
+        ByteBuf buf = Unpooled.buffer();
+        try {
+            PartDataPayload payload = new PartDataPayload("guide:a", 4242L,
+                    List.of(new PartDataPayload.Entry("ns:part", new byte[]{1}, new byte[]{2, 3})));
+            PartDataPayload.STREAM_CODEC.encode(buf, payload);
+            PartDataPayload back = PartDataPayload.STREAM_CODEC.decode(buf);
+            assertEquals(0, buf.readableBytes(), "bytes left after decoding");
+            assertEquals("guide:a", back.page());
+            assertEquals(4242L, back.generation());
+            assertEquals("ns:part", back.parts().get(0).id());
+            assertArrayEquals(new byte[]{2, 3}, back.parts().get(0).data());
+        } finally {
+            buf.release();
+        }
+        assertEquals(0L, new PartDataPayload("guide:a", List.of()).generation());
+    }
+
+    @Test
     void nullOriginReadsAsEmpty() {
         assertEquals(Optional.empty(), new PartDataRequestPayload("guide:a", List.of(), null).origin());
     }

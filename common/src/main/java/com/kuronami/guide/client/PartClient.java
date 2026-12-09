@@ -1,5 +1,6 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.Constants;
 import com.kuronami.guide.api.client.PartContext;
 import com.kuronami.guide.network.PartDataPayload;
 import com.kuronami.guide.network.PartDataRequestPayload;
@@ -7,7 +8,10 @@ import com.kuronami.guide.network.PartEventPayload;
 import com.kuronami.guide.network.PartTagBytes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+
+import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,6 +48,11 @@ public final class PartClient {
     /** The block each page's current snapshots were asked for (absent when they were asked with none). */
     private static final Map<String, BlockPos> ORIGINS = new ConcurrentHashMap<>();
 
+    /** Each page's current opening generation: bumped on every {@link #requestPage}, echoed by the server, and
+     *  only an answer carrying the current generation is filed — a slow answer to an earlier opening (the page
+     *  reopened at another block meanwhile) must not overwrite the fresh snapshots. Absent reads as 0. */
+    private static final Map<String, Long> GENERATIONS = new ConcurrentHashMap<>();
+
     private PartClient() {
     }
 
@@ -67,6 +76,12 @@ public final class PartClient {
             return;
         }
         String page = pageId == null ? "" : pageId;
+        // the wire caps the page id (512 bytes); an over-long one is never sent, so encoding cannot throw on the
+        // screen-open path (GuidePageScreen.init calls this synchronously)
+        if (utf8Length(page) > 512) {
+            Constants.LOG.debug("Page-part data not asked for page '{}': its id is past the wire cap", pageId);
+            return;
+        }
         BlockPos before = ORIGINS.get(page);
         if (!Objects.equals(before, origin)) {
             String prefix = page + '\u0000';
@@ -77,28 +92,63 @@ public final class PartClient {
         } else {
             ORIGINS.put(page, origin.immutable());
         }
+        long generation = GENERATIONS.merge(page, 1L, Long::sum);
         Map<String, PartDataRequestPayload.Entry> byOccurrence = new LinkedHashMap<>();
+        int skipped = 0;
         for (PageDoc.PartRow row : rows) {
             if (row == null || row.target() == null || row.target().isEmpty()) {
                 continue;
             }
-            byOccurrence.putIfAbsent(key(pageId, row.target(), row.args()),
-                    new PartDataRequestPayload.Entry(row.target(), PartTagBytes.toBytes(PartTagBytes.tagOf(row.args()))));
+            String id = normalize(row.target());
+            if (id == null) {
+                continue;
+            }
+            byte[] args = PartTagBytes.toBytes(PartTagBytes.tagOf(row.args()));
+            // the wire caps one id at 256 bytes and one args blob at 4 KiB; over-long entries are dropped here,
+            // before encoding, so a malformed page line can never throw EncoderException into screen creation
+            if (utf8Length(id) > 256 || args.length > PartTagBytes.MAX_ARGS_BYTES) {
+                Constants.LOG.debug("Page-part data not asked for '{}' on page '{}': past the wire cap", id, pageId);
+                continue;
+            }
+            String key = key(pageId, id, row.args());
+            if (byOccurrence.containsKey(key)) {
+                continue;
+            }
+            if (byOccurrence.size() >= PartTagBytes.MAX_PARTS) {
+                skipped++;
+                continue;
+            }
+            byOccurrence.put(key, new PartDataRequestPayload.Entry(id, args));
+        }
+        if (skipped > 0) {
+            Constants.LOG.debug("Page '{}' names more than {} pieces; {} were not asked for",
+                    pageId, PartTagBytes.MAX_PARTS, skipped);
         }
         if (!byOccurrence.isEmpty()) {
-            requestSender.accept(new PartDataRequestPayload(page, new ArrayList<>(byOccurrence.values()),
+            requestSender.accept(new PartDataRequestPayload(page, generation, new ArrayList<>(byOccurrence.values()),
                     Optional.ofNullable(origin)));
         }
     }
 
-    /** Asks again for one piece's data (a piece refreshing itself, not the page opening). */
+    /** Asks again for one piece's data (a piece refreshing itself, not the page opening). Carries the page's
+     *  current generation, so its answer lands like the opening's answers do. */
     public static void requestRefresh(PartContext context) {
-        if (context == null) {
+        if (context == null || context.partId() == null) {
             return;
         }
-        requestSender.accept(new PartDataRequestPayload(context.pageId(), List.of(
-                new PartDataRequestPayload.Entry(context.partId().toString(),
-                        PartTagBytes.toBytes(PartTagBytes.tagOf(context.args())))),
+        String page = context.pageId() == null ? "" : context.pageId();
+        if (utf8Length(page) > 512) {
+            return;
+        }
+        String id = context.partId().toString();
+        byte[] args = PartTagBytes.toBytes(PartTagBytes.tagOf(context.args()));
+        if (utf8Length(id) > 256 || args.length > PartTagBytes.MAX_ARGS_BYTES) {
+            Constants.LOG.debug("Page-part refresh not asked for '{}': past the wire cap", id);
+            return;
+        }
+        requestSender.accept(new PartDataRequestPayload(page,
+                GENERATIONS.getOrDefault(page, 0L), List.of(
+                new PartDataRequestPayload.Entry(id, args)),
                 Optional.ofNullable(context.pos())));
     }
 
@@ -108,9 +158,14 @@ public final class PartClient {
         return tag == null ? new CompoundTag() : tag.copy();
     }
 
-    /** One server answer landed: file every snapshot under the occurrence that asked for it. */
+    /** One server answer landed: file every snapshot under the occurrence that asked for it. An answer whose
+     *  generation is not the page's current one (it answers an earlier opening) is dropped whole. */
     public static void onData(PartDataPayload payload) {
         if (payload == null || payload.parts() == null) {
+            return;
+        }
+        String page = payload.page() == null ? "" : payload.page();
+        if (payload.generation() != GENERATIONS.getOrDefault(page, 0L)) {
             return;
         }
         for (PartDataPayload.Entry entry : payload.parts()) {
@@ -126,12 +181,31 @@ public final class PartClient {
     public static void clear() {
         DATA.clear();
         ORIGINS.clear();
+        GENERATIONS.clear();
     }
 
-    /** The filing key of one occurrence: page, piece and arguments in a canonical (sorted) form. */
+    /** The id as the registry knows it ({@code foo} is {@code minecraft:foo}), or null when it cannot be read as
+     *  one: the first ask, a refresh and the filing key all use this one form, so the answer to a bare id lands
+     *  under the key the page reads. */
+    static @Nullable String normalize(String partId) {
+        if (partId == null || partId.isEmpty()) {
+            return null;
+        }
+        ResourceLocation id = ResourceLocation.tryParse(partId);
+        return id == null ? null : id.toString();
+    }
+
+    static int utf8Length(String text) {
+        return text == null ? 0 : text.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    /** The filing key of one occurrence: page, piece and arguments in a canonical (sorted) form. The piece id is
+     *  normalized, so {@code foo} and {@code minecraft:foo} file (and read) under one key. */
     static String key(String pageId, String partId, Map<String, String> args) {
+        String normalized = normalize(partId);
         StringBuilder out = new StringBuilder();
-        out.append(pageId == null ? "" : pageId).append('\u0000').append(partId == null ? "" : partId);
+        out.append(pageId == null ? "" : pageId).append('\u0000')
+                .append(normalized == null ? (partId == null ? "" : partId) : normalized);
         if (args != null && !args.isEmpty()) {
             for (Map.Entry<String, String> arg : new TreeMap<>(args).entrySet()) {
                 out.append('\u0000').append(arg.getKey()).append('\u0001')

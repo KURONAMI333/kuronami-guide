@@ -44,7 +44,8 @@ public final class PartDataService {
         if (player == null || request == null || request.parts() == null) {
             return;
         }
-        if (!PartRateLimiter.allowRequest(player.getUUID(), PartRateLimiter.wallTick())) {
+        int partCount = request.parts() == null ? 0 : request.parts().size();
+        if (!PartRateLimiter.allowRequest(player.getUUID(), PartRateLimiter.wallTick(), partCount)) {
             Constants.LOG.debug("Dropped a page-part data request from {} over the per-tick cap", player.getName().getString());
             return;
         }
@@ -68,7 +69,7 @@ public final class PartDataService {
         }
         try {
             Services.PLATFORM.sendToPlayer(player,
-                    new PartDataPayload(request.page() == null ? "" : request.page(), answers));
+                    new PartDataPayload(request.page() == null ? "" : request.page(), request.generation(), answers));
         } catch (RuntimeException sendFailed) {
             Constants.LOG.debug("Page-part data answer to {} could not be sent: {}", player.getName().getString(),
                     sendFailed.toString());

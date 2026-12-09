@@ -18,10 +18,15 @@ public final class PartRateLimiter {
     /** Piece-data requests accepted per player per tick (one page opening is one request). */
     public static final int REQUESTS_PER_TICK = 2;
 
+    /** Pieces evaluated per player per tick, across all of that tick's requests: the request cap alone would
+     *  still allow two full pages of 16 pieces (32 provider evaluations) per tick. */
+    public static final int PARTS_PER_TICK = 16;
+
     private static final class Window {
         long tick = Long.MIN_VALUE;
         int events;
         int requests;
+        int parts;
     }
 
     private static final Map<UUID, Window> WINDOWS = new HashMap<>();
@@ -50,11 +55,34 @@ public final class PartRateLimiter {
 
     /** Consumes one of this tick's data-request slots for the player; false means the request is dropped. */
     public static synchronized boolean allowRequest(UUID player, long tick) {
+        return allowRequest(player, tick, 0);
+    }
+
+    /**
+     * Consumes one data-request slot and {@code parts} of this tick's piece budget atomically: the request is
+     * allowed only when both fit, and a dropped request spends neither. False means the request is dropped
+     * whole (never partly evaluated).
+     */
+    public static synchronized boolean allowRequest(UUID player, long tick, int parts) {
         Window window = window(player, tick);
-        if (window.requests >= REQUESTS_PER_TICK) {
+        if (window.requests >= REQUESTS_PER_TICK || parts < 0 || window.parts + parts > PARTS_PER_TICK) {
             return false;
         }
         window.requests++;
+        window.parts += parts;
+        return true;
+    }
+
+    /** Consumes {@code parts} of this tick's piece budget for the player; false when they would not fit. */
+    public static synchronized boolean allowParts(UUID player, long tick, int parts) {
+        if (parts <= 0) {
+            return true;
+        }
+        Window window = window(player, tick);
+        if (window.parts + parts > PARTS_PER_TICK) {
+            return false;
+        }
+        window.parts += parts;
         return true;
     }
 
@@ -64,6 +92,7 @@ public final class PartRateLimiter {
             window.tick = tick;
             window.events = 0;
             window.requests = 0;
+            window.parts = 0;
         }
         return window;
     }

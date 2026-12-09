@@ -37,6 +37,32 @@ class PartRateLimiterTest {
     }
 
     @Test
+    void partsBudgetCapsEvaluationsAcrossRequests() {
+        assertTrue(PartRateLimiter.allowRequest(PLAYER, 42, PartRateLimiter.PARTS_PER_TICK),
+                "one full page of 16 parts fits the budget");
+        assertFalse(PartRateLimiter.allowRequest(PLAYER, 42, 1),
+                "a second request in the same tick is dropped on the part budget alone");
+        assertTrue(PartRateLimiter.allowRequest(PLAYER, 43, 1), "the next tick restores the part budget");
+    }
+
+    @Test
+    void anOverBudgetRequestSpendsNothing() {
+        assertFalse(PartRateLimiter.allowRequest(PLAYER, 50, PartRateLimiter.PARTS_PER_TICK + 1),
+                "17 parts never fit one tick");
+        assertTrue(PartRateLimiter.allowRequest(PLAYER, 50, PartRateLimiter.PARTS_PER_TICK),
+                "the dropped request spent neither its slot nor any part budget");
+    }
+
+    @Test
+    void allowPartsSharesTheRequestBudget() {
+        assertFalse(PartRateLimiter.allowParts(PLAYER, 60, 17), "17 parts alone never fit");
+        assertTrue(PartRateLimiter.allowParts(PLAYER, 60, 10));
+        assertFalse(PartRateLimiter.allowRequest(PLAYER, 60, 7), "10 + 7 would pass the 16-part budget");
+        assertTrue(PartRateLimiter.allowRequest(PLAYER, 60, 6), "10 + 6 exactly fills the budget");
+        assertTrue(PartRateLimiter.allowParts(PLAYER, 60, 0), "zero parts always pass");
+    }
+
+    @Test
     void forgettingAPlayerOpensTheirCapsAgain() {
         for (int i = 0; i < PartRateLimiter.EVENTS_PER_TICK; i++) {
             PartRateLimiter.allowEvent(PLAYER, 3);

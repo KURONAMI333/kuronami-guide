@@ -40,6 +40,11 @@ public final class GuidePageScreen extends Screen {
     /** The block the guide key opened this page from; null when it was opened any other way. */
     @Nullable
     private final BlockPos origin;
+    /** The dimension the page was opened in, beside {@link #origin}: a block position means nothing across
+     *  dimensions, so when the player has since changed dimension the origin is no longer sent or handed to a
+     *  piece (see {@link #effectiveOrigin()}). */
+    @Nullable
+    private final ResourceLocation originDimension;
     private final Screen parent;
     private ClientModel.Node node;
     private String chapterTitle = "";
@@ -111,6 +116,23 @@ public final class GuidePageScreen extends Screen {
         this.parent = parent;
         this.nodeKey = nodeKey;
         this.origin = origin == null ? null : origin.immutable();
+        Minecraft mc = Minecraft.getInstance();
+        this.originDimension = origin != null && mc != null && mc.level != null && mc.player != null
+                ? mc.level.dimension().location() : null;
+    }
+
+    /** The origin block while the player is still in the dimension the page opened in; null once they have moved
+     *  to another dimension (the coordinates would name a different block there). */
+    @Nullable
+    private BlockPos effectiveOrigin() {
+        if (origin == null || originDimension == null) {
+            return origin;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null) {
+            return origin;
+        }
+        return originDimension.equals(mc.level.dimension().location()) ? origin : null;
     }
 
     /** Opens a node as a page; an unknown or hidden node and every refusal of the book leave the screen alone. */
@@ -170,7 +192,7 @@ public final class GuidePageScreen extends Screen {
             PartClient.requestPage(nodeKey, blocks.stream()
                     .filter(b -> b instanceof PageDoc.PartRow)
                     .map(b -> (PageDoc.PartRow) b)
-                    .toList(), origin);
+                    .toList(), effectiveOrigin());
         } else {
             Ui.applyBookLook(null, null);
             chapterTitle = "";
@@ -728,7 +750,7 @@ public final class GuidePageScreen extends Screen {
     private PartContext partContext(String target, Map<String, String> args) {
         ResourceLocation id = target == null ? null : ResourceLocation.tryParse(target);
         return id == null ? null
-                : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args), origin);
+                : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args), effectiveOrigin());
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {

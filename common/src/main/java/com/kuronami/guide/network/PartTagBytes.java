@@ -44,13 +44,16 @@ public final class PartTagBytes {
         return bytes.toByteArray();
     }
 
-    /** The tag in {@code bytes}, or an empty tag when there are no bytes or they are not a readable tag. */
+    /** The tag in {@code bytes}, or an empty tag when there are no bytes or they are not a readable tag. The
+     *  accounter is bounded (never {@link NbtAccounter#unlimitedHeap()}): bytes past the data cap plus headroom
+     *  read as empty, and the parse quota is twice the cap, so a crafted tag cannot spend unbounded heap. */
     public static CompoundTag fromBytes(byte[] bytes) {
-        if (bytes == null || bytes.length == 0) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_DATA_BYTES + 8 * 1024) {
             return new CompoundTag();
         }
         try {
-            Tag tag = NbtIo.readAnyTag(new DataInputStream(new ByteArrayInputStream(bytes)), NbtAccounter.unlimitedHeap());
+            Tag tag = NbtIo.readAnyTag(new DataInputStream(new ByteArrayInputStream(bytes)),
+                    NbtAccounter.create(2L * MAX_DATA_BYTES + 8 * 1024));
             return tag instanceof CompoundTag compound ? compound : new CompoundTag();
         } catch (IOException | RuntimeException unreadable) {
             return new CompoundTag();

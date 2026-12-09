@@ -15,7 +15,9 @@ import java.util.Map;
  *               null when the page was opened from the book, an item, an entity, or the block is no longer near the
  *               player or loaded. A provider that shows one machine reads this rather than asking the pack for
  *               coordinates
- * @param args   the page line's {@code key=value} pairs, as an immutable map; empty when the line named none
+ * @param args   the page line's {@code key=value} pairs, as an immutable map; empty when the line named none.
+ *               The client declares these values, so a provider may display them but must never decide anything
+ *               security-relevant (granting, unlocking) from them: the server cannot trust what the client sent
  */
 public record PartDataContext(ServerPlayer player, @Nullable BlockPos pos, Map<String, String> args) {
 

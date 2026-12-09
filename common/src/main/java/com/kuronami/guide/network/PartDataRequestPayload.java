@@ -18,15 +18,22 @@ import java.util.Optional;
  * page's own text; the server parses and caps everything it is handed.
  *
  * @param page  the opened page's id, echoed in the answer so a late reply can be told from a fresh one
+ * @param generation the opening's generation: the client bumps it every time the page opens, so an answer to an
+ *               older opening (a slow reply landing after the page was reopened at another block) is dropped
  * @param parts the requested pieces: id and arguments (as {@link PartTagBytes} of a string-entry tag)
  * @param origin the block the page was opened from, when the guide key opened it at one; the server keeps it only
  *               when that block is loaded and near the player
  */
-public record PartDataRequestPayload(String page, List<Entry> parts, Optional<BlockPos> origin)
+public record PartDataRequestPayload(String page, long generation, List<Entry> parts, Optional<BlockPos> origin)
         implements CustomPacketPayload {
 
     public PartDataRequestPayload {
         origin = origin == null ? Optional.empty() : origin;
+    }
+
+    /** A request with no generation (0): used by tests; the client always sends its opening's generation. */
+    public PartDataRequestPayload(String page, List<Entry> parts, Optional<BlockPos> origin) {
+        this(page, 0, parts, origin);
     }
 
     /** One requested piece: its id and its page arguments as tag bytes. */
@@ -43,6 +50,7 @@ public record PartDataRequestPayload(String page, List<Entry> parts, Optional<Bl
 
     public static final StreamCodec<ByteBuf, PartDataRequestPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.stringUtf8(512), PartDataRequestPayload::page,
+            ByteBufCodecs.VAR_LONG, PartDataRequestPayload::generation,
             Entry.STREAM_CODEC.apply(ByteBufCodecs.list(PartTagBytes.MAX_PARTS)), PartDataRequestPayload::parts,
             ByteBufCodecs.optional(BlockPos.STREAM_CODEC), PartDataRequestPayload::origin,
             PartDataRequestPayload::new);
