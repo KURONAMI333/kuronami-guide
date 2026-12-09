@@ -542,6 +542,8 @@ public final class ProgressService {
             guidePayPending(player);
         }
         giveBookOnce(player, p);
+        // stages advanced while this player was offline may have granted them an item_stage criterion
+        ProgressAdvancements.catchUp(player);
         markDirty(player);
         flush(player);
         // the join check runs before the player list has the player, so the party rows built now show them offline,

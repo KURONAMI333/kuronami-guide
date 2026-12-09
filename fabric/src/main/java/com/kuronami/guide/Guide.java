@@ -16,6 +16,8 @@ import com.kuronami.guide.block.TaskScreenBlockEntity;
 import com.kuronami.guide.item.LootCrateItem;
 import com.kuronami.guide.item.ModDataComponents;
 import com.kuronami.guide.item.ModItems;
+import com.kuronami.guide.datapack.ItemStageTrigger;
+import com.kuronami.guide.datapack.ProgressLootCondition;
 import com.kuronami.guide.server.LootCrates;
 import com.kuronami.guide.server.Restrictions;
 import com.kuronami.guide.item.QuestBlockItem;
@@ -58,8 +60,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.advancements.CriterionTrigger;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -144,6 +148,16 @@ public class Guide implements ModInitializer {
     public static final LootCrateItem LOOT_CRATE = Registry.register(BuiltInRegistries.ITEM,
             ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "loot_crate"),
             new LootCrateItem(new Item.Properties()));
+
+    // the data-pack口: the progress loot condition and the item_stage advancement trigger, defined in common
+    public static final LootItemConditionType PROGRESS_CONDITION_TYPE = Registry.register(
+            BuiltInRegistries.LOOT_CONDITION_TYPE,
+            ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "progress"),
+            ProgressLootCondition.TYPE);
+    public static final CriterionTrigger<ItemStageTrigger.TriggerInstance> ITEM_STAGE_TRIGGER = Registry.register(
+            BuiltInRegistries.TRIGGER_TYPES,
+            ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "item_stage"),
+            ItemStageTrigger.INSTANCE);
 
     @Override
     public void onInitialize() {

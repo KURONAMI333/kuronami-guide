@@ -763,4 +763,122 @@ public final class GuideGameTests {
         helper.assertTrue(marks > 0, "the join should mark the player for sending, marks were " + marks);
         helper.succeed();
     }
+
+    // ---------------------------------------------------------------- data-pack口: progress condition + item_stage trigger
+
+    private static final net.minecraft.resources.ResourceLocation STAGE_PREDICATE =
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("kuronami_guide_gametest", "stage_reached");
+    private static final net.minecraft.resources.ResourceLocation STAGE_ADVANCEMENT =
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("kuronami_guide_gametest", "stage_reached");
+
+    /** The score the item_stage advancement's reward function counts grants on (tests share one scoreboard). */
+    private static void ensureStageScore(ServerPlayer p) {
+        if (p.getServer().getScoreboard().getObjective("kg_stage") == null) {
+            cmd(p, "scoreboard objectives add kg_stage dummy");
+        }
+        cmd(p, "scoreboard players set #kg_stage kg_stage 0");
+    }
+
+    private static int stageScore(ServerPlayer p) {
+        return cmd(p, "scoreboard players get #kg_stage kg_stage");
+    }
+
+    /** Completing the ingots quest (3 iron ingots held) advances its first stage. */
+    private static void completeIngots(ServerPlayer p) {
+        p.getInventory().add(new ItemStack(Items.IRON_INGOT, 3));
+        ProgressService.checkNow(p);
+    }
+
+    /**
+     * The progress loot condition through {@code /execute if predicate}: the conditional scoreboard write
+     * does not land before the item's stage and lands after it.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void progressPredicateFollowsItemStage(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        if (p.getServer().getScoreboard().getObjective("kg_stage") == null) {
+            cmd(p, "scoreboard objectives add kg_stage dummy");
+        }
+        String run = "execute if predicate kuronami_guide_gametest:stage_reached run scoreboard players set #kg_stage kg_stage 1";
+        cmd(p, "scoreboard players set #kg_stage kg_stage 0");
+        helper.assertTrue(cmd(p, run) == 0, "predicate passed before the stage was done");
+        helper.assertTrue(cmd(p, "scoreboard players get #kg_stage kg_stage") == 0,
+                "conditional write landed before the stage was done");
+        completeIngots(p);
+        helper.assertTrue(ProgressService.progress(p).completed.contains(Q + "ingots"), "ingots not completed");
+        helper.assertTrue(cmd(p, run) == 1, "predicate failed after the stage was done");
+        helper.assertTrue(cmd(p, "scoreboard players get #kg_stage kg_stage") == 1,
+                "conditional write did not land after the stage was done");
+        helper.succeed();
+    }
+
+    /**
+     * A block loot context (origin and block state, no entity) has no player, so the progress condition is
+     * false even though the stage is done — and true once inverted.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void progressPredicateWithoutPlayerIsFalse(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        completeIngots(p);
+        helper.assertTrue(ProgressService.progress(p).completed.contains(Q + "ingots"), "ingots not completed");
+        ServerLevel level = helper.getLevel();
+        var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(level)
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,
+                        Vec3.atCenterOf(helper.absolutePos(POS)))
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_STATE,
+                        Blocks.STONE.defaultBlockState())
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.TOOL,
+                        new ItemStack(Items.STONE_PICKAXE))
+                .create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.BLOCK);
+        net.minecraft.world.level.storage.loot.LootContext context =
+                new net.minecraft.world.level.storage.loot.LootContext.Builder(params).create(java.util.Optional.empty());
+        var predicate = level.getServer().reloadableRegistries().lookup()
+                .lookupOrThrow(net.minecraft.core.registries.Registries.PREDICATE)
+                .get(net.minecraft.resources.ResourceKey.create(
+                        net.minecraft.core.registries.Registries.PREDICATE, STAGE_PREDICATE))
+                .orElseThrow(() -> new IllegalStateException("predicate missing"))
+                .value();
+        helper.assertFalse(predicate.test(context), "progress condition passed with no player in the context");
+        helper.assertTrue(new net.minecraft.world.level.storage.loot.predicates.InvertedLootItemCondition(predicate)
+                .test(context), "inverted progress condition should pass with no player in the context");
+        helper.succeed();
+    }
+
+    /** Advancing the item's stage grants the item_stage advancement criterion. */
+    @GameTest(template = "empty3x3x3")
+    public static void itemStageTriggerFiresOnStageAdvance(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        ensureStageScore(p);
+        var advancement = helper.getLevel().getServer().getAdvancements().get(STAGE_ADVANCEMENT);
+        helper.assertTrue(advancement != null, "stage_reached advancement not loaded");
+        helper.assertFalse(p.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "advancement done before the stage");
+        completeIngots(p);
+        helper.assertTrue(ProgressService.progress(p).completed.contains(Q + "ingots"), "ingots not completed");
+        helper.assertTrue(p.getAdvancements().getOrStartProgress(advancement).isDone(),
+                "item_stage trigger did not grant the advancement");
+        helper.assertTrue(stageScore(p) == 1, "reward function should have run once, score was " + stageScore(p));
+        helper.succeed();
+    }
+
+    /**
+     * The login catch-up must not fire the trigger a second time for a stage that already fired it live:
+     * re-running the join handling after the advance leaves the reward score at one grant.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void itemStageTriggerDoesNotFireTwice(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ProgressService.progress(p);
+        ensureStageScore(p);
+        completeIngots(p);
+        helper.assertTrue(stageScore(p) == 1, "live firing should grant once, score was " + stageScore(p));
+        CommonClass.onSyncToPlayer(p);
+        helper.assertTrue(stageScore(p) == 1, "login catch-up fired a second time, score was " + stageScore(p));
+        CommonClass.onSyncToPlayer(p);
+        helper.assertTrue(stageScore(p) == 1, "repeated catch-up fired again, score was " + stageScore(p));
+        helper.succeed();
+    }
 }

@@ -23,6 +23,8 @@ import com.kuronami.guide.item.GuideBookItem;
 import com.kuronami.guide.item.TaskScreenConfiguratorItem;
 import com.kuronami.guide.network.ScreenBindOpenPayload;
 import com.kuronami.guide.network.ScreenBindPayload;
+import com.kuronami.guide.datapack.ItemStageTrigger;
+import com.kuronami.guide.datapack.ProgressLootCondition;
 import com.kuronami.guide.server.TaskScreenService;
 import com.kuronami.guide.server.LootCrates;
 import com.kuronami.guide.server.Restrictions;
@@ -34,8 +36,10 @@ import com.kuronami.guide.network.OpenPayload;
 import com.kuronami.guide.network.ProgressPayload;
 import com.kuronami.guide.network.SyncPayload;
 import com.kuronami.guide.network.TeamPayload;
+import net.minecraft.advancements.CriterionTrigger;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -79,6 +83,16 @@ public class Guide {
             DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE, Constants.MOD_ID);
     private static final DeferredRegister<DataComponentType<?>> DATA_COMPONENTS =
             DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, Constants.MOD_ID);
+    private static final DeferredRegister<LootItemConditionType> LOOT_CONDITIONS =
+            DeferredRegister.create(BuiltInRegistries.LOOT_CONDITION_TYPE, Constants.MOD_ID);
+    private static final DeferredRegister<CriterionTrigger<?>> TRIGGERS =
+            DeferredRegister.create(BuiltInRegistries.TRIGGER_TYPES, Constants.MOD_ID);
+
+    // the data-pack口: the progress loot condition and the item_stage advancement trigger, defined in common
+    public static final DeferredHolder<LootItemConditionType, LootItemConditionType> PROGRESS_CONDITION_TYPE =
+            LOOT_CONDITIONS.register("progress", () -> ProgressLootCondition.TYPE);
+    public static final DeferredHolder<CriterionTrigger<?>, ItemStageTrigger> ITEM_STAGE_TRIGGER =
+            TRIGGERS.register("item_stage", () -> ItemStageTrigger.INSTANCE);
 
     public static final DeferredBlock<QuestTaskBlock> QUEST_TASK_BLOCK = BLOCKS.register("quest_task_block",
             () -> new QuestTaskBlock(BlockBehaviour.Properties.of().strength(1.5F)));
@@ -217,6 +231,8 @@ public class Guide {
         BLOCK_ENTITIES.register(modBus);
         ITEMS.register(modBus);
         DATA_COMPONENTS.register(modBus);
+        LOOT_CONDITIONS.register(modBus);
+        TRIGGERS.register(modBus);
         ModDataComponents.setLootCrate(LOOT_CRATE_COMPONENT);
         modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
             if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {

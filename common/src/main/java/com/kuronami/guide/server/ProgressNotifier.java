@@ -65,6 +65,9 @@ public final class ProgressNotifier {
                 Constants.LOG.error("Guide progress listener failed: {}", ex.toString());
             }
         }
+        // the one place the item_stage advancement trigger fires for a stage advance: every STAGE_ADVANCED
+        // moment passes through here exactly once, so the trigger cannot fire twice for one advance
+        ProgressAdvancements.onStageAdvanced(event);
     }
 
     /** Tells Guide's own integrations that one task reached its target. */

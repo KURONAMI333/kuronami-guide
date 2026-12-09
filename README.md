@@ -9,6 +9,20 @@ Guide books and skill trees in one screen, defined by data packs. Imports existi
 
 Task, reward and condition types can be registered from another mod, and progression events are available. See [_docs/API.md](_docs/API.md). KubeJS scripts can register the same handlers on NeoForge.
 
+A data pack can read progress too. The loot/predicate condition `kuronami_guide:progress` judges a guide condition for the player in the loot context (no player in the context means false; wrap it in `minecraft:inverted` to pass there):
+
+```json
+{"condition": "kuronami_guide:progress",
+ "check": {"type": "item_stage", "item": "example:basics/start", "min": 1}}
+```
+
+The advancement trigger `kuronami_guide:item_stage` fires when an item's stage advances, for every online player sharing that item, and again at login for what is already done:
+
+```json
+{"trigger": "kuronami_guide:item_stage",
+ "conditions": {"item": "example:basics/start", "min_stage": 1}}
+```
+
 ## In the world
 
 A guide book item opens the screen. A quest block opens one quest or chapter, a barrier block opens only after a quest or stage is reached, and a detector block turns a redstone pulse into progress for every player nearby. A loot crate rolls a reward table; a crate opener does the same from a hopper. Jade shows what a barrier asks for. JEI, REI and EMI open a quest from an item and show crate odds.
