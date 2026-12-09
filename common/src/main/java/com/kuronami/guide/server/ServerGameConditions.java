@@ -13,7 +13,10 @@ import java.util.function.Supplier;
 /**
  * Server implementation of the condition port (STAGE1C2_DESIGN §7-5). A v2 leaf the pure rules do not know carries its
  * original JSON, which is exactly a v1 condition, so the existing five built-ins (item, advancement, score, stage and
- * party size) answer it. Unknown kinds still fail closed in {@link QuestConditions}.
+ * party size) answer it, and a kind an installed addon registered answers through the same registry the task and
+ * reward gates use. A kind neither side can answer (a typo, or the owning addon is not installed) returns null —
+ * unknown — instead of false, so {@code not(unknown)} stays unsatisfied here exactly as it does on a client with no
+ * port. No running server or online player likewise answers null rather than a false the client cannot reproduce.
  */
 public final class ServerGameConditions implements GameConditions {
 
@@ -24,25 +27,28 @@ public final class ServerGameConditions implements GameConditions {
     }
 
     @Override
-    public boolean evaluate(Condition.Leaf leaf, GuideState state, GuideState.Actor actor, GuideState.Time now) {
+    public Boolean evaluate(Condition.Leaf leaf, GuideState state, GuideState.Actor actor, GuideState.Time now) {
         if (leaf == null || leaf.type() == null || leaf.raw() == null || actor == null || actor.playerId() == null) {
-            return false;
+            return null;
+        }
+        if (!QuestConditions.isBuiltIn(leaf.type()) && !ConditionGauge.registered(leaf.type())) {
+            return null;
         }
         MinecraftServer game = server.get();
         if (game == null) {
-            return false;
+            return null;
         }
         try {
             UUID id = UUID.fromString(actor.playerId());
             ServerPlayer player = game.getPlayerList().getPlayer(id);
             if (player == null) {
-                return false;
+                return null;
             }
             JsonObject condition = leaf.raw();
             return ProgressService.gameCondition(player, condition);
         } catch (IllegalArgumentException ignored) {
             // a non-player actor (a machine stand-in in a test) has no game-side answer
-            return false;
+            return null;
         }
     }
 }

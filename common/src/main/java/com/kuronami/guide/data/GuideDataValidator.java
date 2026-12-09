@@ -245,11 +245,9 @@ public final class GuideDataValidator {
         return Severity.WARNING;
     }
 
+    /** The shared resolution the reader also applies at load, so a checked ref is the ref the runtime opens. */
     private static String resolve(String ref, Chapter chapter) {
-        if (ref.contains(":")) {
-            return ref;
-        }
-        return ref.contains("/") ? chapter.namespace() + ":" + ref : chapter.id() + "/" + ref;
+        return Condition.resolveItemRef(ref, chapter.namespace(), chapter.id());
     }
 
     private boolean pageExists(String page, Chapter chapter) {

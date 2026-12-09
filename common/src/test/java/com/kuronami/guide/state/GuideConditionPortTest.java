@@ -67,6 +67,35 @@ class GuideConditionPortTest {
         assertEquals(4, calls.get());
     }
 
+    /**
+     * An unknown kind stays UNKNOWN on both sides of a NOT: without a port, and with a port that cannot answer
+     * (null), {@code not(unknown)} must not read as satisfied. A port that does answer flips normally.
+     */
+    @Test
+    void notOfUnknownStaysUnsatisfiedUntilThePortAnswers() {
+        Condition notItem = Condition.of(com.google.gson.JsonParser.parseString(
+                "{\"not\":{\"type\":\"item\",\"item\":\"minecraft:stone\"}}"));
+        GuideState state = stateWithInsight();
+
+        GuideRules noPort = new GuideRules(DATA, Set.of());
+        assertFalse(noPort.evaluate(notItem, state, ALICE, NOW),
+                "not(unknown) without a port is still unknown, never satisfied");
+
+        GuideRules cannotAnswer = new GuideRules(DATA, Set.of(), (leaf, s, actor, now) -> null);
+        assertFalse(cannotAnswer.evaluate(ITEM, state, ALICE, NOW));
+        assertFalse(cannotAnswer.evaluate(notItem, state, ALICE, NOW),
+                "a port that cannot answer (null) keeps not(unknown) unsatisfied");
+        assertTrue(cannotAnswer.evaluate(Condition.any(
+                        java.util.List.of(Condition.value("test:insight", 3.0, null), ITEM), 1),
+                state, ALICE, NOW), "a known true branch still satisfies the any");
+
+        GuideRules answeredFalse = new GuideRules(DATA, Set.of(), (leaf, s, actor, now) -> false);
+        assertTrue(answeredFalse.evaluate(notItem, state, ALICE, NOW),
+                "when the port answers false, not(unknown) is satisfied");
+        GuideRules answeredTrue = new GuideRules(DATA, Set.of(), (leaf, s, actor, now) -> true);
+        assertFalse(answeredTrue.evaluate(notItem, state, ALICE, NOW));
+    }
+
     /** v2's three kinds and the combinators are evaluated here even when the port would answer differently. */
     @Test
     void v2KindsNeverReachThePort() {

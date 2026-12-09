@@ -98,6 +98,40 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         return new Condition(Op.LEAF, List.of(), null, leaf, marked);
     }
 
+    /**
+     * The one resolution of a relative {@code item_stage} item reference: a fully qualified ref stands, a
+     * {@code chapter/item} ref takes the chapter's namespace, a bare {@code item} ref takes the chapter itself. The
+     * validator and the reader both resolve through here, so a ref the validator accepts is the ref the runtime
+     * looks up.
+     */
+    public static String resolveItemRef(String ref, String namespace, String chapterId) {
+        if (ref == null || ref.contains(":")) {
+            return ref;
+        }
+        return ref.contains("/") ? namespace + ":" + ref : chapterId + "/" + ref;
+    }
+
+    /** This tree with every {@code item_stage} ref resolved against the given chapter; other leaves untouched. */
+    public static Condition withItemRefsResolved(Condition c, String namespace, String chapterId) {
+        if (c == null) {
+            return null;
+        }
+        if (c.op() == Op.LEAF) {
+            Leaf leaf = c.leaf();
+            if (leaf == null || !"item_stage".equals(leaf.type())) {
+                return c;
+            }
+            Leaf resolved = new Leaf(leaf.type(), resolveItemRef(leaf.item(), namespace, chapterId),
+                    leaf.value(), leaf.mod(), leaf.min(), leaf.max(), leaf.raw());
+            return new Condition(Op.LEAF, List.of(), null, resolved, c.raw());
+        }
+        List<Condition> children = new ArrayList<>();
+        for (Condition child : c.children()) {
+            children.add(withItemRefsResolved(child, namespace, chapterId));
+        }
+        return new Condition(c.op(), List.copyOf(children), c.threshold(), null, c.raw());
+    }
+
     public static boolean isInvalid(Condition c) {
         return c != null && c.op() == Op.LEAF && c.leaf() != null
                 && "invalid".equals(c.leaf().type());

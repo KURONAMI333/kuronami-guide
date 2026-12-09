@@ -291,4 +291,65 @@ class GuideRulesTest {
         ops.completeStage(state, ALICE, START, key("melter"), LOW);
         assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("press")).state());
     }
+
+    /**
+     * A relative item ref in a pack resolves against the chapter it was written in: the bare form ({@code "a"})
+     * and the slash form ({@code "p1/a"}) both name {@code test:p1/a} at load, and the same refs parsed fresh
+     * from a holder at runtime resolve by unique suffix.
+     */
+    @Test
+    void relativeItemRefsResolveInOpensAndInRuntimeConditions() {
+        GuideData data = data("""
+                {"a": {"tasks": [{"type": "checkmark"}]},
+                 "bare": {"opens": {"type": "item_stage", "item": "a"},
+                          "tasks": [{"type": "checkmark"}]},
+                 "slash": {"opens": {"type": "item_stage", "item": "p1/a"},
+                           "tasks": [{"type": "checkmark"}]},
+                 "full": {"opens": {"type": "item_stage", "item": "test:p1/a"},
+                          "tasks": [{"type": "checkmark"}]}}
+                """);
+        GuideState state = new GuideState();
+        GuideRules rules = rules(data);
+        GuideOps ops = new GuideOps(data, rules);
+
+        assertEquals(GuideRules.State.LOCKED, rules.view(state, ALICE, START, key("bare")).state());
+        assertEquals(GuideRules.State.LOCKED, rules.view(state, ALICE, START, key("slash")).state());
+        assertEquals(GuideRules.State.LOCKED, rules.view(state, ALICE, START, key("full")).state());
+
+        ops.setTask(state, ALICE, key("a"), 0, 0, 1);
+        ops.completeStage(state, ALICE, START, key("a"), LOW);
+
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("bare")).state(),
+                "the bare ref opens once its target is done");
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("slash")).state(),
+                "the slash ref opens once its target is done");
+        assertEquals(GuideRules.State.OPEN, rules.view(state, ALICE, START, key("full")).state());
+
+        // conditions parsed fresh from a holder at runtime were not resolved at load; the suffix fallback applies
+        com.google.gson.JsonObject holder = JsonParser.parseString("""
+                {"conditions": [{"type": "item_stage", "item": "a"}]}
+                """).getAsJsonObject();
+        assertTrue(rules.conditionsMet(holder, state, ALICE, START));
+        com.google.gson.JsonObject slashHolder = JsonParser.parseString("""
+                {"conditions": [{"type": "item_stage", "item": "p1/a"}]}
+                """).getAsJsonObject();
+        assertTrue(rules.conditionsMet(slashHolder, state, ALICE, START));
+        com.google.gson.JsonObject missingHolder = JsonParser.parseString("""
+                {"conditions": [{"type": "item_stage", "item": "nope"}]}
+                """).getAsJsonObject();
+        assertFalse(rules.conditionsMet(missingHolder, state, ALICE, START),
+                "a ref that names no item stays unsatisfied");
+    }
+
+    /** A count written as a string ("16") reads as that number wherever the target is read from. */
+    @Test
+    void stringCountsReadAsNumbers() {
+        assertEquals(16, GuideRules.target(JsonParser.parseString("{\"count\":\"16\"}").getAsJsonObject()));
+        assertEquals(4, GuideRules.target(JsonParser.parseString(
+                "{\"item\":{\"id\":\"minecraft:stone\",\"count\":\"4\"}}").getAsJsonObject()));
+        assertEquals(7, GuideRules.target(JsonParser.parseString("{\"count\":\"lots\",\"amount\":\"7\"}").getAsJsonObject()),
+                "an unparseable string is no count, so the next key is read");
+        assertEquals(1, GuideRules.target(JsonParser.parseString("{\"count\":\"lots\"}").getAsJsonObject()));
+        assertEquals(16, GuideRules.target(JsonParser.parseString("{\"count\":16}").getAsJsonObject()));
+    }
 }

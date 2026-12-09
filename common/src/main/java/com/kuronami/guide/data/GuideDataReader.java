@@ -179,9 +179,13 @@ public final class GuideDataReader {
     private static Item item(String id, String chapterId, String namespace,
                              JsonObject o, Features features, String chapterValue) {
         String key = chapterId + "/" + id;
-        Condition visible = Condition.of(o.get("visible"));
-        Condition open = JsonHelp.exists(o, "opens") ? Condition.of(o.get("opens"))
-                : requires(o.get("requires"), namespace, chapterId, chapterValue);
+        // relative item_stage refs resolve against this chapter here, with the validator's own rule, so the runtime
+        // never looks up a spelling the checker accepted but the engine cannot find
+        Condition visible = Condition.withItemRefsResolved(Condition.of(o.get("visible")), namespace, chapterId);
+        Condition open = Condition.withItemRefsResolved(
+                JsonHelp.exists(o, "opens") ? Condition.of(o.get("opens"))
+                        : requires(o.get("requires"), namespace, chapterId, chapterValue),
+                namespace, chapterId);
         Lifetime lifetime = Lifetime.of(o.get("lifetime"));
         if (lifetime == null) {
             lifetime = Lifetime.fromRepeat(o.get("repeat"));
@@ -198,7 +202,9 @@ public final class GuideDataReader {
             for (int i = 0; i < stageArray.size(); i++) {
                 JsonObject s = stageArray.get(i).isJsonObject() ? stageArray.get(i).getAsJsonObject() : new JsonObject();
                 stages.add(new Stage(i,
-                        JsonHelp.exists(s, "opens") ? Condition.of(s.get("opens")) : i == 0 ? open : null,
+                        JsonHelp.exists(s, "opens")
+                                ? Condition.withItemRefsResolved(Condition.of(s.get("opens")), namespace, chapterId)
+                                : i == 0 ? open : null,
                         JsonHelp.exists(s, "tasks") ? objects(s, "tasks") : i == 0 ? skeletonTasks : List.of(),
                         JsonHelp.exists(s, "cost") ? objects(s, "cost") : i == 0 ? skeletonCost : List.of(),
                         JsonHelp.exists(s, "rewards") ? objects(s, "rewards") : i == 0 ? skeletonRewards : List.of(),

@@ -18,7 +18,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntPredicate;
 
 /** Pure rule evaluation: what stage an item is at, and which of the six tile states it shows. */
@@ -37,6 +39,8 @@ public final class GuideRules {
     private final GameConditions gameConditions;
     /** Exclusive groups are indexed once: scanning every item on each tile would make the payload O(N²). */
     private final Map<String, List<Item>> exclusiveGroups = new LinkedHashMap<>();
+    /** Relative item refs parsed fresh at runtime (task/reward gates), resolved by unique suffix; empty = no unique match. */
+    private final Map<String, Optional<Item>> relativeItems = new ConcurrentHashMap<>();
 
     public GuideRules(GuideData data, Set<String> loadedMods) {
         this(data, loadedMods, null);
@@ -209,6 +213,11 @@ public final class GuideRules {
             case "item_stage" -> {
                 Item item = leaf.item() == null ? null : data.item(leaf.item());
                 if (item == null) {
+                    // conditions parsed fresh from a holder at runtime (task/reward gates) were not resolved at
+                    // load; a relative ref that names exactly one item resolves the same way, anything else stays false
+                    item = resolveRelativeItem(leaf.item());
+                }
+                if (item == null) {
                     yield Truth.FALSE;
                 }
                 // A reading-only page has no quest task to complete and stays OPEN; treating it as satisfied lets
@@ -236,13 +245,43 @@ public final class GuideRules {
                         ? Truth.TRUE : Truth.FALSE;
             }
             case "mod_loaded" -> leaf.mod() != null && loadedMods.contains(leaf.mod()) ? Truth.TRUE : Truth.FALSE;
-            default -> gameConditions == null ? Truth.UNKNOWN
-                    : gameConditions.evaluate(leaf, state, actor, now) ? Truth.TRUE : Truth.FALSE;
+            default -> {
+                if (gameConditions == null) {
+                    yield Truth.UNKNOWN;
+                }
+                // a port that cannot answer this type in this environment (null) stays UNKNOWN on both sides, so
+                // not(unknown) never reads as satisfied where a client with no port keeps the gate closed
+                Boolean answered = gameConditions.evaluate(leaf, state, actor, now);
+                yield answered == null ? Truth.UNKNOWN : answered ? Truth.TRUE : Truth.FALSE;
+            }
         };
     }
 
     private Condition leafOf(Condition.Leaf leaf) {
         return new Condition(Condition.Op.LEAF, List.of(), null, leaf, leaf.raw());
+    }
+
+    /**
+     * A ref with a namespace that missed is a plain miss. A relative ref (bare name or path fragment) resolves
+     * only when exactly one item key ends with it; ambiguous or absent refs stay unresolved (the gate reads false).
+     */
+    private Item resolveRelativeItem(String ref) {
+        if (ref == null || ref.contains(":")) {
+            return null;
+        }
+        return relativeItems.computeIfAbsent(ref, r -> {
+            String suffix = r.contains("/") ? ":" + r : "/" + r;
+            Item found = null;
+            for (Map.Entry<String, Item> e : data.items().entrySet()) {
+                if (e.getKey().endsWith(suffix)) {
+                    if (found != null && found != e.getValue()) {
+                        return Optional.empty();
+                    }
+                    found = e.getValue();
+                }
+            }
+            return Optional.ofNullable(found);
+        }).orElse(null);
     }
 
     public boolean conditionsMet(JsonObject holder, GuideState state, GuideState.Actor actor, GuideState.Time now) {
@@ -751,31 +790,60 @@ public final class GuideRules {
 
     // ---------------------------------------------------------------- tasks
 
-    /** The count a task needs: count, item.count, amount or ticks; never below one. */
+    /**
+     * The count a task needs: count, item.count, amount or ticks; never below one. A count written as a string
+     * ("16") reads as that number, as v1 read it, so the two engines agree on the target.
+     */
     public static long target(JsonObject task) {
         if (task == null) {
             return 1;
         }
-        JsonElement count = task.get("count");
-        if (count != null && count.isJsonPrimitive() && count.getAsJsonPrimitive().isNumber()) {
-            return Math.max(1, count.getAsLong());
+        Long count = countOf(task.get("count"));
+        if (count != null) {
+            return Math.max(1, count);
         }
         JsonObject item = obj(task.get("item"));
         if (item != null) {
-            JsonElement inItem = item.get("count");
-            if (inItem != null && inItem.isJsonPrimitive() && inItem.getAsJsonPrimitive().isNumber()) {
-                return Math.max(1, inItem.getAsLong());
+            Long inItem = countOf(item.get("count"));
+            if (inItem != null) {
+                return Math.max(1, inItem);
             }
         }
-        JsonElement amount = task.get("amount");
-        if (amount != null && amount.isJsonPrimitive() && amount.getAsJsonPrimitive().isNumber()) {
-            return Math.max(1, amount.getAsLong());
+        Long amount = countOf(task.get("amount"));
+        if (amount != null) {
+            return Math.max(1, amount);
         }
-        JsonElement ticks = task.get("ticks");
-        if (ticks != null && ticks.isJsonPrimitive() && ticks.getAsJsonPrimitive().isNumber()) {
-            return Math.max(1, ticks.getAsLong());
+        Long ticks = countOf(task.get("ticks"));
+        if (ticks != null) {
+            return Math.max(1, ticks);
         }
         return 1;
+    }
+
+    /** A JSON number or a numeric string as a long; anything else (or an unparseable string) is no count. */
+    private static Long countOf(JsonElement e) {
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber() && !e.getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        com.google.gson.JsonPrimitive p = e.getAsJsonPrimitive();
+        if (p.isNumber()) {
+            try {
+                return p.getAsLong();
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        String text = p.getAsString().trim();
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException ex) {
+            try {
+                double d = Double.parseDouble(text);
+                return Double.isFinite(d) ? (long) d : null;
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
     }
 
     public long task(GuideState state, GuideState.Actor actor, Item item, int stage, int task) {
