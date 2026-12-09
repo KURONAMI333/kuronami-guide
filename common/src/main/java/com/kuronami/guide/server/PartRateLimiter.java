@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Per-player caps for the two client-to-server part wires, counted per server tick (the tick is handed in, so the
- * cap is testable without a running server). A page piece asks its data once when its page opens and fires an
+ * Per-player caps for the two client-to-server part wires, counted per 50 ms window ({@link #wallTick()}; the window
+ * is handed in, so the cap is testable without a running server). A page piece asks its data once when its page opens and fires an
  * event per press; both are cheap when they behave and a flood when they do not — a client that keeps sending is
  * dropped without the server spending provider or event work on it, exactly as screen actions are capped.
  */
@@ -27,6 +27,15 @@ public final class PartRateLimiter {
     private static final Map<UUID, Window> WINDOWS = new HashMap<>();
 
     private PartRateLimiter() {
+    }
+
+    /**
+     * The window the caps count in: 50 ms of wall time, one tick's length. Not the server tick, because a
+     * single-player game pauses while the book is open and its tick stops: every page opened after the first two
+     * would then fall in one frozen tick and lose its data.
+     */
+    public static long wallTick() {
+        return System.nanoTime() / 50_000_000L;
     }
 
     /** Consumes one of this tick's event slots for the player; false means the event is dropped. */

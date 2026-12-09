@@ -620,7 +620,7 @@ public final class ClientProgress {
                 net.minecraft.client.gui.screens.Screen origin = guideHoldScreen;
                 GUIDE_HOLD.finished();
                 guideHoldScreen = null;
-                GuidePageScreen.open(origin, target);
+                GuidePageScreen.open(origin, target, aimedBlock(mc));
             }
             return;
         }
@@ -659,6 +659,19 @@ public final class ClientProgress {
     /** The page the guide key points at right now, or null when nothing is aimed at; the tooltip's hint uses this. */
     public static String holdTarget() {
         return guideTarget(Minecraft.getInstance());
+    }
+
+    /**
+     * The block under the pointer in the world, or null inside a screen or when the pointer is not on a block. A page
+     * the guide key opens from a block carries it to the server for its pieces' data.
+     */
+    private static net.minecraft.core.BlockPos aimedBlock(Minecraft mc) {
+        if (mc.screen != null || mc.level == null || mc.hitResult == null
+                || mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            return null;
+        }
+        net.minecraft.core.BlockPos pos = ((net.minecraft.world.phys.BlockHitResult) mc.hitResult).getBlockPos();
+        return mc.level.getBlockState(pos).isAir() ? null : pos.immutable();
     }
 
     /**

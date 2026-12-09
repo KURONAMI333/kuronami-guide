@@ -5,12 +5,16 @@ import com.kuronami.guide.network.PartDataPayload;
 import com.kuronami.guide.network.PartDataRequestPayload;
 import com.kuronami.guide.network.PartEventPayload;
 import com.kuronami.guide.network.PartTagBytes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -37,6 +41,9 @@ public final class PartClient {
 
     private static final Map<String, CompoundTag> DATA = new ConcurrentHashMap<>();
 
+    /** The block each page's current snapshots were asked for (absent when they were asked with none). */
+    private static final Map<String, BlockPos> ORIGINS = new ConcurrentHashMap<>();
+
     private PartClient() {
     }
 
@@ -48,10 +55,27 @@ public final class PartClient {
         eventSender.accept(new PartEventPayload(eventId));
     }
 
-    /** Asks for every piece on the page that just opened, one entry per distinct id-and-arguments. */
-    public static void requestPage(String pageId, List<PageDoc.PartRow> rows) {
+    /**
+     * Asks for every piece on the page that just opened, one entry per distinct id-and-arguments.
+     *
+     * @param origin the block the guide key opened the page from, or null. A page opened at a different block than
+     *               last time drops that page's snapshots first, so the old machine's data is never drawn for the new
+     *               one while the answer is on its way
+     */
+    public static void requestPage(String pageId, List<PageDoc.PartRow> rows, @Nullable BlockPos origin) {
         if (rows == null || rows.isEmpty()) {
             return;
+        }
+        String page = pageId == null ? "" : pageId;
+        BlockPos before = ORIGINS.get(page);
+        if (!Objects.equals(before, origin)) {
+            String prefix = page + '\u0000';
+            DATA.keySet().removeIf(k -> k.startsWith(prefix));
+        }
+        if (origin == null) {
+            ORIGINS.remove(page);
+        } else {
+            ORIGINS.put(page, origin.immutable());
         }
         Map<String, PartDataRequestPayload.Entry> byOccurrence = new LinkedHashMap<>();
         for (PageDoc.PartRow row : rows) {
@@ -62,8 +86,8 @@ public final class PartClient {
                     new PartDataRequestPayload.Entry(row.target(), PartTagBytes.toBytes(PartTagBytes.tagOf(row.args()))));
         }
         if (!byOccurrence.isEmpty()) {
-            requestSender.accept(new PartDataRequestPayload(pageId == null ? "" : pageId,
-                    new ArrayList<>(byOccurrence.values())));
+            requestSender.accept(new PartDataRequestPayload(page, new ArrayList<>(byOccurrence.values()),
+                    Optional.ofNullable(origin)));
         }
     }
 
@@ -74,7 +98,8 @@ public final class PartClient {
         }
         requestSender.accept(new PartDataRequestPayload(context.pageId(), List.of(
                 new PartDataRequestPayload.Entry(context.partId().toString(),
-                        PartTagBytes.toBytes(PartTagBytes.tagOf(context.args()))))));
+                        PartTagBytes.toBytes(PartTagBytes.tagOf(context.args())))),
+                Optional.ofNullable(context.pos())));
     }
 
     /** The snapshot filed for this occurrence, as a copy; an empty tag until the server answers. */
@@ -100,6 +125,7 @@ public final class PartClient {
     /** The player left: no snapshot outlives the session it was asked in. */
     public static void clear() {
         DATA.clear();
+        ORIGINS.clear();
     }
 
     /** The filing key of one occurrence: page, piece and arguments in a canonical (sorted) form. */

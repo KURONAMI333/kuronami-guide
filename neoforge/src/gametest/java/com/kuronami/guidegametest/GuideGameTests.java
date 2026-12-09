@@ -999,6 +999,7 @@ public final class GuideGameTests {
         ServerPlayer p = player(helper);
         ProgressService.progress(p);
         var asked = new java.util.concurrent.atomic.AtomicBoolean();
+        var seenPos = new java.util.concurrent.atomic.AtomicReference<net.minecraft.core.BlockPos>();
         try {
             GuideApi.registerPartData(net.minecraft.resources.ResourceLocation.parse("kqt_part_test:count"), ctx -> {
                 asked.set(true);
@@ -1006,6 +1007,9 @@ public final class GuideGameTests {
                 tag.putInt("count", 5);
                 tag.putString("label", ctx.arg("label"));
                 tag.putString("player", ctx.player() == null ? "" : ctx.player().getName().getString());
+                if (ctx.pos() != null) {
+                    seenPos.set(ctx.pos());
+                }
                 return tag;
             });
             net.minecraft.nbt.CompoundTag tag = GuideApi.evaluatePartData(
@@ -1015,11 +1019,22 @@ public final class GuideGameTests {
             helper.assertTrue("rings".equals(tag.getString("label")), "the provider did not see the page argument");
             helper.assertTrue("test-mock-player".equals(tag.getString("player")),
                     "the provider did not see the opening player");
-            // the wire path evaluates the provider too (the reply itself is the client's to read)
+            // the wire path evaluates the provider too (the reply itself is the client's to read), and hands it the
+            // block the page was opened from when that block is next to the player
+            net.minecraft.core.BlockPos near = p.blockPosition().above();
             CommonClass.onPartDataRequest(p, new PartDataRequestPayload("guide:a",
                     java.util.List.of(new PartDataRequestPayload.Entry("kqt_part_test:count",
-                            PartTagBytes.toBytes(PartTagBytes.tagOf(java.util.Map.of("label", "rings")))))));
+                            PartTagBytes.toBytes(PartTagBytes.tagOf(java.util.Map.of("label", "rings"))))),
+                    java.util.Optional.of(near)));
             helper.assertTrue(asked.get(), "the data request never reached the provider");
+            helper.assertTrue(near.equals(seenPos.get()), "the provider did not see the block the page was opened from");
+            // a block the player could not be looking at is dropped before any provider sees it
+            helper.assertTrue(PartDataService.checkedOrigin(p, near) != null, "a block beside the player was refused");
+            helper.assertTrue(PartDataService.checkedOrigin(p, p.blockPosition().offset(40, 0, 0)) == null,
+                    "a block 40 blocks away was kept");
+            helper.assertTrue(PartDataService.checkedOrigin(p, new net.minecraft.core.BlockPos(29_000_000, 64, 0)) == null,
+                    "an unloaded block was kept");
+            helper.assertTrue(PartDataService.checkedOrigin(p, null) == null, "no block became a block");
             // an oversize snapshot is cut to empty before it travels
             net.minecraft.nbt.CompoundTag big = new net.minecraft.nbt.CompoundTag();
             byte[] blob = new byte[PartTagBytes.MAX_DATA_BYTES];

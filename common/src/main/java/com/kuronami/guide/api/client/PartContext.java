@@ -1,7 +1,9 @@
 package com.kuronami.guide.api.client;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.Objects;
@@ -18,14 +20,24 @@ import java.util.Objects;
  * @param data    the piece's server data snapshot, or an empty tag when no server data was asked for, the server
  *                has not answered yet, or the answering provider failed. Every read returns a copy, so a piece
  *                cannot change the snapshot other pieces see
+ * @param pos     the block the guide key opened this page from, or null when the page was opened another way. The
+ *                server checks it again before a provider sees it, so a piece must not trust it for anything the
+ *                server decides
  */
-public record PartContext(String pageId, ResourceLocation partId, Map<String, String> args, CompoundTag data) {
+public record PartContext(String pageId, ResourceLocation partId, Map<String, String> args, CompoundTag data,
+                          @Nullable BlockPos pos) {
 
     public PartContext {
         Objects.requireNonNull(partId, "partId");
         pageId = pageId == null ? "" : pageId;
         args = args == null ? Map.of() : Map.copyOf(args);
         data = data == null ? new CompoundTag() : data.copy();
+        pos = pos == null ? null : pos.immutable();
+    }
+
+    /** A context for a page that was not opened from a block. */
+    public PartContext(String pageId, ResourceLocation partId, Map<String, String> args, CompoundTag data) {
+        this(pageId, partId, args, data, null);
     }
 
     /** The data snapshot, as a copy: changing the returned tag changes nothing. */

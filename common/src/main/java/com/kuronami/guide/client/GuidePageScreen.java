@@ -8,11 +8,13 @@ import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -35,6 +37,9 @@ public final class GuidePageScreen extends Screen {
     private static final int PILL_CHEVRON = GuidePageLayout.PILL_CHEVRON;
 
     private final String nodeKey;
+    /** The block the guide key opened this page from; null when it was opened any other way. */
+    @Nullable
+    private final BlockPos origin;
     private final Screen parent;
     private ClientModel.Node node;
     private String chapterTitle = "";
@@ -101,14 +106,24 @@ public final class GuidePageScreen extends Screen {
         }
     };
 
-    private GuidePageScreen(Screen parent, String nodeKey) {
+    private GuidePageScreen(Screen parent, String nodeKey, @Nullable BlockPos origin) {
         super(Component.literal(""));
         this.parent = parent;
         this.nodeKey = nodeKey;
+        this.origin = origin == null ? null : origin.immutable();
     }
 
     /** Opens a node as a page; an unknown or hidden node and every refusal of the book leave the screen alone. */
     public static void open(Screen parent, String nodeKey) {
+        open(parent, nodeKey, null);
+    }
+
+    /**
+     * Opens a node as a page the guide key reached through a block in the world. The block goes with the page's
+     * part-data requests, so a piece describing one machine can read that machine; links followed from this page
+     * open without it.
+     */
+    public static void open(Screen parent, String nodeKey, @Nullable BlockPos origin) {
         ClientModel m = ClientProgress.model();
         ClientModel.Node target = m == null ? null : m.nodesByKey.get(nodeKey);
         if (target == null || !ClientProgress.visible(nodeKey)) {
@@ -124,7 +139,18 @@ public final class GuidePageScreen extends Screen {
         // moving between book screens is not closing the book: the page we leave must not flush the queued toasts
         PendingToasts.suspendOnce();
         ProgressFeedback.click();
-        Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey));
+        Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin));
+    }
+
+    /**
+     * Follows the book's {@code pause_game} setting like the progress screen. Left at the screen default, single
+     * player froze the server while a page was open, so a task a page part completed stayed at 0/2 until the book was
+     * closed (2026-12-09, trial addon wrench page).
+     */
+    @Override
+    public boolean isPauseScreen() {
+        ClientModel m = ClientProgress.model();
+        return m != null && m.file.pauseGame;
     }
 
     @Override
@@ -144,7 +170,7 @@ public final class GuidePageScreen extends Screen {
             PartClient.requestPage(nodeKey, blocks.stream()
                     .filter(b -> b instanceof PageDoc.PartRow)
                     .map(b -> (PageDoc.PartRow) b)
-                    .toList());
+                    .toList(), origin);
         } else {
             Ui.applyBookLook(null, null);
             chapterTitle = "";
@@ -702,7 +728,7 @@ public final class GuidePageScreen extends Screen {
     private PartContext partContext(String target, Map<String, String> args) {
         ResourceLocation id = target == null ? null : ResourceLocation.tryParse(target);
         return id == null ? null
-                : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args));
+                : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args), origin);
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {

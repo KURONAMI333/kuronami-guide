@@ -9,9 +9,11 @@ import com.kuronami.guide.network.PartDataRequestPayload;
 import com.kuronami.guide.network.PartEventPayload;
 import com.kuronami.guide.network.PartTagBytes;
 import com.kuronami.guide.platform.Services;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,10 +44,11 @@ public final class PartDataService {
         if (player == null || request == null || request.parts() == null) {
             return;
         }
-        if (!PartRateLimiter.allowRequest(player.getUUID(), player.tickCount)) {
+        if (!PartRateLimiter.allowRequest(player.getUUID(), PartRateLimiter.wallTick())) {
             Constants.LOG.debug("Dropped a page-part data request from {} over the per-tick cap", player.getName().getString());
             return;
         }
+        BlockPos origin = checkedOrigin(player, request.origin().orElse(null));
         List<PartDataPayload.Entry> answers = new ArrayList<>();
         for (PartDataRequestPayload.Entry entry : request.parts()) {
             if (answers.size() >= PartTagBytes.MAX_PARTS) {
@@ -59,7 +62,7 @@ public final class PartDataService {
                     : Map.of();
             ResourceLocation id = ResourceLocation.tryParse(entry.id());
             CompoundTag data = id == null ? new CompoundTag()
-                    : sanitize(entry.id(), GuideApi.evaluatePartData(id, new PartDataContext(player, args)));
+                    : sanitize(entry.id(), GuideApi.evaluatePartData(id, new PartDataContext(player, origin, args)));
             answers.add(new PartDataPayload.Entry(entry.id(),
                     PartTagBytes.toBytes(PartTagBytes.tagOf(args)), PartTagBytes.toBytes(data)));
         }
@@ -70,6 +73,29 @@ public final class PartDataService {
             Constants.LOG.debug("Page-part data answer to {} could not be sent: {}", player.getName().getString(),
                     sendFailed.toString());
         }
+    }
+
+    /** How far (in blocks, from the player's eyes to the block's centre) the block a page was opened from may be. */
+    public static final double MAX_ORIGIN_DISTANCE = 16.0;
+
+    /**
+     * The block a request names, kept only when it is loaded in the player's own level and within
+     * {@link #MAX_ORIGIN_DISTANCE}: the client names it, so a provider must not be led to read a machine the player
+     * could not have been looking at. The radius is wider than reach because the player may step back while the
+     * page is open.
+     */
+    @Nullable
+    public static BlockPos checkedOrigin(ServerPlayer player, @Nullable BlockPos pos) {
+        if (pos == null || player == null) {
+            return null;
+        }
+        if (!player.level().isLoaded(pos)) {
+            return null;
+        }
+        if (pos.getCenter().distanceToSqr(player.getEyePosition()) > MAX_ORIGIN_DISTANCE * MAX_ORIGIN_DISTANCE) {
+            return null;
+        }
+        return pos.immutable();
     }
 
     /** One client-fired event: accepted only when its spec allows a client origin, counted exactly once. */
@@ -87,7 +113,7 @@ public final class PartDataService {
             Constants.LOG.debug("Dropped a client-fired event '{}' its spec does not allow", id);
             return;
         }
-        if (!PartRateLimiter.allowEvent(player.getUUID(), player.tickCount)) {
+        if (!PartRateLimiter.allowEvent(player.getUUID(), PartRateLimiter.wallTick())) {
             Constants.LOG.debug("Dropped a client-fired event '{}' from {} over the per-tick cap", id,
                     player.getName().getString());
             return;
