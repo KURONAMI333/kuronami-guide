@@ -61,7 +61,7 @@ public final class ProgressNotifier {
         for (Consumer<ProgressEvent> listener : PROGRESS) {
             try {
                 listener.accept(event);
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | LinkageError ex) {
                 Constants.LOG.error("Guide progress listener failed: {}", ex.toString());
             }
         }
@@ -79,7 +79,7 @@ public final class ProgressNotifier {
         for (Consumer<LegacyTask> listener : LEGACY_TASKS) {
             try {
                 listener.accept(event);
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | LinkageError ex) {
                 Constants.LOG.error("Guide task listener failed: {}", ex.toString());
             }
         }

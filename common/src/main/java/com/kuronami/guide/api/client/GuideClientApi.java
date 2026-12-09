@@ -151,7 +151,7 @@ public final class GuideClientApi {
         }
         try {
             return display.display(new TaskView(json, current, required));
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             fail(key, "task", ex);
             return null;
         }
@@ -172,7 +172,7 @@ public final class GuideClientApi {
         }
         try {
             return display.display(new RewardView(json));
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             fail(key, "reward", ex);
             return null;
         }
@@ -250,7 +250,7 @@ public final class GuideClientApi {
         }
         try {
             return Math.max(0, part.measure(context, maxWidth));
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             failPart(context.partId().toString(), ex);
             return PART_FAILURE_HEIGHT;
         }
@@ -270,7 +270,7 @@ public final class GuideClientApi {
         try {
             part.render(context, graphics, x, y, width, mouseX, mouseY);
             return true;
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             failPart(context.partId().toString(), ex);
             return false;
         }
@@ -288,13 +288,13 @@ public final class GuideClientApi {
         }
         try {
             return part.mouseClicked(context, x, y, button);
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             failPart(context.partId().toString(), ex);
             return false;
         }
     }
 
-    private static void failPart(String key, RuntimeException ex) {
+    private static void failPart(String key, Throwable ex) {
         if (PART_FAILURES_LOGGED.add(key)) {
             Constants.LOG.warn("Page part '{}' failed; its row draws as an empty frame this frame and the piece is asked again: {}",
                     key, ex.toString());
@@ -312,7 +312,7 @@ public final class GuideClientApi {
         failed.remove(kind + ":" + key);
     }
 
-    private static void fail(String key, String kind, RuntimeException ex) {
+    private static void fail(String key, String kind, Throwable ex) {
         if (FAILED.add(kind + ":" + key)) {
             Constants.LOG.warn("{} display for '{}' failed; its rows keep the built-in look: {}", kind, key, ex.toString());
         }

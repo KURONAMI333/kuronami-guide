@@ -118,7 +118,7 @@ public final class Rewards {
                     yield true;
                 }
             };
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             // the claim is kept: retrying a reward that always throws would only fail again, and FTB Quests also
             // spends the claim. One broken reward must not make the quest look unclaimed forever.
             if (FAILED.first(rewardKey(n, rw))) {

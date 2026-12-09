@@ -14,6 +14,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,8 +30,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * everywhere.
  * <p>
  * A read that cannot be made returns {@link Double#NaN} and the condition is false; a reader that throws does the
- * same for that check and is logged once per type. The same {@code (player, type, args)} is read at most once per
- * server tick. This class is Guide's own wiring, not part of the public API.
+ * same for that check and is logged once per type. The same read is made at most once per server tick: a reader's
+ * key is {@code (player, type, args, dimension, pos)}, a boolean condition's key is the whole leaf JSON in
+ * canonical form (its handler receives that JSON, so any member may change its answer). This class is Guide's own
+ * wiring, not part of the public API.
  */
 public final class ConditionGauge {
 
@@ -161,7 +166,7 @@ public final class ConditionGauge {
             return false;
         }
         JsonObject args = argsOf(leaf);
-        String memoKey = memoKey(player, type, args, pos, itemId, stage, task, entry.reader() != null);
+        String memoKey = memoKey(player, type, args, condition, pos, itemId, stage, task, entry.reader() != null);
         synchronized (MEMO) {
             if (tick != memoTick) {
                 MEMO.clear();
@@ -181,7 +186,7 @@ public final class ConditionGauge {
                 value = entry.reader().read(new StateContext(player,
                         player == null ? null : player.serverLevel(), pos, args.deepCopy()));
             }
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             if (FAILED.add(type)) {
                 Constants.LOG.error("Condition '{}'{} failed (further failures of this type are silent): {}",
                         type, itemId == null ? "" : " of " + itemId, ex.toString());
@@ -199,19 +204,61 @@ public final class ConditionGauge {
         return args != null && args.isJsonObject() ? args.getAsJsonObject() : new JsonObject();
     }
 
-    private static String memoKey(@Nullable ServerPlayer player, String type, JsonObject args,
+    private static String memoKey(@Nullable ServerPlayer player, String type, JsonObject args, JsonObject condition,
                                   @Nullable BlockPos pos, @Nullable ResourceLocation itemId, int stage, boolean task,
                                   boolean reader) {
         StringBuilder key = new StringBuilder()
                 .append(player == null ? "-" : player.getUUID().toString())
-                .append('|').append(type).append('|').append(args);
+                .append('|').append(type);
         if (reader) {
-            // a reader's answer depends on where it looks, never on which item carries the condition
-            key.append('|').append(player == null ? "" : player.serverLevel().dimension().location().toString())
+            // a reader's answer depends on where it looks, never on which item carries the condition; the reader
+            // receives only args, so args (not the whole leaf, whose bounds are compared after the read) key it
+            key.append('|').append(args)
+                    .append('|').append(player == null ? "" : player.serverLevel().dimension().location().toString())
                     .append('|').append(pos);
         } else {
-            key.append('|').append(itemId).append('|').append(stage).append('|').append(task);
+            // a boolean condition's handler receives the whole leaf JSON and may read any member (args included),
+            // so the leaf itself — in canonical form, member order aside — is the key; the item/stage/task context
+            // the handler also receives stays in the key so one answer is never shared across different contexts
+            key.append('|').append(canonical(condition))
+                    .append('|').append(itemId).append('|').append(stage).append('|').append(task);
         }
         return key.toString();
+    }
+
+    /** The leaf JSON with object members in a fixed (sorted, recursive) order: two spellings of one condition,
+     *  member order aside, memoize together; any member difference keys apart. */
+    private static String canonical(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return "null";
+        }
+        if (element.isJsonPrimitive()) {
+            return element.toString();
+        }
+        if (element.isJsonArray()) {
+            StringBuilder out = new StringBuilder("[");
+            boolean first = true;
+            for (JsonElement child : element.getAsJsonArray()) {
+                if (!first) {
+                    out.append(',');
+                }
+                first = false;
+                out.append(canonical(child));
+            }
+            return out.append(']').toString();
+        }
+        JsonObject object = element.getAsJsonObject();
+        List<String> keys = new ArrayList<>(object.keySet());
+        Collections.sort(keys);
+        StringBuilder out = new StringBuilder("{");
+        boolean first = true;
+        for (String name : keys) {
+            if (!first) {
+                out.append(',');
+            }
+            first = false;
+            out.append(new com.google.gson.JsonPrimitive(name)).append(':').append(canonical(object.get(name)));
+        }
+        return out.append('}').toString();
     }
 }

@@ -98,6 +98,30 @@ class GuideClientApiPartTest {
     }
 
     @Test
+    void linkageErrorPartDrawsFrameFallbackAndIsNotDisabled() {
+        PagePart broken = new PagePart() {
+            @Override public int measure(PartContext ctx, int maxWidth) {
+                throw new NoClassDefFoundError("missing renderer");
+            }
+
+            @Override public void render(PartContext ctx, GuiGraphics g, int x, int y, int width,
+                                         int mouseX, int mouseY) {
+                throw new NoClassDefFoundError("missing renderer");
+            }
+
+            @Override public boolean mouseClicked(PartContext ctx, double x, double y, int button) {
+                throw new NoClassDefFoundError("missing renderer");
+            }
+        };
+        GuideClientApi.registerPart(ResourceLocation.parse("test:boom"), broken);
+        assertEquals(GuideClientApi.PART_FAILURE_HEIGHT, GuideClientApi.measurePart(ctx("test:boom"), 100),
+                "a linkage failure draws the frame, it does not take the page down");
+        assertFalse(GuideClientApi.clickPart(ctx("test:boom"), 1, 1, 0));
+        assertFalse(GuideClientApi.renderPart(ctx("test:boom"), null, 0, 0, 100, 0, 0));
+        assertTrue(GuideClientApi.PART_FAILURES_LOGGED.contains("test:boom"));
+    }
+
+    @Test
     void sendEventDelegatesToSender() {
         AtomicReference<PartEventPayload> sent = new AtomicReference<>();
         var previous = PartClient.eventSender;

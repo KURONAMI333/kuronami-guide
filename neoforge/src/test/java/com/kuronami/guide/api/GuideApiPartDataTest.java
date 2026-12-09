@@ -62,6 +62,22 @@ class GuideApiPartDataTest {
     }
 
     @Test
+    void linkageErrorProviderAnswersEmptyAndIsNotDisabled() {
+        AtomicInteger calls = new AtomicInteger();
+        GuideApi.registerPartData(ResourceLocation.parse("test:boom"), ctx -> {
+            calls.incrementAndGet();
+            throw new NoClassDefFoundError("missing data library");
+        });
+        assertTrue(GuideApi.evaluatePartData(
+            ResourceLocation.parse("test:boom"), new PartDataContext(null, Map.of())).isEmpty(),
+            "a linkage failure answers empty like any other provider failure");
+        assertTrue(GuideApi.evaluatePartData(
+            ResourceLocation.parse("test:boom"), new PartDataContext(null, Map.of())).isEmpty());
+        assertEquals(2, calls.get(), "the provider is asked again after a linkage failure");
+        assertEquals(1, GuideApi.PART_DATA_LOGGED.size(), "logged once per piece");
+    }
+
+    @Test
     void partsFeatureIsSupported() {
         assertTrue(GuideApi.supports(GuideApi.Feature.PARTS));
     }
