@@ -226,9 +226,15 @@ public final class ProgressData {
             }
         }
         GuideData guide = merge(parts);
+        Map<String, String> pageTexts = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, String>> ns : mdByNamespace.entrySet()) {
+            for (Map.Entry<String, String> page : ns.getValue().entrySet()) {
+                pageTexts.put(ns.getKey() + ":" + page.getKey(), page.getValue());
+            }
+        }
         GuideDataValidator.Result checked;
         try {
-            checked = GuideDataValidator.validate(guide, pages);
+            checked = GuideDataValidator.validate(guide, pages, pageTexts);
         } catch (RuntimeException ex) {
             checked = new GuideDataValidator.Result();
             checked.problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.ERROR, GUIDE_ROOT, "",

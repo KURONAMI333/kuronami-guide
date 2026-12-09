@@ -1106,6 +1106,21 @@ public final class ProgressValidator {
                     }
                 }
             }
+            case ProgressAccess.EVENT_TASK_TYPE -> {
+                String ev = str(t, "event");
+                if (ev.isEmpty()) {
+                    problem(out, Severity.WARNING, ref, path + ".event",
+                            "event task names no event, so it never counts");
+                } else if (!readableId(ev)) {
+                    problem(out, Severity.WARNING, ref, path + ".event",
+                            "event " + quote(ev) + " is not a valid id, so the task never counts");
+                }
+                String mode = str(t, "mode");
+                if (!mode.isEmpty() && !"live".equals(mode) && !"total".equals(mode)) {
+                    problem(out, Severity.WARNING, ref, path + ".mode",
+                            "\"mode\" " + quote(mode) + " is neither live nor total, so the task counts live");
+                }
+            }
             default -> {
             }
         }
@@ -2452,6 +2467,34 @@ public final class ProgressValidator {
         } catch (NumberFormatException ex) {
             return false;
         }
+    }
+
+    /**
+     * Whether {@code s} reads as a resource id the way {@code ResourceLocation.tryParse} reads it (a bare path
+     * takes the {@code minecraft} namespace), without loading the game's classes: this check also runs where
+     * the game is absent.
+     */
+    private static boolean readableId(String s) {
+        int colon = s.indexOf(':');
+        if (colon < 0) {
+            return !s.isEmpty() && readablePart(s, true);
+        }
+        if (colon == 0 || colon == s.length() - 1 || s.indexOf(':', colon + 1) >= 0) {
+            return false;
+        }
+        return readablePart(s.substring(0, colon), false) && readablePart(s.substring(colon + 1), true);
+    }
+
+    private static boolean readablePart(String s, boolean path) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.'
+                    || path && c == '/') {
+                continue;
+            }
+            return false;
+        }
+        return !s.isEmpty();
     }
 
     /** A JSON number with a fractional part, which {@code getAsLong} truncates instead of rejecting. */

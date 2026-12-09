@@ -29,9 +29,9 @@ On the data side, write the registered id as-is.
 }
 ```
 
-- **Tasks**: on each server tick, `QuestTaskType.progress(TaskContext)` is called and the returned value is saved as progress. `count` / `amount` can be read through `maxProgress()`. `currentProgress()` is this task's current value.
-- **Rewards**: `QuestRewardType.give(RewardContext)` is called when a claim is confirmed. Guide catches and logs exceptions. Permission, distance and similar checks are the handler's responsibility.
-- **Conditions**: a task advances and a reward is given only when every entry in `conditions` is true. The five built-in types (`stage`, `score`, `item`, `advancement`, `party_size`) and registered types are evaluated by the same check. A type counts as built-in only when it has no namespace (`item`) or uses `kuronami_guide:item`; any other namespace (`example:item`) always looks in the registry even when the id matches a built-in. Registered types are matched by their full namespaced id, and a type found in neither place is false (fail closed). `GuideApi.conditionsMet(player, node, data, task)` is the public entry point that runs the same check.
+- **Tasks**: on each server tick, `GuideTaskType.progress(TaskContext)` is called and the returned value is saved as progress. The task's target can be read through `context.maxProgress()`; `context.currentProgress()` is this task's current value.
+- **Rewards**: `GuideRewardType.give(RewardContext)` is called when a claim is confirmed. Guide catches and logs exceptions. Permission, distance and similar checks are the handler's responsibility.
+- **Conditions**: a task advances and a reward is given only when every entry in `conditions` is true. The five built-in types (`stage`, `score`, `item`, `advancement`, `party_size`) and registered types are evaluated by the same check. A type counts as built-in only when it has no namespace (`item`) or uses `kuronami_guide:item`; any other namespace (`example:item`) always looks in the registry even when the id matches a built-in. Registered types are matched by their full namespaced id, and a type found in neither place is false (fail closed).
 - Registered types are excluded from `ProgressValidator`'s unknown-type warnings and errors. Conditions treat built-ins and registered types as known; anything else is a warning (the node is not dropped).
 
 ## Editing a registered type
@@ -45,12 +45,12 @@ ResourceLocation heldLevel = ResourceLocation.fromNamespaceAndPath("example", "h
 
 GuideApi.registerTaskType(heldLevel, context -> context.player().experienceLevel);
 GuideApi.describeTaskType(heldLevel, List.of(
-        QuestField.integer("level", "example.field.level"),
-        QuestField.choice("scope", "example.field.scope", "", "self", "team")));
+        GuideField.integer("level", "example.field.level"),
+        GuideField.choice("scope", "example.field.scope", "self", "team")));
 
 ResourceLocation prize = ResourceLocation.fromNamespaceAndPath("example", "prize");
 GuideApi.registerRewardType(prize, context -> context.player().addItem(new ItemStack(Items.DIAMOND)));
-GuideApi.describeRewardType(prize, List.of(QuestField.integer("count", "example.field.count")));
+GuideApi.describeRewardType(prize, List.of(GuideField.integer("count", "example.field.count")));
 ```
 
 A path is written the same way Guide's own fields are: dotted, with array indexes in brackets (`level`, `item.id`, `drops[0].chance`). An empty value clears the member. `kind` picks the control:
@@ -88,20 +88,55 @@ The target is a quest key (`<namespace>:<chapter>/<node>`) or a chapter id (`<na
 ## Progression events
 
 ```java
-GuideApi.addListener(event -> {
-    if (event.kind() == GuideApi.QuestEvent.Kind.COMPLETE) {
-        // event.player(), event.node().key, event.task()
+GuideApi.onProgress(event -> {
+    if (event.kind() == ProgressEvent.Kind.STAGE_ADVANCED) {
+        // event.player(), event.itemId(), event.stage()
     }
 });
 ```
 
 | `Kind` | When |
 |---|---|
-| `COMPLETE` | All of a quest's tasks are done |
-| `CLAIM` | The last reward has been claimed |
-| `TASK` | A task's progress reaches its target (`task` is that task's position) |
+| `STAGE_ADVANCED` | A stage was completed and the item advanced (or finished) |
+| `CLAIMED` | A stage's rewards were claimed |
+| `EVENT_COUNTED` | A named event's accumulated counter grew (see below); `valueId` is the counter's id |
 
-Listeners run on the server thread and are called once at that moment. `player` is the member who performed the action. An exception is logged and the next listener still runs.
+`onProgress` returns an `AutoCloseable` handle; closing it (or `GuideApi.removeProgressListener(listener)`) unsubscribes. Listeners run on the server thread and are called once at that moment. `player` is the member whose action caused it. An exception — including a linkage error from a missing optional dependency — is logged and the next listener still runs.
+
+## Named events
+
+Another mod fires and counts its own moments under one id:
+
+```java
+ResourceLocation ritual = ResourceLocation.fromNamespaceAndPath("example", "ritual");
+GuideApi.registerEvent(ritual, new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, false));
+GuideApi.event(player, ritual, 1);
+```
+
+`EventSpec` tunes the event: `mode` is how long firings count (LIVE: only while the task's stage is open; TOTAL: firings before it opened count too, read off the accumulated counter), `owner` is who the counter belongs to (one player, or the player's team), and `clientAllowed` lets a page part fire it from the client. A pack counts an event with the `kuronami_guide:event` task (`"mode"` optional; without it the task follows the spec, and an event with no spec counts live). Firing an unregistered event still accumulates — the spec only tunes it — and a non-positive amount never moves a counter. The first owner an event is registered with sticks for the session: re-registering it under the other owner warns once and keeps the first, and unregistering does not move the counter's home, so saved totals never change bucket mid-session. `GuideApi.eventSpec(id)` reads the current spec.
+
+## Reading state
+
+A numeric condition of your own is a state reader: it reports one number, and Guide compares it with the bounds the pack wrote:
+
+```java
+GuideApi.registerStateReader(id, ReaderSpec.empty(), context -> machineLevel(context.player(), context.args()));
+```
+
+```json
+{ "type": "example:tank_level", "args": { "machine": "example:press" }, "min": 1000 }
+```
+
+Return `Double.NaN` when the number cannot be read now; the condition is then false. A throwing reader is treated the same way for that check, and the same `(player, type, args)` is read at most once per server tick. `ReaderSpec` today only carries the fields the editor draws for the type; the reader is stored either way.
+
+For the outward read, `GuideApi.progress(player)` returns a live `GuideProgress` handle: `progress.item(itemId)` says where one item stands for that player, and `progress.value(valueId)` reads a named value as its conditions read it (an event counter reads under `kuronami_guide:event/<ns>/<path>`). Both are server-side only.
+
+## Data-pack mouths
+
+Two pieces of the API are JSON, for loot tables and advancements:
+
+- The `kuronami_guide:progress` loot condition judges its `check` — one guide condition as written in a pack (`item_stage`, `value`, `all`/`any`/`not`, registered types) — with the same evaluator the book's own gates use. Anything that is not a condition object is false.
+- The `kuronami_guide:item_stage` advancement trigger fires when an item's stage advances (with a login catch-up for stages completed while a player was offline), carrying the item id and how many of its stages are done.
 
 ## Replacing how a type looks (client)
 

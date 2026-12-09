@@ -1134,6 +1134,32 @@ class ProgressValidatorTest {
 
     /** A v2 item's ranks[0] repeats the node's own stage-0 rewards (GuideBundleMapper), so its problems are reported once. */
     @Test
+    void anEventTaskIsCheckedForItsEventAndMode() {
+        ProgressValidator.Result ok = validate(chapter(
+                "{\"type\": \"kuronami_guide:event\", \"event\": \"example:mine\", \"count\": 3}", ""));
+        assertEquals(List.of(), ok.problems, ok.problems.toString());
+
+        ProgressValidator.Result total = validate(chapter(
+                "{\"type\": \"kuronami_guide:event\", \"event\": \"example:mine\", \"mode\": \"total\"}", ""));
+        assertEquals(List.of(), total.problems, total.problems.toString());
+
+        ProgressValidator.Result missing = validate(chapter(
+                "{\"type\": \"kuronami_guide:event\", \"count\": 1}", ""));
+        assertEquals(0, errors(missing));
+        assertTrue(says(missing, "event task names no event"));
+
+        ProgressValidator.Result badId = validate(chapter(
+                "{\"type\": \"kuronami_guide:event\", \"event\": \"Not An Id!\"}", ""));
+        assertEquals(0, errors(badId));
+        assertTrue(says(badId, "is not a valid id"));
+
+        ProgressValidator.Result badMode = validate(chapter(
+                "{\"type\": \"kuronami_guide:event\", \"event\": \"example:mine\", \"mode\": \"forever\"}", ""));
+        assertEquals(0, errors(badMode));
+        assertTrue(says(badMode, "neither live nor total"));
+    }
+
+    @Test
     void v2NodeStageRankIsNotCheckedTwice() {
         String node = """
                 {"chapters": {"test:basics": {"id": "basics", "nodes": {

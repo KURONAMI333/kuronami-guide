@@ -4,11 +4,14 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The editor declaration a {@link StateReader} is registered with: the fields its {@code args} object takes, one row
- * each in the in-game editor, written exactly like a task type's fields:
+ * The editor declaration a {@link StateReader} is registered with: the fields its {@code args} object takes.
+ * Written exactly like a task type's fields:
  * <pre>{@code
  * new ReaderSpec(List.of(GuideField.text("machine", "example.field.machine")))
  * }</pre>
+ * <p>
+ * The editor uses this to draw one row per field in a later version; for now it is stored with the registration
+ * and read back through {@link GuideApi#stateReaderFields}, and the editor does not draw a reader's fields yet.
  *
  * @param fields the {@code args} members the reader reads; empty when the reader takes no arguments
  */

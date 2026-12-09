@@ -3,13 +3,17 @@ package com.kuronami.guide.data;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.network.PartTagBytes;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class GuideDataValidator {
 
@@ -60,19 +64,73 @@ public final class GuideDataValidator {
 
     private final GuideData data;
     private final Set<String> pages;
+    private final Map<String, String> pageTexts;
     private final Result result = new Result();
     private final Map<String, Condition> liveOpens = new LinkedHashMap<>();
 
-    private GuideDataValidator(GuideData data, Set<String> pages) {
+    private GuideDataValidator(GuideData data, Set<String> pages, Map<String, String> pageTexts) {
         this.data = data;
         this.pages = pages;
+        this.pageTexts = pageTexts == null ? Map.of() : pageTexts;
     }
 
     public static Result validate(GuideData data, Set<String> pages) {
-        GuideDataValidator v = new GuideDataValidator(data, pages);
+        return validate(data, pages, Map.of());
+    }
+
+    /**
+     * @param pageTexts page key (as the caller files them) to the page's markdown text, for the checks that read
+     *                  the text itself (how many pieces one page names); may be empty
+     */
+    public static Result validate(GuideData data, Set<String> pages, Map<String, String> pageTexts) {
+        GuideDataValidator v = new GuideDataValidator(data, pages, pageTexts);
         v.checkReferences();
         v.checkReachability();
+        v.checkParts();
         return v.result;
+    }
+
+    /** One {@code {part:<id> <args>}} line on a page, as the page text writes it. */
+    private static final Pattern PART_LINE = Pattern.compile("\\{part:([^\\s}]+)([^}]*)\\}");
+
+    /**
+     * A page may name at most {@link PartTagBytes#MAX_PARTS} pieces per data request (counted as the client
+     * counts: distinct id-and-arguments, a bare id read as {@code minecraft:<id>}); more than that loses the
+     * rest silently at runtime, so the pack gets a warning here instead.
+     */
+    private void checkParts() {
+        for (Map.Entry<String, String> page : pageTexts.entrySet()) {
+            String text = page.getValue();
+            if (text == null || !text.contains("{part:")) {
+                continue;
+            }
+            Set<String> distinct = new LinkedHashSet<>();
+            Matcher matcher = PART_LINE.matcher(text);
+            while (matcher.find()) {
+                String id = matcher.group(1);
+                String normalized = id.contains(":") ? id : "minecraft:" + id;
+                distinct.add(normalized + '\u0000' + canonicalArgs(matcher.group(2)));
+            }
+            if (distinct.size() > PartTagBytes.MAX_PARTS) {
+                add(Severity.WARNING, "pages/" + page.getKey() + ".md", "",
+                        "page names " + distinct.size() + " pieces, more than the " + PartTagBytes.MAX_PARTS
+                                + " one data request can carry; the rest are never asked for");
+            }
+        }
+    }
+
+    private static String canonicalArgs(String args) {
+        if (args == null || args.isBlank()) {
+            return "";
+        }
+        List<String> tokens = new ArrayList<>();
+        for (String token : args.trim().split("\\s+")) {
+            if (!token.isEmpty()) {
+                tokens.add(token);
+            }
+        }
+        Collections.sort(tokens);
+        return String.join(" ", tokens);
     }
 
     private void checkReferences() {
@@ -151,6 +209,11 @@ public final class GuideDataValidator {
             if ("item_stage".equals(leaf.type())) {
                 String ref = leaf.item();
                 Item target = ref == null || ref.isEmpty() ? null : data.items().get(resolve(ref, chapter));
+                if (leaf.min() != null && leaf.min() != Math.floor(leaf.min())
+                        || leaf.max() != null && leaf.max() != Math.floor(leaf.max())) {
+                    add(Severity.WARNING, file, path, "item_stage " + quote(String.valueOf(ref))
+                            + " has a fractional bound, which truncates to a whole stage: write a whole number");
+                }
                 int min = leaf.min() == null ? 0 : leaf.min().intValue();
                 boolean bad = target == null || min > target.stages().size();
                 if (bad) {

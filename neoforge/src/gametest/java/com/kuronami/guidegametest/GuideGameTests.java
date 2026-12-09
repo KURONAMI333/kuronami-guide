@@ -947,8 +947,8 @@ public final class GuideGameTests {
     }
 
     /**
-     * A client-fired part event counts only when its spec allows a client origin, exactly once per firing, and
-     * only up to the per-tick cap; a forbidden or unregistered event is dropped before it counts.
+     * A client-fired part event counts only when its spec allows a client origin, exactly once per firing; a
+     * forbidden or unregistered event is dropped before it counts. (The per-tick cap is PartRateLimiterTest's.)
      */
     @GameTest(template = "empty3x3x3")
     public static void partEventsAreGatedServerSide(GameTestHelper helper) {
@@ -980,12 +980,8 @@ public final class GuideGameTests {
             double noneCount = GuideApi.progress(p).value(noneValue);
             helper.assertTrue(Double.isNaN(noneCount) || noneCount == 0,
                     "an unregistered client event counted: " + noneCount);
-            // the per-tick cap: five accepted in one tick, the rest of this tick's firings are dropped
-            firePartEvent(p, "kqt_part_test:tap");
-            firePartEvent(p, "kqt_part_test:tap");
-            firePartEvent(p, "kqt_part_test:tap");
-            double capped = GuideApi.progress(p).value(tapValue);
-            helper.assertTrue(capped == 5, "the per-tick cap should stop the counter at 5, was " + capped);
+            // (the per-tick cap itself is covered by PartRateLimiterTest; asserting it here would race the
+            //  real-time 50 ms window the cap counts in)
         } finally {
             GuideApi.unregisterEvent("kqt_part_test:tap");
             GuideApi.unregisterEvent("kqt_part_test:secret");

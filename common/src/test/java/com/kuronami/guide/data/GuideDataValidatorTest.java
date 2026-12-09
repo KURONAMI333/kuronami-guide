@@ -195,6 +195,62 @@ class GuideDataValidatorTest {
     }
 
     @Test
+    void aFractionalItemStageBoundWarnsButStillResolves() {
+        GuideDataValidator.Result fractional = validate("""
+                "press": {"stages": [{},
+                  {"opens": {"all": [{"type": "item_stage", "item": "t:basics/press", "min": 1.5}]}}
+                ]}
+                """, Set.of());
+        assertEquals(0, fractional.errors(), fractional.problems.toString());
+        assertEquals(1, fractional.warnings());
+        assertTrue(says(fractional, "fractional bound"));
+
+        GuideDataValidator.Result whole = validate("""
+                "press": {"stages": [{},
+                  {"opens": {"all": [{"type": "item_stage", "item": "t:basics/press", "min": 1}]}}
+                ]}
+                """, Set.of());
+        assertEquals(List.of(), whole.problems);
+    }
+
+    private static GuideDataValidator.Result validatePage(String text) {
+        String chapter = """
+                {"book": "t:main", "items": {"press": {"stages": [{}]}}}
+                """;
+        GuideData data = GuideDataReader.read("t",
+                Map.of("books/main.json", BOOK), Map.of("chapters/basics.json", chapter));
+        return GuideDataValidator.validate(data, Set.of(), Map.of("basics/press_basics", text));
+    }
+
+    @Test
+    void aPageNamingMoreThanSixteenPiecesWarns() {
+        StringBuilder page = new StringBuilder();
+        for (int i = 0; i < 17; i++) {
+            page.append("{part:test:p").append(i).append("}\n");
+        }
+        GuideDataValidator.Result r = validatePage(page.toString());
+        assertEquals(0, r.errors());
+        assertEquals(1, r.warnings());
+        assertTrue(says(r, "17 pieces"));
+
+        StringBuilder sixteen = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            sixteen.append("{part:test:p").append(i).append("}\n");
+        }
+        assertEquals(List.of(), validatePage(sixteen.toString()).problems);
+    }
+
+    @Test
+    void theSamePieceRepeatedOnOnePageIsNotCountedAgain() {
+        String repeated = "{part:test:p0}\n".repeat(17);
+        assertEquals(List.of(), validatePage(repeated).problems);
+
+        String bareAndFull = "{part:p0}\n".repeat(9) + "{part:minecraft:p0}\n".repeat(9);
+        assertEquals(List.of(), validatePage(bareAndFull).problems,
+                "a bare id and its minecraft: form are one piece");
+    }
+
+    @Test
     void aRequiresPointsWithoutADeclaredValueIsAnError() {
         GuideDataValidator.Result r = validate("""
                 "press": {"requires": {"points": 3}, "stages": [{}]}
