@@ -41,7 +41,7 @@ class GuideConditionPortTest {
         GuideState state = stateWithInsight();
         assertFalse(rules.evaluate(ITEM, state, ALICE, NOW));
         assertFalse(rules.evaluate(Condition.all(java.util.List.of(ITEM), null), state, ALICE, NOW));
-        assertTrue(rules.evaluate(Condition.any(java.util.List.of(Condition.value("test:insight", 3, null), ITEM), 1),
+        assertTrue(rules.evaluate(Condition.any(java.util.List.of(Condition.value("test:insight", 3.0, null), ITEM), 1),
                 state, ALICE, NOW));
     }
 
@@ -76,7 +76,7 @@ class GuideConditionPortTest {
             return false;
         });
         GuideState state = stateWithInsight();
-        assertTrue(rules.evaluate(Condition.value("test:insight", 3, null), state, ALICE, NOW));
+        assertTrue(rules.evaluate(Condition.value("test:insight", 3.0, null), state, ALICE, NOW));
         assertTrue(rules.evaluate(Condition.modLoaded("create"), state, ALICE, NOW));
         assertFalse(rules.evaluate(Condition.modLoaded("missing"), state, ALICE, NOW));
         assertEquals(0, calls.get(), "value and mod_loaded are pure");
@@ -89,9 +89,9 @@ class GuideConditionPortTest {
             calls.incrementAndGet();
             return false;
         });
-        assertFalse(itemRules.evaluate(Condition.itemStage("test:p1/q", 1, null), state, ALICE, NOW));
+        assertFalse(itemRules.evaluate(Condition.itemStage("test:p1/q", 1.0, null), state, ALICE, NOW));
         new GuideOps(withItem, itemRules).completeStage(state, ALICE, NOW, "test:p1/q", new java.util.Random());
-        assertTrue(itemRules.evaluate(Condition.itemStage("test:p1/q", 1, null), state, ALICE, NOW));
+        assertTrue(itemRules.evaluate(Condition.itemStage("test:p1/q", 1.0, null), state, ALICE, NOW));
         assertEquals(0, calls.get(), "item_stage is pure");
     }
 

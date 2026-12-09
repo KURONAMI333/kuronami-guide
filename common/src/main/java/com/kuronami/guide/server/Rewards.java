@@ -3,7 +3,7 @@ package com.kuronami.guide.server;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.kuronami.guide.Constants;
-import com.kuronami.guide.api.QuestRewardType;
+import com.kuronami.guide.api.GuideRewardType;
 import com.kuronami.guide.api.GuideApi;
 import com.kuronami.guide.state.GuideClaimMark;
 import com.kuronami.guide.state.GuideState;
@@ -97,7 +97,7 @@ public final class Rewards {
                 case "goto" -> { gotoReward(player, rw); yield true; }
                 case "scoreboard" -> { scoreboard(player, p, n, rw); yield true; }
                 // FTB Quests' custom reward: its effect is addon Java code; hand the claim to QuestEvents and do nothing else
-                case "custom" -> { QuestEvents.fire(player, n, rw, false, -1); yield true; }
+                case "custom" -> { QuestEvents.fire(player, n.key, ProgressService.guideStage(player, n.key), rw, false, -1); yield true; }
                 // Kuronami's Trophies (mod-108): it gives each trophy once per player and engraves it; no dependency, only its command
                 case "trophy" -> {
                     // only a valid id reaches the command line
@@ -108,9 +108,10 @@ public final class Rewards {
                     yield true;
                 }
                 default -> {
-                    QuestRewardType addon = GuideApi.rewardType(ProgressService.type(rw));
+                    GuideRewardType addon = GuideApi.rewardType(ProgressService.type(rw));
                     if (addon != null) {
-                        addon.give(new QuestRewardType.RewardContext(player, n, rw, choice));
+                        addon.give(new GuideRewardType.RewardContext(player, ProgressService.itemIdOf(n.key),
+                                ProgressService.guideStage(player, n.key), rw, choice));
                     } else {
                         Constants.LOG.warn("Reward type '{}' of {} is not supported yet", ProgressService.type(rw), n.key);
                     }

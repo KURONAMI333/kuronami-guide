@@ -13,7 +13,10 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         ALL, ANY, NOT, LEAF
     }
 
-    public record Leaf(String type, String item, String value, String mod, Integer min, Integer max, JsonObject raw) {
+    /** One leaf condition. {@code min}/{@code max} are the bounds every kind may carry: a number outside them or a
+     *  bound that cannot be read (written as a string, a boolean, or a number too large for a double) makes the
+     *  whole condition invalid, so a broken bound can never quietly open a gate. */
+    public record Leaf(String type, String item, String value, String mod, Double min, Double max, JsonObject raw) {
     }
 
     public static Condition of(JsonElement e) {
@@ -37,27 +40,37 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         String item = null;
         String value = null;
         String mod = null;
-        Integer min = null;
-        Integer max = null;
         switch (type) {
-            case "item_stage" -> {
-                item = JsonHelp.str(o, "item");
-                min = JsonHelp.integer(o, "min");
-                max = JsonHelp.integer(o, "max");
-                if ((o.has("min") && min == null) || (o.has("max") && max == null)) {
-                    return invalid(o);
-                }
-            }
-            case "value" -> {
-                value = JsonHelp.str(o, "value");
-                min = JsonHelp.integer(o, "min");
-                max = JsonHelp.integer(o, "max");
-            }
+            case "item_stage" -> item = JsonHelp.str(o, "item");
+            case "value", "spent_value" -> value = JsonHelp.str(o, "value");
             case "mod_loaded" -> mod = JsonHelp.str(o, "mod");
             default -> {
             }
         }
+        // every leaf keeps its bounds, whatever its kind: a bound that cannot be read as a finite number
+        // invalidates the whole condition instead of silently dropping the bound (STAGE4_API_DESIGN section 2)
+        Double min = bound(o, "min");
+        Double max = bound(o, "max");
+        if ((o.has("min") && min == null) || (o.has("max") && max == null)) {
+            return invalid(o);
+        }
         return new Condition(Op.LEAF, List.of(), null, new Leaf(type, item, value, mod, min, max, o), o);
+    }
+
+
+    /** The bound written under {@code key}: its number, or null when it is absent or cannot be read as one. */
+    private static Double bound(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        double v;
+        try {
+            v = e.getAsJsonPrimitive().getAsDouble();
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        return Double.isFinite(v) ? v : null;
     }
 
     private static Condition composite(Op op, JsonArray array, JsonObject o) {
@@ -108,7 +121,7 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
     }
 
     /** A v1 {@code requires.spent_points} gate reads the points already spent in the chapter. */
-    public static Condition spent(String value, Integer min, Integer max) {
+    public static Condition spent(String value, Double min, Double max) {
         Leaf leaf = new Leaf("spent_value", null, value, null, min, max, new JsonObject());
         return new Condition(Op.LEAF, List.of(), null, leaf, leaf.raw());
     }
@@ -121,12 +134,12 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
         return new Condition(Op.ANY, List.copyOf(children), threshold, null, new JsonObject());
     }
 
-    public static Condition itemStage(String item, int min, Integer max) {
+    public static Condition itemStage(String item, double min, Double max) {
         Leaf leaf = new Leaf("item_stage", item, null, null, min, max, new JsonObject());
         return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
     }
 
-    public static Condition value(String value, Integer min, Integer max) {
+    public static Condition value(String value, Double min, Double max) {
         Leaf leaf = new Leaf("value", null, value, null, min, max, new JsonObject());
         return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
     }

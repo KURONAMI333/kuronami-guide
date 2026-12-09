@@ -1,99 +1,139 @@
 package com.kuronami.guide.api;
 
-import com.google.gson.JsonObject;
 import com.kuronami.guide.Constants;
-import com.kuronami.guide.data.ProgressModel;
+import com.kuronami.guide.server.ConditionGauge;
+import com.kuronami.guide.server.ProgressNotifier;
+import com.kuronami.guide.server.ProgressService;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
- * What another mod talks to: register a task, reward or condition type, listen to progression, and nothing else.
+ * What another mod talks to: register a task, reward, condition or state-reader type, fire and listen to named
+ * events, read one player's standing, and nothing else. Everything here names only public values
+ * ({@link ResourceLocation} ids, plain numbers, the records and enums in this package); Guide's internal book
+ * model never appears in a signature, so an addon can be written against this class alone.
  * <h2>Adding a type</h2>
  * <pre>{@code
  * ResourceLocation id = ResourceLocation.fromNamespaceAndPath("example", "level");
  * GuideApi.registerTaskType(id, context -> context.player().experienceLevel);
  * GuideApi.registerRewardType(id, context -> context.player().giveExperienceLevels(5));
  * GuideApi.registerConditionType(id, context -> context.player().experienceLevel >= 30);
+ * GuideApi.registerStateReader(id, ReaderSpec.empty(),
+ *         context -> machineLevel(context.player().serverLevel(), context.args()));
  * }</pre>
- * A pack then writes {@code "type": "example:level"} and the server consults the handler on its tick (tasks) or at
- * claim time (rewards). Java registration replaces a type with the same id, so a reload can update one without a
- * restart; a script's register call never replaces one, so the next script reload cannot take a Java handler with it.
+ * A pack then writes {@code "type": "example:level"} and the server consults the handler on its tick (tasks), at
+ * claim time (rewards), or wherever a condition of that type is judged (conditions and readers). Java registration
+ * replaces a type with the same id, so a reload can update one without a restart; a script's register call never
+ * replaces one, so the next script reload cannot take a Java handler with it. Every register call has its
+ * unregister pair, so a script reload ({@code unregister*ById}) leaves nothing behind.
+ * <p>
+ * Conditions and state readers share one registry under one id: a boolean condition is the 0/1 special shape of a
+ * reader. Registering either under an id the other holds replaces it; the later registration wins. Bounds
+ * ({@code "min"}/{@code "max"}) next to either kind are compared by Guide in one place.
+ * <h2>Named events</h2>
+ * <pre>{@code
+ * GuideApi.registerEvent(ResourceLocation.fromNamespaceAndPath("example", "ritual"),
+ *         new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, false));
+ * GuideApi.event(player, ResourceLocation.fromNamespaceAndPath("example", "ritual"), 1);
+ * }</pre>
+ * Firing an event accumulates its counter (in its spec's owner scope) and counts it on the
+ * {@code kuronami_guide:event} tasks that are open for that player right now. An event with no registration still
+ * accumulates team-wide and counts live; the spec only tunes it.
+ * <h2>Reading one player</h2>
+ * <pre>{@code
+ * GuideProgress progress = GuideApi.progress(player);
+ * StageView view = progress.item(ResourceLocation.fromNamespaceAndPath("example", "basics/start"));
+ * double points = progress.value(ResourceLocation.fromNamespaceAndPath("example", "insight"));
+ * }</pre>
+ * <h2>Progress moments</h2>
+ * <pre>{@code
+ * AutoCloseable handle = GuideApi.onProgress(event -> {
+ *     if (event.kind() == ProgressEvent.Kind.STAGE_ADVANCED) { ... }
+ * });
+ * }</pre>
+ * Listeners run on the server thread once per moment; {@code player} is the member whose action caused it.
  * <h2>Editor fields</h2>
  * <pre>{@code
  * GuideApi.describeTaskType(id, List.of(
- *         QuestField.integer("count", "example.field.count"),
- *         QuestField.choice("scope", "example.field.scope", "self", "team")));
+ *         GuideField.integer("count", "example.field.count"),
+ *         GuideField.choice("scope", "example.field.scope", "self", "team")));
  * }</pre>
  * A registered type is offered in the in-game editor's type list by its id. The server sends the ids it registered and
  * their declared fields to an editor with its bundle, and the editor uses those together with the client's own
  * registrations, so a type that exists only on the server (a Java add-on or a KubeJS server script) is offered too. A description gives it one row per
- * {@link QuestField}; without one the editor shows the task's or reward's own members as one compact JSON row, so a
+ * {@link GuideField}; without one the editor shows the task's or reward's own members as one compact JSON row, so a
  * type whose shape the editor does not know is still editable. A description is optional and is replaced as a whole.
- * <h2>Events</h2>
- * <pre>{@code
- * GuideApi.addListener(event -> {
- *     if (event.kind() == QuestEvent.Kind.COMPLETE) { ... }
- * });
- * }</pre>
- * Listeners run on the server thread once per moment; {@code player} is the member whose action caused it.
+ * <h2>Threads and versions</h2>
+ * Registration is mod-init work and may be called from anywhere. {@link #event} and {@link #progress} read server
+ * state and must be called on the server thread; off-thread they throw {@link IllegalStateException} rather than
+ * racing a tick. Whether this build carries a feature is answered by {@link #supports(Feature)} and
+ * {@link #apiVersion()} (a method, not a constant: a constant would be inlined into callers at compile time and a
+ * new Guide would look old).
  * <p>
  * Nothing here is required at runtime: without an addon the registries stay empty, and the JSON types shipped in
  * DATA_MODEL.md work as before. This class is safe to call from common code on either loader.
  */
 public final class GuideApi {
 
-    /** A progression moment. {@code task} is the task index, or -1 for a quest-level event. */
-    public record QuestEvent(Kind kind, ServerPlayer player, ProgressModel.Node node, int task) {
-
-        public enum Kind {
-            COMPLETE, CLAIM, TASK
-        }
+    /** Where one item stands for one player: the screen's six tile states, mirrored from the internal view 1:1
+     *  (never collapsed into a negative number). */
+    public enum State {
+        DONE, CLAIM, PROGRESS, OPEN, LOCKED, EXCLUDED
     }
 
-    private static final Map<String, QuestTaskType> TASKS = new ConcurrentHashMap<>();
-    private static final Map<String, QuestRewardType> REWARDS = new ConcurrentHashMap<>();
-    private static final Map<String, QuestConditionType> CONDITIONS = new ConcurrentHashMap<>();
-    private static final java.util.concurrent.atomic.AtomicLong CONDITION_CHANGES = new java.util.concurrent.atomic.AtomicLong();
-    private static final List<Consumer<QuestEvent>> LISTENERS = new CopyOnWriteArrayList<>();
+    /** A capability of this API build, answered by {@link #supports(Feature)}. */
+    public enum Feature {
+        /** Named events: {@link #registerEvent}, {@link #event} and {@code kuronami_guide:event} tasks. */
+        EVENTS,
+        /** Numeric state readers judged beside conditions: {@link #registerStateReader}. */
+        STATE_READERS,
+        /** The outward read: {@link #progress(ServerPlayer)} and {@link #onProgress}. */
+        PROGRESS_READ
+    }
+
+    private static final Map<String, GuideTaskType> TASKS = new ConcurrentHashMap<>();
+    private static final Map<String, GuideRewardType> REWARDS = new ConcurrentHashMap<>();
+    private static final Map<String, EventSpec> EVENTS = new ConcurrentHashMap<>();
+    private static final AtomicLong CONDITION_CHANGES = new AtomicLong();
 
     private GuideApi() {
     }
 
-    public static void registerTaskType(ResourceLocation id, QuestTaskType type) {
+    /** The API version of this build. A method on purpose (see the class doc): callers must not bake it in. */
+    public static int apiVersion() {
+        return 1;
+    }
+
+    /** Whether this build carries {@code feature}. An addon that needs one it lacks should stand down, not crash. */
+    public static boolean supports(Feature feature) {
+        return feature != null;
+    }
+
+    // ------------------------------------------------------------------ tasks and rewards
+
+    public static void registerTaskType(ResourceLocation id, GuideTaskType type) {
         if (id == null || type == null) {
             Constants.LOG.warn("Task type registration needs an id and a handler (id {}, handler {})", id, type);
             return;
         }
         TASKS.put(key(id), type);
-        QuestTypeFields.registerTask(key(id));
+        GuideTypeFields.registerTask(key(id));
     }
 
-    public static void registerRewardType(ResourceLocation id, QuestRewardType type) {
+    public static void registerRewardType(ResourceLocation id, GuideRewardType type) {
         if (id == null || type == null) {
             Constants.LOG.warn("Reward type registration needs an id and a handler (id {}, handler {})", id, type);
             return;
         }
         REWARDS.put(key(id), type);
-        QuestTypeFields.registerReward(key(id));
-    }
-
-    public static void registerConditionType(ResourceLocation id, QuestConditionType type) {
-        if (id == null || type == null) {
-            Constants.LOG.warn("Condition type registration needs an id and a handler (id {}, handler {})", id, type);
-            return;
-        }
-        CONDITIONS.put(key(id), type);
-        CONDITION_CHANGES.incrementAndGet();
-    }
-
-    public static void addListener(Consumer<QuestEvent> listener) {
-        LISTENERS.add(listener);
+        GuideTypeFields.registerReward(key(id));
     }
 
     /**
@@ -102,7 +142,7 @@ public final class GuideApi {
      * script never replaces an existing type: that would overwrite a Java addon's handler, and the next script reload
      * would remove both. The existing handler is kept and false is returned.
      */
-    public static boolean registerTaskTypeById(String id, QuestTaskType type) {
+    public static boolean registerTaskTypeById(String id, GuideTaskType type) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not a task type id: '{}'", id);
@@ -116,11 +156,11 @@ public final class GuideApi {
             Constants.LOG.warn("Task type '{}' is already registered; the existing handler is kept", key);
             return false;
         }
-        QuestTypeFields.registerTask(key);
+        GuideTypeFields.registerTask(key);
         return true;
     }
 
-    public static boolean registerRewardTypeById(String id, QuestRewardType type) {
+    public static boolean registerRewardTypeById(String id, GuideRewardType type) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not a reward type id: '{}'", id);
@@ -134,11 +174,42 @@ public final class GuideApi {
             Constants.LOG.warn("Reward type '{}' is already registered; the existing handler is kept", key);
             return false;
         }
-        QuestTypeFields.registerReward(key);
+        GuideTypeFields.registerReward(key);
         return true;
     }
 
-    public static boolean registerConditionTypeById(String id, QuestConditionType type) {
+    /** Removes a type an addon registered, for a script reload. Returns whether one was there. */
+    public static boolean unregisterTaskType(String id) {
+        String key = key(id);
+        boolean removed = key != null && TASKS.remove(key) != null;
+        if (removed) {
+            GuideTypeFields.unregisterTask(key);
+        }
+        return removed;
+    }
+
+    public static boolean unregisterRewardType(String id) {
+        String key = key(id);
+        boolean removed = key != null && REWARDS.remove(key) != null;
+        if (removed) {
+            GuideTypeFields.unregisterReward(key);
+        }
+        return removed;
+    }
+
+    // ------------------------------------------------------------------ conditions and readers (one table)
+
+    public static void registerConditionType(ResourceLocation id, GuideConditionType type) {
+        if (id == null || type == null) {
+            Constants.LOG.warn("Condition type registration needs an id and a handler (id {}, handler {})", id, type);
+            return;
+        }
+        ConditionGauge.registerCondition(key(id), type);
+        CONDITION_CHANGES.incrementAndGet();
+    }
+
+    /** The script form of {@link #registerConditionType}: refuses to replace whatever holds the id, reader included. */
+    public static boolean registerConditionTypeById(String id, GuideConditionType type) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not a condition type id: '{}'", id);
@@ -148,40 +219,182 @@ public final class GuideApi {
             Constants.LOG.warn("Condition type '{}' has no handler", key);
             return false;
         }
-        if (CONDITIONS.putIfAbsent(key, type) != null) {
+        if (ConditionGauge.registered(key)) {
             Constants.LOG.warn("Condition type '{}' is already registered; the existing handler is kept", key);
+            return false;
+        }
+        ConditionGauge.registerCondition(key, type);
+        CONDITION_CHANGES.incrementAndGet();
+        return true;
+    }
+
+    /** Registers a numeric reader. {@code spec} may be null (a reader with no arguments). Replaces a condition
+     *  registered under the same id, and the other way round: the later registration wins. */
+    public static void registerStateReader(ResourceLocation id, @Nullable ReaderSpec spec, StateReader reader) {
+        if (id == null || reader == null) {
+            Constants.LOG.warn("State reader registration needs an id and a reader (id {}, reader {})", id, reader);
+            return;
+        }
+        ConditionGauge.registerReader(key(id), spec, reader);
+        CONDITION_CHANGES.incrementAndGet();
+    }
+
+    /** The script form of {@link #registerStateReader}: refuses to replace whatever holds the id. */
+    public static boolean registerStateReaderById(String id, @Nullable ReaderSpec spec, StateReader reader) {
+        String key = key(id);
+        if (key == null) {
+            Constants.LOG.warn("Not a state reader id: '{}'", id);
+            return false;
+        }
+        if (reader == null) {
+            Constants.LOG.warn("State reader '{}' has no reader", key);
+            return false;
+        }
+        if (ConditionGauge.registered(key)) {
+            Constants.LOG.warn("State reader '{}' is already registered; the existing handler is kept", key);
+            return false;
+        }
+        ConditionGauge.registerReader(key, spec, reader);
+        CONDITION_CHANGES.incrementAndGet();
+        return true;
+    }
+
+    /** Removes the boolean condition under an id, for a script reload. A reader under the same id is left alone:
+     *  only what the matching register call put there is removed. Returns whether one was there. */
+    public static boolean unregisterConditionType(String id) {
+        String key = key(id);
+        boolean removed = key != null && ConditionGauge.unregisterCondition(key);
+        if (removed) {
+            CONDITION_CHANGES.incrementAndGet();
+        }
+        return removed;
+    }
+
+    /** Removes the reader under an id, for a script reload. A boolean condition under the same id is left alone. */
+    public static boolean unregisterStateReader(String id) {
+        String key = key(id);
+        boolean removed = key != null && ConditionGauge.unregisterReader(key);
+        if (removed) {
+            CONDITION_CHANGES.incrementAndGet();
+        }
+        return removed;
+    }
+
+    /** The registered boolean condition type, or null for a built-in kind, a reader, or one whose addon is absent. */
+    public static @Nullable GuideConditionType conditionType(String id) {
+        String key = key(id);
+        return key == null ? null : ConditionGauge.condition(key);
+    }
+
+    /** The registered state reader, or null when the id holds a boolean condition or nothing. */
+    public static @Nullable StateReader stateReader(ResourceLocation id) {
+        return id == null ? null : ConditionGauge.reader(key(id));
+    }
+
+    public static boolean conditionTypeRegistered(String id) {
+        String key = key(id);
+        return key != null && ConditionGauge.condition(key) != null;
+    }
+
+    /** Whether a state reader is registered under this id (the string form a validator asks with). */
+    public static boolean stateReaderRegistered(String id) {
+        String key = key(id);
+        return key != null && ConditionGauge.reader(key) != null;
+    }
+
+    /** The argument fields a reader declared, or an empty list when it declared none or is absent. */
+    public static List<GuideField> stateReaderFields(ResourceLocation id) {
+        if (id == null) {
+            return List.of();
+        }
+        ReaderSpec spec = ConditionGauge.readerSpec(key(id));
+        return spec == null ? List.of() : spec.fields();
+    }
+
+    // ------------------------------------------------------------------ named events
+
+    /** Declares how one named event counts and who its counter belongs to. A null spec means the defaults
+     *  (live, team-owned, not client-fireable). Replaces an earlier registration under the same id. */
+    public static void registerEvent(ResourceLocation id, @Nullable EventSpec spec) {
+        if (id == null) {
+            Constants.LOG.warn("Event registration needs an id");
+            return;
+        }
+        EVENTS.put(key(id), spec == null ? EventSpec.defaults() : spec);
+        CONDITION_CHANGES.incrementAndGet();
+    }
+
+    /** The script form of {@link #registerEvent}: refuses to replace an existing registration. */
+    public static boolean registerEventById(String id, @Nullable EventSpec spec) {
+        String key = key(id);
+        if (key == null) {
+            Constants.LOG.warn("Not an event id: '{}'", id);
+            return false;
+        }
+        if (EVENTS.putIfAbsent(key, spec == null ? EventSpec.defaults() : spec) != null) {
+            Constants.LOG.warn("Event '{}' is already registered; the existing spec is kept", key);
             return false;
         }
         CONDITION_CHANGES.incrementAndGet();
         return true;
     }
 
-    /** Removes a type an addon registered, for a script reload. Returns whether one was there. */
-    public static boolean unregisterTaskType(String id) {
+    /** Removes an event's spec, for a script reload. The counter itself is kept: firing the id afterwards still
+     *  accumulates (team-wide, live), it just loses its tuned spec. Returns whether a spec was there. */
+    public static boolean unregisterEvent(String id) {
         String key = key(id);
-        boolean removed = key != null && TASKS.remove(key) != null;
-        if (removed) {
-            QuestTypeFields.unregisterTask(key);
-        }
-        return removed;
-    }
-
-    public static boolean unregisterRewardType(String id) {
-        String key = key(id);
-        boolean removed = key != null && REWARDS.remove(key) != null;
-        if (removed) {
-            QuestTypeFields.unregisterReward(key);
-        }
-        return removed;
-    }
-
-    public static boolean unregisterConditionType(String id) {
-        String key = key(id);
-        boolean removed = key != null && CONDITIONS.remove(key) != null;
+        boolean removed = key != null && EVENTS.remove(key) != null;
         if (removed) {
             CONDITION_CHANGES.incrementAndGet();
         }
         return removed;
+    }
+
+    /** The spec registered for an event, or null when none was: an unregistered event still fires and accumulates,
+     *  with the defaults (live counting, team-owned counter). */
+    public static @Nullable EventSpec eventSpec(ResourceLocation id) {
+        return id == null ? null : EVENTS.get(key(id));
+    }
+
+    /**
+     * Fires a named event for a player: the event's accumulated counter grows by {@code amount} in its spec's
+     * owner scope, and every {@code kuronami_guide:event} task open for this player that names the event counts
+     * the firing (total tasks read the counter, live tasks take the delta). One firing cannot finish two
+     * sequential tasks, because which tasks may move is read before anything is written.
+     *
+     * @return whether the event was recorded. A fake player, or a player whose book is locked, records nothing
+     * and returns false; an event with no registration still records (team-wide, live).
+     * @throws IllegalStateException when called off the server thread
+     */
+    public static boolean event(ServerPlayer player, ResourceLocation event, long amount) {
+        requireServerThread(player, "event");
+        return ProgressService.guideEvent(player, event, amount);
+    }
+
+    // ------------------------------------------------------------------ outward read and progress moments
+
+    /**
+     * One player's standing in the loaded book, as another mod reads it. The handle is live, not a snapshot.
+     *
+     * @throws IllegalStateException when called off the server thread
+     */
+    public static GuideProgress progress(ServerPlayer player) {
+        requireServerThread(player, "progress");
+        return new GuideProgress(player);
+    }
+
+    /**
+     * Listens to progression moments (a stage advanced, a stage was claimed, a named value changed). Listeners
+     * run on the server thread once per moment; a throwing listener is logged and skipped. Close the returned
+     * handle to stop listening, or use {@link #removeProgressListener}.
+     */
+    public static AutoCloseable onProgress(Consumer<ProgressEvent> listener) {
+        return ProgressNotifier.onProgress(listener);
+    }
+
+    /** Removes a progress listener registered with {@link #onProgress}. Returns whether one was registered. */
+    public static boolean removeProgressListener(Consumer<ProgressEvent> listener) {
+        return ProgressNotifier.removeProgress(listener);
     }
 
     /**
@@ -190,73 +403,73 @@ public final class GuideApi {
      * members as one compact JSON row. An empty list removes an earlier description. Returns false when the id is not
      * a resource location.
      * <pre>{@code
-     * GuideApi.describeTaskType(id, List.of(QuestField.integer("count", "example.field.count")));
+     * GuideApi.describeTaskType(id, List.of(GuideField.integer("count", "example.field.count")));
      * }</pre>
      */
-    public static boolean describeTaskType(ResourceLocation id, List<QuestField> fields) {
+    public static boolean describeTaskType(ResourceLocation id, List<GuideField> fields) {
         if (id == null) {
             return false;
         }
-        QuestTypeFields.describeTask(id.toString(), fields);
+        GuideTypeFields.describeTask(id.toString(), fields);
         return true;
     }
 
-    public static boolean describeRewardType(ResourceLocation id, List<QuestField> fields) {
+    public static boolean describeRewardType(ResourceLocation id, List<GuideField> fields) {
         if (id == null) {
             return false;
         }
-        QuestTypeFields.describeReward(id.toString(), fields);
+        GuideTypeFields.describeReward(id.toString(), fields);
         return true;
     }
 
     /** The string form of {@link #describeTaskType}, for a script bridge. */
-    public static boolean describeTaskTypeById(String id, List<QuestField> fields) {
+    public static boolean describeTaskTypeById(String id, List<GuideField> fields) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not a task type id: '{}'", id);
             return false;
         }
-        QuestTypeFields.describeTask(key, fields);
+        GuideTypeFields.describeTask(key, fields);
         return true;
     }
 
-    public static boolean describeRewardTypeById(String id, List<QuestField> fields) {
+    public static boolean describeRewardTypeById(String id, List<GuideField> fields) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not a reward type id: '{}'", id);
             return false;
         }
-        QuestTypeFields.describeReward(key, fields);
+        GuideTypeFields.describeReward(key, fields);
         return true;
     }
 
     /** The task type ids registered in this JVM, sorted; a server sends them to its editors beside their own. */
     public static List<String> taskTypeIds() {
-        return QuestTypeFields.localTaskTypes();
+        return GuideTypeFields.localTaskTypes();
     }
 
     public static List<String> rewardTypeIds() {
-        return QuestTypeFields.localRewardTypes();
+        return GuideTypeFields.localRewardTypes();
     }
 
     /** The editor fields declared in this JVM for a task type, or an empty list when it declared none. */
-    public static List<QuestField> taskTypeFields(String id) {
+    public static List<GuideField> taskTypeFields(String id) {
         String key = key(id);
-        return key == null ? List.of() : QuestTypeFields.localTaskFields(key);
+        return key == null ? List.of() : GuideTypeFields.localTaskFields(key);
     }
 
-    public static List<QuestField> rewardTypeFields(String id) {
+    public static List<GuideField> rewardTypeFields(String id) {
         String key = key(id);
-        return key == null ? List.of() : QuestTypeFields.localRewardFields(key);
+        return key == null ? List.of() : GuideTypeFields.localRewardFields(key);
     }
 
     /**
-     * A number that changes whenever a task, reward or condition type is registered or removed, or a type's editor
-     * fields change. The server compares it with the value its cached client bundle was built at, and resends the bundle
-     * when they differ (a script reload registers types after the book loaded).
+     * A number that changes whenever a task, reward, condition, reader or event type is registered or removed, or a
+     * type's editor fields change. The server compares it with the value its cached client bundle was built at, and
+     * resends the bundle when they differ (a script reload registers types after the book loaded).
      */
     public static long registryVersion() {
-        return QuestTypeFields.version() + CONDITION_CHANGES.get();
+        return GuideTypeFields.version() + CONDITION_CHANGES.get();
     }
 
     public static boolean taskTypeRegistered(String id) {
@@ -269,26 +482,15 @@ public final class GuideApi {
         return key != null && REWARDS.containsKey(key);
     }
 
-    public static boolean conditionTypeRegistered(String id) {
-        String key = key(id);
-        return key != null && CONDITIONS.containsKey(key);
-    }
-
     /** The registered task type, or null for a built-in type or one whose addon is absent. */
-    public static QuestTaskType taskType(String id) {
+    public static GuideTaskType taskType(String id) {
         String key = key(id);
         return key == null ? null : TASKS.get(key);
     }
 
-    public static QuestRewardType rewardType(String id) {
+    public static GuideRewardType rewardType(String id) {
         String key = key(id);
         return key == null ? null : REWARDS.get(key);
-    }
-
-    /** The registered condition type, or null for a built-in kind or one whose addon is absent. */
-    public static QuestConditionType conditionType(String id) {
-        String key = key(id);
-        return key == null ? null : CONDITIONS.get(key);
     }
 
     /**
@@ -305,24 +507,14 @@ public final class GuideApi {
         return player != null && com.kuronami.guide.server.GiverService.open(player, target);
     }
 
-    /**
-     * Whether every entry in {@code data.conditions} passes; a missing list means yes. This is the public face of the
-     * one gauge in {@code ProgressService}: built-in kinds and registered addon kinds are judged together.
-     */
-    public static boolean conditionsMet(ServerPlayer player, ProgressModel.Node node, JsonObject data, boolean task) {
-        return com.kuronami.guide.server.ProgressService.conditionsMet(
-                player, com.kuronami.guide.server.ProgressService.progress(player), node, data, task);
-    }
-
-    /** Server side: tells the listeners about one moment. */
-    public static void fire(QuestEvent.Kind kind, ServerPlayer player, ProgressModel.Node node, int task) {
-        QuestEvent event = new QuestEvent(kind, player, node, task);
-        for (Consumer<QuestEvent> listener : LISTENERS) {
-            try {
-                listener.accept(event);
-            } catch (RuntimeException ex) {
-                Constants.LOG.error("Guide API listener failed: {}", ex.toString());
-            }
+    /** The server-thread promise of {@link #event} and {@link #progress}: reading server state off-thread would
+     *  race the tick that writes it, so it fails loudly instead. */
+    private static void requireServerThread(ServerPlayer player, String what) {
+        if (player == null || player.server == null) {
+            throw new IllegalStateException("GuideApi." + what + " needs a player on a running server");
+        }
+        if (!player.server.isSameThread()) {
+            throw new IllegalStateException("GuideApi." + what + " must be called on the server thread");
         }
     }
 

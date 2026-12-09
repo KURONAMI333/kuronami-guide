@@ -262,12 +262,12 @@ public final class GuideDataReader {
         if (points != null && points > 0) {
             // a chapter without a declared point value keeps the requirement as an unsatisfied gate, not dropped
             parts.add(chapterValue == null ? Condition.invalid(req)
-                    : Condition.reachable(Condition.value(chapterValue, points, null)));
+                    : Condition.reachable(Condition.value(chapterValue, points.doubleValue(), null)));
         }
         Integer spent = JsonHelp.integer(req, "spent_points");
         if (spent != null && spent > 0) {
             parts.add(chapterValue == null ? Condition.invalid(req)
-                    : Condition.spent(chapterValue, spent, null));
+                    : Condition.spent(chapterValue, spent.doubleValue(), null));
         }
         JsonArray mods = JsonHelp.arr(req, "mods");
         if (mods != null) {

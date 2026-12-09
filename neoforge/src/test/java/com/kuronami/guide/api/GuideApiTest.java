@@ -61,7 +61,7 @@ class GuideApiTest {
     @Test
     void aScriptCannotTakeOverAJavaType() {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("kguide_test", "script_dup");
-        QuestTaskType javaHandler = context -> 7;
+        GuideTaskType javaHandler = context -> 7;
         GuideApi.registerTaskType(id, javaHandler);
 
         assertFalse(GuideApi.registerTaskTypeById(id.toString(), context -> 8),
@@ -73,7 +73,7 @@ class GuideApiTest {
     @Test
     void lookupsUseTheSameDefaultNamespaceAsRegistration() {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("minecraft", "kguide_probe");
-        QuestTaskType handler = context -> 1;
+        GuideTaskType handler = context -> 1;
         GuideApi.registerTaskType(id, handler);
         assertTrue(GuideApi.taskTypeRegistered("kguide_probe"));
         assertSame(handler, GuideApi.taskType("kguide_probe"));

@@ -63,7 +63,7 @@ class GuideDataReaderTest {
         assertEquals(Condition.Op.LEAF, item.visible().op());
         assertEquals("item_stage", item.visible().leaf().type());
         assertEquals("kuronami_fi:p1/melter", item.visible().leaf().item());
-        assertEquals(1, item.visible().leaf().min());
+        assertEquals(1.0, item.visible().leaf().min());
 
         Stage first = item.stages().get(0);
         assertEquals(0, first.index());
@@ -86,7 +86,7 @@ class GuideDataReaderTest {
         assertEquals(Condition.Op.LEAF, second.opens().op());
         assertEquals("value", second.opens().leaf().type());
         assertEquals("insight", second.opens().leaf().value());
-        assertEquals(5, second.opens().leaf().min());
+        assertEquals(5.0, second.opens().leaf().min());
         assertEquals("press_tungsten", second.page());
         assertEquals("press_summary", second.summary());
     }
@@ -117,7 +117,7 @@ class GuideDataReaderTest {
         assertEquals(2, opens.children().size());
         assertEquals("kuronami_fi:p1/a", opens.children().get(0).leaf().item());
         assertEquals("kuronami_fi:machines/b", opens.children().get(1).leaf().item());
-        assertEquals(1, opens.children().get(0).leaf().min());
+        assertEquals(1.0, opens.children().get(0).leaf().min());
 
         GuideData any = read(BOOK, """
                 {"requires": {"nodes": ["a", "b"], "mode": "any", "min": 1}}

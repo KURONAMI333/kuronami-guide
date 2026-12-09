@@ -145,7 +145,7 @@ public final class GuideDataValidator {
             if ("item_stage".equals(leaf.type())) {
                 String ref = leaf.item();
                 Item target = ref == null || ref.isEmpty() ? null : data.items().get(resolve(ref, chapter));
-                int min = leaf.min() == null ? 0 : leaf.min();
+                int min = leaf.min() == null ? 0 : leaf.min().intValue();
                 boolean bad = target == null || min > target.stages().size();
                 if (bad) {
                     Severity severity = context == Context.TASK ? Severity.ERROR
@@ -256,7 +256,7 @@ public final class GuideDataValidator {
             String ref = leaf.item();
             String target = ref == null || ref.isEmpty() || chapter == null ? null : resolve(ref, chapter);
             Item item = target == null ? null : data.items().get(target);
-            int min = leaf.min() == null ? 0 : leaf.min();
+            int min = leaf.min() == null ? 0 : leaf.min().intValue();
             if (item == null || min > item.stages().size()) {
                 return null;
             }
@@ -311,7 +311,7 @@ public final class GuideDataValidator {
         }
         String target = leaf.item();
         int n = target == null ? 0 : counts.getOrDefault(target, 0);
-        int min = leaf.min() == null ? 0 : leaf.min();
+        int min = leaf.min() == null ? 0 : leaf.min().intValue();
         return n >= min && (leaf.max() == null || n <= leaf.max());
     }
 

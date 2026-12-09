@@ -19,8 +19,8 @@ import java.util.List;
  * <h2>Example</h2>
  * <pre>{@code
  * GuideApi.describeTaskType(id, List.of(
- *         QuestField.integer("count", "example.field.count"),
- *         QuestField.choice("scope", "example.field.scope", "self", "team")));
+ *         GuideField.integer("count", "example.field.count"),
+ *         GuideField.choice("scope", "example.field.scope", "self", "team")));
  * }</pre>
  *
  * @param path    the member this row edits inside the task or reward object; must not be blank
@@ -28,7 +28,7 @@ import java.util.List;
  * @param label   translation key for the row's label; a blank label shows the path
  * @param options values for {@link Kind#ENUM}, in cycle order, where "" means "not written"; empty for other kinds
  */
-public record QuestField(String path, Kind kind, String label, List<String> options) {
+public record GuideField(String path, Kind kind, String label, List<String> options) {
 
     /** The shapes a declared field can take; the same controls the editor's own fields use. */
     public enum Kind {
@@ -39,7 +39,7 @@ public record QuestField(String path, Kind kind, String label, List<String> opti
         JSON
     }
 
-    public QuestField {
+    public GuideField {
         if (path == null || path.isBlank()) {
             throw new IllegalArgumentException("A quest field needs a path");
         }
@@ -49,43 +49,43 @@ public record QuestField(String path, Kind kind, String label, List<String> opti
         options = options == null ? List.of() : List.copyOf(options);
     }
 
-    public static QuestField text(String path, String label) {
-        return new QuestField(path, Kind.TEXT, label, List.of());
+    public static GuideField text(String path, String label) {
+        return new GuideField(path, Kind.TEXT, label, List.of());
     }
 
-    public static QuestField multiline(String path, String label) {
-        return new QuestField(path, Kind.MULTILINE, label, List.of());
+    public static GuideField multiline(String path, String label) {
+        return new GuideField(path, Kind.MULTILINE, label, List.of());
     }
 
-    public static QuestField integer(String path, String label) {
-        return new QuestField(path, Kind.INT, label, List.of());
+    public static GuideField integer(String path, String label) {
+        return new GuideField(path, Kind.INT, label, List.of());
     }
 
-    public static QuestField decimal(String path, String label) {
-        return new QuestField(path, Kind.DECIMAL, label, List.of());
+    public static GuideField decimal(String path, String label) {
+        return new GuideField(path, Kind.DECIMAL, label, List.of());
     }
 
-    public static QuestField bool(String path, String label) {
-        return new QuestField(path, Kind.BOOL, label, List.of());
+    public static GuideField bool(String path, String label) {
+        return new GuideField(path, Kind.BOOL, label, List.of());
     }
 
     /** A fixed set of values, cycled in the order given; "" means the member is not written. */
-    public static QuestField choice(String path, String label, String... values) {
-        return new QuestField(path, Kind.ENUM, label, List.of(values));
+    public static GuideField choice(String path, String label, String... values) {
+        return new GuideField(path, Kind.ENUM, label, List.of(values));
     }
 
     /** An id with a search list: items, entities, dimensions, biomes, structures or advancements. */
-    public static QuestField picker(String path, String label, Kind kind) {
-        return new QuestField(path, kind, label, List.of());
+    public static GuideField picker(String path, String label, Kind kind) {
+        return new GuideField(path, kind, label, List.of());
     }
 
     /** A JSON array of ids, shown as a comma-separated line. */
-    public static QuestField ids(String path, String label) {
-        return new QuestField(path, Kind.IDS, label, List.of());
+    public static GuideField ids(String path, String label) {
+        return new GuideField(path, Kind.IDS, label, List.of());
     }
 
     /** A free-form JSON value (an object such as a map, an array, a number), edited as compact text. */
-    public static QuestField json(String path, String label) {
-        return new QuestField(path, Kind.JSON, label, List.of());
+    public static GuideField json(String path, String label) {
+        return new GuideField(path, Kind.JSON, label, List.of());
     }
 }

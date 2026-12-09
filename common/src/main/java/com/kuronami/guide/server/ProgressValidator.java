@@ -136,7 +136,7 @@ public final class ProgressValidator {
             "item", "checkmark", "kill", "advancement", "structure", "biome", "dimension", "location",
             "observation", "stat", "xp", "fluid", "energy", "break", "place_block", "build", "stage", "custom",
             "interaction", "craft", "use_item", "right_click_block", "interact_entity", "tame", "breed", "ride",
-            "pickup", "reach_day");
+            "pickup", "reach_day", "kuronami_guide:event");
     private static final Set<String> TASK_UNIMPLEMENTED = Set.of();
     private static final Set<String> INTERACTION_KINDS = Set.of(
             "craft", "use_item", "right_click_block", "interact_entity", "tame", "breed", "ride", "pickup");
@@ -1307,7 +1307,7 @@ public final class ProgressValidator {
                 continue;
             }
             if (!QuestConditions.isBuiltIn(raw)) {
-                if (GuideApi.conditionTypeRegistered(raw)) {
+                if (GuideApi.conditionTypeRegistered(raw) || GuideApi.stateReaderRegistered(raw)) {
                     // an addon owns this kind and its fields; the five built-ins keep their checks below
                     continue;
                 }

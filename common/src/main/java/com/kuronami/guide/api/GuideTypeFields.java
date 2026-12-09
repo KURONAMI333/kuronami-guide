@@ -24,21 +24,21 @@ import java.util.concurrent.atomic.AtomicLong;
  * Ids are namespaced keys as {@code ResourceLocation#toString} writes them ({@code example:level}). Use the
  * {@code GuideApi} methods when an id is a bare {@code ResourceLocation} or a script's string.
  */
-public final class QuestTypeFields {
+public final class GuideTypeFields {
 
-    private static final Map<String, List<QuestField>> TASK_FIELDS = new ConcurrentHashMap<>();
-    private static final Map<String, List<QuestField>> REWARD_FIELDS = new ConcurrentHashMap<>();
+    private static final Map<String, List<GuideField>> TASK_FIELDS = new ConcurrentHashMap<>();
+    private static final Map<String, List<GuideField>> REWARD_FIELDS = new ConcurrentHashMap<>();
     private static final Set<String> TASK_IDS = ConcurrentHashMap.newKeySet();
     private static final Set<String> REWARD_IDS = ConcurrentHashMap.newKeySet();
 
     /** What the connected server told this client it has registered (the editor bundle's {@code addon_types}). */
-    private static volatile Map<String, List<QuestField>> remoteTaskFields = Map.of();
-    private static volatile Map<String, List<QuestField>> remoteRewardFields = Map.of();
+    private static volatile Map<String, List<GuideField>> remoteTaskFields = Map.of();
+    private static volatile Map<String, List<GuideField>> remoteRewardFields = Map.of();
 
     /** Bumped by every register, unregister and describe, so a cache built from this registry can tell it went stale. */
     private static final AtomicLong VERSION = new AtomicLong();
 
-    private QuestTypeFields() {
+    private GuideTypeFields() {
     }
 
     /** A number that changes whenever the task or reward registrations or their declarations change. */
@@ -79,7 +79,7 @@ public final class QuestTypeFields {
     }
 
     /** Stores the task type's field declaration; an empty list drops it (the editor then shows the raw JSON row). */
-    public static void describeTask(String id, List<QuestField> fields) {
+    public static void describeTask(String id, List<GuideField> fields) {
         if (id == null || id.isBlank()) {
             return;
         }
@@ -91,7 +91,7 @@ public final class QuestTypeFields {
         VERSION.incrementAndGet();
     }
 
-    public static void describeReward(String id, List<QuestField> fields) {
+    public static void describeReward(String id, List<GuideField> fields) {
         if (id == null || id.isBlank()) {
             return;
         }
@@ -125,21 +125,21 @@ public final class QuestTypeFields {
     }
 
     /** The declared fields: this JVM's own declaration wins, else the one the server reported. */
-    public static List<QuestField> taskFields(String id) {
+    public static List<GuideField> taskFields(String id) {
         return id == null ? List.of() : TASK_FIELDS.containsKey(id) ? TASK_FIELDS.get(id)
                 : remoteTaskFields.getOrDefault(id, List.of());
     }
 
-    public static List<QuestField> rewardFields(String id) {
+    public static List<GuideField> rewardFields(String id) {
         return id == null ? List.of() : REWARD_FIELDS.containsKey(id) ? REWARD_FIELDS.get(id)
                 : remoteRewardFields.getOrDefault(id, List.of());
     }
 
-    public static List<QuestField> localTaskFields(String id) {
+    public static List<GuideField> localTaskFields(String id) {
         return id == null ? List.of() : TASK_FIELDS.getOrDefault(id, List.of());
     }
 
-    public static List<QuestField> localRewardFields(String id) {
+    public static List<GuideField> localRewardFields(String id) {
         return id == null ? List.of() : REWARD_FIELDS.getOrDefault(id, List.of());
     }
 
@@ -169,7 +169,7 @@ public final class QuestTypeFields {
      * is logged once and skipped, and the rest are kept. An unknown kind is shown as text. Text that is not a JSON
      * array gives an empty list. {@code warn} receives one line per problem (the game log, from the script bridge).
      */
-    public static List<QuestField> parseFields(String json, java.util.function.Consumer<String> warn) {
+    public static List<GuideField> parseFields(String json, java.util.function.Consumer<String> warn) {
         if (json == null || json.isBlank()) {
             return List.of();
         }
@@ -184,7 +184,7 @@ public final class QuestTypeFields {
             warn.accept("Quest editor fields must be a JSON array: '" + json + "'");
             return List.of();
         }
-        List<QuestField> out = new ArrayList<>();
+        List<GuideField> out = new ArrayList<>();
         for (JsonElement element : parsed.getAsJsonArray()) {
             try {
                 out.add(parseField(element, warn));
@@ -195,7 +195,7 @@ public final class QuestTypeFields {
         return out;
     }
 
-    private static QuestField parseField(JsonElement element, java.util.function.Consumer<String> warn) {
+    private static GuideField parseField(JsonElement element, java.util.function.Consumer<String> warn) {
         JsonObject o = element.getAsJsonObject();
         String path = o.has("path") ? o.get("path").getAsString() : "";
         String label = o.has("label") ? o.get("label").getAsString() : path;
@@ -208,21 +208,21 @@ public final class QuestTypeFields {
                 }
             }
         }
-        QuestField.Kind kind;
+        GuideField.Kind kind;
         try {
-            kind = QuestField.Kind.valueOf(kindName.trim().toUpperCase(java.util.Locale.ROOT));
+            kind = GuideField.Kind.valueOf(kindName.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             warn.accept("Unknown quest editor field kind '" + kindName + "' for '" + path + "'; shown as text");
-            kind = QuestField.Kind.TEXT;
+            kind = GuideField.Kind.TEXT;
         }
-        return new QuestField(path, kind, label, options);
+        return new GuideField(path, kind, label, options);
     }
 
-    private static JsonObject sectionJson(Set<String> ids, Map<String, List<QuestField>> fields) {
+    private static JsonObject sectionJson(Set<String> ids, Map<String, List<GuideField>> fields) {
         JsonObject section = new JsonObject();
         for (String id : sorted(ids)) {
             JsonArray list = new JsonArray();
-            for (QuestField f : fields.getOrDefault(id, List.of())) {
+            for (GuideField f : fields.getOrDefault(id, List.of())) {
                 JsonObject o = new JsonObject();
                 o.addProperty("path", f.path());
                 o.addProperty("kind", f.kind().name());
@@ -237,16 +237,16 @@ public final class QuestTypeFields {
         return section;
     }
 
-    private static Map<String, List<QuestField>> readSection(JsonObject root, String key) {
+    private static Map<String, List<GuideField>> readSection(JsonObject root, String key) {
         if (root == null || !root.has(key) || !root.get(key).isJsonObject()) {
             return Map.of();
         }
-        Map<String, List<QuestField>> out = new java.util.HashMap<>();
+        Map<String, List<GuideField>> out = new java.util.HashMap<>();
         for (Map.Entry<String, JsonElement> e : root.getAsJsonObject(key).entrySet()) {
-            List<QuestField> fields = new ArrayList<>();
+            List<GuideField> fields = new ArrayList<>();
             if (e.getValue().isJsonArray()) {
                 for (JsonElement fe : e.getValue().getAsJsonArray()) {
-                    QuestField f = readField(fe);
+                    GuideField f = readField(fe);
                     if (f != null) {
                         fields.add(f);
                     }
@@ -257,7 +257,7 @@ public final class QuestTypeFields {
         return Map.copyOf(out);
     }
 
-    private static QuestField readField(JsonElement e) {
+    private static GuideField readField(JsonElement e) {
         try {
             JsonObject o = e.getAsJsonObject();
             List<String> options = new ArrayList<>();
@@ -266,7 +266,7 @@ public final class QuestTypeFields {
                     options.add(opt.getAsString());
                 }
             }
-            return new QuestField(o.get("path").getAsString(), QuestField.Kind.valueOf(o.get("kind").getAsString()),
+            return new GuideField(o.get("path").getAsString(), GuideField.Kind.valueOf(o.get("kind").getAsString()),
                     o.has("label") ? o.get("label").getAsString() : "", options);
         } catch (RuntimeException ex) {
             // a field from a newer server whose kind this client lacks is dropped alone; its type keeps the JSON row

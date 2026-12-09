@@ -50,7 +50,7 @@ class GuideStateTest {
 
         ops.addValue(state, ALICE, "insight", 4);
         assertEquals(4, ops.addValue(state, BOB, "insight", 0));
-        assertTrue(rules.evaluate(Condition.value("insight", 4, null), state, BOB, START));
+        assertTrue(rules.evaluate(Condition.value("insight", 4.0, null), state, BOB, START));
     }
 
     /** player values are filed per uuid; a teammate starts over at the declared start value. */
@@ -63,8 +63,8 @@ class GuideStateTest {
 
         ops.addValue(state, ALICE, "warp", 3);
         assertEquals(0, ops.addValue(state, BOB, "warp", 0));
-        assertTrue(rules.evaluate(Condition.value("warp", 3, null), state, ALICE, START));
-        assertFalse(rules.evaluate(Condition.value("warp", 3, null), state, BOB, START));
+        assertTrue(rules.evaluate(Condition.value("warp", 3.0, null), state, ALICE, START));
+        assertFalse(rules.evaluate(Condition.value("warp", 3.0, null), state, BOB, START));
     }
 
     @Test

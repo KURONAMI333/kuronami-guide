@@ -298,7 +298,7 @@ class GuideReviewStage1Test {
     void anyWithMinZeroStillNeedsOneChild() {
         GuideRules rules = new GuideRules(data("{}", "\"items\": {}"), Set.of());
         GuideState state = new GuideState();
-        Condition no = Condition.value("missing", 1, null);
+        Condition no = Condition.value("missing", 1.0, null);
         assertFalse(rules.evaluate(Condition.any(List.of(no), 0), state, ALICE, NOW));
     }
 

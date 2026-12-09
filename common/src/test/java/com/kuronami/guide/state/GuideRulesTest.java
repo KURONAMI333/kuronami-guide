@@ -224,7 +224,7 @@ class GuideRulesTest {
         GuideData data = data("{}");
         GuideRules rules = rules(data);
         GuideState state = new GuideState();
-        Condition a = Condition.value("insight", 3, null);
+        Condition a = Condition.value("insight", 3.0, null);
         Condition b = Condition.modLoaded("create");
         new GuideOps(data).addValue(state, ALICE, "insight", 3);
 
@@ -249,9 +249,9 @@ class GuideRulesTest {
         GuideRules rules = rules(data);
         GuideState state = new GuideState();
         new GuideOps(data).addValue(state, ALICE, "insight", 2);
-        assertTrue(rules.evaluate(Condition.value("insight", 2, 3), state, ALICE, START));
-        assertFalse(rules.evaluate(Condition.value("insight", 3, null), state, ALICE, START));
-        assertFalse(rules.evaluate(Condition.value("insight", null, 1), state, ALICE, START));
+        assertTrue(rules.evaluate(Condition.value("insight", 2.0, 3.0), state, ALICE, START));
+        assertFalse(rules.evaluate(Condition.value("insight", 3.0, null), state, ALICE, START));
+        assertFalse(rules.evaluate(Condition.value("insight", null, 1.0), state, ALICE, START));
     }
 
     /** min=0 with no max: item_stage is TRUE when unstarted (done=0). */

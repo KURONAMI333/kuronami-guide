@@ -4,8 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.kuronami.guide.api.QuestField;
-import com.kuronami.guide.api.QuestTypeFields;
+import com.kuronami.guide.api.GuideField;
+import com.kuronami.guide.api.GuideTypeFields;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -372,10 +372,10 @@ class EditorContentTest {
 
     @Test
     void aDeclaredExternalTypeEditsItsDeclaredFields() {
-        QuestTypeFields.describeTask("example:level", List.of(
-                QuestField.integer("level", "example.field.level"),
-                QuestField.choice("scope", "example.field.scope", "", "self", "team"),
-                QuestField.json("extra", "example.field.extra")));
+        GuideTypeFields.describeTask("example:level", List.of(
+                GuideField.integer("level", "example.field.level"),
+                GuideField.choice("scope", "example.field.scope", "", "self", "team"),
+                GuideField.json("extra", "example.field.extra")));
         try {
             List<FieldSpec> fields = ContentSchema.taskFields("example:level");
             assertEquals(List.of("level", "scope", "extra", "optional", "icon", "title"),
@@ -395,14 +395,14 @@ class EditorContentTest {
                 assertEquals(EditorDoc.show(edited, field), EditorDoc.show(merged, field), field.path());
             }
         } finally {
-            QuestTypeFields.unregisterTask("example:level");
+            GuideTypeFields.unregisterTask("example:level");
         }
     }
 
     @Test
     void aRegisteredTypeJoinsTheTypeChoices() {
-        QuestTypeFields.registerTask("example:level");
-        QuestTypeFields.registerReward("example:reward");
+        GuideTypeFields.registerTask("example:level");
+        GuideTypeFields.registerReward("example:reward");
         try {
             List<String> tasks = ContentSchema.taskTypeChoices();
             assertEquals(ContentSchema.TASK_TYPES.size() + 1, tasks.size());
@@ -410,14 +410,14 @@ class EditorContentTest {
             List<String> rewards = ContentSchema.rewardTypeChoices();
             assertEquals("example:reward", rewards.get(rewards.size() - 1));
         } finally {
-            QuestTypeFields.unregisterTask("example:level");
-            QuestTypeFields.unregisterReward("example:reward");
+            GuideTypeFields.unregisterTask("example:level");
+            GuideTypeFields.unregisterReward("example:reward");
         }
     }
 
     @Test
     void anUndeclaredTypeGetsOneRowForItsOwnMembers() {
-        QuestTypeFields.registerTask("example:legacy");
+        GuideTypeFields.registerTask("example:legacy");
         try {
             List<FieldSpec> fields = ContentSchema.taskOwnFields("example:legacy");
             assertEquals(1, fields.size());
@@ -441,7 +441,7 @@ class EditorContentTest {
             assertTrue(task.get("optional").getAsBoolean());
             assertEquals("example:legacy", EditorDoc.text(task, "type"));
         } finally {
-            QuestTypeFields.unregisterTask("example:legacy");
+            GuideTypeFields.unregisterTask("example:legacy");
         }
     }
 
@@ -575,17 +575,17 @@ class EditorContentTest {
 
     @Test
     void theServersTypesAndFieldsReachAClientThatDoesNotHaveThem() {
-        QuestTypeFields.registerTask("example:serveronly");
-        QuestTypeFields.describeTask("example:serveronly", List.of(
-                QuestField.integer("power", "example.field.power"),
-                QuestField.choice("mode", "example.field.mode", "a", "b")));
-        QuestTypeFields.registerReward("example:serverreward");
-        JsonObject wire = QuestTypeFields.toJson();
-        QuestTypeFields.unregisterTask("example:serveronly");
-        QuestTypeFields.unregisterReward("example:serverreward");
+        GuideTypeFields.registerTask("example:serveronly");
+        GuideTypeFields.describeTask("example:serveronly", List.of(
+                GuideField.integer("power", "example.field.power"),
+                GuideField.choice("mode", "example.field.mode", "a", "b")));
+        GuideTypeFields.registerReward("example:serverreward");
+        JsonObject wire = GuideTypeFields.toJson();
+        GuideTypeFields.unregisterTask("example:serveronly");
+        GuideTypeFields.unregisterReward("example:serverreward");
         try {
             assertFalse(ContentSchema.taskTypeChoices().contains("example:serveronly"));
-            QuestTypeFields.setRemote(wire);
+            GuideTypeFields.setRemote(wire);
             assertTrue(ContentSchema.taskTypeChoices().contains("example:serveronly"));
             assertTrue(ContentSchema.rewardTypeChoices().contains("example:serverreward"));
             List<FieldSpec> own = ContentSchema.taskOwnFields("example:serveronly");
@@ -595,7 +595,7 @@ class EditorContentTest {
             assertEquals(List.of("a", "b"), own.get(1).options());
             assertEquals(1, ContentSchema.rewardOwnFields("example:serverreward").size(), "no declaration: the JSON row");
         } finally {
-            QuestTypeFields.setRemote(null);
+            GuideTypeFields.setRemote(null);
         }
         assertFalse(ContentSchema.taskTypeChoices().contains("example:serveronly"));
     }
@@ -603,15 +603,15 @@ class EditorContentTest {
     @Test
     void oneBadScriptFieldDoesNotDropTheList() {
         List<String> warnings = new java.util.ArrayList<>();
-        List<QuestField> fields = QuestTypeFields.parseFields("""
+        List<GuideField> fields = GuideTypeFields.parseFields("""
                 [{"path":"a","kind":"int"}, null, [1], {"path":{"x":1}}, "text", {"kind":"bool"},
                  {"path":"b","kind":"nonsense"}, {"path":"c","kind":"enum","options":["x","y"]}]
                 """, warnings::add);
         assertEquals(6, warnings.size(), "five bad entries and one unknown kind are each reported once");
-        assertEquals(List.of("a", "b", "c"), fields.stream().map(QuestField::path).toList());
-        assertEquals(QuestField.Kind.TEXT, fields.get(1).kind());
-        assertTrue(QuestTypeFields.parseFields("{}", warnings::add).isEmpty());
-        assertTrue(QuestTypeFields.parseFields("[", warnings::add).isEmpty());
+        assertEquals(List.of("a", "b", "c"), fields.stream().map(GuideField::path).toList());
+        assertEquals(GuideField.Kind.TEXT, fields.get(1).kind());
+        assertTrue(GuideTypeFields.parseFields("{}", warnings::add).isEmpty());
+        assertTrue(GuideTypeFields.parseFields("[", warnings::add).isEmpty());
     }
 
     @Test

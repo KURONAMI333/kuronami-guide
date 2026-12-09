@@ -136,12 +136,12 @@ class GuidePointsTest {
 
         assertEquals(2, ops.addExperience(state, ALICE, "test:shared", 200));
         assertEquals(2, rules.availablePoints(state, ALICE, rules.declaration("test:shared")));
-        assertTrue(rules.evaluate(Condition.value("test:shared", 2, null), state, BOB, T0));
+        assertTrue(rules.evaluate(Condition.value("test:shared", 2.0, null), state, BOB, T0));
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("a", "qa")).state());
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("b", "qb")).state());
 
         ops.addValue(state, ALICE, "test:shared", -2);
-        assertFalse(rules.evaluate(Condition.value("test:shared", 2, null), state, BOB, T0));
+        assertFalse(rules.evaluate(Condition.value("test:shared", 2.0, null), state, BOB, T0));
         // v1's requires.points is a reachable gate: still shown as CLAIM, but take() refuses it
         assertEquals(GuideRules.State.CLAIM, rules.view(state, ALICE, T0, key("b", "qb")).state());
         assertFalse(ops.take(state, ALICE, T0, key("b", "qb"), new java.util.Random()));
@@ -159,10 +159,10 @@ class GuidePointsTest {
 
         ops.addExperience(state, ALICE, "test:limited", 500);
         assertEquals(3, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
-        assertTrue(rules.evaluate(Condition.value("test:limited", 3, null), state, ALICE, T0));
+        assertTrue(rules.evaluate(Condition.value("test:limited", 3.0, null), state, ALICE, T0));
         ops.addValue(state, ALICE, "test:limited", -2);
         assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
-        assertFalse(rules.evaluate(Condition.value("test:limited", 2, null), state, ALICE, T0));
+        assertFalse(rules.evaluate(Condition.value("test:limited", 2.0, null), state, ALICE, T0));
         ops.addExperience(state, ALICE, "test:limited", 500);
         assertEquals(1, rules.availablePoints(state, ALICE, rules.declaration("test:limited")));
     }

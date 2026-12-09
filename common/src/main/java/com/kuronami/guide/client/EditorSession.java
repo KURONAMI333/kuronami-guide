@@ -141,7 +141,7 @@ public final class EditorSession {
 
     public static void onBundle(JsonObject bundle) {
         // only an editor's bundle carries the server's add-on types; any other clears what an earlier one reported
-        com.kuronami.guide.api.QuestTypeFields.setRemote(bundle.has("addon_types")
+        com.kuronami.guide.api.GuideTypeFields.setRemote(bundle.has("addon_types")
                 && bundle.get("addon_types").isJsonObject() ? bundle.getAsJsonObject("addon_types") : null);
         revisions.clear();
         tableRevisions.clear();

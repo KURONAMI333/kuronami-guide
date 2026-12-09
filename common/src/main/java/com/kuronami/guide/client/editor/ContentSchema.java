@@ -2,8 +2,8 @@ package com.kuronami.guide.client.editor;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.kuronami.guide.api.QuestField;
-import com.kuronami.guide.api.QuestTypeFields;
+import com.kuronami.guide.api.GuideField;
+import com.kuronami.guide.api.GuideTypeFields;
 import com.kuronami.guide.progress.RestrictionRules;
 import com.kuronami.guide.progress.UnmappedTypes;
 
@@ -60,11 +60,11 @@ public final class ContentSchema {
      * {@code GuideApi.registerTaskType} (2026-11-01). A registered type is picked and edited like a built-in one.
      */
     public static List<String> taskTypeChoices() {
-        return withRegistered(TASK_TYPES, QuestTypeFields.taskTypes());
+        return withRegistered(TASK_TYPES, GuideTypeFields.taskTypes());
     }
 
     public static List<String> rewardTypeChoices() {
-        return withRegistered(REWARD_TYPES, QuestTypeFields.rewardTypes());
+        return withRegistered(REWARD_TYPES, GuideTypeFields.rewardTypes());
     }
 
     private static List<String> withRegistered(List<String> builtIn, List<String> registered) {
@@ -134,7 +134,7 @@ public final class ContentSchema {
     /** The fields that belong to one task type only; changing the type removes exactly these. */
     public static List<FieldSpec> taskOwnFields(String type) {
         if (externalTaskType(type)) {
-            return declaredFields(QuestTypeFields.taskFields(type), TASK_COMMON_KEYS);
+            return declaredFields(GuideTypeFields.taskFields(type), TASK_COMMON_KEYS);
         }
         List<FieldSpec> out = new ArrayList<>();
         switch (type == null ? "" : type) {
@@ -251,7 +251,7 @@ public final class ContentSchema {
 
     public static List<FieldSpec> rewardOwnFields(String type) {
         if (externalRewardType(type)) {
-            return declaredFields(QuestTypeFields.rewardFields(type), REWARD_COMMON_KEYS);
+            return declaredFields(GuideTypeFields.rewardFields(type), REWARD_COMMON_KEYS);
         }
         List<FieldSpec> out = new ArrayList<>();
         switch (type == null ? "" : type) {
@@ -315,9 +315,9 @@ public final class ContentSchema {
      * A registered type's declaration in the editor's own shape (2026-11-01). A type nobody described gets one row for
      * its own members as JSON, because the editor cannot know a shape it was never told.
      */
-    private static List<FieldSpec> declaredFields(List<QuestField> declared, Set<String> common) {
+    private static List<FieldSpec> declaredFields(List<GuideField> declared, Set<String> common) {
         List<FieldSpec> out = new ArrayList<>();
-        for (QuestField field : declared) {
+        for (GuideField field : declared) {
             if (!common.contains(topKey(field.path()))) {
                 out.add(specOf(field));
             }
@@ -330,7 +330,7 @@ public final class ContentSchema {
     }
 
     /** A declared field as a row; an enum without values has nothing to cycle, so it is edited as text. */
-    private static FieldSpec specOf(QuestField field) {
+    private static FieldSpec specOf(GuideField field) {
         FieldSpec.Kind kind = switch (field.kind()) {
             case TEXT -> FieldSpec.Kind.TEXT;
             case MULTILINE -> FieldSpec.Kind.MULTILINE;

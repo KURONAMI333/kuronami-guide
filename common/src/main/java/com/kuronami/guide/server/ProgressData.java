@@ -934,7 +934,7 @@ public final class ProgressData {
             com.kuronami.guide.progress.UnmappedTypes.markSkipped(b);
             if (allLocales) {
                 // an editor's type list and field rows come from this server, whose add-ons the client may not have
-                b.add("addon_types", com.kuronami.guide.api.QuestTypeFields.toJson());
+                b.add("addon_types", com.kuronami.guide.api.GuideTypeFields.toJson());
             }
             JsonObject lang = new JsonObject();
             if (langs.containsKey("en_us")) {

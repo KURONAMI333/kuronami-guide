@@ -12,9 +12,8 @@ import com.kuronami.guide.state.GuideState;
 import com.kuronami.guide.state.GuideTaskIndex;
 import com.kuronami.guide.state.GuideViewPayload;
 import com.kuronami.guide.Constants;
-import com.kuronami.guide.api.QuestConditionType;
 import com.kuronami.guide.api.GuideApi;
-import com.kuronami.guide.api.QuestTaskType;
+import com.kuronami.guide.api.GuideTaskType;
 import com.kuronami.guide.block.DetectorTarget;
 import com.kuronami.guide.config.ServerConfig;
 import com.kuronami.guide.data.ProgressModel;
@@ -116,7 +115,6 @@ public final class ProgressService {
     private static final Map<UUID, Integer> TOO_LARGE_AT = new HashMap<>();
     private static final int TOO_LARGE_RETRY_TICKS = 200;
     /** Addon condition types that already threw: conditions are judged on every flush, so one line per type. */
-    private static final Set<String> FAILED_ADDON_CONDITIONS = new java.util.HashSet<>();
     /**
      * Screen owners whose insertion has not been rechecked yet. Hoppers can insert every tick, and one recheck of the
      * whole book plus one send to the team per inserted item is what the 2026-10-23 review flagged, so the work is
@@ -159,7 +157,7 @@ public final class ProgressService {
         return GuideProgressStore.get(player.server).actor(player.server, player.getUUID());
     }
 
-    private static GuideState.Time guideNow(ServerPlayer player) {
+    static GuideState.Time guideNow(ServerPlayer player) {
         return new GuideState.Time(player.server.getTickCount(), System.currentTimeMillis(),
                 player.serverLevel().getDayTime());
     }
@@ -427,7 +425,7 @@ public final class ProgressService {
         if (completionsAfter <= completionsBefore) {
             return false;
         }
-        event(player, p, "complete", n.key);
+        event(player, p, "complete", n.key, null, stage);
         // a personal value/points reward is owed to every member, as v1's team:false rewards are
         java.util.Map<String, ServerPlayer> byActor = new java.util.HashMap<>();
         java.util.List<GuideState.Actor> otherActors = new java.util.ArrayList<>();
@@ -663,6 +661,45 @@ public final class ProgressService {
         }
     }
 
+    /**
+     * Fires one named event for a player (STAGE4_API_DESIGN section 1): the event's accumulated counter grows in
+     * its spec's owner scope, and the event tasks open for this player right now count the firing. Which tasks may
+     * move is read before anything is written, so one firing cannot finish two sequential steps ({@link #onKill}'s
+     * rule). A fake player, or a locked book, records nothing.
+     *
+     * @return whether the event was recorded
+     */
+    public static boolean guideEvent(ServerPlayer player, ResourceLocation eventId, long amount) {
+        if (player == null || eventId == null || ServerPlayers.isFake(player)) {
+            return false;
+        }
+        PlayerProgress p = progress(player);
+        if (p.bookLocked()) {
+            // FTB Quests' locked book stops progress, not just opening: a locked player fires nothing
+            return false;
+        }
+        GuideState state = guideState(player);
+        GuideState.Actor actor = guideActor(player);
+        double total = ProgressAccess.addEventValue(state, actor, eventId, amount);
+        GuideProgressStore.get(player.server).setDirty();
+        var spec = GuideApi.eventSpec(eventId);
+        List<GuideTaskIndex.Ref> refs = guideRefs(player, ProgressAccess.EVENT_TASK_TYPE, (ref, t) ->
+                ProgressAccess.eventMatches(t, eventId) && conditionsMet(player, p, guideNode(ref), t, true));
+        boolean changed = false;
+        for (ProgressAccess.Planned planned : ProgressAccess.planEvent(ProgressData.guideRules(), state, actor,
+                spec, total, amount, refs)) {
+            guideBump(player, planned.ref(), planned.value());
+            changed = true;
+        }
+        ProgressNotifier.fireProgress(new com.kuronami.guide.api.ProgressEvent(
+                com.kuronami.guide.api.ProgressEvent.Kind.VALUE_CHANGED, player, null,
+                ProgressAccess.eventValueId(eventId), -1));
+        if (changed) {
+            recheck(player, p);
+        }
+        return true;
+    }
+
     /** A block was broken (survival or creative). Counts "break" tasks, capped at the target. */
     public static void onBlockBreak(ServerPlayer player, BlockState state) {
         if (ServerPlayers.isFake(player)) {
@@ -866,8 +903,8 @@ public final class ProgressService {
 
     /**
      * The one gauge for conditions: a built-in kind is judged by {@link QuestConditions}, a kind it does not know is
-     * looked up in {@link GuideApi}'s registry, and a kind in neither fails closed. Tasks and rewards, and the
-     * public {@code GuideApi.conditionsMet}, all come through here.
+     * looked up in {@link GuideApi}'s registry, and a kind in neither fails closed. Task and reward gates all
+     * come through here.
      */
     public static boolean conditionsMet(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, JsonObject holder,
                                          boolean task) {
@@ -880,26 +917,38 @@ public final class ProgressService {
      * pack stages come from the game rather than this transient progress view, so no saved record is needed here.
      */
     public static boolean gameCondition(ServerPlayer player, JsonObject condition) {
+        if (!QuestConditions.isBuiltIn(str(condition, "type"))) {
+            // a kind the five built-ins do not answer belongs to the registry: the display/open route asks the
+            // same table the task and reward gates ask, so a registered type means the same everywhere
+            return ConditionGauge.met(player, null, -1, condition, false, null, tickOf(player));
+        }
         return QuestConditions.met(condition, new Conditions(player, new PlayerProgress()));
     }
 
     private static boolean addonCondition(ServerPlayer player, ProgressModel.Node n, JsonObject condition, boolean task) {
-        String type = str(condition, "type");
-        QuestConditionType handler = GuideApi.conditionType(type);
-        if (handler == null) {
-            // neither a built-in kind nor a registered addon type: the validator warns, and the gate stays shut
-            return false;
+        // neither a built-in kind nor a registered addon type: the gauge fails closed, as the validator warns
+        return ConditionGauge.met(player, n == null ? null : itemIdOf(n.key),
+                n == null ? -1 : guideStage(player, n.key), condition, task, null, tickOf(player));
+    }
+
+    /** The memo tick for condition reads; a playerless read (the pure tests) reads at tick 0. */
+    private static int tickOf(ServerPlayer player) {
+        return player == null || player.server == null ? 0 : player.server.getTickCount();
+    }
+
+    /** The public id of an item key, or null when the key is not a resource location. */
+    static ResourceLocation itemIdOf(String itemKey) {
+        return itemKey == null ? null : ResourceLocation.tryParse(itemKey);
+    }
+
+    /** The stage an item is currently on for this player, or -1 when the item or its view has none. */
+    static int guideStage(ServerPlayer player, String itemKey) {
+        Item item = itemKey == null ? null : guide().item(itemKey);
+        if (item == null) {
+            return -1;
         }
-        try {
-            return handler.test(new QuestConditionType.ConditionContext(player, n, condition, task));
-        } catch (RuntimeException ex) {
-            // a restriction is judged with no node (n == null), and judging happens every flush: log once per type
-            if (FAILED_ADDON_CONDITIONS.add(type)) {
-                Constants.LOG.error("Condition '{}' of {} failed (further failures of this type are silent): {}",
-                        type, n == null ? "?" : n.key, ex.toString());
-            }
-            return false;
-        }
+        return ProgressData.guideRules().view(guideState(player), guideActor(player), guideNow(player), item)
+                .stageIndex();
     }
 
     private record Conditions(ServerPlayer player, PlayerProgress progress) implements QuestConditions.Context {
@@ -1082,9 +1131,9 @@ public final class ProgressService {
                         // FTB Quests' custom task is Java code registered by an addon: a listener may set the progress
                         // or complete it. Only with no listener for the task does the button itself make progress, as
                         // before; a listener that leaves it alone is still in charge (2026-10-20 review).
-                        boolean listened = QuestEvents.hasListener(QuestEvents.taskKey(n, task, a.index()))
+                        boolean listened = QuestEvents.hasListener(QuestEvents.taskKey(ref.itemKey(), ref.stage(), a.index()))
                                 || QuestEvents.hasAnyListener();
-                        var result = QuestEvents.fire(player, n, task, true, a.index(), current, max);
+                        var result = QuestEvents.fire(player, ref.itemKey(), ref.stage(), task, true, a.index(), current, max);
                         next = listened ? (result.handled() ? result.progress() : current) : next;
                     }
                     if (next != current) {
@@ -1274,7 +1323,7 @@ public final class ProgressService {
                     ProgressModel.Node n = guideNode(ref);
                     if (ObservationWrite.announces(before, run, target, conditions) && n != null
                             && ref.index() < n.tasks.size()) {
-                        GuideApi.fire(GuideApi.QuestEvent.Kind.TASK, player, n, ref.index());
+                        ProgressNotifier.fireTask(player, itemIdOf(ref.itemKey()), ref.index());
                     }
                     if (ObservationWrite.rechecks(before, run, target, conditions)) {
                         recheck(player, p);
@@ -1366,8 +1415,8 @@ public final class ProgressService {
         long before = guideValue(player, ref);
         guideOps().setTask(guideState(player), guideActor(player), ref.itemKey(), ref.stage(), ref.index(), value);
         ProgressModel.Node n = guideNode(ref);
-        if (before < target && value >= target && n != null && ref.index() < n.tasks.size()) {
-            GuideApi.fire(GuideApi.QuestEvent.Kind.TASK, player, n, ref.index());
+        if (before < target && value >= target && ref.index() < (n == null ? 0 : n.tasks.size())) {
+            ProgressNotifier.fireTask(player, itemIdOf(ref.itemKey()), ref.index());
         }
         GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
@@ -1453,14 +1502,22 @@ public final class ProgressService {
                         || hasStage(player, str(t, "stage"))) ? 1 : 0;
                 case "reach_day" -> ProgressRules.dayReached(level.getDayTime(),
                         PackNumbers.savedLong(t.get("day"), 0)) ? 1 : 0;
+                case ProgressAccess.EVENT_TASK_TYPE -> {
+                    // a total task reads its accumulated counter, so one opened late catches up here; a live task
+                    // moves only when the event fires (guideEvent)
+                    ResourceLocation ev = ProgressAccess.eventIdOf(t);
+                    yield ev != null && ProgressAccess.modeOf(t, GuideApi.eventSpec(ev)) == com.kuronami.guide.api.EventSpec.Mode.TOTAL
+                            ? (long) ProgressAccess.eventTotal(guideState(player), guideActor(player), ev) : -1;
+                }
                 default -> {
-                    QuestTaskType addon = GuideApi.taskType(type(t));
+                    GuideTaskType addon = GuideApi.taskType(type(t));
                     if (addon == null) {
                         yield -1;
                     }
                     try {
-                        yield addon.progress(new QuestTaskType.TaskContext(
-                                player, n, t, i, guideValue(player, ref), GuideRules.target(t)));
+                        yield addon.progress(new GuideTaskType.TaskContext(
+                                player, itemIdOf(ref.itemKey()), ref.stage(), t, i,
+                                guideValue(player, ref), GuideRules.target(t)));
                     } catch (RuntimeException ex) {
                         if (FAILED_ADDON_TASKS.add(type(t))) {
                             Constants.LOG.error("Task '{}' of {} failed: {}", type(t), ref.itemKey(), ex.toString());
@@ -1538,7 +1595,7 @@ public final class ProgressService {
     private static void bump(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, int i, long value) {
         long target = ProgressRules.target(n.tasks.get(i));
         if (TaskWrite.records(p, n, i, value, target)) {
-            GuideApi.fire(GuideApi.QuestEvent.Kind.TASK, player, n, i);
+            ProgressNotifier.fireTask(player, itemIdOf(n.key), i);
         }
         GuideProgressStore.get(player.server).setDirty();
         markDirty(player);
@@ -1892,7 +1949,7 @@ public final class ProgressService {
                     ProgressRules.worldDay(player.serverLevel().getDayTime()))) {
                 return;
             }
-            event(player, p, "claim", n.key);
+            event(player, p, "claim", n.key, null, stage);
             GuideProgressStore.get(player.server).setDirty();
             return;
         }
@@ -1919,6 +1976,11 @@ public final class ProgressService {
 
     /** {@code detail} goes in the event's third field instead of the actor (a reward index, 2026-10-22). */
     static void event(ServerPlayer player, PlayerProgress p, String kind, String node, String detail) {
+        event(player, p, kind, node, detail, kind.equals("complete") || kind.equals("claim") ? 0 : -1);
+    }
+
+    /** {@code stage} is the stage index a completion or claim is about, for the outward progress event. */
+    static void event(ServerPlayer player, PlayerProgress p, String kind, String node, String detail, int stage) {
         MinecraftServer server = player.server;
         UUID teamId = TeamResolver.teamId(server, player.getUUID());
         GuideState state = GuideProgressStore.get(server).state();
@@ -1946,13 +2008,13 @@ public final class ProgressService {
             }
         }
         GuideProgressStore.get(server).setDirty();
-        ProgressModel.Node eventNode = rules().model().nodes.get(node);
-        if (eventNode != null) {
-            switch (kind) {
-                case "complete" -> GuideApi.fire(GuideApi.QuestEvent.Kind.COMPLETE, player, eventNode, -1);
-                case "claim" -> GuideApi.fire(GuideApi.QuestEvent.Kind.CLAIM, player, eventNode, -1);
-                default -> {
-                }
+        // the outward moments: one completion, one claim, from this one place each
+        switch (kind) {
+            case "complete" -> ProgressNotifier.fireProgress(new com.kuronami.guide.api.ProgressEvent(
+                    com.kuronami.guide.api.ProgressEvent.Kind.STAGE_ADVANCED, player, itemIdOf(node), null, stage));
+            case "claim" -> ProgressNotifier.fireProgress(new com.kuronami.guide.api.ProgressEvent(
+                    com.kuronami.guide.api.ProgressEvent.Kind.CLAIMED, player, itemIdOf(node), null, stage));
+            default -> {
             }
         }
     }
@@ -2185,7 +2247,7 @@ public final class ProgressService {
         HINT_TRUNCATION_LOGGED.clear();
         TOO_LARGE_LOGGED.clear();
         RECENT_TRIM_LOGGED.clear();
-        FAILED_ADDON_CONDITIONS.clear();
+        ConditionGauge.clearRuntime();
         SCREEN_PENDING.clear();
         TeamSync.clear();
     }

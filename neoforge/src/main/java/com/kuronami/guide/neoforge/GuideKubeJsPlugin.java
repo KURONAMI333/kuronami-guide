@@ -1,10 +1,13 @@
 package com.kuronami.guide.neoforge;
 
-import com.kuronami.guide.api.QuestConditionType;
-import com.kuronami.guide.api.QuestRewardType;
-import com.kuronami.guide.api.QuestTaskType;
+import com.kuronami.guide.api.GuideConditionType;
+import com.kuronami.guide.api.GuideRewardType;
+import com.kuronami.guide.api.GuideTaskType;
 import com.kuronami.guide.api.GuideApi;
-import com.kuronami.guide.api.QuestTypeFields;
+import com.kuronami.guide.api.GuideTypeFields;
+import com.kuronami.guide.api.ReaderSpec;
+import com.kuronami.guide.api.StateReader;
+import com.kuronami.guide.server.ProgressNotifier;
 import dev.latvian.mods.kubejs.event.EventGroup;
 import dev.latvian.mods.kubejs.event.EventGroupRegistry;
 import dev.latvian.mods.kubejs.event.EventHandler;
@@ -43,13 +46,18 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
 
     @Override
     public void init() {
-        GuideApi.addListener(event -> {
+        GuideApi.onProgress(event -> {
             switch (event.kind()) {
-                case COMPLETE -> QUEST_COMPLETED.post(new QuestEvent(event.player(), event.node().key));
-                case CLAIM -> REWARD_CLAIMED.post(new QuestEvent(event.player(), event.node().key));
-                case TASK -> TASK_COMPLETED.post(new TaskEvent(event.player(), event.node().key, event.task()));
+                case STAGE_ADVANCED -> QUEST_COMPLETED.post(
+                        new QuestEvent(event.player(), String.valueOf(event.itemId())));
+                case CLAIMED -> REWARD_CLAIMED.post(
+                        new QuestEvent(event.player(), String.valueOf(event.itemId())));
+                case VALUE_CHANGED -> {
+                }
             }
         });
+        ProgressNotifier.addLegacyTaskListener(task -> TASK_COMPLETED.post(
+                new TaskEvent(task.player(), String.valueOf(task.itemId()), task.task())));
     }
 
     @Override
@@ -69,6 +77,7 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
         cleared.tasks().forEach(GuideApi::unregisterTaskType);
         cleared.rewards().forEach(GuideApi::unregisterRewardType);
         cleared.conditions().forEach(GuideApi::unregisterConditionType);
+        cleared.readers().forEach(GuideApi::unregisterStateReader);
     }
 
     /** The object a script sees as {@code Guide}. */
@@ -80,7 +89,7 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
             this.scriptType = scriptType;
         }
 
-        public boolean registerTask(String id, QuestTaskType handler) {
+        public boolean registerTask(String id, GuideTaskType handler) {
             if (GuideApi.registerTaskTypeById(id, handler)) {
                 TYPES.task(scriptType, id);
                 return true;
@@ -88,7 +97,7 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
             return false;
         }
 
-        public boolean registerReward(String id, QuestRewardType handler) {
+        public boolean registerReward(String id, GuideRewardType handler) {
             if (GuideApi.registerRewardTypeById(id, handler)) {
                 TYPES.reward(scriptType, id);
                 return true;
@@ -96,9 +105,25 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
             return false;
         }
 
-        public boolean registerCondition(String id, QuestConditionType handler) {
+        public boolean registerCondition(String id, GuideConditionType handler) {
             if (GuideApi.registerConditionTypeById(id, handler)) {
                 TYPES.condition(scriptType, id);
+                return true;
+            }
+            return false;
+        }
+
+        /**
+         * Registers a numeric state reader: a pack then writes its bounds next to the type and Guide compares.
+         * {@code fieldsJson} declares the reader's argument fields like {@link #describeTask}'s; empty or null
+         * means the reader takes no arguments.
+         */
+        public boolean registerReader(String id, String fieldsJson, StateReader reader) {
+            ReaderSpec spec = fieldsJson == null || fieldsJson.isBlank() ? ReaderSpec.empty()
+                    : new ReaderSpec(GuideTypeFields.parseFields(fieldsJson,
+                            com.kuronami.guide.Constants.LOG::warn));
+            if (GuideApi.registerStateReaderById(id, spec, reader)) {
+                TYPES.reader(scriptType, id);
                 return true;
             }
             return false;
@@ -113,11 +138,11 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
          * An empty array or string clears an earlier declaration.
          */
         public boolean describeTask(String id, String fieldsJson) {
-            return GuideApi.describeTaskTypeById(id, QuestTypeFields.parseFields(fieldsJson, com.kuronami.guide.Constants.LOG::warn));
+            return GuideApi.describeTaskTypeById(id, GuideTypeFields.parseFields(fieldsJson, com.kuronami.guide.Constants.LOG::warn));
         }
 
         public boolean describeReward(String id, String fieldsJson) {
-            return GuideApi.describeRewardTypeById(id, QuestTypeFields.parseFields(fieldsJson, com.kuronami.guide.Constants.LOG::warn));
+            return GuideApi.describeRewardTypeById(id, GuideTypeFields.parseFields(fieldsJson, com.kuronami.guide.Constants.LOG::warn));
         }
 
         /** Opens a quest or chapter for a player, e.g. from an NPC script. */
