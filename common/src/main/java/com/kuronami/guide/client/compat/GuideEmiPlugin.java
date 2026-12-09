@@ -82,13 +82,33 @@ public class GuideEmiPlugin implements EmiPlugin {
         }
     }
 
+    /** Whether EMI has finished building its recipe list; {@code true} when that cannot be asked, as before. */
+    private static boolean emiLoaded() {
+        try {
+            return (Boolean) Class.forName("dev.emi.emi.runtime.EmiReloadManager").getMethod("isLoaded").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return true;
+        }
+    }
+
     private static final class Viewer implements RecipeViewer {
 
-        /** Recipes are looked up once per id; a fresh viewer is made on every EMI reload, so misses do not stick. */
+        /**
+         * Recipes are looked up once per id; a fresh viewer is made on every EMI reload. EMI registers this viewer
+         * before its recipe list is built and builds it off-thread after joining, so a page opened in that window
+         * is answered without caching: the miss must not stick once EMI finishes.
+         */
         private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
 
         @Override
         public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
+            Optional<EmbeddedRecipe> known = embeds.get(recipeId);
+            if (known != null) {
+                return known;
+            }
+            if (!emiLoaded()) {
+                return Optional.empty();
+            }
             return embeds.computeIfAbsent(recipeId, id -> {
                 EmiRecipe recipe;
                 try {
@@ -163,7 +183,18 @@ public class GuideEmiPlugin implements EmiPlugin {
     }
 
     /** EMI's widgets for one recipe, drawn at the caller's place the way EMI's own recipe screen draws them. */
+    /**
+     * EMI's widgets for one recipe on EMI's own panel. EMI draws its recipes on the grey panel of its recipe screen
+     * and its text assumes that ground (white with a shadow), so the embed carries the same panel: the 9x9 nine-patch
+     * at the top-left of {@code emi:textures/gui/background.png}, 4px corners around a 1px centre, as EMI's
+     * {@code RecipeScreen} draws it. The recipe sits {@link #PAD} inside the panel.
+     */
     private static final class EmiEmbedded implements EmbeddedRecipe {
+
+        private static final ResourceLocation PANEL = ResourceLocation.fromNamespaceAndPath("emi",
+                "textures/gui/background.png");
+        private static final int CORNER = 4;
+        private static final int PAD = 5;
 
         private final EmiRecipe recipe;
         private final List<Widget> widgets;
@@ -175,21 +206,37 @@ public class GuideEmiPlugin implements EmiPlugin {
 
         @Override
         public int width() {
-            return recipe.getDisplayWidth();
+            return recipe.getDisplayWidth() + PAD * 2;
         }
 
         @Override
         public int height() {
-            return recipe.getDisplayHeight();
+            return recipe.getDisplayHeight() + PAD * 2;
+        }
+
+        private static void panel(GuiGraphics g, int x, int y, int w, int h) {
+            int c = CORNER;
+            int midW = Math.max(0, w - 2 * c);
+            int midH = Math.max(0, h - 2 * c);
+            g.blit(PANEL, x, y, c, c, 0, 0, c, c, 256, 256);
+            g.blit(PANEL, x + c, y, midW, c, c, 0, 1, c, 256, 256);
+            g.blit(PANEL, x + c + midW, y, c, c, c + 1, 0, c, c, 256, 256);
+            g.blit(PANEL, x, y + c, c, midH, 0, c, c, 1, 256, 256);
+            g.blit(PANEL, x + c, y + c, midW, midH, c, c, 1, 1, 256, 256);
+            g.blit(PANEL, x + c + midW, y + c, c, midH, c + 1, c, c, 1, 256, 256);
+            g.blit(PANEL, x, y + c + midH, c, c, 0, c + 1, c, c, 256, 256);
+            g.blit(PANEL, x + c, y + c + midH, midW, c, c, c + 1, 1, c, 256, 256);
+            g.blit(PANEL, x + c + midW, y + c + midH, c, c, c + 1, c + 1, c, c, 256, 256);
         }
 
         @Override
         public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            panel(g, x, y, width(), height());
             g.pose().pushPose();
-            g.pose().translate(x, y, 0);
+            g.pose().translate(x + PAD, y + PAD, 0);
             try {
                 for (Widget widget : widgets) {
-                    widget.render(g, mouseX - x, mouseY - y, partialTick);
+                    widget.render(g, mouseX - x - PAD, mouseY - y - PAD, partialTick);
                 }
             } catch (RuntimeException ex) {
                 Constants.LOG.warn("EMI widget of recipe {} failed to render", recipe.getId(), ex);
@@ -199,7 +246,9 @@ public class GuideEmiPlugin implements EmiPlugin {
         }
 
         @Override
-        public List<Component> tooltip(int mouseX, int mouseY) {
+        public List<Component> tooltip(int panelX, int panelY) {
+            int mouseX = panelX - PAD;
+            int mouseY = panelY - PAD;
             for (Widget widget : widgets) {
                 if (!widget.getBounds().contains(mouseX, mouseY)) {
                     continue;
@@ -219,7 +268,9 @@ public class GuideEmiPlugin implements EmiPlugin {
         }
 
         @Override
-        public boolean mouseClicked(int mouseX, int mouseY, int button) {
+        public boolean mouseClicked(int panelX, int panelY, int button) {
+            int mouseX = panelX - PAD;
+            int mouseY = panelY - PAD;
             for (int i = widgets.size() - 1; i >= 0; i--) {
                 Widget widget = widgets.get(i);
                 if (widget.getBounds().contains(mouseX, mouseY) && widget.mouseClicked(mouseX, mouseY, button)) {

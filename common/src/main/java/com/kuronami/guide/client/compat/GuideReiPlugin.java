@@ -193,9 +193,10 @@ public class GuideReiPlugin implements REIClientPlugin {
             g.pose().translate(x, y, 0);
             Widget.pushMouse(new Point(mouseX - x, mouseY - y));
             try {
-                Rectangle bounds = new Rectangle(0, 0, width, height);
+                // the plain overload: REI's (graphics, bounds, ...) one is deprecated and, on a slot, stretches the
+                // slot to those bounds for the call, which drew every item at the whole display's size
                 for (Widget widget : widgets) {
-                    widget.render(g, bounds, mouseX - x, mouseY - y, partialTick);
+                    widget.render(g, mouseX - x, mouseY - y, partialTick);
                 }
             } catch (RuntimeException ex) {
                 Constants.LOG.warn("REI widget failed to render", ex);
