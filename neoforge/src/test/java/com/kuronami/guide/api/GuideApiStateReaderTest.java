@@ -214,11 +214,93 @@ class GuideApiStateReaderTest {
         assertFalse(GuideApi.registerEventById("kguide_test:bell", null),
                 "a script registration does not replace an existing spec");
         GuideApi.registerEvent(id("bell"), null);
-        assertEquals(EventSpec.defaults(), GuideApi.eventSpec(id("bell")), "a null spec means the defaults");
+        EventSpec defaults = GuideApi.eventSpec(id("bell"));
+        assertEquals(EventSpec.Mode.LIVE, defaults.mode(), "a null spec means the default mode");
+        assertEquals(EventSpec.Owner.PLAYER, defaults.owner(),
+                "the owner stays the first one registered this session, even under a null spec");
 
         assertTrue(GuideApi.unregisterEvent("kguide_test:bell"));
         assertNull(GuideApi.eventSpec(id("bell")));
         assertFalse(GuideApi.unregisterEvent("kguide_test:bell"));
+    }
+
+    @Test
+    void theOwnerIsStickyWithinASession() {
+        var own = id("own");
+        assertEquals(EventSpec.Owner.TEAM, GuideApi.eventOwner(own), "never registered: team-owned");
+        GuideApi.registerEvent(own, new EventSpec(EventSpec.Mode.LIVE, EventSpec.Owner.PLAYER, false));
+        assertEquals(EventSpec.Owner.PLAYER, GuideApi.eventOwner(own));
+
+        GuideApi.registerEvent(own, new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, true));
+        EventSpec spec = GuideApi.eventSpec(own);
+        assertEquals(EventSpec.Owner.PLAYER, spec.owner(), "re-registering cannot move the counter's bucket");
+        assertEquals(EventSpec.Mode.TOTAL, spec.mode(), "mode still follows the newest spec");
+        assertTrue(spec.clientAllowed(), "clientAllowed still follows the newest spec");
+
+        assertTrue(GuideApi.unregisterEvent("kguide_test:own"));
+        assertNull(GuideApi.eventSpec(own));
+        assertEquals(EventSpec.Owner.PLAYER, GuideApi.eventOwner(own),
+                "unregistering forgets the spec, not the owner");
+
+        assertTrue(GuideApi.registerEventById("kguide_test:own", null),
+                "a script may register again after an unregister");
+        assertEquals(EventSpec.Owner.PLAYER, GuideApi.eventSpec(own).owner(),
+                "the remembered owner still applies");
+        GuideApi.unregisterEvent("kguide_test:own");
+    }
+
+    @Test
+    void aBooleanConditionIsKeyedByItsWholeLeafNotJustArgs() {
+        AtomicInteger calls = new AtomicInteger();
+        GuideApi.registerConditionType(id("memo"), context -> {
+            calls.incrementAndGet();
+            JsonObject leaf = context.condition();
+            return leaf.has("item") && "a".equals(leaf.get("item").getAsString());
+        });
+        JsonObject a = json("{\"type\": \"kguide_test:memo\", \"item\": \"a\"}");
+        JsonObject b = json("{\"type\": \"kguide_test:memo\", \"item\": \"b\"}");
+        JsonObject aReordered = json("{\"item\": \"a\", \"type\": \"kguide_test:memo\"}");
+
+        assertTrue(ConditionGauge.met(null, null, -1, a, false, null, 200));
+        assertFalse(ConditionGauge.met(null, null, -1, b, false, null, 200),
+                "a member outside args changes the answer, so the memo must not share the first read");
+        assertEquals(2, calls.get());
+        assertTrue(ConditionGauge.met(null, null, -1, a, false, null, 200));
+        assertEquals(2, calls.get(), "the identical leaf in the same tick is still memoized");
+        assertTrue(ConditionGauge.met(null, null, -1, aReordered, false, null, 200));
+        assertEquals(2, calls.get(), "member order alone does not make a new read");
+    }
+
+    @Test
+    void aReaderOrConditionThrowingLinkageErrorFailsTheCheckNotTheServer() {
+        GuideApi.registerStateReader(id("broken"), ReaderSpec.empty(), context -> {
+            throw new NoClassDefFoundError("a class the addon needed is absent");
+        });
+        assertFalse(ConditionGauge.met(null, null, -1,
+                json("{\"type\": \"kguide_test:broken\"}"), false, null, 1),
+                "a reader whose linkage fails reads as unreadable, not as a crash");
+
+        GuideApi.registerConditionType(id("broken"), context -> {
+            throw new UnsatisfiedLinkError("no native lib");
+        });
+        assertFalse(ConditionGauge.met(null, null, -1,
+                json("{\"type\": \"kguide_test:broken\"}"), false, null, 2));
+    }
+
+    @Test
+    void aListenerThrowingLinkageErrorIsSkippedAndOthersStillRun() throws Exception {
+        List<ProgressEvent> seen = new ArrayList<>();
+        AutoCloseable bad = GuideApi.onProgress(event -> {
+            throw new NoClassDefFoundError("missing");
+        });
+        AutoCloseable good = GuideApi.onProgress(seen::add);
+        try {
+            ProgressNotifier.fireProgress(new ProgressEvent(ProgressEvent.Kind.CLAIMED, null, id("p1/q"), null, 0));
+            assertEquals(1, seen.size(), "a listener whose linkage fails is skipped, the next still runs");
+        } finally {
+            bad.close();
+            good.close();
+        }
     }
 
     @Test

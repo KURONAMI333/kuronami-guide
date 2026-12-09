@@ -49,10 +49,10 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
         GuideApi.onProgress(event -> {
             switch (event.kind()) {
                 case STAGE_ADVANCED -> QUEST_COMPLETED.post(
-                        new QuestEvent(event.player(), String.valueOf(event.itemId())));
+                        new QuestEvent(event.player(), String.valueOf(event.itemId()), event.stage()));
                 case CLAIMED -> REWARD_CLAIMED.post(
-                        new QuestEvent(event.player(), String.valueOf(event.itemId())));
-                case VALUE_CHANGED -> {
+                        new QuestEvent(event.player(), String.valueOf(event.itemId()), event.stage()));
+                case EVENT_COUNTED -> {
                 }
             }
         });
@@ -151,15 +151,18 @@ public final class GuideKubeJsPlugin implements KubeJSPlugin {
         }
     }
 
-    /** A quest-level event; public fields are the shape KubeJS reads. */
+    /** A quest-level event; public fields are the shape KubeJS reads. {@code stage} is the stage the moment is
+     *  about (the stage that advanced, or whose rewards were claimed). */
     public static final class QuestEvent implements KubeEvent {
 
         public final ServerPlayer player;
         public final String quest;
+        public final int stage;
 
-        QuestEvent(ServerPlayer player, String quest) {
+        QuestEvent(ServerPlayer player, String quest, int stage) {
             this.player = player;
             this.quest = quest;
+            this.stage = stage;
         }
     }
 

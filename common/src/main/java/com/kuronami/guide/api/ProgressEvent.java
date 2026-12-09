@@ -16,10 +16,10 @@ import org.jetbrains.annotations.Nullable;
  * @param kind     what happened
  * @param player   the player whose action caused it
  * @param itemId   the item's id ({@code <ns>:<chapter>/<item>}) for {@link Kind#STAGE_ADVANCED} and
- *                 {@link Kind#CLAIMED}; null for {@link Kind#VALUE_CHANGED}
- * @param valueId  the changed value's id for {@link Kind#VALUE_CHANGED} (an event counter's id is
+ *                 {@link Kind#CLAIMED}; null for {@link Kind#EVENT_COUNTED}
+ * @param valueId  the event counter's id for {@link Kind#EVENT_COUNTED} (an event counter's id is
  *                 {@code kuronami_guide:event/<ns>/<path>}); null otherwise
- * @param stage    the stage index the event is about, or -1 for {@link Kind#VALUE_CHANGED}
+ * @param stage    the stage index the event is about, or -1 for {@link Kind#EVENT_COUNTED}
  */
 public record ProgressEvent(Kind kind, ServerPlayer player, @Nullable ResourceLocation itemId,
                             @Nullable ResourceLocation valueId, int stage) {
@@ -30,7 +30,8 @@ public record ProgressEvent(Kind kind, ServerPlayer player, @Nullable ResourceLo
         STAGE_ADVANCED,
         /** A stage's rewards were claimed. */
         CLAIMED,
-        /** A named value changed (an event counter moved). */
-        VALUE_CHANGED
+        /** A named event was counted: its accumulated counter grew. Fired only from {@link GuideApi#event}, not from
+         *  every value write (points, exchanges and task progress change values without a moment). */
+        EVENT_COUNTED
     }
 }

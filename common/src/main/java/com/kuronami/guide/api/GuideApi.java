@@ -44,9 +44,9 @@ import java.util.function.Consumer;
  *         new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, false));
  * GuideApi.event(player, ResourceLocation.fromNamespaceAndPath("example", "ritual"), 1);
  * }</pre>
- * Firing an event accumulates its counter (in its spec's owner scope) and counts it on the
- * {@code kuronami_guide:event} tasks that are open for that player right now. An event with no registration still
- * accumulates team-wide and counts live; the spec only tunes it.
+ * Firing an event accumulates its counter (in its owner scope: the owner its first registration this session
+ * named, team when it never had one) and counts it on the {@code kuronami_guide:event} tasks that are open for
+ * that player right now. An event with no registration still accumulates and counts live; the spec only tunes it.
  * <h2>Reading one player</h2>
  * <pre>{@code
  * GuideProgress progress = GuideApi.progress(player);
@@ -104,6 +104,11 @@ public final class GuideApi {
     private static final Map<String, GuideTaskType> TASKS = new ConcurrentHashMap<>();
     private static final Map<String, GuideRewardType> REWARDS = new ConcurrentHashMap<>();
     private static final Map<String, EventSpec> EVENTS = new ConcurrentHashMap<>();
+    /** The owner each event id was first registered with this session: an event's counter bucket never moves
+     *  within a session, so a re-registration that names another owner keeps this one (warned once), and
+     *  {@link #unregisterEvent} forgets the spec but not this. */
+    private static final Map<String, EventSpec.Owner> EVENT_OWNERS = new ConcurrentHashMap<>();
+    private static final java.util.Set<String> EVENT_OWNER_WARNED = ConcurrentHashMap.newKeySet();
     private static final Map<String, PartDataProvider> PART_DATA = new ConcurrentHashMap<>();
     static final java.util.Set<String> PART_DATA_LOGGED = ConcurrentHashMap.newKeySet();
     private static final AtomicLong CONDITION_CHANGES = new AtomicLong();
@@ -319,24 +324,29 @@ public final class GuideApi {
     // ------------------------------------------------------------------ named events
 
     /** Declares how one named event counts and who its counter belongs to. A null spec means the defaults
-     *  (live, team-owned, not client-fireable). Replaces an earlier registration under the same id. */
+     *  (live, team-owned, not client-fireable). Replaces an earlier registration under the same id — except the
+     *  owner, which is fixed at the first registration this session: a later spec naming another owner keeps the
+     *  first and is warned about once, so an event's counter never changes bucket mid-session. */
     public static void registerEvent(ResourceLocation id, @Nullable EventSpec spec) {
         if (id == null) {
             Constants.LOG.warn("Event registration needs an id");
             return;
         }
-        EVENTS.put(key(id), spec == null ? EventSpec.defaults() : spec);
+        String key = key(id);
+        EVENTS.put(key, withRememberedOwner(key, spec == null ? EventSpec.defaults() : spec));
         CONDITION_CHANGES.incrementAndGet();
     }
 
-    /** The script form of {@link #registerEvent}: refuses to replace an existing registration. */
+    /** The script form of {@link #registerEvent}: refuses to replace an existing registration. The owner rule is
+     *  the same: a first registration after an unregister still keeps the owner remembered this session. */
     public static boolean registerEventById(String id, @Nullable EventSpec spec) {
         String key = key(id);
         if (key == null) {
             Constants.LOG.warn("Not an event id: '{}'", id);
             return false;
         }
-        if (EVENTS.putIfAbsent(key, spec == null ? EventSpec.defaults() : spec) != null) {
+        EventSpec wanted = withRememberedOwner(key, spec == null ? EventSpec.defaults() : spec);
+        if (EVENTS.putIfAbsent(key, wanted) != null) {
             Constants.LOG.warn("Event '{}' is already registered; the existing spec is kept", key);
             return false;
         }
@@ -344,8 +354,28 @@ public final class GuideApi {
         return true;
     }
 
-    /** Removes an event's spec, for a script reload. The counter itself is kept: firing the id afterwards still
-     *  accumulates (team-wide, live), it just loses its tuned spec. Returns whether a spec was there. */
+    /** Remembers (or recalls) an event id's session owner. The first registration fixes it; a later spec naming
+     *  a different owner gets the first one back, warned once per id. */
+    private static EventSpec withRememberedOwner(String key, EventSpec spec) {
+        EventSpec.Owner remembered = EVENT_OWNERS.get(key);
+        if (remembered == null) {
+            EVENT_OWNERS.put(key, spec.owner());
+            return spec;
+        }
+        if (remembered != spec.owner()) {
+            if (EVENT_OWNER_WARNED.add(key)) {
+                Constants.LOG.warn("Event '{}' was first registered as {}-owned this session; the owner stays {}"
+                        + " (the new spec's mode and clientAllowed still apply)", key, remembered, remembered);
+            }
+            return new EventSpec(spec.mode(), remembered, spec.clientAllowed());
+        }
+        return spec;
+    }
+
+    /** Removes an event's spec, for a script reload. The counter itself is kept, in the bucket it has always
+     *  used this session: the owner this id was first registered with is remembered until the session ends, so
+     *  firing the id afterwards still accumulates where it did, it just loses its tuned mode and client
+     *  allowance. Returns whether a spec was there. */
     public static boolean unregisterEvent(String id) {
         String key = key(id);
         boolean removed = key != null && EVENTS.remove(key) != null;
@@ -356,9 +386,19 @@ public final class GuideApi {
     }
 
     /** The spec registered for an event, or null when none was: an unregistered event still fires and accumulates,
-     *  with the defaults (live counting, team-owned counter). */
+     *  with the defaults (live counting), in the owner it was first registered with this session (team-owned when
+     *  it never was). */
     public static @Nullable EventSpec eventSpec(ResourceLocation id) {
         return id == null ? null : EVENTS.get(key(id));
+    }
+
+    /** Who an event's accumulated counter belongs to this session: the owner its first registration named, kept
+     *  across re-registrations and unregistrations; {@link EventSpec.Owner#TEAM} when the id was never registered. */
+    public static EventSpec.Owner eventOwner(@Nullable ResourceLocation id) {
+        if (id == null) {
+            return EventSpec.Owner.TEAM;
+        }
+        return EVENT_OWNERS.getOrDefault(key(id), EventSpec.Owner.TEAM);
     }
 
     /**
@@ -367,8 +407,9 @@ public final class GuideApi {
      * the firing (total tasks read the counter, live tasks take the delta). One firing cannot finish two
      * sequential tasks, because which tasks may move is read before anything is written.
      *
-     * @return whether the event was recorded. A fake player, or a player whose book is locked, records nothing
-     * and returns false; an event with no registration still records (team-wide, live).
+     * @return whether the event was recorded. A fake player, a player whose book is locked, or a non-positive
+     * {@code amount} records nothing and returns false; an event with no registration still records (in the owner
+     * it was first registered with this session, live counting).
      * @throws IllegalStateException when called off the server thread
      */
     public static boolean event(ServerPlayer player, ResourceLocation event, long amount) {
@@ -422,7 +463,7 @@ public final class GuideApi {
         try {
             CompoundTag data = provider.data(context);
             return data == null ? new CompoundTag() : data;
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | LinkageError ex) {
             if (PART_DATA_LOGGED.add(key(id))) {
                 Constants.LOG.warn("Part data provider for '{}' failed; it answers empty and is asked again next time: {}",
                         id, ex.toString());
@@ -444,7 +485,7 @@ public final class GuideApi {
     }
 
     /**
-     * Listens to progression moments (a stage advanced, a stage was claimed, a named value changed). Listeners
+     * Listens to progression moments (a stage advanced, a stage was claimed, a named event was counted). Listeners
      * run on the server thread once per moment; a throwing listener is logged and skipped. Close the returned
      * handle to stop listening, or use {@link #removeProgressListener}.
      */

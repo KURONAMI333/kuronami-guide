@@ -91,9 +91,11 @@ public final class ProgressAccess {
         return spec == null ? EventSpec.Mode.LIVE : spec.mode();
     }
 
-    /** The bucket an event counter lives in: its spec's owner, team when unregistered. */
-    static GuideState.Scope ownerScope(@Nullable EventSpec spec) {
-        return spec != null && spec.owner() == EventSpec.Owner.PLAYER
+    /** The bucket an event counter lives in: the owner the event was first registered with this session
+     *  ({@link GuideApi#eventOwner}), team when it never was. The bucket never moves within a session, so a
+     *  re-registration or an unregister cannot strand an accumulated counter. */
+    static GuideState.Scope ownerScope(ResourceLocation eventId) {
+        return GuideApi.eventOwner(eventId) == EventSpec.Owner.PLAYER
                 ? GuideState.Scope.PLAYER : GuideState.Scope.TEAM;
     }
 
@@ -124,7 +126,8 @@ public final class ProgressAccess {
     /**
      * Pure value read. A declared value reads under the owner its declaration names: points read as the points
      * that can be spent now ({@code raw} reads the pool behind them: start + level + bonus, before the cap and
-     * before what was spent). An event counter id reads the accumulated counter in its spec's owner scope. Any
+     * before what was spent). An event counter id reads the accumulated counter in the owner scope the event was
+     * first registered with this session. Any
      * other id reads {@link Double#NaN}.
      */
     public static double value(GuideRules rules, ResourceLocation id, boolean raw, GuideState state,
@@ -144,23 +147,28 @@ public final class ProgressAccess {
         }
         ResourceLocation event = eventOf(id);
         if (event != null) {
-            return state.value(actor, eventValueName(event), ownerScope(GuideApi.eventSpec(event)), 0);
+            return state.value(actor, eventValueName(event), ownerScope(event), 0);
         }
         return Double.NaN;
     }
 
-    /** Adds to an event's accumulated counter and returns the new total. Unregistered events accumulate team-wide. */
+    /** Adds to an event's accumulated counter and returns the new total. Unregistered events accumulate team-wide;
+     *  a non-positive {@code delta} adds nothing (an event firing never lowers a counter) and returns the total. */
     public static double addEventValue(GuideState state, GuideState.Actor actor, ResourceLocation eventId, long delta) {
+        if (delta <= 0) {
+            Constants.LOG.debug("Event '{}' ignored: amount {} is not positive", eventId, delta);
+            return eventTotal(state, actor, eventId);
+        }
         String name = eventValueName(eventId);
-        GuideState.Scope scope = ownerScope(GuideApi.eventSpec(eventId));
+        GuideState.Scope scope = ownerScope(eventId);
         double next = state.value(actor, name, scope, 0) + delta;
         state.setValue(actor, name, scope, next);
         return next;
     }
 
-    /** The accumulated counter of one event for this actor, in its spec's owner scope. */
+    /** The accumulated counter of one event for this actor, in the session owner scope. */
     public static double eventTotal(GuideState state, GuideState.Actor actor, ResourceLocation eventId) {
-        return state.value(actor, eventValueName(eventId), ownerScope(GuideApi.eventSpec(eventId)), 0);
+        return state.value(actor, eventValueName(eventId), ownerScope(eventId), 0);
     }
 
     /** One planned write: this ref moves to this count. */

@@ -675,6 +675,10 @@ public final class ProgressService {
         if (player == null || eventId == null || ServerPlayers.isFake(player)) {
             return false;
         }
+        if (amount <= 0) {
+            Constants.LOG.debug("Event '{}' fired with amount {}; non-positive amounts are ignored", eventId, amount);
+            return false;
+        }
         PlayerProgress p = progress(player);
         if (p.bookLocked()) {
             // FTB Quests' locked book stops progress, not just opening: a locked player fires nothing
@@ -694,7 +698,7 @@ public final class ProgressService {
             changed = true;
         }
         ProgressNotifier.fireProgress(new com.kuronami.guide.api.ProgressEvent(
-                com.kuronami.guide.api.ProgressEvent.Kind.VALUE_CHANGED, player, null,
+                com.kuronami.guide.api.ProgressEvent.Kind.EVENT_COUNTED, player, null,
                 ProgressAccess.eventValueId(eventId), -1));
         if (changed) {
             recheck(player, p);
@@ -1520,7 +1524,7 @@ public final class ProgressService {
                         yield addon.progress(new GuideTaskType.TaskContext(
                                 player, itemIdOf(ref.itemKey()), ref.stage(), t, i,
                                 guideValue(player, ref), GuideRules.target(t)));
-                    } catch (RuntimeException ex) {
+                    } catch (RuntimeException | LinkageError ex) {
                         if (FAILED_ADDON_TASKS.add(type(t))) {
                             Constants.LOG.error("Task '{}' of {} failed: {}", type(t), ref.itemKey(), ex.toString());
                         }
@@ -1978,7 +1982,9 @@ public final class ProgressService {
 
     /** {@code detail} goes in the event's third field instead of the actor (a reward index, 2026-10-22). */
     static void event(ServerPlayer player, PlayerProgress p, String kind, String node, String detail) {
-        event(player, p, kind, node, detail, kind.equals("complete") || kind.equals("claim") ? 0 : -1);
+        // complete/claim carry the item's actual current stage (0 for a v1-only item, which has the one stage)
+        int stage = kind.equals("complete") || kind.equals("claim") ? Math.max(0, guideStage(player, node)) : -1;
+        event(player, p, kind, node, detail, stage);
     }
 
     /** {@code stage} is the stage index a completion or claim is about, for the outward progress event. */

@@ -190,6 +190,49 @@ class GuideEventProgressTest {
     }
 
     @Test
+    void theOwnerSurvivesUnregisterAndReregistration() {
+        ResourceLocation own = ResourceLocation.fromNamespaceAndPath("example", "own");
+        GuideData data = data("{\"own\": {\"stages\": [{\"tasks\": ["
+                + eventTask("example:own", 1) + "]}]}}");
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideTaskIndex index = new GuideTaskIndex(data);
+        GuideState state = new GuideState();
+        try {
+            GuideApi.registerEvent(own, new EventSpec(EventSpec.Mode.LIVE, EventSpec.Owner.PLAYER, false));
+            ProgressAccess.addEventValue(state, ALICE, own, 3);
+
+            GuideApi.unregisterEvent("example:own");
+            assertEquals(3, ProgressAccess.eventTotal(state, ALICE, own), 1e-9,
+                    "after unregistering, the counter is still read where it was accumulated");
+            assertEquals(0, ProgressAccess.eventTotal(state, BOB, own), 1e-9);
+            ProgressAccess.addEventValue(state, ALICE, own, 1);
+            assertEquals(4, ProgressAccess.eventTotal(state, ALICE, own), 1e-9,
+                    "further firings still land in the first owner's bucket");
+            assertEquals(0, ProgressAccess.eventTotal(state, BOB, own), 1e-9);
+
+            GuideApi.registerEvent(own, new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, false));
+            assertEquals(EventSpec.Owner.PLAYER, GuideApi.eventSpec(own).owner(),
+                    "re-registering under another owner cannot move the bucket");
+            fire(rules, state, ALICE, index, own, 1);
+            assertEquals(5, ProgressAccess.eventTotal(state, ALICE, own), 1e-9);
+            assertEquals(1, task(rules, state, ALICE, data, "own", 0, 0),
+                    "the task still counts the firing in the remembered bucket");
+        } finally {
+            GuideApi.unregisterEvent("example:own");
+        }
+    }
+
+    @Test
+    void aNonPositiveAmountNeverMovesACounter() {
+        GuideState state = new GuideState();
+        ProgressAccess.addEventValue(state, ALICE, BELL, 4);
+        assertEquals(4, ProgressAccess.addEventValue(state, ALICE, BELL, -1), 1e-9,
+                "a negative amount is ignored, not subtracted");
+        assertEquals(4, ProgressAccess.addEventValue(state, ALICE, BELL, 0), 1e-9, "zero is ignored");
+        assertEquals(4, ProgressAccess.eventTotal(state, ALICE, BELL), 1e-9);
+    }
+
+    @Test
     void itemViewCoversTheSixStates() {
         GuideData data = data("""
                 {"plain": {"stages": [{"tasks": [{"type": "checkmark"}, {"type": "checkmark"}]}]},
