@@ -1,7 +1,12 @@
 package com.kuronami.guide.server;
 
 import com.google.gson.JsonObject;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.Item;
+import com.kuronami.guide.data.Stage;
 import com.kuronami.guide.data.ValueDecl;
+import com.kuronami.guide.state.GuideOps;
+import com.kuronami.guide.state.GuideRules;
 import com.kuronami.guide.state.GuideState;
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.data.SavedDataFiles;
@@ -16,6 +21,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.io.File;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -68,7 +74,10 @@ public final class GuideProgressStore extends SavedData {
     /** Reads the current team and folds a join or leave into the new state on the way. */
     public PlayerProgress view(MinecraftServer server, UUID player) {
         UUID teamId = TeamResolver.teamId(server, player);
-        if (state.changedTeam(player.toString(), teamId.toString())) {
+        boolean changed = teamId.equals(player)
+                ? state.changedTeam(player.toString(), player.toString(), settledTeamRewards(player.toString()))
+                : state.changedTeam(player.toString(), teamId.toString());
+        if (changed) {
             setDirty();
         }
         return GuideProgressView.of(state, actor(server, player));
@@ -84,11 +93,43 @@ public final class GuideProgressStore extends SavedData {
 
     public UUID settleLeave(UUID player) {
         String old = state.teamOf(player.toString());
-        if (state.changedTeam(player.toString(), player.toString())) {
+        if (state.changedTeam(player.toString(), player.toString(), settledTeamRewards(player.toString()))) {
             setDirty();
             return UUID.fromString(old);
         }
         return null;
+    }
+
+    /**
+     * Team rewards ({@code "team": true}) of the stages the player's current team completed, keyed
+     * {@code item#stage#index}. A leaver's solo copy keeps them as claimed, so leaving cannot take a
+     * once-per-team reward a second time (v1 {@code ProgressStore.settledTeamRewards}). Empty while already solo,
+     * which is the common case on every view, so no pack walk runs then.
+     */
+    private Set<String> settledTeamRewards(String playerId) {
+        String oldTeam = state.teamOf(playerId);
+        if (oldTeam.equals(playerId)) {
+            return Set.of();
+        }
+        GuideData data = ProgressData.guide();
+        GuideRules rules = ProgressData.guideRules();
+        GuideState.Actor actor = new GuideState.Actor(playerId, oldTeam, WORLD_ID);
+        Set<String> out = new HashSet<>();
+        for (Item item : data.items().values()) {
+            GuideState.Scope scope = rules.itemScope(item);
+            for (Stage stage : item.stages()) {
+                if (state.stageTime(actor, item.key(), scope, stage.index()) == null) {
+                    continue;
+                }
+                for (int i = 0; i < stage.rewards().size(); i++) {
+                    JsonObject reward = stage.rewards().get(i);
+                    if (GuideRules.hasClaim(reward) && rules.rewardScope(item, reward) == GuideState.Scope.TEAM) {
+                        out.add(GuideOps.rewardKey(item.key(), stage.index(), i));
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /** Reward indices move on an editor publish; the claim marks live in this state now. */

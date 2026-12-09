@@ -413,6 +413,12 @@ public final class GuideState {
         return e == null ? Set.of() : Collections.unmodifiableSet(e.stages);
     }
 
+    /** The recent list without creating a bucket for a player who never had a record (see {@link #stagesSeen}). */
+    public java.util.List<String> recentSeen(Actor actor, Scope scope) {
+        Extras e = peekExtras(scope, actor.id(scope));
+        return e == null ? List.of() : List.copyOf(e.recent);
+    }
+
     public Set<String> knownItems(Actor actor, Scope scope) {
         Bucket b = peek(scope, actor.id(scope));
         return b == null ? Set.of() : Collections.unmodifiableSet(b.items.keySet());
@@ -1016,9 +1022,13 @@ public final class GuideState {
     }
 
     /**
-     * Points a player at the team they are in now. Joining folds the old bucket into the team; leaving copies the
-     * team's bucket out to a new solo record. {@code settledClaimed} names team rewards of completed items that the
-     * leaver's copy keeps as claimed, so leaving cannot take a once-per-team reward twice (FTBQ mergeClaimedRewards).
+     * Points a player at the team they are in now. Shared progress lives in the {@code TEAM} bucket, whose id is the
+     * player's own id while solo and the team id while in a team, so joining folds {@code TEAM:<playerId>} into
+     * {@code TEAM:<teamId>} and leaving copies the team bucket back out to {@code TEAM:<playerId>}. The
+     * {@code PLAYER} bucket (personal claims, the book flag, {@code shared:false} items) stays keyed by the player in
+     * both cases, as v1's {@code part(player)} did ({@code TeamProgress.mergeJoiner} / {@code leaveCopy}).
+     * {@code settledClaimed} names team rewards of completed items that the leaver's copy keeps as claimed, so
+     * leaving cannot take a once-per-team reward twice (FTBQ mergeClaimedRewards).
      */
     public boolean changedTeam(String playerId, String currentTeamId, Set<String> settledClaimed) {
         if (playerId == null || currentTeamId == null) {
@@ -1036,12 +1046,15 @@ public final class GuideState {
             return false;
         }
         if (currentTeamId.equals(playerId)) {
-            copyBucket(Scope.TEAM, old, Scope.PLAYER, playerId, settledClaimed);
+            // leaving: the solo record is a fresh copy of the team, replacing any stale solo bucket from before
+            // the join (v1 put the leaveCopy where the old solo record was, it did not merge into it)
+            buckets.remove(bucketKey(Scope.TEAM, playerId));
+            copyBucket(Scope.TEAM, old, Scope.TEAM, playerId, settledClaimed);
         } else if (old.equals(playerId)) {
-            mergeBucket(Scope.PLAYER, playerId, Scope.TEAM, currentTeamId);
-            // v1 folds shared values into the team but keeps the joining member's own part, including their reward
-            // marks (TeamProgress.mergeJoiner -> part(player).copyFrom, PlayerProgress.view reads claims from part).
-            // Dropping the solo bucket here would lose those marks, so it stays keyed by the player.
+            mergeBucket(Scope.TEAM, playerId, Scope.TEAM, currentTeamId);
+            // the solo team record is folded in and gone (v1 removed it); the PLAYER bucket stays keyed by the
+            // player, so personal claims and the book flag follow them without touching the team copy
+            buckets.remove(bucketKey(Scope.TEAM, playerId));
         } else {
             mergeBucket(Scope.TEAM, old, Scope.TEAM, currentTeamId);
         }
@@ -1057,7 +1070,7 @@ public final class GuideState {
         mergeInto(from, bucket(toScope, toId));
     }
 
-    /** Copies a team bucket out to a player's own bucket, keeping what the player already claimed personally. */
+    /** Copies one bucket out to another (a team's shared progress to a leaver's solo bucket), merging into what is there. */
     public void copyBucket(Scope fromScope, String fromId, Scope toScope, String toId, Set<String> settled) {
         Bucket from = buckets.get(bucketKey(fromScope, fromId));
         if (from == null || bucketKey(fromScope, fromId).equals(bucketKey(toScope, toId))) {

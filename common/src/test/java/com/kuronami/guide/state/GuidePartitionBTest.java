@@ -46,21 +46,28 @@ class GuidePartitionBTest {
         assertEquals("team", loaded.teamOf("p"));
     }
 
-    /** §7 team marks: joining keeps the player's own reward mark; leaving keeps it in the copy as v1 did. */
+    /**
+     * §7 team marks: solo shared progress starts in {@code TEAM:<player>}, folds into the team on join and is
+     * copied back out on leave; the player's own PLAYER-bucket claim survives both moves.
+     */
     @Test
     void joiningAndLeavingKeepPersonalClaims() {
         GuideState state = new GuideState();
-        state.setTask(SOLO, "q", GuideState.Scope.PLAYER, 0, 0, 3);
+        state.setTask(SOLO, "q", GuideState.Scope.TEAM, 0, 0, 3);
         state.claimReward(SOLO, "q", GuideState.Scope.PLAYER, "q#0");
 
         assertTrue(state.changedTeam("p", "team"));
         assertEquals("team", state.teamOf("p"));
         assertEquals(3, state.task(TEAM, "q", GuideState.Scope.TEAM, 0, 0), "the solo record folded into the team");
+        assertEquals(0, state.task(SOLO, "q", GuideState.Scope.TEAM, 0, 0), "the folded solo bucket is gone");
         assertTrue(state.rewardClaimed(SOLO, "q", GuideState.Scope.PLAYER, "q#0"),
                 "TeamProgress.mergeJoiner keeps part(player)'s claims");
 
+        state.setTask(TEAM, "q", GuideState.Scope.TEAM, 0, 0, 5);
         assertTrue(state.changedTeam("p", "p"));
         assertEquals("p", state.teamOf("p"));
+        assertEquals(5, state.task(SOLO, "q", GuideState.Scope.TEAM, 0, 0),
+                "leaving copies the team's current progress out, not the stale solo value");
         assertTrue(state.rewardClaimed(SOLO, "q", GuideState.Scope.PLAYER, "q#0"),
                 "TeamProgress.leaveCopy copies the member's own part");
     }

@@ -16,6 +16,8 @@ class GuideStateOperationsTest {
 
     private static final GuideState.Actor ALICE = new GuideState.Actor("alice", "team1", "world1");
     private static final GuideState.Actor BOB = new GuideState.Actor("bob", "team1", "world1");
+    /** Solo actor: the shared scope is keyed by the player id itself while no team is joined. */
+    private static final GuideState.Actor SOLO_ALICE = new GuideState.Actor("alice", "alice", "world1");
     private static final String KEY = "test:p1/press";
 
     /** Observations and hand-ins write an already computed count, which may be lower than the stored one. */
@@ -73,49 +75,93 @@ class GuideStateOperationsTest {
         assertFalse(back.cooldownActive(ALICE, KEY, GuideState.Scope.TEAM, 0, 31_000L));
     }
 
-    /** Joining folds the solo record into the team; leaving copies the team out and keeps settled claims. */
+    /**
+     * Solo shared progress lives in {@code TEAM:<playerId>}: joining folds it into the team bucket and removes the
+     * solo copy, leaving copies the team bucket back out as a fresh solo record (team progress made meanwhile wins,
+     * the pre-join solo value cannot resurrect), and settled team rewards stay claimed in the leaver's copy.
+     */
     @Test
     void changedTeamFoldsOnJoinAndCopiesOnLeave() {
         GuideState state = new GuideState();
         assertFalse(state.changedTeam("alice", "alice"), "a player never seen starts solo");
-        state.advanceTask(ALICE, KEY, GuideState.Scope.PLAYER, 0, 0, 4);
-        state.setValue(ALICE, "insight", GuideState.Scope.PLAYER, 7);
-        state.setBookGiven(ALICE, GuideState.Scope.PLAYER, true);
+        state.advanceTask(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0, 5);
+        state.setValue(SOLO_ALICE, "insight", GuideState.Scope.TEAM, 7);
+        state.setBookGiven(SOLO_ALICE, GuideState.Scope.PLAYER, true);
+        state.claimReward(SOLO_ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#9#9");
 
         assertTrue(state.changedTeam("alice", "team1", Set.of()));
         assertEquals("team1", state.teamOf("alice"));
-        assertEquals(4, state.task(ALICE, KEY, GuideState.Scope.TEAM, 0, 0));
+        assertEquals(5, state.task(ALICE, KEY, GuideState.Scope.TEAM, 0, 0), "the team sees the solo progress");
         assertEquals(7, state.value(ALICE, "insight", GuideState.Scope.TEAM, 0));
-        assertFalse(state.changedTeam("alice", "team1"));
+        assertEquals(0, state.task(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0),
+                "the folded solo bucket is gone, so it cannot resurrect later");
         assertTrue(state.bookGiven(ALICE, GuideState.Scope.PLAYER), "the gift flag stays personal after a join");
+        assertTrue(state.rewardClaimed(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#9#9"),
+                "personal claims stay in the PLAYER bucket");
+        assertFalse(state.changedTeam("alice", "team1"));
 
+        state.setTask(ALICE, KEY, GuideState.Scope.TEAM, 0, 0, 9);
         state.setChapterOpen(ALICE, GuideState.Scope.TEAM, "test:p1", false);
         assertTrue(state.changedTeam("alice", "alice", Set.of(KEY + "#0#0")));
         assertEquals("alice", state.teamOf("alice"));
-        assertEquals(4, state.task(ALICE, KEY, GuideState.Scope.PLAYER, 0, 0));
-        assertEquals(false, state.chapterOpen(ALICE, GuideState.Scope.PLAYER, "test:p1"));
-        assertTrue(state.rewardClaimed(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0"));
+        assertEquals(9, state.task(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0),
+                "leaving copies the team's current progress out, not the stale pre-join solo value");
+        assertEquals(7, state.value(SOLO_ALICE, "insight", GuideState.Scope.TEAM, 0));
+        assertEquals(false, state.chapterOpen(SOLO_ALICE, GuideState.Scope.TEAM, "test:p1"));
+        assertTrue(state.rewardClaimed(SOLO_ALICE, KEY, GuideState.Scope.TEAM, KEY + "#0#0"),
+                "a settled team reward stays claimed in the copy, so it cannot be collected a second time solo");
+        assertTrue(state.rewardClaimed(SOLO_ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#9#9"));
 
         GuideState back = GuideState.fromJson(state.toJson());
         assertEquals("alice", back.teamOf("alice"));
-        assertEquals(4, back.task(ALICE, KEY, GuideState.Scope.PLAYER, 0, 0));
+        assertEquals(9, back.task(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0));
+        assertTrue(back.rewardClaimed(SOLO_ALICE, KEY, GuideState.Scope.TEAM, KEY + "#0#0"));
     }
 
-    /** An attribute paid in an earlier round goes with the record when a player joins or leaves a team. */
+    /** A direct team-to-team move folds the old team's shared record into the new team's bucket. */
+    @Test
+    void changedTeamMoveCarriesSharedProgress() {
+        GuideState state = new GuideState();
+        state.changedTeam("alice", "alice");
+        state.advanceTask(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0, 3);
+        GuideState.Actor inA = new GuideState.Actor("alice", "team1", "world1");
+        GuideState.Actor inB = new GuideState.Actor("alice", "team2", "world1");
+
+        assertTrue(state.changedTeam("alice", "team1", Set.of()));
+        state.setTask(inA, KEY, GuideState.Scope.TEAM, 0, 0, 6);
+        assertTrue(state.changedTeam("alice", "team2", Set.of()));
+        assertEquals("team2", state.teamOf("alice"));
+        assertEquals(6, state.task(inB, KEY, GuideState.Scope.TEAM, 0, 0),
+                "the new team inherits the shared progress");
+
+        assertTrue(state.changedTeam("alice", "alice", Set.of()));
+        assertEquals(6, state.task(SOLO_ALICE, KEY, GuideState.Scope.TEAM, 0, 0),
+                "leaving the second team copies its bucket back out");
+    }
+
+    /**
+     * Paid attribute records follow their bucket: a PLAYER-scope record stays personal across join and leave,
+     * a TEAM-scope record folds into the team on join and copies back out solo on leave.
+     */
     @Test
     void changedTeamKeepsPaidAttributeRecords() {
         GuideState state = new GuideState();
         state.changedTeam("alice", "alice");
-        state.markPaidV2RepeatableReward(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0");
+        state.markPaidV2RepeatableReward(SOLO_ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0");
+        state.markPaidV2RepeatableReward(SOLO_ALICE, KEY, GuideState.Scope.TEAM, KEY + "#1#0");
 
         assertTrue(state.changedTeam("alice", "team1", Set.of()));
-        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#0#0"),
-                "joining folds the record into the team");
-        state.markPaidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#1#0");
+        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0"),
+                "the personal record stays personal");
+        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#1#0"),
+                "joining folds the TEAM-scope record into the team");
+        state.markPaidV2RepeatableReward(ALICE, KEY, GuideState.Scope.TEAM, KEY + "#2#0");
 
         assertTrue(state.changedTeam("alice", "alice", Set.of()));
-        assertTrue(state.paidV2RepeatableReward(ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#1#0"),
-                "leaving copies the team's record out");
+        assertTrue(state.paidV2RepeatableReward(SOLO_ALICE, KEY, GuideState.Scope.PLAYER, KEY + "#0#0"));
+        assertTrue(state.paidV2RepeatableReward(SOLO_ALICE, KEY, GuideState.Scope.TEAM, KEY + "#1#0"),
+                "leaving copies the team's records back out");
+        assertTrue(state.paidV2RepeatableReward(SOLO_ALICE, KEY, GuideState.Scope.TEAM, KEY + "#2#0"));
     }
 
     /** A bad record is skipped field by field, including the new flags and reward maps. */
