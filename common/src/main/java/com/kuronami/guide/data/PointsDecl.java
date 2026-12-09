@@ -189,6 +189,142 @@ public record PointsDecl(JsonElement perLevel, int levelLimit, int spentLimit, J
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
     }
 
+    /** The outcome of spending experience: the level reached, the experience left and the levels gained. */
+    public record LevelSpend(int level, double xp, int gained) {
+    }
+
+    /** One run of levels charged the same amount: the charge, and how many levels it holds ({@code Long.MAX_VALUE} when unbounded). */
+    private record CurveRun(double need, long steps) {
+    }
+
+    /**
+     * Spends {@code xp} from {@code level} exactly as repeated {@link #experienceForLevel} calls would, but a run of
+     * levels charged the same amount is spent with one division instead of one iteration per level, so granting a
+     * huge amount costs the same however large it is. A curve that reads the level itself is walked level by level.
+     */
+    public LevelSpend spendExperience(int level, double xp, int limit) {
+        int gained = 0;
+        while (level < limit) {
+            double need = experienceForLevel(level);
+            // a non-finite or non-positive charge cannot be spent; the reader above never returns one, this guards it
+            if (!Double.isFinite(need) || need <= 0 || xp < need) {
+                break;
+            }
+            CurveRun run = curveRun(level);
+            if (run != null && run.need() == need && run.steps() > 1) {
+                long room = (long) limit - level;
+                long cap = Math.min(room, run.steps());
+                long steps = Math.min((long) Math.floor(xp / run.need()), cap);
+                if (steps > 1) {
+                    // division rounding may sit a level off either way; settle it against the actual product so the
+                    // bulk spend never takes more than the sequential walk would have
+                    int corrections = 0;
+                    while (steps > 1 && steps * run.need() > xp && corrections++ < 8) {
+                        steps--;
+                    }
+                    while (steps < cap && (steps + 1) * run.need() <= xp && corrections++ < 16) {
+                        steps++;
+                    }
+                    if (steps > 1 && steps * run.need() <= xp) {
+                        xp -= steps * run.need();
+                        level += (int) steps;
+                        gained += (int) steps;
+                        continue;
+                    }
+                }
+            }
+            xp -= need;
+            level++;
+            gained++;
+        }
+        return new LevelSpend(level, xp, gained);
+    }
+
+    /** The charge at {@code level} and how many following levels charge the same, read from the curve's shape. */
+    private CurveRun curveRun(int level) {
+        JsonElement per = perLevel;
+        if (per == null) {
+            return new CurveRun(100, Long.MAX_VALUE);
+        }
+        if (per.isJsonPrimitive() && per.getAsJsonPrimitive().isNumber()) {
+            return new CurveRun(Math.max(1, Math.round(per.getAsDouble())), Long.MAX_VALUE);
+        }
+        JsonObject data = null;
+        if (per.isJsonObject()) {
+            data = obj(per.getAsJsonObject(), "data");
+        }
+        if (data != null && data.has("values") && data.get("values").isJsonArray()) {
+            JsonArray values = data.getAsJsonArray("values");
+            if (values.isEmpty()) {
+                return new CurveRun(100, Long.MAX_VALUE);
+            }
+            long need = 100;
+            int upto = Math.max(0, Math.min(level, values.size() - 1));
+            for (int i = 0; i <= upto; i++) {
+                JsonElement v = values.get(i);
+                if (v != null && v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber()) {
+                    need = v.getAsLong();
+                }
+            }
+            double want = Math.max(1, need);
+            if (level >= values.size() - 1) {
+                // past the list the reader clamps to its last entry, so this charge never changes again
+                return new CurveRun(want, Long.MAX_VALUE);
+            }
+            long steps = 1;
+            long current = need;
+            for (int i = level + 1; i < values.size(); i++) {
+                JsonElement v = values.get(i);
+                if (v != null && v.isJsonPrimitive() && v.getAsJsonPrimitive().isNumber()) {
+                    current = v.getAsLong();
+                }
+                if (Math.max(1, current) == want) {
+                    steps++;
+                } else {
+                    break;
+                }
+            }
+            return new CurveRun(want, steps);
+        }
+        String expr = null;
+        if (per.isJsonPrimitive()) {
+            expr = per.getAsString();
+        } else if (data != null) {
+            JsonElement e = data.get("expression");
+            if (e != null && e.isJsonPrimitive()) {
+                expr = e.getAsString();
+            }
+        }
+        if (expr == null || Expression.tooComplex(expr)) {
+            return new CurveRun(100, Long.MAX_VALUE);
+        }
+        // an expression that never reads the level variable charges the same at every level
+        return referencesLevel(expr)
+                ? new CurveRun(experienceForLevel(level), 1)
+                : new CurveRun(experienceForLevel(level), Long.MAX_VALUE);
+    }
+
+    /** Whether the expression names the {@code level} variable as a whole identifier. */
+    private static boolean referencesLevel(String expr) {
+        int i = 0;
+        while (i < expr.length()) {
+            char c = expr.charAt(i);
+            if (Character.isLetter(c) || c == '_') {
+                int j = i + 1;
+                while (j < expr.length() && (Character.isLetterOrDigit(expr.charAt(j)) || expr.charAt(j) == '_')) {
+                    j++;
+                }
+                if (expr.substring(i, j).equals("level")) {
+                    return true;
+                }
+                i = j;
+            } else {
+                i++;
+            }
+        }
+        return false;
+    }
+
     private static int intOr(JsonObject o, String key, int fallback) {
         Long n = JsonHelp.number(o, key);
         if (n == null || n < Integer.MIN_VALUE || n > Integer.MAX_VALUE) {

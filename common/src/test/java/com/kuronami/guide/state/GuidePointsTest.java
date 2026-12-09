@@ -118,6 +118,64 @@ class GuidePointsTest {
         assertEquals(1800, state.experience(ALICE, "test:open", TEAM));
     }
 
+    /**
+     * A huge grant is spent by bulk division over each constant run of the curve, and lands exactly where the
+     * sequential level-by-level walk would: number, values list (with its clamped tail) and constant expression
+     * curves agree with the reference walk, and a level-referencing expression is walked level by level.
+     */
+    @Test
+    void hugeGrantMatchesTheSequentialWalkForEveryCurveShape() {
+        GuideData data = data("""
+                {"test:flat": {"owner": "team", "per_level": 100},
+                 "test:list": {"owner": "team", "per_level": {"data": {"values": [100, 100, 50]}}},
+                 "test:const": {"owner": "team", "per_level": "100"},
+                 "test:curve": {"owner": "team", "per_level": "level^1.5 * 100"}}
+                """);
+        GuideRules rules = new GuideRules(data, Set.of());
+        GuideOps ops = new GuideOps(data, rules);
+
+        // number and values-list and constant-expression curves against the naive reference walk
+        for (String name : new String[]{"test:flat", "test:list", "test:const", "test:curve"}) {
+            com.kuronami.guide.data.PointsDecl points = rules.declaration(name).points();
+            var expected = sequential(points, 0, 1_000_000.0, Integer.MAX_VALUE);
+            var spent = points.spendExperience(0, 1_000_000.0, Integer.MAX_VALUE);
+            assertEquals(expected.level(), spent.level(), name + " level");
+            assertEquals(expected.xp(), spent.xp(), 1e-9, name + " xp");
+            assertEquals(expected.gained(), spent.gained(), name + " gained");
+        }
+
+        // a billion experience on the flat curve: one division, not ten million iterations
+        GuideState state = new GuideState();
+        int gained = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> ops.addExperience(state, ALICE, "test:flat", 1_000_000_000.0));
+        assertEquals(10_000_000, gained);
+        assertEquals(10_000_000, state.level(ALICE, "test:flat", TEAM));
+        assertEquals(0.0, state.experience(ALICE, "test:flat", TEAM), 1e-9);
+
+        // the values list tail clamps to its last entry: levels cost 100, 100, then 50 each
+        assertEquals(3, ops.addExperience(state, ALICE, "test:list", 250));
+        assertEquals(3, state.level(ALICE, "test:list", TEAM));
+        assertEquals(0.0, state.experience(ALICE, "test:list", TEAM), 1e-9);
+        assertEquals(1, ops.addExperience(state, ALICE, "test:list", 50));
+        assertEquals(4, state.level(ALICE, "test:list", TEAM));
+    }
+
+    /** The level-by-level walk a bulk spend must agree with, written the plain way. */
+    private static com.kuronami.guide.data.PointsDecl.LevelSpend sequential(
+            com.kuronami.guide.data.PointsDecl points, int level, double xp, int limit) {
+        int gained = 0;
+        while (level < limit) {
+            double need = points.experienceForLevel(level);
+            if (!Double.isFinite(need) || need <= 0 || xp < need) {
+                break;
+            }
+            xp -= need;
+            level++;
+            gained++;
+        }
+        return new com.kuronami.guide.data.PointsDecl.LevelSpend(level, xp, gained);
+    }
+
     /** Two chapters naming one pool share the experience, level and spendable points of one value. */
     @Test
     void twoChaptersShareOnePool() {

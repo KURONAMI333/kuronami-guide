@@ -246,6 +246,33 @@ class ProgressRulesTest {
         assertEquals(50.0, p.xp.get(ProgressRules.key(open)));
     }
 
+    /** A huge grant is spent by bulk division over the constant run, landing where the sequential walk would. */
+    @Test
+    void hugeExperienceGrantLevelsInBulk() {
+        JsonObject bundle = JsonParser.parseString("""
+                {"chapters": {
+                  "t:flat": {"points": {"per_level": 100}, "nodes": {"n": {"cost": 1}}},
+                  "t:list": {"points": {"per_level": {"data": {"values": [100, 100, 50]}}},
+                             "nodes": {"n": {"cost": 1}}}}}
+                """).getAsJsonObject();
+        ProgressModel m = ProgressModel.of(bundle);
+        ProgressRules rules = new ProgressRules(m);
+        PlayerProgress p = new PlayerProgress();
+
+        ProgressModel.Chapter flat = m.chapters.get("t:flat");
+        int gained = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> rules.addExperience(p, flat, 1_000_000_000.0));
+        assertEquals(10_000_000, gained);
+        assertEquals(10_000_000, (int) p.level.get(ProgressRules.key(flat)));
+        assertEquals(0.0, p.xp.get(ProgressRules.key(flat)));
+
+        // values list: 100, 100, then the tail clamps to 50
+        ProgressModel.Chapter list = m.chapters.get("t:list");
+        assertEquals(3, rules.addExperience(p, list, 250));
+        assertEquals(3, (int) p.level.get(ProgressRules.key(list)));
+        assertEquals(0.0, p.xp.get(ProgressRules.key(list)));
+    }
+
     @Test
     void sequentialTasksWaitForTheOneBefore() {
         JsonObject bundle = JsonParser.parseString("""

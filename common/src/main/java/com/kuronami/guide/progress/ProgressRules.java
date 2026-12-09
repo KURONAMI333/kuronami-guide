@@ -2,6 +2,7 @@ package com.kuronami.guide.progress;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.data.PointsDecl;
 import com.kuronami.guide.data.ProgressModel;
 import com.kuronami.guide.points.Expression;
 
@@ -1052,17 +1053,12 @@ public final class ProgressRules {
             return 0;
         }
         double x = p.xp.getOrDefault(key, 0.0) + amount;
-        int gained = 0;
-        while (lvl < limit) {
-            double need = experienceForLevel(c, lvl);
-            // last guard: a non-finite curve must stop levelling instead of looping forever (the reader falls back)
-            if (!Double.isFinite(need) || x < need) {
-                break;
-            }
-            x -= need;
-            lvl++;
-            gained++;
-        }
+        // one division per constant run instead of one iteration per level: a huge grant must not loop per level.
+        // PointsDecl reads the same curve shapes as experienceForLevel above (number, values list, expression).
+        PointsDecl.LevelSpend spent = PointsDecl.ofPoints(c.points).spendExperience(lvl, x, limit);
+        lvl = spent.level();
+        x = spent.xp();
+        int gained = spent.gained();
         if (lvl >= limit && ProgressModel.boolOf(c.points, "stop_when_maxed")) {
             x = 0;
         }

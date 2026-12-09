@@ -269,17 +269,11 @@ public final class GuideOps {
             return 0;
         }
         double xp = state.experience(actor, pool, scope) + amount;
-        int gained = 0;
-        while (level < limit) {
-            double need = points.experienceForLevel(level);
-            // a non-finite curve must stop levelling instead of looping forever (the reader falls back)
-            if (!Double.isFinite(need) || xp < need) {
-                break;
-            }
-            xp -= need;
-            level++;
-            gained++;
-        }
+        // one division per constant run instead of one iteration per level: a huge grant must not loop per level
+        PointsDecl.LevelSpend spent = points.spendExperience(level, xp, limit);
+        level = spent.level();
+        xp = spent.xp();
+        int gained = spent.gained();
         if (level >= limit && points.stopWhenMaxed()) {
             xp = 0;
         }
