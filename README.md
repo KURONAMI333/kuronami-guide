@@ -1,9 +1,9 @@
 # Kuronami's Guide
 
-Guide books and skill trees in one screen, defined by data packs. Imports existing FTB Quests guide books and Pufferfish's Skills trees with one command.
+Guide pages, quests and skill trees in one book, defined by data packs. Imports existing FTB Quests, Pufferfish's Skills, Patchouli, Modonomicon and GuideME books with one command.
 
 - Minecraft 1.21.1, NeoForge and Fabric
-- Status: 1.1.0. Progress is shared with the team you are in and saved with the world; each player claims their own rewards.
+- Status: 2.0.0. Progress is shared with the team you are in and saved with the world; each player claims their own rewards.
 
 ## Addons
 

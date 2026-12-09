@@ -2,7 +2,7 @@
 
 ## Summary (CurseForge)
 
-Open quests and skill trees on one map, share progress with your team, and import existing FTB Quests or Pufferfish books.
+Open guide pages, quests and skill trees in one book, and hold the guide key over a block or item to open its page.
 
 ## CurseForge categories
 
@@ -12,4 +12,4 @@ Open quests and skill trees on one map, share progress with your team, and impor
 
 ## Search terms
 
-quests, quest book, guidebook, skill tree, progression, RPG, teams, parties, datapack, modpack, FTB Quests, Pufferfish's Skills, KubeJS
+guide book, guidebook, quests, quest book, skill tree, progression, RPG, teams, parties, datapack, modpack, FTB Quests, Pufferfish's Skills, Patchouli, KubeJS

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0
+
+Kuronami's Quest Tree is now Kuronami's Guide (mod id `kuronami_guide`, command `/kguide`). Books and saved progress from 1.x are not read; FTB Quests and Pufferfish's Skills books come in through `/kguide import`.
+
+- Guide-only chapters sit beside quest and skill chapters in one book, drawn as a tree, a research map, an index or a grid.
+- Pages carry text, images, inline item and entity icons, links, and 3D block scenes that play step by step with captions and sounds.
+- `{embed:<recipe id>}` draws the recipe with JEI, REI or EMI; with none installed, the line shows nothing.
+- Hold the guide key (G) over a slot, the block you look at or your held item to open its page. Ctrl+K searches page text.
+- The book opens without a book item by default; each entry (book item, guide key, sign) and feature switches per book.
+- The J tracker lists pinned quests and the next quest beside the game screen, and task progress shows above the hotbar.
+- `/kguide import` also reads Patchouli, Modonomicon and GuideME books.
+- Other mods can register named events, state readers and page parts drawn on pages, in addition to task, reward and condition types.
+
 ## 1.1.0
 
 - Descriptions can embed a recipe with `{embed:<recipe id>}`; the existing `{recipe:}` link stays an external-viewer link. Crafting grids and furnace-family recipes are drawn as slots, with an item row and viewer link for other types.

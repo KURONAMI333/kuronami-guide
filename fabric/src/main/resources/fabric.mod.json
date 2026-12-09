@@ -8,8 +8,8 @@
         "${mod_author}"
     ],
     "contact": {
-        "homepage": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-quest-tree",
-        "issues": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-quest-tree/comments"
+        "homepage": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide",
+        "issues": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide/comments"
     },
     "license": "${license}",
     "icon": "${mod_id}.png",
