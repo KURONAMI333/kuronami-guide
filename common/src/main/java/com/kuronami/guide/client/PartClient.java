@@ -53,7 +53,17 @@ public final class PartClient {
      *  reopened at another block meanwhile) must not overwrite the fresh snapshots. Absent reads as 0. */
     private static final Map<String, Long> GENERATIONS = new ConcurrentHashMap<>();
 
+    /** Bumped whenever the filed snapshots change, so a reader that measures from them (the page layout) can tell
+     *  one frame's inputs from the next without comparing tags. */
+    private static final java.util.concurrent.atomic.AtomicLong DATA_GENERATION =
+            new java.util.concurrent.atomic.AtomicLong();
+
     private PartClient() {
+    }
+
+    /** How many times the filed snapshots have changed since the client started. */
+    public static long dataGeneration() {
+        return DATA_GENERATION.get();
     }
 
     /** Fires one named event at the server (the gate on the other side decides whether it counts). */
@@ -175,6 +185,21 @@ public final class PartClient {
             Map<String, String> args = PartTagBytes.stringMap(PartTagBytes.fromBytes(entry.args()));
             DATA.put(key(payload.page(), entry.id(), args), PartTagBytes.fromBytes(entry.data()));
         }
+        DATA_GENERATION.incrementAndGet();
+    }
+
+    /**
+     * Drops everything filed for one page (2026-12-09 review C3): the page screen calls this when it closes, so a
+     * session does not keep the snapshots of every page it ever opened. The page's generation is bumped rather
+     * than removed, so a late answer to the closed opening still does not match and is dropped whole.
+     */
+    public static void forgetPage(String pageId) {
+        String page = pageId == null ? "" : pageId;
+        String prefix = page + '\u0000';
+        DATA.keySet().removeIf(k -> k.startsWith(prefix));
+        ORIGINS.remove(page);
+        GENERATIONS.merge(page, 1L, Long::sum);
+        DATA_GENERATION.incrementAndGet();
     }
 
     /** The player left: no snapshot outlives the session it was asked in. */
@@ -182,6 +207,7 @@ public final class PartClient {
         DATA.clear();
         ORIGINS.clear();
         GENERATIONS.clear();
+        DATA_GENERATION.incrementAndGet();
     }
 
     /** The id as the registry knows it ({@code foo} is {@code minecraft:foo}), or null when it cannot be read as

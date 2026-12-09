@@ -118,6 +118,12 @@ final class NodeQuickCard {
         return PAGE_CONTENT.computeIfAbsent(n.key, k -> !PageDoc.parse(n.description).isEmpty());
     }
 
+    /** Forgets every measured page (2026-12-09 review C5): the book they were measured from is gone, so the next
+     *  book's pages are measured afresh instead of inheriting this one's answers by node key. */
+    static void clearPageContent() {
+        PAGE_CONTENT.clear();
+    }
+
     /** The card as last drawn, or null before the first frame. */
     TreeLayout.Card card() {
         return card;

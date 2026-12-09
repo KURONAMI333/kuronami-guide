@@ -91,7 +91,50 @@ public final class GuideClientApi {
     private static final Map<String, RewardDisplay> REWARDS = new ConcurrentHashMap<>();
     private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Results an addon callback already gave for one task or reward JSON object, by that object's identity
+     * (2026-12-09 review): the quest screen asks every frame, and a callback's answer depends only on the JSON
+     * and (for tasks) the current and required values it was handed, so the same question is not re-asked. Weak
+     * keys, so a replaced book's JSON dies with its model; cleared whenever a callback is (un)registered, and
+     * when it grows past {@link #MEMO_MAX}.
+     */
+    private static final int MEMO_MAX = 1024;
+    private static final Map<JsonObject, Map<String, Display>> TASK_MEMO = new java.util.WeakHashMap<>();
+    private static final Map<JsonObject, Map<String, Display>> REWARD_MEMO = new java.util.WeakHashMap<>();
+
     private GuideClientApi() {
+    }
+
+    private static Display memoed(Map<JsonObject, Map<String, Display>> memo, JsonObject json, String key) {
+        if (json == null) {
+            return null;
+        }
+        synchronized (memo) {
+            Map<String, Display> byKey = memo.get(json);
+            return byKey == null ? null : byKey.get(key);
+        }
+    }
+
+    private static void memoize(Map<JsonObject, Map<String, Display>> memo, JsonObject json, String key,
+                                Display display) {
+        if (json == null || display == null) {
+            return;
+        }
+        synchronized (memo) {
+            if (memo.size() > MEMO_MAX) {
+                memo.clear();
+            }
+            memo.computeIfAbsent(json, j -> new java.util.HashMap<>()).put(key, display);
+        }
+    }
+
+    private static void clearMemos() {
+        synchronized (TASK_MEMO) {
+            TASK_MEMO.clear();
+        }
+        synchronized (REWARD_MEMO) {
+            REWARD_MEMO.clear();
+        }
     }
 
     /**
@@ -117,6 +160,7 @@ public final class GuideClientApi {
             return false;
         }
         FAILED.remove("task:" + key);
+        clearMemos();
         return TASKS.remove(key) != null;
     }
 
@@ -127,6 +171,7 @@ public final class GuideClientApi {
             return false;
         }
         FAILED.remove("reward:" + key);
+        clearMemos();
         return REWARDS.remove(key) != null;
     }
 
@@ -149,8 +194,15 @@ public final class GuideClientApi {
         if (display == null) {
             return null;
         }
+        String memoKey = key + "|" + current + "|" + required;
+        Display memoed = memoed(TASK_MEMO, json, memoKey);
+        if (memoed != null) {
+            return memoed;
+        }
         try {
-            return display.display(new TaskView(json, current, required));
+            Display shown = display.display(new TaskView(json, current, required));
+            memoize(TASK_MEMO, json, memoKey, shown);
+            return shown;
         } catch (RuntimeException | LinkageError ex) {
             fail(key, "task", ex);
             return null;
@@ -170,8 +222,14 @@ public final class GuideClientApi {
         if (display == null) {
             return null;
         }
+        Display memoed = memoed(REWARD_MEMO, json, key);
+        if (memoed != null) {
+            return memoed;
+        }
         try {
-            return display.display(new RewardView(json));
+            Display shown = display.display(new RewardView(json));
+            memoize(REWARD_MEMO, json, key, shown);
+            return shown;
         } catch (RuntimeException | LinkageError ex) {
             fail(key, "reward", ex);
             return null;
@@ -310,6 +368,7 @@ public final class GuideClientApi {
         into.put(key, display);
         // a type whose look failed may be fixed by a new registration, so it is asked again from then on
         failed.remove(kind + ":" + key);
+        clearMemos();
     }
 
     private static void fail(String key, String kind, Throwable ex) {

@@ -31,6 +31,9 @@ public abstract class ServerPlayerGameModeUseItemOnMixin {
     @Inject(method = "useItemOn", at = @At("HEAD"), cancellable = true)
     private void kGuide$beforeUseItemOn(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand,
                                           BlockHitResult hit, CallbackInfoReturnable<InteractionResult> cir) {
+        // clear first (2026-12-09 review): a previous call that threw between HEAD and RETURN left its state
+        // here, and a cancelled call below must not let the RETURN half read it as this call's block
+        KGUIDE_CLICKED_STATE.remove();
         BlockState state = level.getBlockState(hit.getBlockPos());
         // the item's and the block's use restrictions both refuse the interaction (DATA_MODEL.md "制限")
         if (Restrictions.blockedItem(player, stack, "use") || Restrictions.blockedBlock(player, state, "use")) {

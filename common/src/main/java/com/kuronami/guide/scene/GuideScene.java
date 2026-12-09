@@ -244,11 +244,23 @@ public final class GuideScene {
                 }
             }
         }
+        // Structure, fills and set_block steps share one block budget on the render thread (2026-12-09 review
+        // C1): the structure template already caps itself, and every fill or step that would pass what remains
+        // of the budget is left out whole, so a careless scene cannot freeze the page. Overwriting a cell also
+        // spends budget, which keeps the check simple and never over the limit.
+        long budget = SceneSpec.MAX_BLOCKS - level.blocks().size();
         for (SceneSpec.Fill fill : spec.blocks()) {
             BlockState state = VirtualSceneLevel.parseState(fill.state());
             if (state == null) {
                 continue;
             }
+            long cells = SceneSpec.cells(fill.area());
+            if (cells > budget) {
+                LOG.warn("Guide scene {}: a fill of {} blocks was left out (scene budget {})", target, cells,
+                        SceneSpec.MAX_BLOCKS);
+                continue;
+            }
+            budget -= cells;
             SceneSpec.Pos a = fill.area().min();
             SceneSpec.Pos b = fill.area().max();
             for (int x = a.x(); x <= b.x(); x++) {
@@ -260,12 +272,24 @@ public final class GuideScene {
             }
         }
         // the steps do not play; set_block ones settle the shape the diagram stands in
+        int stepCount = 0;
         for (SceneSpec.Step step : spec.steps()) {
+            if (++stepCount > SceneSpec.MAX_STEPS) {
+                LOG.warn("Guide scene {}: steps past {} were left out", target, SceneSpec.MAX_STEPS);
+                break;
+            }
             if (step instanceof SceneSpec.SetBlock set) {
                 BlockState state = VirtualSceneLevel.parseState(set.state());
                 if (state == null) {
                     continue;
                 }
+                long cells = SceneSpec.cells(set.area());
+                if (cells > budget) {
+                    LOG.warn("Guide scene {}: a set_block of {} blocks was left out (scene budget {})", target,
+                            cells, SceneSpec.MAX_BLOCKS);
+                    continue;
+                }
+                budget -= cells;
                 SceneSpec.Pos a = set.area().min();
                 SceneSpec.Pos b = set.area().max();
                 for (int x = a.x(); x <= b.x(); x++) {

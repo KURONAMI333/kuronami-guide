@@ -44,8 +44,8 @@ final class Tiles {
      */
     /** Pixel size of a texture, read once from its file ({0, 0} = missing or unreadable). */
     static int[] textureSize(ResourceLocation id) {
-        String cache = CacheKey.of(ClientProgress.model(), id);
-        return TEXTURE_SIZES.computeIfAbsent(cache, k -> {
+        retargetTextures();
+        return TEXTURE_SIZES.computeIfAbsent(id, k -> {
             var res = net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(id);
             if (res.isEmpty()) {
                 Constants.LOG.warn("Texture {} does not exist", id);
@@ -54,7 +54,7 @@ final class Tiles {
             try (var in = res.get().open(); var img = com.mojang.blaze3d.platform.NativeImage.read(in)) {
                 return new int[]{img.getWidth(), img.getHeight()};
             } catch (java.io.IOException ex) {
-                Constants.LOG.warn("Could not read texture {}: {}", k, ex.toString());
+                Constants.LOG.warn("Could not read texture {}: {}", id, ex.toString());
                 return new int[]{0, 0};
             }
         });
@@ -65,8 +65,8 @@ final class Tiles {
      * (0 = missing or unreadable). Tells a light theme how dark a chapter's own background picture is (2026-10-31).
      */
     static int averageColor(ResourceLocation id) {
-        String cache = CacheKey.of(ClientProgress.model(), id);
-        return TEXTURE_AVERAGES.computeIfAbsent(cache, k -> {
+        retargetTextures();
+        return TEXTURE_AVERAGES.computeIfAbsent(id, k -> {
             var res = net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(id);
             if (res.isEmpty()) {
                 return 0;
@@ -134,8 +134,24 @@ final class Tiles {
         g.pose().popPose();
     }
 
-    private static final Map<String, int[]> TEXTURE_SIZES = new HashMap<>();
-    private static final Map<String, Integer> TEXTURE_AVERAGES = new HashMap<>();
+    /**
+     * Texture sizes and averages for the book now on screen, by texture id (2026-12-09 review C6): only the
+     * current {@link ClientModel}'s entries live here, so a sync that replaces the model drops the old book's
+     * entries with it instead of accumulating one set per sync (and no identity-hash string can collide two
+     * textures onto one size). {@link #reload()} still clears them when the packs change under the same model.
+     */
+    private static final Map<ResourceLocation, int[]> TEXTURE_SIZES = new HashMap<>();
+    private static final Map<ResourceLocation, Integer> TEXTURE_AVERAGES = new HashMap<>();
+    private static ClientModel textureModel;
+
+    private static void retargetTextures() {
+        ClientModel model = ClientProgress.model();
+        if (model != textureModel) {
+            textureModel = model;
+            TEXTURE_SIZES.clear();
+            TEXTURE_AVERAGES.clear();
+        }
+    }
 
     static String shapeOf(String shape) {
         return SHAPES.contains(shape) ? shape : "square";

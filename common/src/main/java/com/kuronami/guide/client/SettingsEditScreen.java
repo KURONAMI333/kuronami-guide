@@ -27,7 +27,7 @@ final class SettingsEditScreen extends EditorScreen {
         this.revision = EditorSession.tableRevision(EditorSession.SETTINGS);
     }
 
-    private static List<FieldSpec> fields() {
+    static List<FieldSpec> fields() {
         List<FieldSpec> out = new ArrayList<>();
         out.add(FieldSpec.bool("loot_crates.enabled", PREFIX + "field.loot_crates.enabled"));
         out.add(FieldSpec.integer("loot_crates.no_drop.passive", PREFIX + "field.loot_crates.no_drop.passive"));
@@ -54,17 +54,36 @@ final class SettingsEditScreen extends EditorScreen {
         return out;
     }
 
+    /** Which settings section a field belongs to, by its path (2026-12-09 review): the sections used to be
+     *  fixed slices of the field list, so inserting one field moved every later section. A field no section
+     *  names falls to behaviour rather than shifting the others. */
+    static int sectionOf(String path) {
+        if (path.startsWith("loot_crates.")) {
+            return 0;
+        }
+        return switch (path) {
+            case "default_reward_team", "default_consume_items", "default_autoclaim_rewards" -> 1;
+            case "default_quest_shape", "default_quest_disable_jei", "preset", "presets" -> 2;
+            default -> 3;
+        };
+    }
+
     @Override
     protected void build() {
+        List<List<FieldSpec>> sections = List.of(new ArrayList<>(), new ArrayList<>(),
+                new ArrayList<>(), new ArrayList<>());
+        for (FieldSpec field : fields()) {
+            sections.get(sectionOf(field.path())).add(field);
+        }
         List<EditForm.Line> lines = new ArrayList<>();
         lines.add(new EditForm.HeadLine(Component.translatable(PREFIX + "settings.loot_crates")));
-        lines.addAll(fieldRows(fields().subList(0, 4), root));
+        lines.addAll(fieldRows(sections.get(0), root));
         lines.add(new EditForm.HeadLine(Component.translatable(PREFIX + "settings.defaults")));
-        lines.addAll(fieldRows(fields().subList(4, 7), root));
+        lines.addAll(fieldRows(sections.get(1), root));
         lines.add(new EditForm.HeadLine(Component.translatable(PREFIX + "settings.visuals")));
-        lines.addAll(fieldRows(fields().subList(7, 11), root));
+        lines.addAll(fieldRows(sections.get(2), root));
         lines.add(new EditForm.HeadLine(Component.translatable(PREFIX + "settings.behaviour")));
-        lines.addAll(fieldRows(fields().subList(11, fields().size()), root));
+        lines.addAll(fieldRows(sections.get(3), root));
         form.set(lines);
     }
 

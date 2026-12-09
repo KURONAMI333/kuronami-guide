@@ -41,6 +41,9 @@ public final class ClientProgress {
     private static SyncState<ClientModel, ProgressRules> sync = SyncState.empty();
     /** Everything the screens read, decoded from the server's progress packet. */
     private static GuideClientView view = GuideClientView.EMPTY;
+    /** The JSON {@link #view} was decoded from: a packet carrying it again replaces nothing, so identity-keyed
+     *  screen caches (the chapter rail) survive a resend that changed no progress (2026-12-09 review). */
+    private static String viewJson;
     /** False until the first progress packet after joining, so joining does not replay every change as news. */
     private static boolean haveProgress;
     /** Set by the loader module: sends a payload to the server. */
@@ -132,6 +135,8 @@ public final class ClientProgress {
                 // a filter's items come from the tags this server sent, so items worked out for another world are dropped
                 com.kuronami.guide.progress.ItemFilter.clearCache();
                 sync = new SyncState<>(nextModel, nextRules, nextChapters, nextTables, nextDeleted);
+                // page answers measured from the old book must not carry over to this one by node key
+                NodeQuickCard.clearPageContent();
                 restrictions = nextRestrictions;
                 settings = nextSettings;
                 langs = nextLangs;
@@ -193,12 +198,18 @@ public final class ClientProgress {
 
     /** The player's progress, decoded from the maps the server decided. */
     public static void onProgress(ProgressPayload p) {
+        boolean same = p.json() != null && p.json().equals(viewJson);
         GuideClientView next;
-        try {
-            next = GuideClientView.read(JsonParser.parseString(p.json()).getAsJsonObject());
-        } catch (RuntimeException ex) {
-            Constants.LOG.error("Could not read progress from server", ex);
-            return;
+        if (same) {
+            next = view;
+        } else {
+            try {
+                next = GuideClientView.read(JsonParser.parseString(p.json()).getAsJsonObject());
+            } catch (RuntimeException ex) {
+                Constants.LOG.error("Could not read progress from server", ex);
+                return;
+            }
+            viewJson = p.json();
         }
         GuideClientView old = view;
         view = next;
@@ -214,7 +225,9 @@ public final class ClientProgress {
             ProgressFeedback.onUpdate(old, next, p.events());
         }
         haveProgress = true;
-        QuestViewerData.refreshVisibility();
+        if (!same) {
+            QuestViewerData.refreshVisibility();
+        }
     }
 
     /** A plain snapshot of the values the server sent, for screens that still read fields directly. */
@@ -536,6 +549,7 @@ public final class ClientProgress {
     public static void onLogout() {
         sync = SyncState.empty();
         view = GuideClientView.EMPTY;
+        viewJson = null;
         lockedHints = Map.of();
         haveProgress = false;
         receivingGeneration = -1;
@@ -547,6 +561,7 @@ public final class ClientProgress {
         EditorSession.onLogout();
         ClientTeam.onLogout();
         PartClient.clear();
+        NodeQuickCard.clearPageContent();
         ClientCues.clear();
         ProgressScreen.clearViews();
         ProgressHud.clear();

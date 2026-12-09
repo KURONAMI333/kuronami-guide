@@ -27,6 +27,9 @@ public abstract class ItemStackUseMixin {
     @Inject(method = "use", at = @At("HEAD"), cancellable = true)
     private void kGuide$beforeUse(Level level, Player player, InteractionHand hand,
                                      CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
+        // clear first (2026-12-09 review): a previous call that threw between HEAD and RETURN left its stack
+        // here, and a cancelled call below must not let the RETURN half read it as this call's item
+        KGUIDE_USED_STACK.remove();
         if (player instanceof ServerPlayer sp) {
             ItemStack self = (ItemStack) (Object) this;
             if (Restrictions.blockedItem(sp, self, "use")) {

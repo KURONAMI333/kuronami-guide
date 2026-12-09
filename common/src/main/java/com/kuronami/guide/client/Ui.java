@@ -453,8 +453,101 @@ final class Ui {
     private static int[] defaults;
 
     private static int[] current() {
-        return new int[]{TEXT, MUTED, DIM, BRIGHT, GROUND, PANEL, PANEL_TRANSLUCENT, RAIL_CLOSED, FLOATING, ACCENT, BADGE, BADGE_TEXT, OVERLAY_1, OVERLAY_2, OVERLAY_3, HAIRLINE, DIVIDER, FOCUS, DISABLED, Tiles.GREEN, Tiles.GREEN_DARK, Tiles.GREEN_TEXT, Tiles.TILE_LOCKED, Tiles.INK, Tiles.WHITE, Tiles.GREEN_BRIGHT, Tiles.GREEN_SETTLED, Tiles.GREY, Tiles.BLUE, Tiles.BLUE_DARK, Tiles.GOLD, Tiles.RED, ProgressScreen.LINE_OPEN, ProgressScreen.LINE_CLOSED, ProgressScreen.LINE_CLOSED_ON, TEXT_ERROR, SCROLLBAR, SCROLLBAR_HOVER, MARK, SELECTION, OPTIONAL_OUTLINE, FLASH, MINIMAP_VIEW, MINIMAP_OPEN, LINE_OPEN_HOVER, HUD_BACK, HUD_TEXT, HUD_MUTED, HUD_TRACKER, HUD_TRACKER_EDGE, HUD_TRACKER_EDGE_BOTTOM, TOAST_TRACK, TOAST_FILL, TOAST_EDGE, GLASS_TINT, GLASS_CLEAR, GLASS_REGULAR, ProgressScreen.LINE_REQUIRES, ProgressScreen.LINE_UNLOCKS, PAGE_HEADER, PAGE_STRIP, PAGE_FOOTER, GLASS_PAGE_HEADER, GLASS_PAGE_STRIP, GLASS_PAGE_FOOTER, PAGE_HEADING, PAGE_BOLD, PAGE_CALLOUT, PAGE_CALLOUT_WARN, GLASS_PAGE_CALLOUT, GLASS_PAGE_CALLOUT_WARN, CALLOUT_WARN, PAGE_STAGE, TASK_ACCENT, REWARD_ACCENT, PAGE_STRIP_DONE, PAGE_STRIP_CLAIM, GLASS_PAGE_STRIP_DONE, GLASS_PAGE_STRIP_CLAIM, FLAVOR_TEXT};
+        return COLOR_SLOTS.stream().mapToInt(s -> s.get().getAsInt()).toArray();
     }
+
+    /** One restorable colour: its name and how to read and write the field behind it. The table below is the
+     *  single list both {@link #current()} and {@link #restoreDefaults()} read (2026-12-09 review), so the two
+     *  cannot drift apart by position the way two hand-kept lists could. */
+    record ColorSlot(String name, java.util.function.IntSupplier get, java.util.function.IntConsumer set) {
+    }
+
+    private static ColorSlot slot(String name, java.util.function.IntSupplier get,
+                                  java.util.function.IntConsumer set) {
+        return new ColorSlot(name, get, set);
+    }
+
+    static final java.util.List<ColorSlot> COLOR_SLOTS = java.util.List.of(
+            slot("TEXT", () -> TEXT, v -> TEXT = v),
+            slot("MUTED", () -> MUTED, v -> MUTED = v),
+            slot("DIM", () -> DIM, v -> DIM = v),
+            slot("BRIGHT", () -> BRIGHT, v -> BRIGHT = v),
+            slot("GROUND", () -> GROUND, v -> GROUND = v),
+            slot("PANEL", () -> PANEL, v -> PANEL = v),
+            slot("PANEL_TRANSLUCENT", () -> PANEL_TRANSLUCENT, v -> PANEL_TRANSLUCENT = v),
+            slot("RAIL_CLOSED", () -> RAIL_CLOSED, v -> RAIL_CLOSED = v),
+            slot("FLOATING", () -> FLOATING, v -> FLOATING = v),
+            slot("ACCENT", () -> ACCENT, v -> ACCENT = v),
+            slot("BADGE", () -> BADGE, v -> BADGE = v),
+            slot("BADGE_TEXT", () -> BADGE_TEXT, v -> BADGE_TEXT = v),
+            slot("OVERLAY_1", () -> OVERLAY_1, v -> OVERLAY_1 = v),
+            slot("OVERLAY_2", () -> OVERLAY_2, v -> OVERLAY_2 = v),
+            slot("OVERLAY_3", () -> OVERLAY_3, v -> OVERLAY_3 = v),
+            slot("HAIRLINE", () -> HAIRLINE, v -> HAIRLINE = v),
+            slot("DIVIDER", () -> DIVIDER, v -> DIVIDER = v),
+            slot("FOCUS", () -> FOCUS, v -> FOCUS = v),
+            slot("DISABLED", () -> DISABLED, v -> DISABLED = v),
+            slot("Tiles.GREEN", () -> Tiles.GREEN, v -> Tiles.GREEN = v),
+            slot("Tiles.GREEN_DARK", () -> Tiles.GREEN_DARK, v -> Tiles.GREEN_DARK = v),
+            slot("Tiles.GREEN_TEXT", () -> Tiles.GREEN_TEXT, v -> Tiles.GREEN_TEXT = v),
+            slot("Tiles.TILE_LOCKED", () -> Tiles.TILE_LOCKED, v -> Tiles.TILE_LOCKED = v),
+            slot("Tiles.INK", () -> Tiles.INK, v -> Tiles.INK = v),
+            slot("Tiles.WHITE", () -> Tiles.WHITE, v -> Tiles.WHITE = v),
+            slot("Tiles.GREEN_BRIGHT", () -> Tiles.GREEN_BRIGHT, v -> Tiles.GREEN_BRIGHT = v),
+            slot("Tiles.GREEN_SETTLED", () -> Tiles.GREEN_SETTLED, v -> Tiles.GREEN_SETTLED = v),
+            slot("Tiles.GREY", () -> Tiles.GREY, v -> Tiles.GREY = v),
+            slot("Tiles.BLUE", () -> Tiles.BLUE, v -> Tiles.BLUE = v),
+            slot("Tiles.BLUE_DARK", () -> Tiles.BLUE_DARK, v -> Tiles.BLUE_DARK = v),
+            slot("Tiles.GOLD", () -> Tiles.GOLD, v -> Tiles.GOLD = v),
+            slot("Tiles.RED", () -> Tiles.RED, v -> Tiles.RED = v),
+            slot("ProgressScreen.LINE_OPEN", () -> ProgressScreen.LINE_OPEN, v -> ProgressScreen.LINE_OPEN = v),
+            slot("ProgressScreen.LINE_CLOSED", () -> ProgressScreen.LINE_CLOSED, v -> ProgressScreen.LINE_CLOSED = v),
+            slot("ProgressScreen.LINE_CLOSED_ON", () -> ProgressScreen.LINE_CLOSED_ON, v -> ProgressScreen.LINE_CLOSED_ON = v),
+            slot("TEXT_ERROR", () -> TEXT_ERROR, v -> TEXT_ERROR = v),
+            slot("SCROLLBAR", () -> SCROLLBAR, v -> SCROLLBAR = v),
+            slot("SCROLLBAR_HOVER", () -> SCROLLBAR_HOVER, v -> SCROLLBAR_HOVER = v),
+            slot("MARK", () -> MARK, v -> MARK = v),
+            slot("SELECTION", () -> SELECTION, v -> SELECTION = v),
+            slot("OPTIONAL_OUTLINE", () -> OPTIONAL_OUTLINE, v -> OPTIONAL_OUTLINE = v),
+            slot("FLASH", () -> FLASH, v -> FLASH = v),
+            slot("MINIMAP_VIEW", () -> MINIMAP_VIEW, v -> MINIMAP_VIEW = v),
+            slot("MINIMAP_OPEN", () -> MINIMAP_OPEN, v -> MINIMAP_OPEN = v),
+            slot("LINE_OPEN_HOVER", () -> LINE_OPEN_HOVER, v -> LINE_OPEN_HOVER = v),
+            slot("HUD_BACK", () -> HUD_BACK, v -> HUD_BACK = v),
+            slot("HUD_TEXT", () -> HUD_TEXT, v -> HUD_TEXT = v),
+            slot("HUD_MUTED", () -> HUD_MUTED, v -> HUD_MUTED = v),
+            slot("HUD_TRACKER", () -> HUD_TRACKER, v -> HUD_TRACKER = v),
+            slot("HUD_TRACKER_EDGE", () -> HUD_TRACKER_EDGE, v -> HUD_TRACKER_EDGE = v),
+            slot("HUD_TRACKER_EDGE_BOTTOM", () -> HUD_TRACKER_EDGE_BOTTOM, v -> HUD_TRACKER_EDGE_BOTTOM = v),
+            slot("TOAST_TRACK", () -> TOAST_TRACK, v -> TOAST_TRACK = v),
+            slot("TOAST_FILL", () -> TOAST_FILL, v -> TOAST_FILL = v),
+            slot("TOAST_EDGE", () -> TOAST_EDGE, v -> TOAST_EDGE = v),
+            slot("GLASS_TINT", () -> GLASS_TINT, v -> GLASS_TINT = v),
+            slot("GLASS_CLEAR", () -> GLASS_CLEAR, v -> GLASS_CLEAR = v),
+            slot("GLASS_REGULAR", () -> GLASS_REGULAR, v -> GLASS_REGULAR = v),
+            slot("ProgressScreen.LINE_REQUIRES", () -> ProgressScreen.LINE_REQUIRES, v -> ProgressScreen.LINE_REQUIRES = v),
+            slot("ProgressScreen.LINE_UNLOCKS", () -> ProgressScreen.LINE_UNLOCKS, v -> ProgressScreen.LINE_UNLOCKS = v),
+            slot("PAGE_HEADER", () -> PAGE_HEADER, v -> PAGE_HEADER = v),
+            slot("PAGE_STRIP", () -> PAGE_STRIP, v -> PAGE_STRIP = v),
+            slot("PAGE_FOOTER", () -> PAGE_FOOTER, v -> PAGE_FOOTER = v),
+            slot("GLASS_PAGE_HEADER", () -> GLASS_PAGE_HEADER, v -> GLASS_PAGE_HEADER = v),
+            slot("GLASS_PAGE_STRIP", () -> GLASS_PAGE_STRIP, v -> GLASS_PAGE_STRIP = v),
+            slot("GLASS_PAGE_FOOTER", () -> GLASS_PAGE_FOOTER, v -> GLASS_PAGE_FOOTER = v),
+            slot("PAGE_HEADING", () -> PAGE_HEADING, v -> PAGE_HEADING = v),
+            slot("PAGE_BOLD", () -> PAGE_BOLD, v -> PAGE_BOLD = v),
+            slot("PAGE_CALLOUT", () -> PAGE_CALLOUT, v -> PAGE_CALLOUT = v),
+            slot("PAGE_CALLOUT_WARN", () -> PAGE_CALLOUT_WARN, v -> PAGE_CALLOUT_WARN = v),
+            slot("GLASS_PAGE_CALLOUT", () -> GLASS_PAGE_CALLOUT, v -> GLASS_PAGE_CALLOUT = v),
+            slot("GLASS_PAGE_CALLOUT_WARN", () -> GLASS_PAGE_CALLOUT_WARN, v -> GLASS_PAGE_CALLOUT_WARN = v),
+            slot("CALLOUT_WARN", () -> CALLOUT_WARN, v -> CALLOUT_WARN = v),
+            slot("PAGE_STAGE", () -> PAGE_STAGE, v -> PAGE_STAGE = v),
+            slot("TASK_ACCENT", () -> TASK_ACCENT, v -> TASK_ACCENT = v),
+            slot("REWARD_ACCENT", () -> REWARD_ACCENT, v -> REWARD_ACCENT = v),
+            slot("PAGE_STRIP_DONE", () -> PAGE_STRIP_DONE, v -> PAGE_STRIP_DONE = v),
+            slot("PAGE_STRIP_CLAIM", () -> PAGE_STRIP_CLAIM, v -> PAGE_STRIP_CLAIM = v),
+            slot("GLASS_PAGE_STRIP_DONE", () -> GLASS_PAGE_STRIP_DONE, v -> GLASS_PAGE_STRIP_DONE = v),
+            slot("GLASS_PAGE_STRIP_CLAIM", () -> GLASS_PAGE_STRIP_CLAIM, v -> GLASS_PAGE_STRIP_CLAIM = v),
+            slot("FLAVOR_TEXT", () -> FLAVOR_TEXT, v -> FLAVOR_TEXT = v));
 
     private static void restoreDefaults() {
         applyCornerRadius(2);
@@ -462,87 +555,9 @@ final class Ui {
             defaults = current();
             return;
         }
-        int i = 0;
-        TEXT = defaults[i++];
-        MUTED = defaults[i++];
-        DIM = defaults[i++];
-        BRIGHT = defaults[i++];
-        GROUND = defaults[i++];
-        PANEL = defaults[i++];
-        PANEL_TRANSLUCENT = defaults[i++];
-        RAIL_CLOSED = defaults[i++];
-        FLOATING = defaults[i++];
-        ACCENT = defaults[i++];
-        BADGE = defaults[i++];
-        BADGE_TEXT = defaults[i++];
-        OVERLAY_1 = defaults[i++];
-        OVERLAY_2 = defaults[i++];
-        OVERLAY_3 = defaults[i++];
-        HAIRLINE = defaults[i++];
-        DIVIDER = defaults[i++];
-        FOCUS = defaults[i++];
-        DISABLED = defaults[i++];
-        Tiles.GREEN = defaults[i++];
-        Tiles.GREEN_DARK = defaults[i++];
-        Tiles.GREEN_TEXT = defaults[i++];
-        Tiles.TILE_LOCKED = defaults[i++];
-        Tiles.INK = defaults[i++];
-        Tiles.WHITE = defaults[i++];
-        Tiles.GREEN_BRIGHT = defaults[i++];
-        Tiles.GREEN_SETTLED = defaults[i++];
-        Tiles.GREY = defaults[i++];
-        Tiles.BLUE = defaults[i++];
-        Tiles.BLUE_DARK = defaults[i++];
-        Tiles.GOLD = defaults[i++];
-        Tiles.RED = defaults[i++];
-        ProgressScreen.LINE_OPEN = defaults[i++];
-        ProgressScreen.LINE_CLOSED = defaults[i++];
-        ProgressScreen.LINE_CLOSED_ON = defaults[i++];
-        TEXT_ERROR = defaults[i++];
-        SCROLLBAR = defaults[i++];
-        SCROLLBAR_HOVER = defaults[i++];
-        MARK = defaults[i++];
-        SELECTION = defaults[i++];
-        OPTIONAL_OUTLINE = defaults[i++];
-        FLASH = defaults[i++];
-        MINIMAP_VIEW = defaults[i++];
-        MINIMAP_OPEN = defaults[i++];
-        LINE_OPEN_HOVER = defaults[i++];
-        HUD_BACK = defaults[i++];
-        HUD_TEXT = defaults[i++];
-        HUD_MUTED = defaults[i++];
-        HUD_TRACKER = defaults[i++];
-        HUD_TRACKER_EDGE = defaults[i++];
-        HUD_TRACKER_EDGE_BOTTOM = defaults[i++];
-        TOAST_TRACK = defaults[i++];
-        TOAST_FILL = defaults[i++];
-        TOAST_EDGE = defaults[i++];
-        GLASS_TINT = defaults[i++];
-        GLASS_CLEAR = defaults[i++];
-        GLASS_REGULAR = defaults[i++];
-        ProgressScreen.LINE_REQUIRES = defaults[i++];
-        ProgressScreen.LINE_UNLOCKS = defaults[i++];
-        PAGE_HEADER = defaults[i++];
-        PAGE_STRIP = defaults[i++];
-        PAGE_FOOTER = defaults[i++];
-        GLASS_PAGE_HEADER = defaults[i++];
-        GLASS_PAGE_STRIP = defaults[i++];
-        GLASS_PAGE_FOOTER = defaults[i++];
-        PAGE_HEADING = defaults[i++];
-        PAGE_BOLD = defaults[i++];
-        PAGE_CALLOUT = defaults[i++];
-        PAGE_CALLOUT_WARN = defaults[i++];
-        GLASS_PAGE_CALLOUT = defaults[i++];
-        GLASS_PAGE_CALLOUT_WARN = defaults[i++];
-        CALLOUT_WARN = defaults[i++];
-        PAGE_STAGE = defaults[i++];
-        TASK_ACCENT = defaults[i++];
-        REWARD_ACCENT = defaults[i++];
-        PAGE_STRIP_DONE = defaults[i++];
-        PAGE_STRIP_CLAIM = defaults[i++];
-        GLASS_PAGE_STRIP_DONE = defaults[i++];
-        GLASS_PAGE_STRIP_CLAIM = defaults[i++];
-        FLAVOR_TEXT = defaults[i++];
+        for (int i = 0; i < COLOR_SLOTS.size(); i++) {
+            COLOR_SLOTS.get(i).set().accept(defaults[i]);
+        }
     }
 
     /**

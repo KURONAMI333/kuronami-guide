@@ -29,7 +29,8 @@ public final class GuideClientView {
     private final Map<String, Long> resets = new HashMap<>();
     private final List<Problem> problems = new ArrayList<>();
     private final Map<String, Double> fractions = new HashMap<>();
-    private final Map<String, Boolean> taskOpen = new HashMap<>();
+    /** Open task flags by node key, then task index: read with no key string built per call (2026-12-09 review). */
+    private final Map<String, Map<Integer, Boolean>> taskOpen = new HashMap<>();
     private final Map<String, Integer> points = new HashMap<>();
     private final Map<String, Integer> levels = new HashMap<>();
     private final Map<String, Integer> exchange = new HashMap<>();
@@ -59,7 +60,17 @@ public final class GuideClientView {
             fractions.put(e.getKey(), PackNumbers.savedDouble(e.getValue(), 0));
         }
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "task_open"))) {
-            taskOpen.put(e.getKey(), PackNumbers.booleanOr(e.getValue(), true));
+            // keys arrive as "<node key>#<index>"; split once here so a read needs no string built per call
+            int cut = e.getKey().lastIndexOf('#');
+            if (cut > 0) {
+                try {
+                    int index = Integer.parseInt(e.getKey().substring(cut + 1));
+                    taskOpen.computeIfAbsent(e.getKey().substring(0, cut), k -> new HashMap<>())
+                            .put(index, PackNumbers.booleanOr(e.getValue(), true));
+                } catch (NumberFormatException malformed) {
+                    // a key with no readable index could never answer a taskOpen(key, index) lookup anyway
+                }
+            }
         }
         for (Map.Entry<String, JsonElement> e : entries(obj(json, "points"))) {
             points.put(e.getKey(), number(e.getValue(), 0));
@@ -247,7 +258,8 @@ public final class GuideClientView {
     }
 
     public boolean taskOpen(String key, int index) {
-        return taskOpen.getOrDefault(key + "#" + index, false);
+        Map<Integer, Boolean> byIndex = taskOpen.get(key);
+        return byIndex != null && byIndex.getOrDefault(index, false);
     }
 
     public boolean canRespec(String chapterId) {

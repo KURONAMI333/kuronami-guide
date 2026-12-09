@@ -784,6 +784,8 @@ public class ProgressScreen extends Screen {
         if (flashes.values().removeIf(at -> nowMs - at > 2500)) {
             cachedFor = null;
         }
+        // shakes whose node was never drawn again (scrolled away) end here too, not only in shake() (2026-12-09)
+        shakes.values().removeIf(at -> nowMs - at > 180);
         ClientModel m = model();
         if (m == null || m.chapters.isEmpty()) {
             Ui.textCenter(g, font, Component.translatable("screen.kuronami_guide.empty"), width / 2, height / 2 - 4, Ui.DIM);

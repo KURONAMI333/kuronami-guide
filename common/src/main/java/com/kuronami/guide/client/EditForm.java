@@ -515,6 +515,9 @@ final class EditForm {
 
         private void cycle(int step) {
             List<String> options = spec.options();
+            if (options.isEmpty()) {
+                return;
+            }
             String now = EditorDoc.text(root, spec.path());
             int at = Math.max(0, options.indexOf(now));
             String next = options.get(Math.floorMod(at + step, options.size()));

@@ -54,6 +54,16 @@ public final class GuidePageScreen extends Screen {
     private int scroll;
     private final SmoothScroll smoothScroll = new SmoothScroll();
     private GuidePageLayout.Page page;
+    /** The inputs the last layout was built from and its result (2026-12-09 review C2): an unchanged page is
+     *  not re-measured every frame. Cleared when the page is re-read, so part answers, theme changes, resizes
+     *  and hot reloads (all keyed below, and {@link #init()} itself) rebuild it. */
+    private LayoutKey layoutKey;
+    private GuidePageLayout.Page layoutPage;
+    private final ScreenMeasurer measurer = new ScreenMeasurer();
+    /** Part contexts of the current frame, by occurrence key: one {@code dataFor} copy per occurrence per frame. */
+    private final Map<String, PartContext> partMemo = new LinkedHashMap<>();
+    /** Last embed tick per recipe id, by wall clock: a viewer's {@code tick()} runs at tick rate, not frame rate. */
+    private final Map<ResourceLocation, Long> embedTickedAt = new LinkedHashMap<>();
     private float partialTick;
     private ItemStack hoverStack = ItemStack.EMPTY;
     private List<Component> hoverTip;
@@ -85,6 +95,18 @@ public final class GuidePageScreen extends Screen {
 
     /** A page piece's clickable rect on screen; {@code originY} is its unclipped top, so a press converts to part-local coordinates. */
     private record PartHit(GuidePageLayout.PlacedPart row, int x, int hitY, int h, int originY) {
+    }
+
+    /** Everything {@link GuidePageLayout#layout} reads for this page, as one comparable key (2026-12-09 review C2).
+     *  {@code viewerId} and {@code fontId} are object identities: the measurer behind the layout reads the
+     *  installed viewer and the screen font, so either being swapped must rebuild. {@code partGeneration} moves
+     *  whenever part data lands or is dropped. */
+    private record LayoutKey(int width, int height, boolean hasIcon, boolean hasViewer, String chapterTitle,
+                             String title, String subtitle, String backLabel, List<PageDoc.Block> blocks,
+                             int stripH, List<GuidePageLayout.Related> next,
+                             List<GuidePageLayout.Related> requires, boolean hasPonder,
+                             List<GuideClientView.Problem> pageProblems, String flavorText, String flavorByText,
+                             float textScale, long partGeneration, int viewerId, int fontId) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -179,6 +201,9 @@ public final class GuidePageScreen extends Screen {
     protected void init() {
         // settle a suspension a refused hop left behind (see ProgressScreen.init)
         PendingToasts.clearSuspend();
+        layoutKey = null;
+        layoutPage = null;
+        partMemo.clear();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
         if (node != null) {
@@ -244,6 +269,7 @@ public final class GuidePageScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         this.partialTick = partialTick;
+        partMemo.clear();
         hoverStack = ItemStack.EMPTY;
         hoverTip = null;
         headerClicks.clear();
@@ -285,9 +311,22 @@ public final class GuidePageScreen extends Screen {
                 : GuideDiagnostics.forPage(ClientProgress.view().problems(), chapterId, nodeId);
         String flavorText = node == null || node.flavor == null ? null : node.flavor.getString();
         String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
-        GuidePageLayout.Page current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
-                chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                new ScreenMeasurer(), hasPonder, pageProblems, flavorText, flavorByText);
+        RecipeViewer viewer = RecipeViewer.Holder.get();
+        LayoutKey key = new LayoutKey(width, height, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel,
+                blocks, stripH, List.copyOf(next), List.copyOf(requires), hasPonder, List.copyOf(pageProblems),
+                flavorText, flavorByText,
+                ClientConfig.textScale(), PartClient.dataGeneration(),
+                viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font));
+        GuidePageLayout.Page current;
+        if (key.equals(layoutKey)) {
+            current = layoutPage;
+        } else {
+            current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
+                    chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
+                    measurer, hasPonder, pageProblems, flavorText, flavorByText);
+            layoutKey = key;
+            layoutPage = current;
+        }
         page = current;
         smoothScroll.setMax(current.maxScroll());
         scroll = smoothScroll.tick(System.nanoTime());
@@ -702,7 +741,14 @@ public final class GuidePageScreen extends Screen {
         int drawnW = Math.max(1, Math.round(recipe.width() * scale));
         int localX = GuidePageLayout.embedLocal(mouseX, row.embedX(), scale);
         int localY = GuidePageLayout.embedLocal(mouseY, y, scale);
-        recipe.tick();
+        // a viewer's tick runs at game-tick rate, not once per rendered frame (2026-12-09 review): at most one
+        // tick per 50 ms per recipe, so an animated embed advances like it does outside this page
+        long now = System.currentTimeMillis();
+        Long tickedAt = embedTickedAt.get(id);
+        if (tickedAt == null || now - tickedAt >= 50) {
+            embedTickedAt.put(id, now);
+            recipe.tick();
+        }
         g.pose().pushPose();
         g.pose().translate(row.embedX(), y, 0);
         g.pose().scale(scale, scale, 1f);
@@ -746,11 +792,19 @@ public final class GuidePageScreen extends Screen {
         }
     }
 
-    /** The context of one piece occurrence on this page, or null when its id cannot be read. */
+    /** The context of one piece occurrence on this page, or null when its id cannot be read. Within one frame the
+     *  same occurrence is asked for by the measurer, the drawer and the pointer handlers; the memo (cleared at
+     *  every render and in {@link #init()}) keeps it to one {@code dataFor} copy apiece (2026-12-09 review C2). */
     private PartContext partContext(String target, Map<String, String> args) {
+        String memoKey = PartClient.key(nodeKey, target, args);
+        if (partMemo.containsKey(memoKey)) {
+            return partMemo.get(memoKey);
+        }
         ResourceLocation id = target == null ? null : ResourceLocation.tryParse(target);
-        return id == null ? null
+        PartContext context = id == null ? null
                 : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args), effectiveOrigin());
+        partMemo.put(memoKey, context);
+        return context;
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
@@ -1347,5 +1401,7 @@ public final class GuidePageScreen extends Screen {
             RewardToast.flushPending();
         });
         scenes.clear();
+        // the page's part snapshots go with it, so a session keeps only the page on screen (2026-12-09 review C3)
+        PartClient.forgetPage(nodeKey);
     }
 }

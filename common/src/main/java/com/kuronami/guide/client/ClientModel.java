@@ -364,7 +364,9 @@ public final class ClientModel {
             JsonObject defaults = obj(o, "defaults");
             this.defaultDetailWidth = Math.max(0, PackNumbers.intOr(defaults.get("detail_width"), 0));
             this.defaults = defaults;
-            this.defaultShape = defaults.has("shape") && !defaults.get("shape").getAsString().isEmpty() ? defaults.get("shape").getAsString() : null;
+            this.defaultShape = defaults.has("shape") && defaults.get("shape").isJsonPrimitive()
+                    && defaults.get("shape").getAsJsonPrimitive().isString()
+                    && !defaults.get("shape").getAsString().isEmpty() ? defaults.get("shape").getAsString() : null;
             this.defaultSizeSet = defaults.has("size") && defaults.get("size").isJsonPrimitive()
                     && defaults.get("size").getAsJsonPrimitive().isNumber();
             this.defaultSize = defaultSizeSet ? PackNumbers.coordinate(defaults.get("size").getAsDouble()) : 1;
@@ -556,7 +558,8 @@ public final class ClientModel {
             double size = o.has("size") && o.get("size").isJsonPrimitive()
                     && o.get("size").getAsJsonPrimitive().isNumber() ? Math.max(0.3, PackNumbers.coordinate(o.get("size").getAsDouble()))
                     : milestone && !ch.defaultSizeSet ? MILESTONE_SIZE : Math.max(0.3, ch.defaultSize);
-            String sh = o.has("shape") ? o.get("shape").getAsString() : "";
+            String sh = o.has("shape") && o.get("shape").isJsonPrimitive()
+                    && o.get("shape").getAsJsonPrimitive().isString() ? o.get("shape").getAsString() : "";
             String shape = !sh.isEmpty() && !sh.equals("default") ? sh : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
             // a named preset (node -> chapter -> file) sets the tile's shape and size, as in FTB Quests
             String presetName = !presetOf(o).isEmpty() ? presetOf(o)

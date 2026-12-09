@@ -51,6 +51,8 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
     }
     /** Blocks are placed on the render thread when the page first draws, so a careless fill must not freeze the game. */
     public static final int MAX_BLOCKS = 8192;
+    /** Cap on parsed steps, so a careless scene file cannot make the page walk an unbounded list. */
+    public static final int MAX_STEPS = 512;
 
     /** Frame height on the page when the scene does not give one. */
     public static final int DEFAULT_HEIGHT = 170;
@@ -173,8 +175,7 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 continue;
             }
             if (area != null) {
-                long cells = (long) (area.max().x() - area.min().x() + 1)
-                        * (area.max().y() - area.min().y() + 1) * (area.max().z() - area.min().z() + 1);
+                long cells = cells(area);
                 if (placed + cells > MAX_BLOCKS) {
                     errors.add(where + ": the scene would place more than " + MAX_BLOCKS + " blocks");
                     continue;
@@ -208,13 +209,27 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
 
         List<Step> steps = new ArrayList<>();
         JsonArray st = array(o, "steps");
+        // set_block steps place blocks on the render thread like the fills do, so they share the same budget
+        // (2026-12-09 review C1); the structure's own cells are unknown here and are budgeted again at build time
         for (int i = 0; i < st.size(); i++) {
             String where = "steps[" + i + "]";
+            if (steps.size() >= MAX_STEPS) {
+                errors.add(where + ": the scene has more than " + MAX_STEPS + " steps; the rest are left out");
+                break;
+            }
             if (!st.get(i).isJsonObject()) {
                 errors.add(where + ": not an object");
                 continue;
             }
             Step step = step(st.get(i).getAsJsonObject(), where, errors);
+            if (step instanceof SetBlock set) {
+                long cells = cells(set.area());
+                if (placed + cells > MAX_BLOCKS) {
+                    errors.add(where + ": the scene would place more than " + MAX_BLOCKS + " blocks");
+                    continue;
+                }
+                placed += cells;
+            }
             if (step != null) {
                 steps.add(step);
             }
@@ -310,6 +325,12 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 errors.add(where + ": unknown type '" + type + "'");
                 return null;
         }
+    }
+
+    /** How many cells a box covers. */
+    static long cells(Area area) {
+        return (long) (area.max().x() - area.min().x() + 1)
+                * (area.max().y() - area.min().y() + 1) * (area.max().z() - area.min().z() + 1);
     }
 
     /** {@code pos} for one block, or {@code from} and {@code to} for a box. */

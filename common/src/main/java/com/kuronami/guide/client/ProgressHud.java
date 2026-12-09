@@ -227,9 +227,12 @@ public final class ProgressHud {
         int[] textWidths = new int[rows.size()];
         int[] materialCounts = new int[rows.size()];
         boolean[] countShown = new boolean[rows.size()];
+        // one inventory walk per row per frame (2026-12-09 review C4): the width pass and the draw pass share it
+        List<List<long[]>> rowMats = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {
             ClientModel.Node n = rows.get(i);
             List<long[]> mats = materials(n);
+            rowMats.add(mats);
             countShown[i] = questCountShown(n, mats);
             int w = Ui.textWidth(font, clipped(font, n.title.getString()));
             if (countShown[i]) {
@@ -264,10 +267,11 @@ public final class ProgressHud {
         }
         int matH = lineH + 2;
         int tx = 2 + TrackerRules.PAD + TrackerRules.ICON + TrackerRules.GAP;
-        for (ClientModel.Node n : rows) {
+        for (int row = 0; row < rows.size(); row++) {
+            ClientModel.Node n = rows.get(row);
             State s = ClientProgress.state(n.key);
-            List<long[]> mats = materials(n);
-            boolean countOn = questCountShown(n, mats);
+            List<long[]> mats = rowMats.get(row);
+            boolean countOn = countShown[row];
             int rowH = TrackerRules.rowHeight(lineH, countOn);
             String title = clipped(font, n.title.getString());
             String line = progressLine(n);
