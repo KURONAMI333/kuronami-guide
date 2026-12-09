@@ -1328,4 +1328,48 @@ public final class GuideGameTests {
         TrialState.reset();
         helper.succeed();
     }
+
+    /**
+     * Shared progress survives team changes end to end: the solo ingot count folds into the party when the player
+     * joins, the completion made inside the party carries back out solo on leaving, and the pre-join solo value
+     * (2 of 3) never resurrects over the team's completed state.
+     */
+    @GameTest(template = "empty3x3x3")
+    public static void soloProgressFoldsIntoTeamAndSurvivesLeave(GameTestHelper helper) {
+        ServerPlayer p1 = player(helper);
+        ServerPlayer p2 = player(helper);
+        ProgressService.progress(p1);
+        ProgressService.progress(p2);
+        p1.getInventory().add(new ItemStack(Items.IRON_INGOT, 2));
+        ProgressService.checkNow(p1);
+        helper.assertTrue(ProgressService.progress(p1).task(Q + "ingots", 0) == 2,
+                "solo task should be 2, was " + ProgressService.progress(p1).task(Q + "ingots", 0));
+        helper.assertFalse(ProgressService.progress(p1).completed.contains(Q + "ingots"),
+                "solo player completed with 2 of 3 ingots");
+
+        var server = helper.getLevel().getServer();
+        helper.assertTrue(PartyActions.create(server, p1.getUUID()).ok(), "party create failed");
+        helper.assertTrue(PartyActions.invite(server, p1.getUUID(), p2.getUUID()).ok(), "party invite failed");
+        helper.assertTrue(PartyActions.accept(server, p2.getUUID()).ok(), "party accept failed");
+        helper.assertTrue(ProgressService.progress(p2).task(Q + "ingots", 0) == 2,
+                "teammate should see the folded solo task 2, was "
+                        + ProgressService.progress(p2).task(Q + "ingots", 0));
+
+        p1.getInventory().add(new ItemStack(Items.IRON_INGOT, 1));
+        ProgressService.checkNow(p1);
+        ProgressService.checkNow(p2);
+        helper.assertTrue(ProgressService.progress(p1).completed.contains(Q + "ingots"),
+                "the third ingot in the party did not complete the quest");
+        helper.assertTrue(ProgressService.progress(p2).task(Q + "ingots", 0) == 3,
+                "teammate task should be 3, was " + ProgressService.progress(p2).task(Q + "ingots", 0));
+
+        helper.assertTrue(PartyActions.leave(server, p1.getUUID()).ok(), "leaving the party failed");
+        PlayerProgress solo = ProgressService.progress(p1);
+        helper.assertTrue(solo.completed.contains(Q + "ingots"),
+                "the completion made in the party did not carry back out solo");
+        helper.assertTrue(solo.task(Q + "ingots", 0) == 3,
+                "solo task should stay 3 after leaving, was " + solo.task(Q + "ingots", 0));
+        PartyActions.leave(server, p2.getUUID());
+        helper.succeed();
+    }
 }
