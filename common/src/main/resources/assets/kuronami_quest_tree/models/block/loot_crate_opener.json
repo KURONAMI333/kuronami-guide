@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:block/cube_all",
-  "textures": {
-    "all": "kuronami_quest_tree:block/loot_crate_opener"
-  }
-}

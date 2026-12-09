@@ -9,7 +9,7 @@ A pack lives in `data/<namespace>/progression/` of a data pack. The server reads
 
 ## One shape for quests and skills
 
-| Quest Tree | FTB Quests | Pufferfish's Skills |
+| Guide | FTB Quests | Pufferfish's Skills |
 |---|---|---|
 | chapter `chapter` | chapter | category |
 | chapter group `group` | chapter group | — |
@@ -58,13 +58,13 @@ data/<ns>/progression/
 | `default_quest_disable_jei` | boolean | `false` | Hide quests from recipe viewers unless a quest sets `hide_from_recipe_viewer` itself. |
 | `preset` / `presets` | string / object | none | Named visual presets (`{"shape": "...", "size": ...}`) and the file-wide default. A node's `preset` wins over its chapter's, which wins over this one. |
 
-For compatibility, `items` and `cooldown_seconds` directly under the root are also read. Whether the quest book drops on death is not a pack setting; it is `drop_book_on_death` in `config/kuronami_quest_tree-server.json`.
+For compatibility, `items` and `cooldown_seconds` directly under the root are also read. Whether the guide book drops on death is not a pack setting; it is `drop_book_on_death` in `config/kuronami_guide-server.json`.
 
 `patches` replaces part of another data pack's chapter or node.
 
 ## Translations
 
-Pack text is stored in the data pack's own language files, separate from the mod's UI language files (`assets/kuronami_quest_tree/lang/<locale>.json`).
+Pack text is stored in the data pack's own language files, separate from the mod's UI language files (`assets/kuronami_guide/lang/<locale>.json`).
 
 - Location: `data/<namespace>/progression/lang/<locale>.json`. One flat JSON object per locale; the importers write here too.
 - Locale names match Minecraft: `en_us`, `ja_jp`, `de_de`, `fr_fr`, `es_es`, `zh_cn`, `ru_ru`, `pt_br`, `ko_kr`. A player receives the selected locale plus `en_us`; a missing key falls back to `en_us`.
@@ -105,7 +105,7 @@ Pack text is stored in the data pack's own language files, separate from the mod
 - `defaults` supplies node defaults. `hide_lines`, `consume_items`, `repeatable` and `detail_width` are the chapter-wide forms of the matching node fields.
 - `autofocus` is the id of the node the book opens on when the chapter is first opened.
 - `preset` names a file-wide visual preset; it applies to this chapter's nodes that name none of their own.
-- `ftbquests_id` (chapter and node) is the id the FTB Quests importer read the chapter or quest from. Nothing reads it for play; `/quest_tree import ftbquests` and `/quest_tree validate` use it to notice the same book loaded under two namespaces. Unknown keys are ignored, so a hand-written chapter may omit it.
+- `ftbquests_id` (chapter and node) is the id the FTB Quests importer read the chapter or quest from. Nothing reads it for play; `/kguide import ftbquests` and `/kguide validate` use it to notice the same book loaded under two namespaces. Unknown keys are ignored, so a hand-written chapter may omit it.
 
 ## Nodes
 
@@ -208,11 +208,11 @@ Item counting:
 
 Every reward also accepts `team`, `auto`, `exclude_from_claim_all`, `ignore_reward_blocking` (alias `ignore_blocking`), `conditions`, `icon` and `title`.
 
-- `stage` grants a Pack Stages stage. With `"team": true` the stage is recorded on the team and also given to every online member through Pack Stages; `"remove": true` takes it back. `/quest_tree team_stage add|remove <players> <stage>` does the same from a command.
+- `stage` grants a Pack Stages stage. With `"team": true` the stage is recorded on the team and also given to every online member through Pack Stages; `"remove": true` takes it back. `/kguide team_stage add|remove <players> <stage>` does the same from a command.
 - `dummy` grants nothing and exists to show only an icon in the reward list (FTB Quests' dummy reward). An unknown arbitrary reward from an importer keeps its original kind in `original_type`.
 - A reward an importer kept for a type nothing handles keeps its own fields and is marked `"imported_unmapped": true`. While no mod registers the type, it is not shown and pays nothing; claiming it still settles the reward, so the quest does not wait for something that can never be paid. A mod that registers the type through the API receives the claim as usual.
 - `currency` takes `amount` and pays through FTB Library's currency hook. With no economy mod registered, it logs once and pays nothing; the quest still completes.
-- `command` runs `command` through the claiming player's command source at `permission_level` (default 2); `silent` is true unless it is set to `false`. At runtime the level is capped by `reward_command_permission_level` in `config/kuronami_quest_tree-server.json` (default 2; the highest is 4), so a pack's level 4 runs at level 2 unless the server owner raises the cap. In the in-game editor, adding a command reward, or changing its command fields or `permission_level`, needs permission level 4; ordinary rewards can be written at level 2.
+- `command` runs `command` through the claiming player's command source at `permission_level` (default 2); `silent` is true unless it is set to `false`. At runtime the level is capped by `reward_command_permission_level` in `config/kuronami_guide-server.json` (default 2; the highest is 4), so a pack's level 4 runs at level 2 unless the server owner raises the cap. In the in-game editor, adding a command reward, or changing its command fields or `permission_level`, needs permission level 4; ordinary rewards can be written at level 2.
 - `trophy` (`{"type": "trophy", "trophy": "<ns>:<id>"}`) grants a Kuronami's Trophies trophy by running `trophy award @s <id>`. It is paid once per player, and the imprint is set when received. The screen shows the real trophy in the reward slot before it is claimed. If Kuronami's Trophies is absent, nothing happens.
 - `icon` on any reward shows that icon in the reward list, including for rewards such as `command` that have nothing else to display.
 - `points` adds to the chapter's points (`amount`, default 1). A non-number or a value of 0 or less is treated as 0 both when granting and when revoking; neither side is allowed to go negative alone. Without `chapter` the points go to the node's chapter; with it, to the chapter id (`<ns>:<chapter>`).
@@ -280,7 +280,7 @@ The five built-in conditions and kinds registered by other mods or KubeJS may be
 
 `stage` checks a stage the book granted to the player (personal or team) and, when Pack Stages is installed, a stage another mod set; stage tasks and stage gates read the same three, so a stage this book grants needs no Pack Stages on either loader. `score` checks a scoreboard value (also spelled `scoreboard`); `item` checks the inventory; `advancement` checks an advancement; `party_size` checks the number of online party members.
 
-The five built-in kinds may be written without a namespace (`item`) or with Quest Tree's namespace (`kuronami_quest_tree:item`); both are read as built in. Any other namespace is always looked up in the registration table, even when the id matches a built-in.
+The five built-in kinds may be written without a namespace (`item`) or with Guide's namespace (`kuronami_guide:item`); both are read as built in. Any other namespace is always looked up in the registration table, even when the id matches a built-in.
 
 A registered kind is written as `<namespace>:<id>` and registered through the public API or KubeJS. Registered kinds are matched by the namespaced id, and their check is delegated to the handler. A kind that is in neither table counts as unmet, so a written gate fails closed. Validation reports an unregistered kind as `WARNING` and keeps the node.
 
@@ -315,7 +315,7 @@ Conditions are evaluated once, when the reward is granted. Revocation (respec, r
 - `place` is checked in `BlockItem#place`: it matches the item being placed and the block it would become. A placement that does not go through `BlockItem` is not covered. There is no creative-mode or permission-level exemption; a restricted item is refused for every player. `break` matches the block and the item held to break it. A refused action never drops anything or counts toward a task.
 - Restrictions are enforced on the server only. The client mod does not need to know them; the synced bundle carries the rules for the editor.
 - A fake player (one with no connection, or a mod's own `ServerPlayer` subclass, such as Create's deployer) is not restricted and gets no progress record.
-- Problems in the file (a missing id, an unreadable target, an unknown action, a missing condition) are `WARNING`s and appear in `/quest_tree validate`, for the pack and for the overlay. Item and block ids and the `item_tags` / `block_tags` names are checked against the loaded game, and conditions get the same check as a quest condition; none of these problems can drop a node.
+- Problems in the file (a missing id, an unreadable target, an unknown action, a missing condition) are `WARNING`s and appear in `/kguide validate`, for the pack and for the overlay. Item and block ids and the `item_tags` / `block_tags` names are checked against the loaded game, and conditions get the same check as a quest condition; none of these problems can drop a node.
 
 ## Skills
 
@@ -383,7 +383,7 @@ Completion, task counters, repeat counts and cooldowns of a `shared: false` node
 
 ## Reward blocking
 
-`/quest_tree rewards block` stops the pay-out of quest rewards, not the quest or the skill.
+`/kguide rewards block` stops the pay-out of quest rewards, not the quest or the skill.
 
 - Tasks, node completion, quest claims and taking a skill continue while rewards are blocked.
 - Only quest rewards are affected. Skill node rewards (the take, a respec, a rank, and a member's own command or tag) are never blocked and never enter the pending list; taking a skill is never stopped.
@@ -393,29 +393,29 @@ Completion, task counters, repeat counts and cooldowns of a `shared: false` node
 - `ignore_reward_blocking` / `ignore_blocking` still exempts one quest reward.
 - A skill reward is never kept waiting: a skill taken while quest rewards are blocked already had its effect, and login re-applies its attributes.
 
-`/quest_tree rewards block|unblock` accepts an offline player (a name from the server's profile cache). The block and pending quest rewards are kept for that player. Lifting the block pays immediately for an online player; for an offline player the pending rewards are paid at the next login, where a still-blocked flag keeps them waiting.
+`/kguide rewards block|unblock` accepts an offline player (a name from the server's profile cache). The block and pending quest rewards are kept for that player. Lifting the block pays immediately for an online player; for an offline player the pending rewards are paid at the next login, where a still-blocked flag keeps them waiting.
 
 ## Emergency items
 
 The emergency button on the progression screen gives the items in `emergency.items`. Its cooldown is `emergency.cooldown_seconds` (default 3600; 0 disables it) and is saved per player, surviving team changes.
 
-Whether the quest book drops on death is the server config `drop_book_on_death`.
+Whether the guide book drops on death is the server config `drop_book_on_death`.
 
 ## Blocks
 
 `quest_task_block` (quest board) opens the quest or chapter recorded on it when right-clicked. `quest_barrier` (quest barrier) lets through only a player who has completed the recorded quest or holds the recorded stage; other entities never pass. Both move their key from the placed item's custom data to the block entity. `quest_detector` force-progresses a quest (or one task, as `<node>#<index>`) for every player within its radius on a redstone rising edge. Operators can hand them out with:
 
 ```
-/quest_tree block task <players> <node>
-/quest_tree block barrier <players> node <node>
-/quest_tree block barrier <players> stage <stage>
-/quest_tree block barrier <players> node|stage <key> teleport <dimension> <pos> [relative] [facing <yaw> <pitch>]
-/quest_tree block detector <players> <node|node#index> [radius]
+/kguide block task <players> <node>
+/kguide block barrier <players> node <node>
+/kguide block barrier <players> stage <stage>
+/kguide block barrier <players> node|stage <key> teleport <dimension> <pos> [relative] [facing <yaw> <pitch>]
+/kguide block detector <players> <node|node#index> [radius]
 ```
 
 A barrier destination is absolute by default; `relative` measures it from the barrier block. `facing` keeps the player's current rotation when omitted. A missing or unknown dimension falls back to the player's current level. The detector radius defaults to 8 and is capped at 64. Both blocks keep their settings on the dropped item.
 
-A chapter on a quest board is written with `/quest_tree giver set <chapter>` while looking at it; the block entity keeps it as `quest_chapter` next to the old `quest_node`.
+A chapter on a quest board is written with `/kguide giver set <chapter>` while looking at it; the block entity keeps it as `quest_chapter` next to the old `quest_node`.
 
 When Jade is installed, a quest barrier's overlay shows its quest or stage and whether the local player may pass. Jade is optional; the mod works without it.
 
@@ -425,22 +425,22 @@ A quest giver opens the book on one quest or chapter when a player right-clicks 
 
 | Kind | Stored in | Link it with |
 |---|---|---|
-| Entity | `<world>/data/kuronami_quest_tree_givers.dat`, by entity UUID | `/quest_tree giver set <quest\|chapter>` while looking at it |
-| Quest board | the block entity's `quest_node` / `quest_chapter` | `/quest_tree giver set <quest\|chapter>` while looking at it |
+| Entity | `<world>/data/kuronami_guide_givers.dat`, by entity UUID | `/kguide giver set <quest\|chapter>` while looking at it |
+| Quest board | the block entity's `quest_node` / `quest_chapter` | `/kguide giver set <quest\|chapter>` while looking at it |
 
 ```
-/quest_tree giver set <namespace>:<chapter>/<node>
-/quest_tree giver set <namespace>:<chapter>
-/quest_tree giver list
-/quest_tree giver clear
-/quest_tree giver clear <uuid>
+/kguide giver set <namespace>:<chapter>/<node>
+/kguide giver set <namespace>:<chapter>
+/kguide giver list
+/kguide giver clear
+/kguide giver clear <uuid>
 ```
 
-- Both need permission level 2 and a player source, because the target is what that player is looking at. `/quest_tree giver clear` on an entity removes its link; on a quest board it empties the block.
+- Both need permission level 2 and a player source, because the target is what that player is looking at. `/kguide giver clear` on an entity removes its link; on a quest board it empties the block.
 - `quest_task_block` without a link opens the book where it would normally open. A linked entity keeps its ordinary interaction while the player sneaks, so a villager can still trade.
 - A hidden chapter opens nothing. A locked chapter opens at the chapter list with that pack's hint, not its map. A visible quest opens on its node and a visible chapter opens on its chapter.
 - A giver target survives a restart. The entity list is its own file so a broken link cannot take player progress with it; a board's link travels with the block.
-- `/quest_tree giver list` prints every entity link as `<uuid> -> <node|chapter>|<id>`. `/quest_tree giver clear <uuid>` removes one without looking at the entity; the plain `clear` still works on what the player is looking at.
+- `/kguide giver list` prints every entity link as `<uuid> -> <node|chapter>|<id>`. `/kguide giver clear <uuid>` removes one without looking at the entity; the plain `clear` still works on what the player is looking at.
 - A linked entity that dies or is discarded loses its link. Chunk unloads and dimension changes keep it.
 - A link whose quest or chapter is no longer in the book opens nothing and shows a short line with the missing id in the action bar.
 
@@ -449,7 +449,7 @@ A quest giver opens the book on one quest or chapter when a player right-clicks 
 Edits made in game are stored in an overlay; the data pack itself is never rewritten.
 
 ```
-<world>/kuronami_quest_tree/progression/
+<world>/kuronami_guide/progression/
   chapters/<namespace>/<chapter path>.json
   revisions.json
 ```
@@ -514,12 +514,12 @@ Validation and undo:
 
 Commands:
 
-- `/quest_tree edit on|off` (no argument toggles): editor operations are accepted only at permission level 2 with edit mode on. Logging out or stopping the server turns it off.
-- `/quest_tree export <namespace> [force]`: writes the validated book as an ordinary data pack in `datapacks/quest_tree_export_<namespace>`, without enabling it or running `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching; only the folder name is made safe (a namespace containing `-` or `.` still exports every chapter). Translations for that namespace (keys beginning `progression.<ns>.`) go into `lang/`. The number of nodes dropped by validation is printed in chat. An existing folder is refused unless `force` is given; `force` may replace it.
+- `/kguide edit on|off` (no argument toggles): editor operations are accepted only at permission level 2 with edit mode on. Logging out or stopping the server turns it off.
+- `/kguide export <namespace> [force]`: writes the validated book as an ordinary data pack in `datapacks/kguide_export_<namespace>`, without enabling it or running `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching; only the folder name is made safe (a namespace containing `-` or `.` still exports every chapter). Translations for that namespace (keys beginning `progression.<ns>.`) go into `lang/`. The number of nodes dropped by validation is printed in chat. An existing folder is refused unless `force` is given; `force` may replace it.
 
 In-game editing:
 
-- The server sends whether editing is allowed (permission 2 and `/quest_tree edit on`) on join and on every change. When allowed, a gear appears next to the pin on the title row, and `E` also toggles edit mode.
+- The server sends whether editing is allowed (permission 2 and `/kguide edit on`) on join and on every change. When allowed, a gear appears next to the pin on the title row, and `E` also toggles edit mode.
 - Selection: click, Ctrl+click, Shift+drag rectangle, Ctrl+A. Dragging moves on half-grid steps and Alt disables it. Arrow keys move (Shift moves 5). Right-click opens a menu. Ctrl+C / V / D, holding `L` while dragging or "link from here" in the menu, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y. Keys are not captured while an EditBox has focus.
 - Operations are sent one at a time and the next one uses the previous reply's revision. Moves are drawn at the provisional position before the reply and are put back if refused. A refusal shows the validation message, shortened. An old revision makes the server resend the bundle.
 - Paste assigns new ids on the server. The creation reply maps old ids to new ones, and links inside the copy are made afterward.
@@ -532,8 +532,8 @@ In-game editing:
 - Deleted chapters, tables and nodes appear in the sync bundle's `deleted` list. The restore screen sends `restore_chapter`, `restore_table` or `restore_node` from that list.
 - Editor screens use only the existing surfaces, rows and palette; colours are never written directly. Text is limited to labels, values, state and failure reasons, with no explanatory paragraphs.
 - The map's right-click menu also offers "chapters", "new chapter", "deleted", "export" and "try as player". Each goes through the same one-at-a-time operation queue.
-- Export from the menu runs `/quest_tree export <namespace>` (the chapter's namespace if none is supplied) and returns only the output folder name; it never prints a server path. A failure returns the reason, not success.
-- "Try as player" runs `/quest_tree reset @s <chapter>` and turns edit mode off only when the command succeeded. It refuses if the chapter is not in the book, if the player is in a party (progress is shared, so it would erase other members' chapter progress), or if the command fails. It echoes the request's revision because it writes no chapter.
+- Export from the menu runs `/kguide export <namespace>` (the chapter's namespace if none is supplied) and returns only the output folder name; it never prints a server path. A failure returns the reason, not success.
+- "Try as player" runs `/kguide reset @s <chapter>` and turns edit mode off only when the command succeeded. It refuses if the chapter is not in the book, if the player is in a party (progress is shared, so it would erase other members' chapter progress), or if the command fails. It echoes the request's revision because it writes no chapter.
 
 Not implemented:
 
@@ -544,9 +544,9 @@ Not implemented:
 
 ## Validation
 
-Every pack file is checked once at load. The check does not depend on the game (registry lookup is the only injected entry point, so it runs in JUnit). Problems are logged as `ERROR` or `WARNING` in the form `file:line path - message`. A one-line summary is printed, and `/quest_tree validate` (permission level 2) shows the totals plus the first five problems of each chapter. When an operator joins, one line reports whether errors exist. An error never stops the whole pack.
+Every pack file is checked once at load. The check does not depend on the game (registry lookup is the only injected entry point, so it runs in JUnit). Problems are logged as `ERROR` or `WARNING` in the form `file:line path - message`. A one-line summary is printed, and `/kguide validate` (permission level 2) shows the totals plus the first five problems of each chapter. When an operator joins, one line reports whether errors exist. An error never stops the whole pack.
 
-A second pass runs on the tick after the server starts and after each `/reload`, once the levels exist and the tags are bound. Only a pack load schedules it: an editor save validates the bundle it publishes but does not run this pass or write the report. `/quest_tree validate` runs it on demand. It asks the loaded world about the content that the reload pass cannot see: tags (missing, or defined but empty), biomes, structures, dimensions, advancements, recipes, observation block states and block/entity tags. These findings are always `WARNING`s, because this pass runs after the book is already published and must never remove a node. They are grouped by chapter in the log and in `/quest_tree validate`; the full list is written to `quest_tree_validation.txt` in the world folder (disable with `validation_report: false` in `config/kuronami_quest_tree-server.json`).
+A second pass runs on the tick after the server starts and after each `/reload`, once the levels exist and the tags are bound. Only a pack load schedules it: an editor save validates the bundle it publishes but does not run this pass or write the report. `/kguide validate` runs it on demand. It asks the loaded world about the content that the reload pass cannot see: tags (missing, or defined but empty), biomes, structures, dimensions, advancements, recipes, observation block states and block/entity tags. These findings are always `WARNING`s, because this pass runs after the book is already published and must never remove a node. They are grouped by chapter in the log and in `/kguide validate`; the full list is written to `kguide_validation.txt` in the world folder (disable with `validation_report: false` in `config/kuronami_guide-server.json`).
 
 If validation itself throws, that one failure is recorded as `ERROR` and loading continues. If building the model throws after validation (a shape validation missed), that one failure is recorded as `ERROR` and the previous contents stay in use: publishing something the server cannot model would give clients progress the server does not have.
 
@@ -568,7 +568,7 @@ If validation itself throws, that one failure is recorded as `ERROR` and loading
 - `repeat`: a repeat checks `done + 1 >= max`, so a `max` of 1 or less never repeats (`WARNING`). `cooldown` is read as a number when a claim is confirmed, so a non-integer is `ERROR`; 0 or less is read as "no cooldown" (`WARNING`). A non-numeric `max` is read as unlimited (`WARNING`). `reset` must be `"daily"` or `"weekly"`; any other value is ignored (`WARNING`), and a `cooldown` written beside it is ignored (`WARNING`).
 - Reward tables: an `entries` element that is not an object, or a `weight` that cannot be read, makes that one entry unpayable; the editor, the roll and the recipe viewers skip it. A crate whose whole table is unpayable is not consumed. A non-numeric `weight` is never replaced by 1.0.
 - Shape: a chapter must be an object and its `nodes` an object (otherwise `ERROR`; the reader turns it into an empty object, so the chapter becomes empty). Each `nodes` value must be an object (otherwise `ERROR`; the reader skips it). `tasks` must be an array; `rewards`, `ranks` and a reward table's `entries` must be arrays. `requires` must be an object; `repeat` must be a boolean or object. `requires.nodes` and `exclusive_with` must be arrays whose elements can be read as names (numbers and booleans are converted to strings and resolve as names; objects, arrays and null throw, so `ERROR`). `root`, `optional` and `hidden` must be booleans; `mode` and `group` must be strings; `shape` and `milestone` must be strings. A reward table's `mode` is also read as a string, so it must be a string (otherwise that reward is skipped, `WARNING`). Values that fall back to a default are `WARNING`; values that throw are `ERROR`.
-- The same book under two namespaces is `WARNING`: chapters of different namespaces with the same `ftbquests_id`, or the same file name (older imports have no source id), are counted per namespace pair. `/quest_tree import ftbquests` prints the same warning before it writes, and still imports.
+- The same book under two namespaces is `WARNING`: chapters of different namespaces with the same `ftbquests_id`, or the same file name (older imports have no source id), are counted per namespace pair. `/kguide import ftbquests` prints the same warning before it writes, and still imports.
 - Duplicate keys in one object are `WARNING`: The JSON reader silently keeps the last one, so the check looks at the text.
 - JSON syntax. A file that cannot be read is `ERROR`. References to that chapter remain `WARNING`, because their existence cannot be confirmed.
 - Id lookup checks only real items, blocks, fluids, entities and attributes. A missing id is `WARNING`; a missing namespace is `WARNING`. Tags (`#`) and dynamic registries (biome, structure, dimension, stat) are not checked at load, because their contents cannot be known then. Tag contents are final only after all reload listeners have run, so reading them inside a listener gives an empty result on first start and the previous contents on `/reload`; both are false warnings.
@@ -592,7 +592,7 @@ A chapter map can have any number of images behind it, drawn bottom to top. One 
 - `alpha`: 0 to 1 (default 1).
 - Short form: `"background": "mypack:textures/..."` is one still image.
 
-Quest Tree itself ships no background images. Without one, the palette's `ground` colour is used.
+Guide itself ships no background images. Without one, the palette's `ground` colour is used.
 
 ## Importing existing progress
 

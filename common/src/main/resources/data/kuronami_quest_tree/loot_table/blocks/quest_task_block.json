@@ -1,1 +1,0 @@
-{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"kuronami_quest_tree:quest_task_block"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

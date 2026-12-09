@@ -16,22 +16,22 @@
     "environment": "*",
     "entrypoints": {
         "main": [
-            "com.kuronami.questtree.QuestTree"
+            "com.kuronami.guide.Guide"
         ],
         "client": [
-            "com.kuronami.questtree.QuestTreeClient"
+            "com.kuronami.guide.GuideClient"
         ],
         "jei_mod_plugin": [
-            "com.kuronami.questtree.client.compat.QuestTreeJeiPlugin"
+            "com.kuronami.guide.client.compat.GuideJeiPlugin"
         ],
         "rei_client": [
-            "com.kuronami.questtree.client.compat.QuestTreeReiPlugin"
+            "com.kuronami.guide.client.compat.GuideReiPlugin"
         ],
         "emi": [
-            "com.kuronami.questtree.client.compat.QuestTreeEmiPlugin"
+            "com.kuronami.guide.client.compat.GuideEmiPlugin"
         ],
         "jade": [
-            "com.kuronami.questtree.client.compat.QuestTreeJadePlugin"
+            "com.kuronami.guide.client.compat.GuideJadePlugin"
         ]
     },
     "mixins": [

@@ -399,7 +399,7 @@ public final class GuideRules {
                 Stage first = item.stages().get(0);
                 for (int i = 0; i < first.tasks().size(); i++) {
                     // a task kept for a mod that is not here never counts, so it must not hold the item invisible
-                    if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(first.tasks().get(i))) {
+                    if (com.kuronami.guide.progress.UnmappedTypes.taskSkipped(first.tasks().get(i))) {
                         continue;
                     }
                     counted++;
@@ -787,7 +787,7 @@ public final class GuideRules {
         int required = 0;
         for (int i = 0; i < stage.tasks().size(); i++) {
             JsonObject t = stage.tasks().get(i);
-            if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(t)) {
+            if (com.kuronami.guide.progress.UnmappedTypes.taskSkipped(t)) {
                 continue;
             }
             boolean optional = t.has("optional") && t.get("optional").isJsonPrimitive()
@@ -818,14 +818,14 @@ public final class GuideRules {
                             IntPredicate skip) {
         Stage s = item == null || stage < 0 || stage >= item.stages().size() ? null : item.stages().get(stage);
         if (s == null || index < 0 || index >= s.tasks().size() || skip.test(index)
-                || com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(s.tasks().get(index))) {
+                || com.kuronami.guide.progress.UnmappedTypes.taskSkipped(s.tasks().get(index))) {
             return false;
         }
         if (!sequential(item) || index == 0) {
             return true;
         }
         for (int before = index - 1; before >= 0; before--) {
-            if (skip.test(before) || com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(s.tasks().get(before))) {
+            if (skip.test(before) || com.kuronami.guide.progress.UnmappedTypes.taskSkipped(s.tasks().get(before))) {
                 continue;
             }
             return task(state, actor, item, stage, before) >= target(s.tasks().get(before));
@@ -902,7 +902,7 @@ public final class GuideRules {
         double got = 0;
         double need = 0;
         for (int i = 0; i < stage.tasks().size(); i++) {
-            if (com.kuronami.questtree.progress.UnmappedTypes.taskSkipped(stage.tasks().get(i))) {
+            if (com.kuronami.guide.progress.UnmappedTypes.taskSkipped(stage.tasks().get(i))) {
                 continue;
             }
             long target = target(stage.tasks().get(i));

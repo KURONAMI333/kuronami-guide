@@ -42,7 +42,7 @@ loom {
             ideConfigGenerated(false)
             runDir('runs/client')
             programArgs('--quickPlaySingleplayer', 'ppworld')
-            property('quest_tree.devTour', 'true')
+            property('kguide.devTour', 'true')
         }
         server {
             server()

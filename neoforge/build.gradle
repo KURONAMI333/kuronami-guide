@@ -48,7 +48,7 @@ neoForge {
             client()
             programArguments.addAll '--quickPlaySingleplayer', 'ppworld'
             // scripted walk through the screens with screenshots (client/DevTour); no keyboard or mouse input needed
-            systemProperty 'quest_tree.devTour', 'true'
+            systemProperty 'kguide.devTour', 'true'
         }
         data {
             data()
@@ -68,7 +68,7 @@ neoForge {
             sourceSet = sourceSets.gametest
             gameDirectory = project.file('runs/ftbqdiff')
             programArgument '--nogui'
-            systemProperty 'quest_tree.ftbqDiff', (project.findProperty('ftbqDiffSteps') ?: '400').toString()
+            systemProperty 'kguide.ftbqDiff', (project.findProperty('ftbqDiffSteps') ?: '400').toString()
             loadedMods = [project.neoForge.mods.getByName(mod_id), project.neoForge.mods.getByName("${mod_id}_gametest")]
         }
         gameTestServer {

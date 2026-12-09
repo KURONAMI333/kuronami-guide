@@ -15,7 +15,7 @@ You MAY:
   - Build addons or other mods that use this mod's public API and depend on it
     at runtime, and distribute them. Do not bundle this mod's jar inside an
     addon.
-  - Make and distribute data packs, resource packs, quest books, translations,
+  - Make and distribute data packs, resource packs, guide books, translations,
     configuration files, and KubeJS scripts for this mod, including in a
     monetised modpack.
   - Read the source, and report bugs or suggest changes.

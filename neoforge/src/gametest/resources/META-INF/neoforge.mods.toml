@@ -3,12 +3,12 @@ modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "All Rights Reserved"
 [[mods]]
-modId = "kuronami_quest_tree_gametest"
+modId = "kuronami_guide_gametest"
 version = "0.0.0"
-displayName = "Quest Tree GameTests (dev only)"
-description = '''Holds the Quest Tree GameTests. Development only; never shipped.'''
-[[dependencies.kuronami_quest_tree_gametest]]
-modId = "kuronami_quest_tree"
+displayName = "Guide GameTests (dev only)"
+description = '''Holds the Guide GameTests. Development only; never shipped.'''
+[[dependencies.kuronami_guide_gametest]]
+modId = "kuronami_guide"
 type = "required"
 versionRange = "[0,)"
 ordering = "AFTER"

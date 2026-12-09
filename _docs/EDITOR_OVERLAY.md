@@ -5,7 +5,7 @@ The server-side storage format and operations. The client sends `EditorOpPayload
 ## Location and precedence
 
 ```
-<world>/kuronami_quest_tree/progression/
+<world>/kuronami_guide/progression/
   chapters/<namespace>/<chapter path>.json
   tables/<namespace>/<table>.json
   restrictions.json
@@ -84,12 +84,12 @@ A vanilla custom payload to the server is at most 32767 bytes, and Fabric does n
 
 ## Commands
 
-- `/quest_tree edit on|off` (no argument toggles): operations are accepted only with permission level 2 and edit mode on. Logout and server shutdown turn it off.
-- `/quest_tree export <namespace> [force]`: writes the validated book to `datapacks/quest_tree_export_<namespace>` as an ordinary data pack. It does not enable it or run `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching, and only the folder name is made safe (a namespace containing `-` or `.` does not produce zero chapters). Translations for that namespace (keys starting with `progression.<ns>.`) go into `lang/` as well. The number of nodes dropped by validation is reported in chat. An existing folder is refused rather than deleted; `force` rewrites it (`ImportOutput.writeTo` deletes `data/<ns>/progression` first).
+- `/kguide edit on|off` (no argument toggles): operations are accepted only with permission level 2 and edit mode on. Logout and server shutdown turn it off.
+- `/kguide export <namespace> [force]`: writes the validated book to `datapacks/kguide_export_<namespace>` as an ordinary data pack. It does not enable it or run `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching, and only the folder name is made safe (a namespace containing `-` or `.` does not produce zero chapters). Translations for that namespace (keys starting with `progression.<ns>.`) go into `lang/` as well. The number of nodes dropped by validation is reported in chat. An existing folder is refused rather than deleted; `force` rewrites it (`ImportOutput.writeTo` deletes `data/<ns>/progression` first).
 
 ## Phase 2: editing on the map (2026-10-20)
 
-- The server sends `EditorStatePayload` with "may edit" (permission 2 and `/quest_tree edit on`) on join and on every change. When allowed, a gear appears next to the pin in the title row, and E also toggles it.
+- The server sends `EditorStatePayload` with "may edit" (permission 2 and `/kguide edit on`) on join and on every change. When allowed, a gear appears next to the pin in the title row, and E also toggles it.
 - Selection (click, Ctrl+click, Shift+drag box, Ctrl+A), drag to move (half grid, disabled with Alt), arrow keys (Shift for 5), right-click menu, Ctrl+C/V/D, Delete, drag while holding L or the menu's "Link from here", Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y. Keys are not captured while an EditBox has focus.
 - `EditorSession` sends operations one at a time and uses the previous reply's revision for the next. A move is drawn at its provisional position before the reply and is put back if refused. A refusal shows the validation message, shortened as-is. For an old revision the server resends the bundle.
 - Paste is given new ids by the server. The create replies pair the old and new ids, and the links inside the copy are made afterwards.
@@ -109,15 +109,15 @@ A vanilla custom payload to the server is at most 32767 bytes, and Fabric does n
 ## Phase 4: action buttons (2026-10-21)
 
 - The map's right-click menu gained "Chapters", "New chapter", "Deleted", "Export" and "Test as player". All of them ride `EditorSession`'s one-at-a-time queue.
-- `export` (`args.namespace`, or the chapter's namespace when absent) runs `/quest_tree export <namespace>` and returns only the output folder name (`quest_tree_export_<namespace>`) in the reply lines. It never exposes a server absolute path. A failed command does not report success; it returns the reason.
-- `test_chapter` (`chapterId`) runs `/quest_tree reset @s <chapter>` and only on success turns edit mode off. It refuses without doing anything when the chapter is not in the book, when the player is in a party (progress is shared, so other members' chapter progress would be erased too), or when the command fails. The reply repeats the request's revision, since no chapter is written and the client's version must not move.
+- `export` (`args.namespace`, or the chapter's namespace when absent) runs `/kguide export <namespace>` and returns only the output folder name (`kguide_export_<namespace>`) in the reply lines. It never exposes a server absolute path. A failed command does not report success; it returns the reason.
+- `test_chapter` (`chapterId`) runs `/kguide reset @s <chapter>` and only on success turns edit mode off. It refuses without doing anything when the chapter is not in the book, when the player is in a party (progress is shared, so other members' chapter progress would be erased too), or when the command fails. The reply repeats the request's revision, since no chapter is written and the client's version must not move.
 - Both check the namespace / chapter id with `ProgressExport.validNamespace` / `ProgressionEditor.validChapterId` before building the command string (`EditorOps`).
 
 ## Phase 5: restrictions (2026-10-22)
 
 - The right-click menu's "Restrictions" opens `RestrictionsEditScreen`. It edits one file, `restrictions.json`, whose `{revision, rules}` replaces the pack's rule array whole when it exists. The revision is a single number for the file (`EditorSession.RESTRICTIONS`, `restrictions_revision` in the bundle); saving sends `update_restrictions`, and a stale one is refused like a chapter's.
 - Rows are the rule's id, items, item tags, blocks, block tags, actions and message as one line each, and `conditions` as compact JSON text (the same kinds as tasks and rewards). An unreadable conditions text leaves the last readable value in place.
-- The reply carries the same rule warnings `/quest_tree validate` prints (a missing target, an unknown action, no conditions). There is no undo for this file: the array is small and its history is not worth 50 copies.
+- The reply carries the same rule warnings `/kguide validate` prints (a missing target, an unknown action, no conditions). There is no undo for this file: the array is small and its history is not worth 50 copies.
 
 ## Phase 6: parity details (2026-10-22, p6-editor)
 
@@ -131,8 +131,8 @@ A vanilla custom payload to the server is at most 32767 bytes, and Fabric does n
 
 ## Phase 7: types from other mods (2026-11-01)
 
-- A task or reward type that another mod registered (`QuestTreeApi.registerTaskType`) is offered beside the built-in types in the type picker, on new cards and in the type change card. Its name is the `editor.task.<id>` / `editor.reward.<id>` lang key when one exists and the id otherwise, so no lang key from another mod is required.
-- `QuestTreeApi.describeTaskType(id, List<QuestField>)` / `describeRewardType` declare one editor row per member; `ContentSchema` turns each `QuestField` into the same `FieldSpec` the built-in fields use, so the controls, blank-removes-member rule and round-trip tests are shared. Declaring a shared member (`type`, `title`, `icon`, `optional`, `text`, `imported_unmapped`, and for a reward `team`, `auto`, `exclude_from_claim_all`) is ignored because the editor already draws it (`ContentSchema.TASK_COMMON_KEYS` / `REWARD_COMMON_KEYS`).
+- A task or reward type that another mod registered (`GuideApi.registerTaskType`) is offered beside the built-in types in the type picker, on new cards and in the type change card. Its name is the `editor.task.<id>` / `editor.reward.<id>` lang key when one exists and the id otherwise, so no lang key from another mod is required.
+- `GuideApi.describeTaskType(id, List<QuestField>)` / `describeRewardType` declare one editor row per member; `ContentSchema` turns each `QuestField` into the same `FieldSpec` the built-in fields use, so the controls, blank-removes-member rule and round-trip tests are shared. Declaring a shared member (`type`, `title`, `icon`, `optional`, `text`, `imported_unmapped`, and for a reward `team`, `auto`, `exclude_from_claim_all`) is ignored because the editor already draws it (`ContentSchema.TASK_COMMON_KEYS` / `REWARD_COMMON_KEYS`).
 - A registered type with no declaration, a type that declares only shared members, and a leftover type id with no registration at all each get one `FieldSpec.Kind.EXTRAS` row. It edits every member except the shared ones as one compact JSON object: writing puts each member back and removes the ones left out, and unreadable text is not written and shows the row's "Invalid" line, the same as the existing JSON rows.
 - Changing the type removes what the old type owned. For a built-in old type that is its own field list; for a type from another mod it is every non-shared member, because nothing in the JSON says which type wrote it. Shared members and the type itself stay.
 - The declaration store is `QuestTypeFields` (no Minecraft types), so the common round-trip tests run without the game. The KubeJS bridge takes the same declaration as a JSON array of `{path, kind, label, options}`.

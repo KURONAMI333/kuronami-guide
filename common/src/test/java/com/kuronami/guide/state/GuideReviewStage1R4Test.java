@@ -4,7 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
-import com.kuronami.questtree.client.GuideClientView;
+import com.kuronami.guide.client.GuideClientView;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

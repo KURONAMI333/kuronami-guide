@@ -1,0 +1,1466 @@
+package com.kuronami.guide.client;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.kuronami.guide.data.Amount;
+import com.kuronami.guide.api.client.GuideClientApi;
+import com.kuronami.guide.data.ProgressModel;
+import com.kuronami.guide.progress.PackNumbers;
+import com.kuronami.guide.progress.ProgressRules;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * The client's read-only view of the synced bundle: chapters with their nodes, already resolved to item stacks and
+ * text. Text lookup order: data pack translations for the selected language, then en_us, then resource pack
+ * translations (I18n), then the first task's item name (FTB Quests behaviour; most DarkRPG quests rely on it).
+ */
+public final class ClientModel {
+
+    public final List<Chapter> chapters = new ArrayList<>();
+    /** Each book's own settings, keyed by book id ({@code book_settings}). */
+    private final JsonObject bookSettings;
+    /** Reward tables, used to show the options of a choice reward. */
+    final JsonObject tables;
+    /** Pack-wide settings ({@code progression/settings.json}): links, emergency items, text. */
+    final JsonObject settingsJson;
+    /** The same file read as FTB Quests' file settings (lock text, defaults, presets). */
+    public final com.kuronami.guide.data.FileSettings file;
+    /** Items the pack hands out from the emergency button, and how long it rests between uses. */
+    public final List<ItemStack> emergencyItems = new ArrayList<>();
+    public final long emergencyCooldownMs;
+    /** Optional Wiki / Guide addresses from the pack; null when the pack sets none. */
+    public final String wikiUrl;
+    public final String guideUrl;
+    /** Every node by global key. */
+    public final Map<String, Node> nodesByKey = new LinkedHashMap<>();
+    /** Chapter of every node, by node key. */
+    public final Map<String, Chapter> chapterOf = new LinkedHashMap<>();
+    /**
+     * Nodes that require a node, by the required node's key (2026-10-20): the details sheet's "Leads to" list. Built
+     * in the data's own order, so the list is stable between openings.
+     */
+    public final Map<String, List<Node>> dependants = new LinkedHashMap<>();
+    private final Map<String, String> text = new LinkedHashMap<>();
+    private final Map<String, String> fallback = new LinkedHashMap<>();
+    /** Scene JSON by {@code ns:id}, sent with the bundle so datapack scenes render on clients without a resource pack. */
+    private final Map<String, String> scenes = new LinkedHashMap<>();
+    /** Inline titles written on {@code bundle.groups} entries (e.g. imported guide books whose group id is a book id). */
+    private final Map<String, Component> groupTitles = new LinkedHashMap<>();
+
+    public ClientModel(JsonObject bundle) {
+        this.tables = obj(bundle, "reward_tables");
+        this.bookSettings = obj(bundle, "book_settings");
+        this.settingsJson = obj(bundle, "settings");
+        for (Map.Entry<String, JsonElement> e : obj(bundle, "scenes").entrySet()) {
+            if (e.getValue().isJsonObject()) {
+                scenes.put(e.getKey(), e.getValue().toString());
+            }
+        }
+        this.file = com.kuronami.guide.data.FileSettings.of(settingsJson);
+        JsonObject emergency = settingsJson.has("emergency") && settingsJson.get("emergency").isJsonObject()
+                ? settingsJson.getAsJsonObject("emergency") : settingsJson;
+        this.emergencyCooldownMs = PackNumbers.cooldownMs(
+                emergency, "cooldown_seconds", 3600);
+        for (JsonElement e : arr(emergency, "items")) {
+            ItemStack stack = e.isJsonObject() ? stack(e.getAsJsonObject().has("item")
+                    ? e.getAsJsonObject().get("item") : e.getAsJsonObject()) : stack(e);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (e.isJsonObject()) {
+                JsonObject o = e.getAsJsonObject();
+                int count = Math.max(1, PackNumbers.intOr(
+                        o.get("count"), stack.getCount()));
+                stack.setCount(Math.min(count, Math.max(1, stack.getMaxStackSize())));
+            }
+            emergencyItems.add(stack);
+        }
+        this.wikiUrl = url(settingsJson, "wiki_url");
+        this.guideUrl = url(settingsJson, "guide_url");
+        String locale = Minecraft.getInstance().getLanguageManager().getSelected().toLowerCase(Locale.ROOT);
+        JsonObject lang = obj(bundle, "lang");
+        copyText(lang, "en_us", fallback);
+        copyText(lang, locale, text);
+        Map<String, Integer> groupOrder = new LinkedHashMap<>();
+        SafeJson.each(arr(bundle, "groups"), g -> {
+            if (g.isJsonObject() && g.getAsJsonObject().has("id")) {
+                JsonObject go = g.getAsJsonObject();
+                String gid = go.get("id").getAsString();
+                groupOrder.put(gid, PackNumbers.intOr(go.get("order"), groupOrder.size()));
+                String title = inlineText(go, "title");
+                if (title != null) {
+                    groupTitles.put(gid, parseText(resolveKeyOrLiteral(title, this::translate)));
+                }
+            }
+        }, ex -> com.kuronami.guide.Constants.LOG.warn("Skipping a progression group: {}", ex.toString()));
+        for (Map.Entry<String, JsonElement> e : obj(bundle, "chapters").entrySet()) {
+            if (!e.getValue().isJsonObject() || !e.getKey().contains(":")) {
+                continue;
+            }
+            try {
+                chapters.add(new Chapter(this, e.getKey(), e.getValue().getAsJsonObject(), groupOrder));
+            } catch (RuntimeException ex) {
+                // one malformed chapter must not hide the others
+                com.kuronami.guide.Constants.LOG.warn("Skipping progression chapter {}: {}", e.getKey(), ex.toString());
+            }
+        }
+        for (Chapter c : chapters) {
+            for (Node n : c.nodes.values()) {
+                nodesByKey.put(n.key, n);
+                chapterOf.put(n.key, c);
+            }
+        }
+        for (Node n : nodesByKey.values()) {
+            for (String r : n.requireKeys) {
+                dependants.computeIfAbsent(r, k -> new ArrayList<>()).add(n);
+            }
+        }
+        chapters.sort(Comparator.comparingInt((Chapter c) -> c.groupOrder).thenComparingInt(c -> c.order).thenComparing(c -> c.id));
+    }
+
+    private static String url(JsonObject o, String key) {
+        if (!o.has(key) || !o.get(key).isJsonPrimitive()) {
+            return null;
+        }
+        String v = o.get(key).getAsString();
+        return v.startsWith("https://") || v.startsWith("http://") ? v : null;
+    }
+
+    private static void copyText(JsonObject lang, String locale, Map<String, String> into) {
+        if (!lang.has(locale) || !lang.get(locale).isJsonObject()) {
+            return;
+        }
+        for (Map.Entry<String, JsonElement> e : lang.getAsJsonObject(locale).entrySet()) {
+            JsonElement v = e.getValue();
+            into.put(e.getKey(), v.isJsonPrimitive() ? v.getAsString() : v.toString());
+        }
+    }
+
+    /** Translation from the synced data, or null. */
+    public String lookup(String key) {
+        String v = text.get(key);
+        return v != null ? v : fallback.get(key);
+    }
+
+    /** The scene JSON sent with the bundle for {@code ns:id}, or null when the server sent none. */
+    public String sceneJson(String id) {
+        return scenes.get(id);
+    }
+
+    /** A book's own settings value, or null when the book or the key is not in the bundle. */
+    public String bookSetting(String bookId, String key) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return null;
+        }
+        JsonObject book = bookSettings.getAsJsonObject(bookId);
+        if (!book.has(key) || !book.get(key).isJsonPrimitive()) {
+            return null;
+        }
+        return book.get(key).getAsString();
+    }
+
+    /** Whether this book pays a finished stage without a claim click ({@code default_autoclaim_rewards}). */
+    public boolean bookAutoClaim(String bookId) {
+        return "enabled".equals(bookSetting(bookId, "default_autoclaim_rewards"));
+    }
+
+    /** The author's theme for the chapter's book ({@code books/*.json}'s {@code theme}), or null when it names none. */
+    public String bookTheme(Chapter ch) {
+        return ch == null ? null : bookSetting(ch.bookId, "theme");
+    }
+
+    /** The author's accent colour for the chapter's book ({@code accent}), or null when it names none. */
+    public String bookAccent(Chapter ch) {
+        return ch == null ? null : bookSetting(ch.bookId, "accent");
+    }
+
+    Component component(String key, Component orElse) {
+        String v = lookup(key);
+        if (v != null) {
+            return parseText(v);
+        }
+        if (net.minecraft.client.resources.language.I18n.exists(key)) {
+            return Component.translatable(key);
+        }
+        return orElse;
+    }
+
+    /** The title of the chapter's group, or null when it has no group or the group has no title. */
+    public Component groupTitle(Chapter c) {
+        if (c.group == null) {
+            return null;
+        }
+        Component titled = component("progression." + c.namespace + ".group." + c.group + ".title", null);
+        return titled != null ? titled : groupTitles.get(c.group);
+    }
+
+    /** A string, or page array, written directly into the node; null when the node has no inline text. */
+    static String inlineText(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        if (e == null) {
+            return null;
+        }
+        if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
+            String text = e.getAsString();
+            return text.isBlank() ? null : text;
+        }
+        if (e.isJsonArray()) {
+            StringBuilder joined = new StringBuilder();
+            for (JsonElement page : e.getAsJsonArray()) {
+                if (!page.isJsonPrimitive() || !page.getAsJsonPrimitive().isString()) {
+                    continue;
+                }
+                if (!joined.isEmpty()) {
+                    joined.append('\n');
+                }
+                joined.append(page.getAsString());
+            }
+            return joined.isEmpty() ? null : joined.toString();
+        }
+        return null;
+    }
+
+    /** Plain text with FTB colour codes, or a JSON text component (Pufferfish titles often are {"translate": ...}). */
+    static Component parseText(String v) {
+        String t = v.trim();
+        if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+            try {
+                var level = Minecraft.getInstance().level;
+                var provider = level != null ? level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY;
+                Component c = Component.Serializer.fromJson(t, provider);
+                if (c != null) {
+                    return c;
+                }
+            } catch (RuntimeException ignored) {
+                // not a component after all: show as text
+            }
+        }
+        return Component.literal(FtbText.legacyColors(v));
+    }
+
+    /**
+     * A string that is a translation key is resolved, and anything else is kept as written. Modonomicon and Patchouli
+     * export entry names as keys ({@code patchouli.book.<ns>.<book>.<id>.name}); without this the guide showed the key
+     * itself whenever the pack's lang file was not in the bundle. The rule itself is in {@link ClientText}.
+     */
+    static String resolveKeyOrLiteral(String text, Function<String, String> lang) {
+        return ClientText.resolveKeyOrLiteral(text, lang);
+    }
+
+    /**
+     * Resolves {@code $(key)} tokens written inside markdown text. Commands and {@code {item:...}} /
+     * {@code {scene:...}} blocks are left as written. The rule itself is in {@link ClientText}.
+     */
+    static String resolveMarkdownLangKeys(String text, Function<String, String> lang) {
+        return ClientText.resolveMarkdownLangKeys(text, lang);
+    }
+
+    /** Bundle text first (the pack's own lang), then the client's resource pack, or null when neither has the key. */
+    String translate(String key) {
+        String v = lookup(key);
+        if (v != null) {
+            return v;
+        }
+        return net.minecraft.client.resources.language.I18n.exists(key)
+                ? net.minecraft.client.resources.language.I18n.get(key) : null;
+    }
+
+    public static final class Chapter {
+        public final String id;
+        /** The book this chapter belongs to (the bundle's {@code book}), or null when the bundle names none. */
+        public final String bookId;
+        public final String namespace;
+        public final String path;
+        public final ItemStack icon;
+        public final int order;
+        public final int groupOrder;
+        /** A texture icon ({@code icon.type = "texture"}), or null when the chapter uses an item. */
+        public final ResourceLocation iconTexture;
+        /** The chapter's group id (as written by the pack, lower-cased), or null when it has none. */
+        public final String group;
+        public final boolean skills;
+        /** {@code points.pool}: chapters naming the same pool share experience and points. */
+        public final String pool;
+        public final Component title;
+        public final Map<String, Node> nodes = new LinkedHashMap<>();
+        public final List<Decoration> decorations = new ArrayList<>();
+        /** The chapter's "defaults.shape"; null when unset, so each node takes the shape of its role. */
+        public final String defaultShape;
+        public final double defaultSize;
+        final boolean defaultSizeSet;
+        /** Chapter-wide "hide dependency lines" (FTB Quests chapter default). */
+        public final boolean hideLines;
+        public final boolean hideDetailsByDefault;
+        /** Chapter-wide {@code require_sequential_tasks}, inherited by nodes that set no value of their own. */
+        final boolean defaultSequentialTasks;
+        /** The chapter's {@code defaults} object, for node values that fall back to it. */
+        final JsonObject defaults;
+        /** Tiles that stand for a quest of another chapter (FTB Quests quest links). */
+        public final List<Link> links = new ArrayList<>();
+        /** Pictures behind the map, bottom first (chapter {@code background}); empty = the plain ground. */
+        public final List<BackgroundLayer> background = new ArrayList<>();
+        /** {@code points.exchange.xp_levels}: vanilla levels for one point (0 = no exchange button). */
+        public final int exchangeCost;
+        /** {@code points.exchange.level_limit}: how many purchases the chapter allows. */
+        public final int exchangeLimit;
+        /** {@code points.respec.cost}: points charged by the screen's respec. */
+        public final int respecCost;
+        /** {@code visibility.lock_hint}: what the pack tells a player whose chapter is locked; null when unset. */
+        public final Component lockHint;
+        /** {@code autofocus}: the node the book centres on when this chapter opens, "" when unset. */
+        public final String autofocus;
+        /** {@code preset}: this chapter's default visual preset name, "" when unset. */
+        public final String preset;
+        /** {@code defaults.detail_width} (FTB Quests' {@code default_min_width}); 0 = no minimum. */
+        public final int defaultDetailWidth;
+
+        Chapter(ClientModel m, String id, JsonObject o, Map<String, Integer> groupOrder) {
+            this.id = id;
+            String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
+            this.bookId = book == null || book.isBlank() ? null : book;
+            int colon = id.indexOf(':');
+            this.namespace = id.substring(0, colon);
+            this.path = id.substring(colon + 1);
+            this.iconTexture = textureIcon(o.get("icon"), namespace);
+            this.icon = iconTexture != null ? ItemStack.EMPTY : stack(o.get("icon"));
+            this.order = PackNumbers.intOr(o.get("order"), 0);
+            // no group, or FTB Quests' default group (an empty id), comes first and has no header, as in FTB Quests'
+            // own list. ATM10's "Welcome", "Bounty Board" and "Building Tips" sorted last until 2026-10-20 because the
+            // empty id was looked up as a group that does not exist
+            String gid = o.has("group") && o.get("group").isJsonPrimitive() ? o.get("group").getAsString() : "";
+            this.group = gid.isBlank() ? null : gid;
+            this.groupOrder = group == null ? -1 : groupOrder.getOrDefault(group, 999);
+            this.skills = o.has("points") && o.get("points").isJsonObject();
+            JsonObject pointsJson = obj(o, "points");
+            this.pool = pointsJson.has("pool") && pointsJson.get("pool").isJsonPrimitive() ? pointsJson.get("pool").getAsString() : null;
+            // the server reads the same block through these helpers, so the exchange and respec rules cannot drift
+            ProgressRules.Exchange exchange = ProgressRules.exchangeOf(pointsJson);
+            this.exchangeCost = exchange.cost();
+            this.exchangeLimit = exchange.limit();
+            this.respecCost = ProgressRules.respecCost(pointsJson);
+            JsonObject visibility = obj(o, "visibility");
+            String hint = visibility.has("lock_hint") && visibility.get("lock_hint").isJsonPrimitive()
+                    ? visibility.get("lock_hint").getAsString() : "";
+            this.lockHint = hint.isBlank() ? null : m.component(hint, parseText(hint));
+            this.autofocus = o.has("autofocus") && o.get("autofocus").isJsonPrimitive()
+                    ? o.get("autofocus").getAsString() : "";
+            this.preset = o.has("preset") && o.get("preset").isJsonPrimitive()
+                    ? o.get("preset").getAsString() : "";
+            JsonObject defaults = obj(o, "defaults");
+            this.defaultDetailWidth = Math.max(0, PackNumbers.intOr(defaults.get("detail_width"), 0));
+            this.defaults = defaults;
+            this.defaultShape = defaults.has("shape") && !defaults.get("shape").getAsString().isEmpty() ? defaults.get("shape").getAsString() : null;
+            this.defaultSizeSet = defaults.has("size") && defaults.get("size").isJsonPrimitive()
+                    && defaults.get("size").getAsJsonPrimitive().isNumber();
+            this.defaultSize = defaultSizeSet ? PackNumbers.coordinate(defaults.get("size").getAsDouble()) : 1;
+            this.hideDetailsByDefault = defaults.has("hide_details_until_startable") && defaults.get("hide_details_until_startable").isJsonPrimitive()
+                    && defaults.get("hide_details_until_startable").getAsBoolean();
+            this.hideLines = defaults.has("hide_lines") && defaults.get("hide_lines").isJsonPrimitive() && defaults.get("hide_lines").getAsBoolean();
+            this.defaultSequentialTasks = ProgressModel.boolOf(defaults, "sequential_tasks");
+            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive()
+                    ? parseText(resolveKeyOrLiteral(o.get("title").getAsString(), m::translate))
+                    : Component.literal(path);
+            String inlineTitle = inlineText(o, "title");
+            this.title = inlineTitle != null
+                    ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineTitle, m::translate), m::translate))
+                    : m.component("progression." + namespace + "." + path + ".title", fallbackTitle);
+            BackgroundLayer.read(o.get("background"), background);
+            for (Map.Entry<String, JsonElement> n : obj(o, "nodes").entrySet()) {
+                if (!n.getValue().isJsonObject()) {
+                    continue;
+                }
+                try {
+                    nodes.put(n.getKey(), new Node(m, this, n.getKey(), n.getValue().getAsJsonObject()));
+                } catch (RuntimeException ex) {
+                    com.kuronami.guide.Constants.LOG.warn("Skipping node {} in {}: {}", n.getKey(), id, ex.toString());
+                }
+            }
+            SafeJson.each(arr(o, "decorations"), d -> {
+                if (d.isJsonObject()) {
+                    decorations.add(new Decoration(this, d.getAsJsonObject()));
+                }
+            }, ex -> com.kuronami.guide.Constants.LOG.warn("Skipping a decoration in {}: {}", id, ex.toString()));
+            SafeJson.each(arr(o, "links"), l -> {
+                if (l.isJsonObject() && l.getAsJsonObject().has("node")) {
+                    links.add(new Link(this, l.getAsJsonObject()));
+                }
+            }, ex -> com.kuronami.guide.Constants.LOG.warn("Skipping a link in {}: {}", id, ex.toString()));
+            decorations.sort(Comparator.comparingInt(d -> d.order));
+        }
+
+        /** Global node key for a reference written in this chapter: "node" or "otherchapter/node" (same namespace). */
+        public String keyOf(String ref) {
+            return ref.contains("/") ? namespace + ":" + ref : id + "/" + ref;
+        }
+
+        public ItemStack displayIcon() {
+            if (!icon.isEmpty()) {
+                return icon;
+            }
+            if (iconTexture != null) {
+                return ItemStack.EMPTY;
+            }
+            return nodes.values().stream().map(n -> n.icon).filter(s -> !s.isEmpty()).findFirst().orElse(new ItemStack(Items.BOOK));
+        }
+    }
+
+    /**
+     * A chapter icon written as a texture: FTB Quests' {@code {"type": "texture", "id": "ns:textures/..."}} or a plain
+     * path ending in {@code .png} (2026-10-22). Pack authors can then ship a drawn icon instead of an item.
+     */
+    static ResourceLocation textureIcon(JsonElement e, String namespace) {
+        String path = null;
+        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
+            String s = e.getAsString();
+            if (s.endsWith(".png") || s.startsWith("#")) {
+                path = s;
+            }
+        } else if (e != null && e.isJsonObject()) {
+            JsonObject o = e.getAsJsonObject();
+            String type = o.has("type") && o.get("type").isJsonPrimitive()
+                    && o.get("type").getAsJsonPrimitive().isString() ? o.get("type").getAsString() : "";
+            if (type.equals("texture") || o.has("texture")) {
+                for (String key : List.of("texture", "id", "path")) {
+                    if (o.has(key) && o.get(key).isJsonPrimitive()
+                            && o.get(key).getAsJsonPrimitive().isString()) {
+                        path = o.get(key).getAsString();
+                        break;
+                    }
+                }
+            }
+        }
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        ResourceLocation rl = ResourceLocation.tryParse(path.contains(":") ? path
+                : namespace + ":" + path);
+        if (rl == null) {
+            return null;
+        }
+        String p = rl.getPath();
+        if (!p.endsWith(".png")) {
+            p = p + ".png";
+            rl = ResourceLocation.fromNamespaceAndPath(rl.getNamespace(), p);
+        }
+        if (!rl.getPath().startsWith("textures/")) {
+            rl = ResourceLocation.fromNamespaceAndPath(rl.getNamespace(), "textures/" + rl.getPath());
+        }
+        return rl;
+    }
+
+    /** Milestones are drawn larger unless the node or its chapter sets a size. */
+    static final double MILESTONE_SIZE = 1.5;
+
+    public static final class Node {
+        public final String id;
+        /** Global key {@code <chapter id>/<node id>}, as used by the progress data. */
+        public final String key;
+        /** Options of a choice reward (pick one), empty when the node has none. */
+        public final List<ItemStack> choice = new ArrayList<>();
+        public final double x;
+        public final double y;
+        public final double size;
+        public final String shape;
+        public final ItemStack icon;
+        /** The task whose cycling icon the node shows (a smart filter and no icon of the node's own), or null. */
+        public final Task iconTask;
+        public final boolean optional;
+        public final List<String> requires = new ArrayList<>();
+        /** Requirements as global keys (may point into other chapters). */
+        public final List<String> requireKeys = new ArrayList<>();
+        /** A skill tree's starting node (Pufferfish's "root"); lines flow outward from these. */
+        public final boolean root;
+        /** FTB Quests' "hide dependency lines" / "hide dependent lines": authors thin out busy maps with these. */
+        public final boolean hideLinesToRequired;
+        /** FTB Quests: show only the title until the quest can be started / show the text only once done. */
+        public final boolean hideDetailsUntilStartable;
+        public final boolean hideTextUntilComplete;
+        /** Whether a completion shows a toast: {@code toast} on the node or the chapter's {@code defaults.toast}. */
+        public final boolean toast;
+        public final boolean hideLinesToDependents;
+        public final List<Task> tasks = new ArrayList<>();
+        public final List<ItemStack> rewards = new ArrayList<>();
+        /** Raw reward index of each entry in {@link #rewards} (per-reward claim, 2026-10-20). */
+        public final List<Integer> rewardIndices = new ArrayList<>();
+        /** One per entry in {@link #rewards}: the reward as the pack wrote it, for a client display addon. */
+        private final List<JsonObject> rewardSource = new ArrayList<>();
+        /** The same entries as copies, made only when an addon asks ({@link #rewardJson}). */
+        private final List<JsonObject> rewardCopy = new ArrayList<>();
+        public final List<String> rewardLines = new ArrayList<>();
+        /** Stages after the first, read from {@code ranks}: each holds the tasks and rewards that stage asks for. */
+        private final List<StageData> stages = new ArrayList<>();
+        /** One side of a pick-one choice: {@code exclusive} or {@code exclusive_with} (hover tooltip, 2026-10-20). */
+        public final boolean exclusive;
+        /** Any reward asks "claim all" to leave this quest alone. */
+        public final boolean excludeFromClaimAll;
+        /** A reward is a choice table, so the server waits for a pick before it pays anything out. */
+        public final boolean choiceReward;
+        public final int cost;
+        /** FTB Quests' "flexible" progression: tasks count before the requirements are met (see ProgressRules). */
+        public final boolean flexible;
+        /** FTB Quests' {@code require_sequential_tasks}: a task waits for the one before it (2026-10-20). */
+        public final boolean sequentialTasks;
+        /** A repeatable quest: the details header shows how often it was completed (2026-10-20). */
+        public final boolean repeatable;
+        public final Component title;
+        /** FTB Quests' subtitle: one step under the title in the sheet and on the map's hover tooltip, or null. */
+        public final Component subtitle;
+        /** Card flavour ({@code flavor}): the book's voice under the facts, or null. */
+        public final Component flavor;
+        /** Who the flavour is attributed to ({@code flavor_by}), or null. */
+        public final Component flavorBy;
+        /** {@code icon_scale}: how much of the tile the icon fills, 1 = FTB Quests' own size. */
+        public final double iconScale;
+        /** {@code detail_width} (FTB Quests' {@code min_width}); 0 = the sheet keeps its usual width. */
+        public final int detailWidth;
+        /** {@code visibility.hide_lock_icon}: this node draws no lock badge. */
+        public final boolean hideLockIcon;
+        /** {@code hide_from_recipe_viewer}; null = follow the file's {@code default_quest_disable_jei}. */
+        public final Boolean hideFromRecipeViewer;
+        /** {@code guide_page}: the page a guide mod opens for this quest, "" when unset. */
+        public final String guidePage;
+        /** {@code preset}: this node's visual preset name, "" when it follows the chapter. */
+        public final String preset;
+        /** A drawn icon ({@code icon.type = "texture"}), or null when the node shows an item. */
+        public final ResourceLocation iconTexture;
+        /** An entity face icon ({@code icon.type = "entity"}), or null. */
+        public final ResourceLocation iconEntity;
+        public final List<FtbText.Line> description;
+        /** The resolved markup before parsing, so the guide search can read the body text without rebuilding it. */
+        public final String descriptionText;
+        private String searchText;
+        private String searchLanguage;
+
+        Node(ClientModel m, Chapter ch, String id, JsonObject o) {
+            this.id = id;
+            this.key = ch.id + "/" + id;
+            this.x = num(o, "x");
+            this.y = num(o, "y");
+            boolean milestone = ProgressModel.boolOf(o, "milestone");
+            this.root = ProgressModel.boolOf(o, "root");
+            double size = o.has("size") && o.get("size").isJsonPrimitive()
+                    && o.get("size").getAsJsonPrimitive().isNumber() ? Math.max(0.3, PackNumbers.coordinate(o.get("size").getAsDouble()))
+                    : milestone && !ch.defaultSizeSet ? MILESTONE_SIZE : Math.max(0.3, ch.defaultSize);
+            String sh = o.has("shape") ? o.get("shape").getAsString() : "";
+            String shape = !sh.isEmpty() && !sh.equals("default") ? sh : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
+            // a named preset (node -> chapter -> file) sets the tile's shape and size, as in FTB Quests
+            String presetName = !presetOf(o).isEmpty() ? presetOf(o)
+                    : !ch.preset.isEmpty() ? ch.preset : m.file.defaultPreset;
+            com.kuronami.guide.data.FileSettings.Preset visual = m.file.preset(presetName);
+            if (visual != null) {
+                if (visual.shape() != null && !visual.shape().isEmpty()) {
+                    shape = visual.shape();
+                }
+                if (visual.size() > 0) {
+                    size = Math.max(0.3, visual.size());
+                }
+            }
+            this.shape = shape;
+            this.size = size;
+            this.optional = o.has("optional") && o.get("optional").isJsonPrimitive() && o.get("optional").getAsBoolean();
+            this.cost = PackNumbers.intOr(o.get("cost"), 0);
+            this.flexible = flexible(o, ch);
+            this.sequentialTasks = ProgressModel.boolOr(o, "sequential_tasks", ch.defaultSequentialTasks);
+            this.repeatable = ProgressRules.repeatable(o);
+            JsonObject ex = obj(o, "exclusive");
+            this.exclusive = ex.has("group") || !arr(o, "exclusive_with").isEmpty();
+            boolean excluded = false;
+            for (JsonElement e : arr(o, "rewards")) {
+                if (e.isJsonObject() && ProgressModel.boolOf(e.getAsJsonObject(), "exclude_from_claim_all")) {
+                    excluded = true;
+                    break;
+                }
+            }
+            this.excludeFromClaimAll = excluded;
+            JsonObject req = obj(o, "requires");
+            for (JsonElement r : arr(req, "nodes")) {
+                requires.add(r.getAsString());
+                requireKeys.add(ch.keyOf(r.getAsString()));
+            }
+            JsonObject vis = obj(o, "visibility");
+            this.hideDetailsUntilStartable = vis.has("hide_details_until_startable") ? vis.get("hide_details_until_startable").getAsBoolean()
+                    : ch.hideDetailsByDefault;
+            this.hideTextUntilComplete = vis.has("hide_text_until_complete") && vis.get("hide_text_until_complete").getAsBoolean();
+            JsonObject lines = obj(o, "lines");
+            this.hideLinesToRequired = lines.has("hide_to_deps") && lines.get("hide_to_deps").getAsBoolean();
+            this.hideLinesToDependents = lines.has("hide_to_dependents") && lines.get("hide_to_dependents").getAsBoolean();
+            boolean repeatFlag = o.has("repeat")
+                    && !(o.get("repeat").isJsonPrimitive() && !o.get("repeat").getAsBoolean());
+            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items") || m.file.consumeItems;
+            readTasks(m, arr(o, "tasks"), repeatFlag, consumeFlag, tasks);
+            boolean[] hasChoiceReward = new boolean[1];
+            readRewards(m, arr(o, "rewards"), rewards, rewardIndices, rewardSource, rewardCopy,
+                    rewardLines, choice, hasChoiceReward);
+            this.choiceReward = hasChoiceReward[0];
+            readExtraStages(m, o, repeatFlag, consumeFlag, stages);
+            IconSpec custom = iconSpec(o.get("icon"), ch.namespace);
+            boolean drawn = custom.texture != null || custom.entity != null;
+            ItemStack ic = drawn ? ItemStack.EMPTY : stack(o.get("icon"));
+            // a task kept for a missing mod says nothing about the quest, so the icon and title come from a shown task
+            Task first = firstShownTask();
+            this.iconTask = ic.isEmpty() && !drawn && first != null && first.filter != null ? first : null;
+            if (ic.isEmpty() && !drawn && this.iconTask == null && first != null) {
+                ic = first.icon();
+            }
+            this.icon = ic;
+            // node "toast" overrides the chapter default; both default to on
+            JsonElement toastFlag = o.has("toast") ? o.get("toast") : ch.defaults.get("toast");
+            this.toast = !(toastFlag != null && toastFlag.isJsonPrimitive()
+                    && toastFlag.getAsJsonPrimitive().isBoolean() && !toastFlag.getAsBoolean());
+            String base = "progression." + ch.namespace + "." + ch.path + "." + id;
+            Component fallbackTitle = o.has("title") && o.get("title").isJsonPrimitive()
+                    ? parseText(resolveKeyOrLiteral(o.get("title").getAsString(), m::translate))
+                    : first != null ? first.name() : Component.literal(id);
+            // text written into the node wins over the translation key the overlay replaced it with: the editor keeps
+            // the pack's key in the overlay but shows the text the author just typed
+            String inlineTitle = inlineText(o, "title");
+            this.title = inlineTitle != null
+                    ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineTitle, m::translate), m::translate))
+                    : m.component(base + ".title", fallbackTitle);
+            String inlineSubtitle = inlineText(o, "subtitle");
+            String sub = inlineSubtitle != null ? inlineSubtitle : m.lookup(base + ".subtitle");
+            this.subtitle = sub == null ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(sub, m::translate), m::translate));
+            String inlineFlavor = inlineText(o, "flavor");
+            String flavorText = inlineFlavor != null ? inlineFlavor : m.lookup(base + ".flavor");
+            Component parsedFlavor = flavorText == null || flavorText.isBlank() ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(flavorText, m::translate), m::translate));
+            this.flavor = parsedFlavor != null && !parsedFlavor.getString().isBlank() ? parsedFlavor : null;
+            String inlineFlavorBy = inlineText(o, "flavor_by");
+            String flavorByText = inlineFlavorBy != null ? inlineFlavorBy : m.lookup(base + ".flavor_by");
+            Component parsedFlavorBy = flavorByText == null || flavorByText.isBlank() ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(flavorByText, m::translate), m::translate));
+            this.flavorBy = parsedFlavorBy != null && !parsedFlavorBy.getString().isBlank() ? parsedFlavorBy : null;
+            String inlineDescription = inlineText(o, "description");
+            String d = inlineDescription != null ? inlineDescription : m.lookup(base + ".desc");
+            if (d != null) {
+                d = resolveMarkdownLangKeys(resolveKeyOrLiteral(d, m::translate), m::translate);
+            }
+            // Pufferfish descriptions are JSON text components ({"translate": ..., "fallback": ...}) and FTB Quests
+            // keeps one description as an array of lines: resolve each line that is entirely JSON on its own, so a
+            // plain line next to a component line still reads as written and the component's clicks survive
+            if (d != null) {
+                d = FtbText.resolveJsonLines(d, line -> {
+                    var level = Minecraft.getInstance().level;
+                    Component c = Component.Serializer.fromJson(line,
+                            level != null ? level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY);
+                    return c == null ? null : FtbText.componentMarkup(c);
+                });
+            }
+            this.descriptionText = d == null ? "" : d;
+            this.description = d == null ? List.of() : FtbText.descriptionLines(d);
+            double scale = o.has("icon_scale") && o.get("icon_scale").isJsonPrimitive()
+                    && o.get("icon_scale").getAsJsonPrimitive().isNumber() ? o.get("icon_scale").getAsDouble() : 1;
+            this.iconScale = clamp(scale, 0.25, 4);
+            this.detailWidth = Math.max(0, PackNumbers.intOr(o.get("detail_width"), ch.defaultDetailWidth));
+            this.hideLockIcon = vis.has("hide_lock_icon") && vis.get("hide_lock_icon").isJsonPrimitive()
+                    && vis.get("hide_lock_icon").getAsBoolean();
+            JsonElement recipe = o.get("hide_from_recipe_viewer");
+            this.hideFromRecipeViewer = recipe != null && recipe.isJsonPrimitive() && !recipe.getAsString().isBlank()
+                    ? truth(recipe) : null;
+            this.guidePage = o.has("guide_page") && o.get("guide_page").isJsonPrimitive()
+                    ? o.get("guide_page").getAsString() : "";
+            this.preset = o.has("preset") && o.get("preset").isJsonPrimitive()
+                    ? o.get("preset").getAsString() : "";
+            this.iconTexture = custom.texture;
+            this.iconEntity = custom.entity;
+        }
+
+        /**
+         * Title, tasks, rewards, choice and body in one normalised string. Names are translated, so the string is kept
+         * per language and built again after the player switches language, not on every key press.
+         */
+        public String searchText() {
+            String language = Minecraft.getInstance().getLanguageManager().getSelected();
+            if (searchText == null || !language.equals(searchLanguage)) {
+                searchText = GuideSearch.nodeSearchText(title.getString(),
+                        tasks.stream().filter(t -> !t.skipped).map(t -> t.name().getString()).toList(),
+                        rewards.stream().map(r -> r.getHoverName().getString()).toList(),
+                        choice.stream().map(r -> r.getHoverName().getString()).toList(),
+                        descriptionText);
+                if (flavor != null) {
+                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString());
+                }
+                if (flavorBy != null) {
+                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString());
+                }
+                searchLanguage = language;
+            }
+            return searchText;
+        }
+
+        /**
+         * Whether the server asks for a pick before this node pays anything out (the same rule as choiceMissing).
+         *
+         * @return true when one of the node's rewards is a choice table
+         */
+        public boolean needsChoice() {
+            return choiceReward;
+        }
+
+        /** The same rule as {@link ProgressRules#flexible}: node value, else the chapter default. */
+        private static boolean flexible(JsonObject o, Chapter ch) {
+            if (ProgressModel.boolOf(o, "tasks_ignore_requires")) {
+                return true;
+            }
+            String mode = o.has("progression_mode") && o.get("progression_mode").isJsonPrimitive()
+                    ? o.get("progression_mode").getAsString() : "default";
+            if (mode.equals("default") && ch.defaults.has("progression_mode")
+                    && ch.defaults.get("progression_mode").isJsonPrimitive()) {
+                mode = ch.defaults.get("progression_mode").getAsString();
+            }
+            return mode.equals("flexible");
+        }
+
+        /** The first task the screen draws: one kept for a mod that is not here has nothing to say about the quest. */
+        private Task firstShownTask() {
+            for (Task t : tasks) {
+                if (!t.skipped) {
+                    return t;
+                }
+            }
+            return null;
+        }
+
+        private static void readTasks(ClientModel m, JsonArray tasksJson, boolean repeat, boolean consume,
+                                      List<Task> into) {
+            for (JsonElement t : tasksJson) {
+                if (t.isJsonObject()) {
+                    into.add(new Task(m, t.getAsJsonObject(), repeat, consume));
+                }
+            }
+        }
+
+        /**
+         * One stage's rewards as the strip draws them. {@code rewardSource} and {@code rewardCopy} are kept only for the
+         * first stage (the node's own list); a later stage passes null and keeps its icons and lines alone.
+         */
+        private static void readRewards(ClientModel m, JsonArray rewardArray, List<ItemStack> rewards,
+                                        List<Integer> rewardIndices, List<JsonObject> rewardSource,
+                                        List<JsonObject> rewardCopy, List<String> rewardLines,
+                                        List<ItemStack> choice, boolean[] hasChoiceReward) {
+            for (int ri = 0; ri < rewardArray.size(); ri++) {
+                JsonElement r = rewardArray.get(ri);
+                if (!r.isJsonObject()) {
+                    continue;
+                }
+                JsonObject ro = r.getAsJsonObject();
+                if (com.kuronami.guide.progress.UnmappedTypes.rewardSkipped(ro)) {
+                    // kept by an import for a mod that is not here: it pays nothing, so it is not listed either
+                    continue;
+                }
+                String type = ro.has("type") ? ro.get("type").getAsString() : "";
+                // a choice table is a pick before claim, not a reward of its own: an icon on it is only for display and
+                // must not turn it into a plain item (2026-10-20 review)
+                if (type.equals("table") && (ro.has("mode") ? ro.get("mode").getAsString() : "random").equals("choice")) {
+                    hasChoiceReward[0] = true;
+                    JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString()) : new JsonObject();
+                    for (JsonElement en : arr(table, "entries")) {
+                        JsonObject rw = en.isJsonObject() ? obj(en.getAsJsonObject(), "reward") : new JsonObject();
+                        choice.add(rw.has("item") ? stack(rw.get("item")) : new ItemStack(Items.EXPERIENCE_BOTTLE));
+                    }
+                    continue;
+                }
+                // any reward may name its own icon (FTB Quests reward icons; command rewards have nothing else to show)
+                ItemStack own = ro.has("icon") ? stack(ro.get("icon")) : ItemStack.EMPTY;
+                if (!own.isEmpty()) {
+                    addReward(own, ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                    continue;
+                }
+                switch (type) {
+                    case "trophy" -> {
+                        ItemStack t = trophyPreview(ro.has("trophy") ? ro.get("trophy").getAsString() : "");
+                        if (!t.isEmpty()) {
+                            addReward(t, ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                        }
+                    }
+                    case "item" -> addReward(stack(ro.get("item")), ri, ro, rewards, rewardIndices,
+                            rewardSource, rewardCopy);
+                    case "xp", "xp_levels" -> addReward(new ItemStack(Items.EXPERIENCE_BOTTLE, Math.max(1, Math.min(64,
+                            PackNumbers.intOr(ro.get("amount"), 1)))), ri, ro, rewards, rewardIndices,
+                            rewardSource, rewardCopy);
+                    case "value" -> rewardLines.add(valueLine(ro.has("value") ? ro.get("value").getAsString() : "",
+                            ro.get("amount")));
+                    case "table" -> {
+                        addReward(new ItemStack(Items.CHEST), ri, ro, rewards, rewardIndices, rewardSource, rewardCopy);
+                        // the table's own title, unless the author hid it: the chest icon alone says nothing about
+                        // which table this reward rolls (2026-10-22, p6-editor)
+                        JsonObject table = ro.has("table") ? obj(m.tables, ro.get("table").getAsString())
+                                : new JsonObject();
+                        boolean hidden = table.has("hide_tooltip")
+                                && table.get("hide_tooltip").getAsJsonPrimitive().isBoolean()
+                                && table.get("hide_tooltip").getAsBoolean();
+                        if (!hidden && table.has("title") && table.get("title").isJsonPrimitive()) {
+                            String title = table.get("title").getAsString();
+                            if (!title.isBlank()) {
+                                // a title may be a lang key; the map reads it in the client's own language, and a title
+                                // that is ordinary text comes back unchanged
+                                String translated = m.lookup(title);
+                                rewardLines.add(parseText(translated != null ? translated : title).getString());
+                            }
+                        }
+                    }
+                    case "attribute" -> rewardLines.add(attributeLine(ro));
+                    default -> {
+                        // a reward type another mod registered has no icon of its own: it gets a slot when that mod
+                        // says how it looks (api/client), the paper standing in until the display names an icon
+                        if (GuideClientApi.hasRewardDisplay(type)) {
+                            addReward(new ItemStack(Items.PAPER), ri, ro, rewards, rewardIndices,
+                                    rewardSource, rewardCopy);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void addReward(ItemStack stack, int index, JsonObject source, List<ItemStack> rewards,
+                                      List<Integer> rewardIndices, List<JsonObject> rewardSource,
+                                      List<JsonObject> rewardCopy) {
+            rewards.add(stack);
+            rewardIndices.add(index);
+            if (rewardSource != null) {
+                rewardSource.add(source);
+                rewardCopy.add(null);
+            }
+        }
+
+        /** The stages after the first, in order; {@code ranks[0]} only repeats stage 0's cost and rewards. */
+        private static void readExtraStages(ClientModel m, JsonObject o, boolean repeat, boolean consume,
+                                            List<StageData> into) {
+            JsonArray ranks = arr(o, "ranks");
+            for (int i = 1; i < ranks.size(); i++) {
+                JsonElement e = ranks.get(i);
+                if (!e.isJsonObject()) {
+                    continue;
+                }
+                JsonObject rank = e.getAsJsonObject();
+                StageData stage = new StageData();
+                readTasks(m, arr(rank, "tasks"), repeat, consume, stage.tasks);
+                boolean[] hasChoice = new boolean[1];
+                readRewards(m, arr(rank, "rewards"), stage.rewards, stage.rewardIndices, null, null,
+                        stage.rewardLines, stage.choice, hasChoice);
+                stage.choiceReward = hasChoice[0];
+                into.add(stage);
+            }
+        }
+
+        /** One stage after the first: the tasks it asks for and the rewards it pays. */
+        private static final class StageData {
+            final List<Task> tasks = new ArrayList<>();
+            final List<ItemStack> rewards = new ArrayList<>();
+            final List<Integer> rewardIndices = new ArrayList<>();
+            final List<String> rewardLines = new ArrayList<>();
+            final List<ItemStack> choice = new ArrayList<>();
+            boolean choiceReward;
+        }
+
+        /** How many stages this node has, at least 1. */
+        public int stageCount() {
+            return 1 + stages.size();
+        }
+
+        private StageData stageData(int stage) {
+            return stage > 0 && stage <= stages.size() ? stages.get(stage - 1) : null;
+        }
+
+        /** The tasks the given stage asks for; stage 0, a v1 node and an out-of-range stage answer the node's own. */
+        public List<Task> tasksForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? tasks : extra.tasks;
+        }
+
+        public List<ItemStack> rewardsForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewards : extra.rewards;
+        }
+
+        public List<Integer> rewardIndicesForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewardIndices : extra.rewardIndices;
+        }
+
+        public List<String> rewardLinesForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? rewardLines : extra.rewardLines;
+        }
+
+        public List<ItemStack> choiceForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? choice : extra.choice;
+        }
+
+        public boolean choiceRewardForStage(int stage) {
+            StageData extra = stageData(stage);
+            return extra == null ? choiceReward : extra.choiceReward;
+        }
+
+        /**
+         * The reward as the pack wrote it, for a given stage. Only stage 0 keeps the original objects; the later stages
+         * are read from their rank and their JSON is not kept, so they answer null (a later stage's fixed rewards show
+         * by their item alone).
+         *
+         * @param stage  the stage, clamped by the caller
+         * @param index  the entry's position in {@link #rewardsForStage(int)}
+         * @return the copy for stage 0, or null
+         */
+        public JsonObject rewardJsonForStage(int stage, int index) {
+            return stage == 0 ? rewardJson(index) : null;
+        }
+
+        /**
+         * The reward as the pack wrote it, for {@link com.kuronami.guide.api.client.GuideClientApi}. The object
+         * is a copy made the first time it is asked for, so a book no addon styles pays nothing for it, and changing
+         * the copy changes nothing in the book.
+         *
+         * @param index the entry's position in {@link #rewards}
+         * @return the copy, or null when no reward sits at that position
+         */
+        public JsonObject rewardJson(int index) {
+            if (index < 0 || index >= rewardSource.size()) {
+                return null;
+            }
+            JsonObject copy = rewardCopy.get(index);
+            if (copy == null) {
+                JsonObject source = rewardSource.get(index);
+                copy = source == null ? new JsonObject() : source.deepCopy();
+                rewardCopy.set(index, copy);
+            }
+            return copy;
+        }
+
+        private static String attributeLine(JsonObject ro) {
+            String attr = ro.has("attribute") ? ro.get("attribute").getAsString() : "?";
+            double v = num(ro, "value");
+            String op = ro.has("operation") ? ro.get("operation").getAsString() : "addition";
+            String name = attr.substring(attr.indexOf(':') + 1).replace('_', ' ').replace('.', ' ');
+            boolean pct = !op.equals("addition") && !op.equals("add_value");
+            String num = pct ? String.format(Locale.ROOT, "%+.0f%%", v * 100) : String.format(Locale.ROOT, "%+.1f", v).replace(".0", "");
+            return num + " " + name;
+        }
+
+        /** A value reward as one line: {@code +3 insight}, or {@code +1-3 insight} when the amount is a range. */
+        private static String valueLine(String name, JsonElement amount) {
+            String label = name;
+            int colon = label.lastIndexOf(':');
+            if (colon >= 0) {
+                label = label.substring(colon + 1);
+            }
+            label = label.replace('_', ' ');
+            Amount a = Amount.of(amount);
+            String num;
+            if (a.ranged() && a.max() != Long.MAX_VALUE && a.max() > a.min()) {
+                num = "+" + a.min() + "-" + a.max();
+            } else if (a.ranged() && a.max() == Long.MAX_VALUE && a.min() > 0) {
+                num = "+" + a.min() + "+";
+            } else {
+                num = "+" + a.min();
+            }
+            return label.isBlank() ? num : num + " " + label;
+        }
+    }
+
+    /** A preset name written directly into the node, read before the final fields exist. */
+    private static String presetOf(JsonObject o) {
+        return o.has("preset") && o.get("preset").isJsonPrimitive() ? o.get("preset").getAsString() : "";
+    }
+
+    /**
+     * A drawn or entity icon ({@code {"type": "texture", ...}} / {@code {"type": "entity", ...}}) written by the
+     * importer for FTB Quests' custom icon item. {@code texture} wins when both are present.
+     */
+    record IconSpec(ResourceLocation texture, ResourceLocation entity) {
+        static final IconSpec NONE = new IconSpec(null, null);
+
+        static boolean isCustom(JsonElement e) {
+            return e != null && e.isJsonObject() && e.getAsJsonObject().has("type");
+        }
+
+        static IconSpec of(JsonElement e, String namespace) {
+            if (!isCustom(e)) {
+                return NONE;
+            }
+            JsonObject o = e.getAsJsonObject();
+            String type = o.has("type") ? o.get("type").getAsString() : "";
+            if (type.equals("texture")) {
+                return new IconSpec(texturePath(o, namespace), null);
+            }
+            if (type.equals("entity")) {
+                String id = first(o, "entity", "id");
+                ResourceLocation rl = id.isEmpty() ? null : ResourceLocation.tryParse(id);
+                return new IconSpec(null, rl);
+            }
+            return NONE;
+        }
+
+        private static String first(JsonObject o, String... keys) {
+            for (String key : keys) {
+                if (o.has(key) && o.get(key).isJsonPrimitive()) {
+                    return o.get(key).getAsString();
+                }
+            }
+            return "";
+        }
+
+        private static ResourceLocation texturePath(JsonObject o, String namespace) {
+            String path = first(o, "texture", "id", "path");
+            if (path.isBlank()) {
+                return null;
+            }
+            ResourceLocation rl = ResourceLocation.tryParse(path.contains(":") ? path : namespace + ":" + path);
+            if (rl == null) {
+                return null;
+            }
+            String p = rl.getPath();
+            if (!p.endsWith(".png")) {
+                p = p + ".png";
+            }
+            if (!p.startsWith("textures/")) {
+                p = "textures/" + p;
+            }
+            return ResourceLocation.fromNamespaceAndPath(rl.getNamespace(), p);
+        }
+    }
+
+    static IconSpec iconSpec(JsonElement e, String namespace) {
+        return IconSpec.of(e, namespace);
+    }
+
+    /** A JSON true/false or their strings, as the overlay's tri-state enum writes them. */
+    static boolean truth(JsonElement e) {
+        return e.getAsJsonPrimitive().isBoolean() ? e.getAsBoolean() : Boolean.parseBoolean(e.getAsString());
+    }
+
+    private static double clamp(double v, double min, double max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    /** One item every second from a list, the way FTB Quests steps through a filter's items. */
+    static ItemStack cycle(List<ItemStack> items) {
+        if (items.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        return items.get((int) ((net.minecraft.Util.getMillis() / 1000L) % items.size()));
+    }
+
+    public static final class Task {
+        public final String type;
+        /** The item to collect for item tasks; empty for every other type and for smart filters (see {@link #filter}). */
+        public final ItemStack item;
+        /**
+         * An FTB Filter System smart filter ("any log", "one of these three parts"), or null. FTB Quests shows such a
+         * task and its quest with an icon that steps through the items the filter takes; so does {@link #icon()}.
+         */
+        public final com.kuronami.guide.progress.ItemFilter filter;
+        /** The item (or tag/filter) plus the component check of FTB Quests' {@code match_components}. */
+        private final com.kuronami.guide.progress.ItemRequirement requirement;
+        public final long count;
+        /** Item tasks that take the items (a Submit button) instead of checking the inventory. */
+        public final boolean consume;
+        public final boolean optional;
+        /**
+         * Kept by an import for a mod that is not here: the server neither counts it nor shows it, so the screen draws
+         * no row for it (the row keeps its position, because the client sends the list index as the task index).
+         */
+        public final boolean skipped;
+        /** What the row shows: the target (mob, advancement, biome...) rather than just the kind of task. */
+        private ItemStack icon;
+        private Component name;
+        /** Advancements reach the client after the bundle (first server tick), so their text is looked up again later. */
+        private final JsonObject source;
+        /** A copy of {@link #source} for a display addon, made the first time one asks. */
+        private JsonObject jsonCopy;
+        private boolean resolved;
+        private final boolean authorTitle;
+
+        Task(ClientModel m, JsonObject o, boolean repeatable, boolean chapterConsume) {
+            this.type = o.has("type") ? o.get("type").getAsString() : "";
+            // same rule as ProgressRules.consumes: repeatable quests take their items, else quest -> chapter -> file
+            boolean take = o.has("consume") && o.get("consume").isJsonPrimitive()
+                    ? o.get("consume").getAsBoolean() : chapterConsume;
+            this.consume = (type.equals("item") && (repeatable || take)) || type.equals("xp");
+            this.optional = o.has("optional") && o.get("optional").isJsonPrimitive() && o.get("optional").getAsBoolean();
+            this.skipped = com.kuronami.guide.progress.UnmappedTypes.taskSkipped(o);
+            String fx = type.equals("item") && o.has("item") && o.get("item").isJsonObject()
+                    ? com.kuronami.guide.progress.ItemFilter.filterExpression(o.getAsJsonObject("item")) : null;
+            this.filter = fx == null ? null : com.kuronami.guide.progress.ItemFilter.parse(fx);
+            this.requirement = com.kuronami.guide.progress.ItemRequirement.of(o);
+            this.item = filter != null ? ItemStack.EMPTY : type.equals("item") && o.has("item") ? stack(o.get("item")) : ItemStack.EMPTY;
+            JsonObject it = o.has("item") && o.get("item").isJsonObject() ? o.getAsJsonObject("item") : new JsonObject();
+            this.count = ProgressRules.target(o);
+            this.source = o;
+            TaskText.Shown shown = TaskText.describe(type, o, item);
+            ItemStack explicitIcon = o.has("icon") ? stack(o.get("icon")) : ItemStack.EMPTY;
+            this.icon = !explicitIcon.isEmpty() ? explicitIcon : shown.icon();
+            // a title written by the pack author wins (FTB Quests task titles, from the quest or its lang files)
+            Component title = null;
+            if (o.has("text")) {
+                String t = m.lookup(o.get("text").getAsString() + ".title");
+                title = t == null ? null : parseText(t);
+            }
+            if (title == null && o.has("title") && o.get("title").isJsonPrimitive()) {
+                title = parseText(o.get("title").getAsString());
+            }
+            this.name = title != null ? title : shown.name();
+            this.authorTitle = title != null;
+            this.resolved = !type.equals("advancement") || shown.resolved();
+        }
+
+        public ItemStack icon() {
+            resolve();
+            if (filter != null && !source.has("icon")) {
+                return shown();
+            }
+            return icon;
+        }
+
+        /** The item this task stands for right now: its item, or for a smart filter the one its icon is showing. */
+        public ItemStack shown() {
+            return filter == null ? item : cycle(filter.examples());
+        }
+
+        /** Whether a stack counts for this item task. */
+        public boolean matches(ItemStack st) {
+            var level = Minecraft.getInstance().level;
+            return requirement.matches(st, level == null ? null : level.registryAccess());
+        }
+
+        public Component name() {
+            resolve();
+            return name;
+        }
+
+        /**
+         * The task as the pack wrote it, for {@link com.kuronami.guide.api.client.GuideClientApi}. The object is
+         * a copy made the first time it is asked for, and changing it changes nothing in the book.
+         */
+        public JsonObject json() {
+            if (jsonCopy == null) {
+                jsonCopy = source == null ? new JsonObject() : source.deepCopy();
+            }
+            return jsonCopy;
+        }
+
+        /** The item matcher as written ({@code id}, {@code #tag}, or {@code ~filter}); empty when the task names none. */
+        public String itemSpec() {
+            return requirement.spec();
+        }
+
+        /** The task's item JSON with its components, for the viewer's display stack. */
+        public String viewerItemJson() {
+            return requirement.itemJson();
+        }
+
+        /** The component mode of the task ({@code NONE}, {@code FUZZY}, {@code STRICT}). */
+        public String viewerMatchMode() {
+            return requirement.matchMode();
+        }
+
+        private void resolve() {
+            if (resolved) {
+                return;
+            }
+            TaskText.Shown shown = TaskText.describe(type, source, item);
+            if (shown.resolved()) {
+                resolved = true;
+                if (!source.has("icon")) {
+                    icon = shown.icon();
+                }
+                if (!authorTitle) {
+                    name = shown.name();
+                }
+            }
+        }
+    }
+
+    /**
+     * One picture behind a chapter's map (2026-10-18, after Thaumaturge's research book). A chapter has any number,
+     * drawn bottom first, so one picture gives a still backdrop and two or more give depth as the map moves.
+     * <ul>
+     *     <li>{@code texture}: the picture, a full texture path ({@code ns:textures/gui/backgrounds/x.png}).</li>
+     *     <li>{@code speed}: how far it moves with the map, 1 = with the map, 0 = not at all (default 0.5, kept in -1..1).
+     *     Zooming follows the same share.</li>
+     *     <li>{@code tile}: repeat the picture to fill the view (default true); false stretches one copy over it.</li>
+     *     <li>{@code size}: the picture's width on screen in GUI pixels at zoom 1 (default: its pixel width).</li>
+     *     <li>{@code alpha}: 0..1 (default 1).</li>
+     * </ul>
+     * {@code "background": "ns:textures/..."} is short for one layer that stays still; {@code {"layers": [...]}} lists
+     * them; a single {@code {"texture": ..., "fit": ...}} is one still layer. Pictures come from resources, so a resource pack can replace any of them.
+     */
+    public record BackgroundLayer(ResourceLocation texture, float speed, boolean tile, float size, float alpha) {
+
+        static void read(JsonElement e, List<BackgroundLayer> into) {
+            if (e == null) {
+                return;
+            }
+            if (e.isJsonPrimitive()) {
+                ResourceLocation id = ResourceLocation.tryParse(e.getAsString());
+                if (id != null) {
+                    into.add(new BackgroundLayer(id, 0, true, 0, 1));
+                }
+                return;
+            }
+            if (!e.isJsonObject()) {
+                return;
+            }
+            JsonObject single = e.getAsJsonObject();
+            JsonElement layers = single.get("layers");
+            if ((layers == null || !layers.isJsonArray()) && single.has("texture") && single.get("texture").isJsonPrimitive()) {
+                // one still picture, as the Pufferfish's Skills import writes it ("fit": "tile" or a stretch)
+                ResourceLocation id = ResourceLocation.tryParse(single.get("texture").getAsString());
+                if (id != null) {
+                    boolean tile = !single.has("fit") || !single.get("fit").isJsonPrimitive() || single.get("fit").getAsString().equals("tile");
+                    into.add(new BackgroundLayer(id, 0, tile, 0, 1));
+                }
+                return;
+            }
+            if (layers == null || !layers.isJsonArray()) {
+                return;
+            }
+            for (JsonElement l : layers.getAsJsonArray()) {
+                if (!l.isJsonObject() || !l.getAsJsonObject().has("texture") || !l.getAsJsonObject().get("texture").isJsonPrimitive()) {
+                    continue;
+                }
+                JsonObject o = l.getAsJsonObject();
+                ResourceLocation id = ResourceLocation.tryParse(o.get("texture").getAsString());
+                if (id == null) {
+                    continue;
+                }
+                into.add(new BackgroundLayer(id, Math.max(-1, Math.min(1, num(o, "speed", 0.5f))), !o.has("tile") || !o.get("tile").isJsonPrimitive() || !o.get("tile").getAsJsonPrimitive().isBoolean() || o.get("tile").getAsBoolean(),
+                        num(o, "size", 0), Math.max(0, Math.min(1, num(o, "alpha", 1)))));
+            }
+        }
+
+        private static float num(JsonObject o, String key, float fallback) {
+            return o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsJsonPrimitive().isNumber()
+                    ? (float) PackNumbers.coordinate(o.get(key).getAsFloat()) : fallback;
+        }
+    }
+
+    public static final class Decoration {
+        public final ResourceLocation image;
+        public final double x;
+        public final double y;
+        public final double w;
+        public final double h;
+        public final double rotation;
+        public final int order;
+        public final boolean dev;
+        /** Shown only once this node (global key) is done; null = always. */
+        public final String visibleAfter;
+        /** Click: open this node (global key), or open this URL (after the vanilla confirm screen). */
+        public final String clickNode;
+        public final String clickUrl;
+        /** FTB Quests' other click actions: a command, an addon event, or a recipe to look up. */
+        public final String clickCommand;
+        public final ResourceLocation clickEvent;
+        public final ResourceLocation clickRecipe;
+        /** Tint (0xRRGGBB) and opacity (0..1) from FTB Quests' color / alpha. */
+        public final int color;
+        public final float alpha;
+        public final List<Component> hover = new ArrayList<>();
+        /** FTB Quests' text_on_image: the hover text is drawn on the picture, aligned inside it. */
+        public final boolean textOnImage;
+        public final String textHAlign;
+        public final String textVAlign;
+        public final int textInset;
+        public final boolean textShadow;
+
+        Decoration(Chapter ch, JsonObject o) {
+            ResourceLocation img = null;
+            if (o.has("image")) {
+                String s = o.get("image").getAsString();
+                ResourceLocation rl = ResourceLocation.tryParse(s);
+                if (rl != null) {
+                    // FTB Quests accepts "ns:block/x" (atlas sprite path) as well as full texture paths
+                    img = rl.getPath().endsWith(".png") ? rl : ResourceLocation.fromNamespaceAndPath(rl.getNamespace(), "textures/" + rl.getPath() + ".png");
+                }
+            }
+            this.image = img;
+            this.x = num(o, "x");
+            this.y = num(o, "y");
+            this.w = o.has("w") ? num(o, "w") : 1;
+            this.h = o.has("h") ? num(o, "h") : 1;
+            this.rotation = num(o, "rotation");
+            this.order = PackNumbers.intOr(o.get("order"), 0);
+            this.dev = o.has("dev") && o.get("dev").getAsBoolean();
+            this.visibleAfter = o.has("visible_after") ? ch.keyOf(o.get("visible_after").getAsString()) : null;
+            JsonObject click = obj(o, "click");
+            String type = click.has("type") ? click.get("type").getAsString() : "";
+            String target = click.has("target") ? click.get("target").getAsString() : "";
+            String command = null;
+            ResourceLocation event = null;
+            ResourceLocation recipe = null;
+            String node = type.equals("node") && !target.isEmpty() ? ch.keyOf(target) : null;
+            String url = type.equals("url") && (target.startsWith("https://") || target.startsWith("http://")) ? target : null;
+            // FTB Quests writes click_action as "type:data"; the imported older shape is {"type","target"}
+            if (o.has("click_action") && o.get("click_action").isJsonPrimitive()) {
+                String action = o.get("click_action").getAsString();
+                int colon = action.indexOf(':');
+                String actionType = colon < 0 ? "" : action.substring(0, colon);
+                String data = colon < 0 ? "" : action.substring(colon + 1);
+                switch (actionType) {
+                    case "open_quest" -> node = !data.isEmpty() ? ch.keyOf(data.split("/", 2)[0]) : null;
+                    case "open_uri" -> url = data.startsWith("https://") || data.startsWith("http://") ? data : null;
+                    case "run_command" -> command = data;
+                    case "custom_event" -> event = ResourceLocation.tryParse(data);
+                    case "show_recipe" -> recipe = ResourceLocation.tryParse(data);
+                    default -> { }
+                }
+            } else if (o.has("click_action") && o.get("click_action").isJsonObject()) {
+                JsonObject a = o.getAsJsonObject("click_action");
+                String at = a.has("type") ? a.get("type").getAsString() : "";
+                String data = a.has("data") ? a.get("data").getAsString()
+                        : a.has("target") ? a.get("target").getAsString() : "";
+                switch (at) {
+                    case "node", "open_quest" -> node = !data.isEmpty() ? ch.keyOf(data) : null;
+                    case "url", "open_uri" -> url = data.startsWith("https://") || data.startsWith("http://") ? data : null;
+                    case "run_command" -> command = data;
+                    case "custom_event" -> event = ResourceLocation.tryParse(data);
+                    case "show_recipe" -> recipe = ResourceLocation.tryParse(data);
+                    default -> { }
+                }
+            } else if (o.has("click") && o.get("click").isJsonPrimitive()) {
+                // a hand-written pack may still use the old string form: http(s), #node, custom:event, command:line
+                String legacy = o.get("click").getAsString();
+                if (legacy.startsWith("http://") || legacy.startsWith("https://")) {
+                    url = legacy;
+                } else if (legacy.startsWith("#")) {
+                    node = ch.keyOf(legacy.substring(1));
+                } else if (legacy.startsWith("custom:")) {
+                    event = ResourceLocation.tryParse(legacy.substring(7));
+                } else if (legacy.startsWith("command:")) {
+                    command = legacy.substring(8);
+                }
+            }
+            this.clickNode = node;
+            this.clickUrl = url;
+            this.clickCommand = command;
+            this.clickEvent = event;
+            this.clickRecipe = recipe;
+            this.color = PackNumbers.intOr(o.get("color"), 0xFFFFFF) & 0xFFFFFF;
+            this.alpha = Math.max(0, Math.min(255,
+                PackNumbers.intOr(o.get("alpha"), 255))) / 255f;
+            this.textOnImage = ProgressModel.boolOf(o, "text_on_image");
+            this.textHAlign = o.has("text_h_align") && o.get("text_h_align").isJsonPrimitive()
+                    ? o.get("text_h_align").getAsString() : "middle";
+            this.textVAlign = o.has("text_v_align") && o.get("text_v_align").isJsonPrimitive()
+                    ? o.get("text_v_align").getAsString() : "middle";
+            this.textInset = Math.max(0, PackNumbers.intOr(o.get("text_inset"), 0));
+            this.textShadow = ProgressModel.boolOf(o, "text_shadow");
+            for (JsonElement e : arr(o, "hover")) {
+                if (e.isJsonPrimitive()) {
+                    String text = e.getAsString();
+                    // a pack can put the hover text in its lang file: a key that exists is translated, anything else
+                    // stays exactly as written (2026-10-22)
+                    hover.add(net.minecraft.client.resources.language.I18n.exists(text)
+                            ? Component.translatable(text) : parseText(text));
+                }
+            }
+        }
+    }
+
+    /** A tile in one chapter that stands for a quest of another chapter; clicking it goes there. */
+    public static final class Link {
+        public final String node;
+        public final double x;
+        public final double y;
+        public final double size;
+        public final String shape;
+
+        Link(Chapter ch, JsonObject o) {
+            String ref = o.get("node").getAsString();
+            this.node = ref.contains(":") ? ref : ch.keyOf(ref);
+            this.x = num(o, "x");
+            this.y = num(o, "y");
+            this.size = o.has("size") ? Math.max(0.3, num(o, "size")) : ch.defaultSize;
+            this.shape = o.has("shape") ? o.get("shape").getAsString() : "";
+        }
+    }
+
+    /**
+     * The trophy as Kuronami's Trophies draws it (its item with the trophy component), so the reward shows the actual
+     * trophy before it is claimed. Empty when that mod is not installed.
+     */
+    static ItemStack trophyPreview(String id) {
+        var level = Minecraft.getInstance().level;
+        var player = Minecraft.getInstance().player;
+        ResourceLocation item = ResourceLocation.fromNamespaceAndPath("kuronami_trophies", "trophy");
+        if (id.isEmpty() || level == null || player == null || !BuiltInRegistries.ITEM.containsKey(item)) {
+            return ItemStack.EMPTY;
+        }
+        JsonObject data = new JsonObject();
+        data.addProperty("trophy", id);
+        com.google.gson.JsonArray uuid = new com.google.gson.JsonArray();
+        for (int v : net.minecraft.core.UUIDUtil.uuidToIntArray(player.getUUID())) {
+            uuid.add(v);
+        }
+        data.add("recipient", uuid);
+        data.addProperty("name", "");
+        data.addProperty("date", "");
+        JsonObject components = new JsonObject();
+        components.add("kuronami_trophies:trophy", data);
+        JsonObject json = new JsonObject();
+        json.addProperty("id", item.toString());
+        json.addProperty("count", 1);
+        json.add("components", components);
+        return ItemStack.CODEC.parse(level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), json)
+                .result().orElse(ItemStack.EMPTY);
+    }
+
+    static ItemStack stack(JsonElement e) {
+        if (e == null || e.isJsonNull()) {
+            return ItemStack.EMPTY;
+        }
+        String id = e.isJsonPrimitive() ? e.getAsString() : e.isJsonObject() && e.getAsJsonObject().has("id") ? e.getAsJsonObject().get("id").getAsString() : null;
+        if (id == null) {
+            return ItemStack.EMPTY;
+        }
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        if (rl == null) {
+            return ItemStack.EMPTY;
+        }
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        if (item == Items.AIR) {
+            // an id the pack names but this game does not have (a mod it was written for, or a typo): FTB Quests
+            // shows its own missing-item block; we show a barrier named as such, with the raw id underneath
+            ItemStack missing = new ItemStack(Items.BARRIER);
+            missing.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                    Component.translatable("item.kuronami_guide.missing"));
+            missing.set(net.minecraft.core.component.DataComponents.LORE,
+                    new net.minecraft.world.item.component.ItemLore(List.of(Component.literal(id))));
+            return missing;
+        }
+        int count = e.isJsonObject()
+                ? PackNumbers.intOr(e.getAsJsonObject().get("count"), 1) : 1;
+        return new ItemStack(item, Math.max(1, count));
+    }
+
+    static JsonObject obj(JsonObject o, String k) {
+        return o != null && o.has(k) && o.get(k).isJsonObject() ? o.getAsJsonObject(k) : new JsonObject();
+    }
+
+    static JsonArray arr(JsonObject o, String k) {
+        return o != null && o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray();
+    }
+
+    private static double num(JsonObject o, String k) {
+        JsonElement e = o.get(k);
+        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()
+                ? PackNumbers.coordinate(e.getAsDouble()) : 0;
+    }
+}

@@ -5,10 +5,10 @@ import com.google.gson.JsonParser;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.data.GuideDataValidator;
-import com.kuronami.questtree.data.FileSettings;
-import com.kuronami.questtree.data.ProgressModel;
-import com.kuronami.questtree.progress.PlayerProgress;
-import com.kuronami.questtree.progress.ProgressRules;
+import com.kuronami.guide.data.FileSettings;
+import com.kuronami.guide.data.ProgressModel;
+import com.kuronami.guide.progress.PlayerProgress;
+import com.kuronami.guide.progress.ProgressRules;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;

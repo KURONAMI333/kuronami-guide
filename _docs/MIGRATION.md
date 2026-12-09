@@ -1,6 +1,6 @@
-# Moving existing progress into Kuronami's Quest Tree
+# Moving existing progress into Kuronami's Guide
 
-`/quest_tree migrate ftbquests [namespace] [dry_run|apply]` and `/quest_tree migrate puffish [namespace] [dry_run|apply]`
+`/kguide migrate ftbquests [namespace] [dry_run|apply]` and `/kguide migrate puffish [namespace] [dry_run|apply]`
 copy progress from FTB Quests (and FTB Teams) or from Pufferfish's Skills into KQT's team records. Operators at level 4 and
 the server console only. Without `dry_run` or `apply` the command is a dry run.
 
@@ -14,17 +14,17 @@ the server console only. Without `dry_run` or `apply` the command is a dry run.
    keep). For Pufferfish's Skills the file is `<world>/data/puffish_skills.dat`.
 3. Import the book under a namespace you will keep. Node keys contain it; a later import under another namespace makes
    every migrated key orphaned.
-   - `/quest_tree import ftbquests <namespace>` (default `ftbquests`)
-   - `/quest_tree import puffish <namespace>` (default `skills`)
-4. Dry run: `/quest_tree migrate ftbquests <namespace> dry_run` (puffish: namespace is optional and found by itself when only
+   - `/kguide import ftbquests <namespace>` (default `ftbquests`)
+   - `/kguide import puffish <namespace>` (default `skills`)
+4. Dry run: `/kguide migrate ftbquests <namespace> dry_run` (puffish: namespace is optional and found by itself when only
    one namespace holds imported skill chapters). Read the counts and the first 20 unresolved ids in chat; the full report is
-   `<world>/kuronami_quest_tree/migration-<yyyyMMdd-HHmmss>.txt`.
-5. Apply: the same command with `apply`. It saves the world's data, copies `data/kuronami_quest_tree.dat` to
-   `data/kuronami_quest_tree.dat.migrate-<time>.bak`, writes the merged records and refreshes players who are online.
+   `<world>/kuronami_guide/migration-<yyyyMMdd-HHmmss>.txt`.
+5. Apply: the same command with `apply`. It saves the world's data, copies `data/kuronami_guide.dat` to
+   `data/kuronami_guide.dat.migrate-<time>.bak`, writes the merged records and refreshes players who are online.
 6. Verify: run `dry_run` again (every `*_added` counter must read 0), then open a few chapters in game as a migrated player
    and compare the completed counts and unclaimed rewards with the report.
 
-To undo an apply, stop the server and put the `.bak` file back over `data/kuronami_quest_tree.dat`.
+To undo an apply, stop the server and put the `.bak` file back over `data/kuronami_guide.dat`.
 
 ## What is carried (FTB Quests)
 
@@ -71,17 +71,17 @@ at once, so a command that says "created" is followed by a book that has it (the
 
 | FTB Quests | KQT | Difference |
 |---|---|---|
-| `locked <team> on\|off` | `/quest_tree book_lock <players> on\|off` | KQT locks the whole team's book from opening. Progress still counts, as it does on the FTB Quests team record. |
-| `change_progress <players> <id> <progress>` | `/quest_tree complete <players> <node>` | FTB Quests takes `reset` or `complete`; KQT's `complete` does not claim rewards. |
-| `change_progress ... complete-all` | `/quest_tree complete_all <players>` | Skill chapters are left alone; their nodes are taken with points. |
-| (no partial value) | `/quest_tree progress <players> <node> <task> <value>` | KQT addition: the value is clamped to 0..the task's target. The task counts from 1. |
-| `generate_chapter <items>` | `/quest_tree chapter generate creative\|inventory\|container <pos>` | The chapter is written at once instead of opening an editor screen. One quest per distinct item, 40 to a row, a blank row between namespaces. |
-| `export_reward_table <id> [pos]` | `/quest_tree table export <id> [pos]` | Item rewards only; other reward kinds stay in the table. Without `pos`, the container the player looks at is used. |
-| `import_reward_table <id> [pos]` | `/quest_tree table import <id> [pos]` | Item id and count only (no components). Weight 1.0, one roll, empty weight 0. |
-| `remove_empty_reward_tables` | `/quest_tree table delete_empty` | A table with only a weight-0 entry is not empty. |
-| `open_book [id]` | `/quest_tree open_book [<chapter or node>]` | A player only; the console cannot open a screen. |
-| `clear_item_display_cache` | `/quest_tree clear_display_cache` | KQT keeps no display cache, so this only answers the command. |
-| `cleanup_stale_translations` | `/quest_tree cleanup_translations show\|execute` | `show` lists; `execute` rewrites the world data packs' `progression/lang/<locale>.json` and reports keys left in read-only packs. Run `/reload` to make the cleaned files the ones the server reads. |
+| `locked <team> on\|off` | `/kguide book_lock <players> on\|off` | KQT locks the whole team's book from opening. Progress still counts, as it does on the FTB Quests team record. |
+| `change_progress <players> <id> <progress>` | `/kguide complete <players> <node>` | FTB Quests takes `reset` or `complete`; KQT's `complete` does not claim rewards. |
+| `change_progress ... complete-all` | `/kguide complete_all <players>` | Skill chapters are left alone; their nodes are taken with points. |
+| (no partial value) | `/kguide progress <players> <node> <task> <value>` | KQT addition: the value is clamped to 0..the task's target. The task counts from 1. |
+| `generate_chapter <items>` | `/kguide chapter generate creative\|inventory\|container <pos>` | The chapter is written at once instead of opening an editor screen. One quest per distinct item, 40 to a row, a blank row between namespaces. |
+| `export_reward_table <id> [pos]` | `/kguide table export <id> [pos]` | Item rewards only; other reward kinds stay in the table. Without `pos`, the container the player looks at is used. |
+| `import_reward_table <id> [pos]` | `/kguide table import <id> [pos]` | Item id and count only (no components). Weight 1.0, one roll, empty weight 0. |
+| `remove_empty_reward_tables` | `/kguide table delete_empty` | A table with only a weight-0 entry is not empty. |
+| `open_book [id]` | `/kguide open_book [<chapter or node>]` | A player only; the console cannot open a screen. |
+| `clear_item_display_cache` | `/kguide clear_display_cache` | KQT keeps no display cache, so this only answers the command. |
+| `cleanup_stale_translations` | `/kguide cleanup_translations show\|execute` | `show` lists; `execute` rewrites the world data packs' `progression/lang/<locale>.json` and reports keys left in read-only packs. Run `/reload` to make the cleaned files the ones the server reads. |
 
 ## Rules the commands follow
 

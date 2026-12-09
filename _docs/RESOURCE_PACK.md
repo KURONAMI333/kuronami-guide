@@ -1,10 +1,10 @@
-# Restyling Kuronami's Quest Tree with a resource pack
+# Restyling Kuronami's Guide with a resource pack
 
 Everything the progression screen draws comes from files a resource pack can replace. Nothing visual is fixed in code.
 
-Quest text is different: a pack's titles and descriptions live in its data pack under `data/<namespace>/progression/lang/`, not in a resource pack. See `DATA_MODEL.md`, "Translating a quest book".
+Quest text is different: a pack's titles and descriptions live in its data pack under `data/<namespace>/progression/lang/`, not in a resource pack. See `DATA_MODEL.md`, "Translating a guide book".
 
-## Colours: `assets/kuronami_quest_tree/gui/palette.json`
+## Colours: `assets/kuronami_guide/gui/palette.json`
 
 One JSON object of colour names to `"#RRGGBB"` or `"#AARRGGBB"`. A pack only needs the keys it changes; the rest keep
 the mod's values. The shipped file lists every key with its default. The screen reads the palette when the book
@@ -21,11 +21,11 @@ arrives and every time it opens, so after `F3 + T` reopen the screen to see a ch
 | `line_open`, `line_closed` | Dependency lines (walked lines use `done`); every line has a dark edge in the `ground` colour |
 | `line_requires`, `line_unlocks` | Around the quest under the pointer (or the selected one): the lines into it (what it needs) and out of it (what it opens); the other lines fade |
 | `selection`, `optional_outline`, `mark`, `flash`, `scrollbar`, `scrollbar_hover`, `minimap_view`, `minimap_open` | Selection ring, optional quests' dashed outline, small marks on tiles, state-change flash, scrollbars, minimap |
-| `glass_regular`, `glass_clear`, `glass_tint` | Liquid Glass: the tone the blurred picture behind the chapter list, details, search, zoom buttons and tooltips is pulled towards (alpha = how far); the minimap's dimming layer (alpha = how much) and its tint. With glass turned off (`"glass": false` in `config/kuronami_quest_tree-client.json`) the flat `panel_translucent`, `rail_closed` and `floating` are used instead |
+| `glass_regular`, `glass_clear`, `glass_tint` | Liquid Glass: the tone the blurred picture behind the chapter list, details, search, zoom buttons and tooltips is pulled towards (alpha = how far); the minimap's dimming layer (alpha = how much) and its tint. With glass turned off (`"glass": false` in `config/kuronami_guide-client.json`) the flat `panel_translucent`, `rail_closed` and `floating` are used instead |
 | `hud_back`, `hud_text`, `hud_muted`, `toast_track`, `toast_fill`, `toast_edge` | The pinned-quest overlay over the world; the experience toast's bar, its body and its 1-pixel frame (the advancement toast's own sprite is fixed at a 2-pixel corner, so the mod draws the frame from these) |
 | `hud_tracker`, `hud_tracker_edge`, `hud_tracker_edge_bottom` | The tracker card's frame. The defaults match Jade's dark tooltip at its default 0.7 alpha: `#B1131313` inside, `#B1383838` at the top and sides, `#B1242424` at the bottom |
 
-### Per-chapter and per-quest colours: `assets/kuronami_quest_tree/gui/theme.json`
+### Per-chapter and per-quest colours: `assets/kuronami_guide/gui/theme.json`
 
 FTB Quests lets a pack restyle one chapter or one quest through theme selectors; the same idea is here as a small
 file beside the palette. It can override the tile colours for one chapter, one quest, or both:
@@ -58,10 +58,10 @@ The file is read when the book arrives and every time the screen opens, like the
 screen. A missing file means no overrides. Chapter icons, sounds and shapes stay in their own files above; this file
 only changes tile colours.
 
-## Themes: `assets/kuronami_quest_tree/themes/<id>/`
+## Themes: `assets/kuronami_guide/themes/<id>/`
 
 A theme is a whole look selected in the mod's settings screen (Settings, then the Theme row; it cycles and is saved to
-`config/kuronami_quest_tree-client.json`). The ids are `default` and `paper`. `default` reads no theme files at all and
+`config/kuronami_guide-client.json`). The ids are `default` and `paper`. `default` reads no theme files at all and
 draws exactly what the mod always drew. `paper` ships a light paper palette (`ground #DCCDB0`, `panel #F2E9D2`, dark
 text, corner radius 1) plus a 64-pixel paper ground and a 32-pixel tile face, so the map, panels and tiles read as
 paper; it is the example of a theme that replaces both colours and pictures.
@@ -69,8 +69,8 @@ paper; it is the example of a theme that replaces both colours and pictures.
 A theme puts the same files under its own folder, in the mod's namespace:
 
 ```
-assets/kuronami_quest_tree/themes/<id>/palette.json
-assets/kuronami_quest_tree/themes/<id>/textures/gui/<path>.png
+assets/kuronami_guide/themes/<id>/palette.json
+assets/kuronami_guide/themes/<id>/textures/gui/<path>.png
 ```
 
 The palette is the file described above, with the same keys. The pictures are the GUI files listed below, at the same
@@ -95,7 +95,7 @@ count badges, scrollbars, the HUD tracker and the toasts. The white masks keep t
 (edge) corners and are nine-sliced to the requested radius, so any value from 0 up works. Quest tile shapes and the
 belt's chevrons are content, not chrome, and keep the shape drawn in their own pictures.
 
-## Ground and tile face: `assets/kuronami_quest_tree/textures/gui/`
+## Ground and tile face: `assets/kuronami_guide/textures/gui/`
 
 Two optional pictures carry the two largest flat surfaces, and both are tinted like everything else. A pack without
 them keeps the screen exactly as it is: the palette's `ground` fill and each tile's flat state colour.
@@ -113,7 +113,7 @@ Both are read when the book arrives and every time the screen opens, like the pa
 screen. Like the shapes, they are pictures, not colours: high contrast still ignores the palette and theme overrides,
 not these files.
 
-## Shapes and icons: `assets/kuronami_quest_tree/textures/gui/`
+## Shapes and icons: `assets/kuronami_guide/textures/gui/`
 
 - `shape/<name>.png` and `shape/<name>_ring.png`: white masks for tiles (`square`, `rsquare`, `circle`, `diamond`,
   `octagon`, `pentagon`, `gear`, `heart`) and their outlines. They are tinted by the palette, so draw them white,
@@ -139,5 +139,5 @@ not these files.
 
 ## Sounds
 
-`assets/kuronami_quest_tree/sounds.json` names every interface sound (`ui.claim`, `ui.unlock`, `ui.open`, …); a pack
+`assets/kuronami_guide/sounds.json` names every interface sound (`ui.claim`, `ui.unlock`, `ui.open`, …); a pack
 can point them at its own files.

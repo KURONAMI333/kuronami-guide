@@ -3,7 +3,7 @@ package com.kuronami.guide.data;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.kuronami.questtree.points.Expression;
+import com.kuronami.guide.points.Expression;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;

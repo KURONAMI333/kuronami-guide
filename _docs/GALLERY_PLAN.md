@@ -2,7 +2,7 @@
 
 Source of the existing shots: the NeoForge dev tour (`:neoforge:clientTest`, world `ppworld`) writing to
 `neoforge/run/screenshots/`, run 2026-10-23 16:57-16:58. The Fabric set in `fabric/runs/client/screenshots/` is
-older (2026-10-23 13:57) and lacks `questtree_63_hud_notice.png` and `questtree_51a_face_west.png`; use the NeoForge
+older (2026-10-23 13:57) and lacks `kguide_63_hud_notice.png` and `kguide_51a_face_west.png`; use the NeoForge
 files for the gallery.
 
 The two newest changes (the notice card above the hotbar, and the recipe-viewer cards) were edited after that run
@@ -17,7 +17,7 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
 - **Shows:** a chapter as a connected tree, with the chapter rail at the side and a few nodes in different states.
 - **Must be legible:** at least eight node titles, the connector lines and their direction, the done/open/locked
   difference, and the chapter list.
-- **Existing:** `questtree_05_big_chapter.png` (fallback `questtree_01_first_open.png`).
+- **Existing:** `kguide_05_big_chapter.png` (fallback `kguide_01_first_open.png`).
 - **Missing:** only the 2:1 crop. Recapture with the dev tour only if the crop cuts node titles or drops the rail
   (open the big chapter, then `tourZoom` twice for a denser view).
 
@@ -26,7 +26,7 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
 - **Shows:** the detail panel of a selected quest next to the map.
 - **Must be legible:** quest title, description, each task with its have/need count, the reward row, and the quest's
   state (claimable or in progress).
-- **Existing:** `questtree_02_detail.png`.
+- **Existing:** `kguide_02_detail.png`.
 - **Missing:** nothing for the gallery; retake only if the selected quest's tasks are already all complete, which
   hides the counts.
 
@@ -35,7 +35,7 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
 - **Shows:** a skill tree with point costs and ranks instead of quest tasks.
 - **Must be legible:** the points counter, at least one node cost, the locked/unlocked difference, and connector
   lines.
-- **Existing:** `questtree_06_skills.png` (`questtree_07_skills_take.png` shows the spend/claim step).
+- **Existing:** `kguide_06_skills.png` (`kguide_07_skills_take.png` shows the spend/claim step).
 - **Missing:** nothing.
 
 ## 4. Quest and crate cards in JEI/REI/EMI
@@ -46,7 +46,7 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
   slot, and for a crate its table id, `N possible rewards` and the reward grid. A long title must visibly end in an
   ellipsis inside the card, and no line may touch the card edge. The card's own panel must read as the quest screen's
   panel, with no JEI/REI frame around it.
-- **Existing:** `questtree_48_viewer_uses.png` (quest cards) and `questtree_50_viewer_crates.png` (crate card).
+- **Existing:** `kguide_48_viewer_uses.png` (quest cards) and `kguide_50_viewer_crates.png` (crate card).
 - **Missing:** both are stale (the final card-frame and label edits landed after the run). Retake with the dev tour
   (`et + 217` for the quest category, `qt + 18` for the crate category) and pick a quest whose name is long enough to
   prove the ellipsis. Use one of the two as the gallery image; the other can be an extra image if a seventh is wanted.
@@ -57,8 +57,8 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
 - **Must be legible:** on the notice, the quest title, the task name and the have/need count (or held count); on the
   tracker, at least two rows with item icons and counts. The notice must sit above the hotbar and not touch the action
   bar text.
-- **Existing:** `questtree_63_hud_notice.png` (new tour step), `questtree_08_hud_notice.png` (natural in-play notice)
-  and `questtree_10_tracker.png` (tracker alone).
+- **Existing:** `kguide_63_hud_notice.png` (new tour step), `kguide_08_hud_notice.png` (natural in-play notice)
+  and `kguide_10_tracker.png` (tracker alone).
 - **Missing:** `63` and `08` predate the card restyle of `ProgressHud`, so retake both (tour step at `qt + 174`); use
   `10_tracker` only if a clean tracker row is needed. Confirm the tracker is fully on screen at the current scale.
 
@@ -66,12 +66,12 @@ English UI text and must not show `aa_devtour` ids, debug labels or the dev worl
 
 - **Shows:** edit mode on the same map, with the node palette and a node being edited.
 - **Must be legible:** that this is the same screen with edit controls, a task/reward field, and the export action.
-- **Existing:** `questtree_29_editor_map.png`, `questtree_30_node_edit.png`.
+- **Existing:** `kguide_29_editor_map.png`, `kguide_30_node_edit.png`.
 - **Missing:** nothing for the gallery; the editor was not part of the newest edits. Prefer `30_node_edit` if the
   palette alone leaves the editing work unclear.
 
-Alternates if a slot is dropped: `questtree_34_party.png` (team/party screen) for team progress, or
-`questtree_51_task_screens.png` (quest and barrier blocks in the world). Do not use `questtree_47_inventory_button.png`
+Alternates if a slot is dropped: `kguide_34_party.png` (team/party screen) for team progress, or
+`kguide_51_task_screens.png` (quest and barrier blocks in the world). Do not use `kguide_47_inventory_button.png`
 alone as a gallery image; the item is already described in the body.
 
 ## Status 2026-10-24 17:13 (NeoForge dev tour re-run at HEAD `9d9a7b2` + `14f17cb`)
@@ -94,7 +94,7 @@ each shot (`Gui.getChat().clearMessages(true)` in `DevTour.shot`), then re-crop 
 ## Status 2026-10-25 (dev tour re-run, gallery set rewritten)
 
 `_docs/gallery/` now holds the seven photos below, all from one NeoForge dev-tour run (`ppworld`, English UI, chat
-hidden for the whole tour, `quest_tree reset @s` at the start so every run starts from the same state).
+hidden for the whole tour, `kguide reset @s` at the start so every run starts from the same state).
 
 | file | shot | what it shows |
 |---|---|---|
@@ -111,7 +111,7 @@ What changed to make the set, and what the plan asks for but a single photo cann
 - **Node titles are never drawn on the map**, at any zoom (`ClientModel.inlineText` puts the title on the tile only in
   the tooltip and the sheet). The featured image therefore shows one title in a tooltip, not eight. The rail, the
   connectors, the three states and the chapter list are all legible.
-- The gallery chapter is the dev fixture `questtree_test:start` (English titles, real item icons). Its `fight` node
+- The gallery chapter is the dev fixture `kguide_test:start` (English titles, real item icons). Its `fight` node
   gained a description so `02` has body text; the pack's other nodes have none.
 - The skills photo is the dev pack's own `showcase:skills` (ten vanilla-icon nodes, `level_limit 6`), because the ATM
   skill chapter's icons need mods the dev client does not have. The tour spends three points so the tree shows taken,
