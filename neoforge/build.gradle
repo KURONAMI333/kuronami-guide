@@ -99,6 +99,8 @@ dependencies {
     compileOnly "dev.latvian.mods:kubejs-neoforge:${kubejs_version}"
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    // the JEI embed index test drives GuideJeiPlugin's index builder with fakes
+    testImplementation "mezz.jei:jei-1.21.1-common-api:19.57.0.447"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

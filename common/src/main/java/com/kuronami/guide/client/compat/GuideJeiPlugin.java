@@ -45,6 +45,18 @@ public final class GuideJeiPlugin implements IModPlugin {
     /** Embedded layouts by recipe id, rebuilt per runtime; cleared when the runtime goes away. */
     private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
 
+    /** Every recipe id JEI knows, mapped to its category and recipe: built once per runtime on the first
+     *  embed (JEI has no by-id lookup, so the alternative is walking every category for every id, hit or miss);
+     *  null until built, and reset whenever the runtime is replaced or goes away (a JEI reload).
+     *  Package-visible for the index test. */
+    Map<ResourceLocation, RecipeRef> recipeIndex;
+
+    /** One indexed recipe: its category (raw, as JEI's lookup hands it out) and the recipe object for it.
+     *  Package-visible for the index test. */
+    @SuppressWarnings("rawtypes")
+    record RecipeRef(IRecipeCategory category, Object recipe) {
+    }
+
     @Override
     public ResourceLocation getPluginUid() {
         return ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "jei");
@@ -73,6 +85,8 @@ public final class GuideJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
+        embeds.clear();
+        recipeIndex = null;
         try {
             RecipeViewer.Holder.set("jei", new RecipeViewer() {
             @Override
@@ -161,7 +175,7 @@ public final class GuideJeiPlugin implements IModPlugin {
 
             @Override
             public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
-                return embeds.computeIfAbsent(recipeId, id -> lookup(runtime, id));
+                return embeds.computeIfAbsent(recipeId, id -> embedOne(runtime, id));
             }
         });
         } finally {
@@ -177,6 +191,7 @@ public final class GuideJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeUnavailable() {
         embeds.clear();
+        recipeIndex = null;
         RecipeViewer.Holder.set("jei", null);
         Minecraft mc = Minecraft.getInstance();
         if (mc != null) {
@@ -197,30 +212,53 @@ public final class GuideJeiPlugin implements IModPlugin {
     }
 
     /**
-     * Finds the recipe whose category registry name is {@code id} and wraps JEI's own layout drawable for it. JEI has
-     * no by-id lookup, so the categories are walked once and the page's per-frame calls hit the cache afterwards.
+     * The embedded layout for one recipe id, from the per-runtime index (built on the first call). An id JEI does
+     * not know is absent from the index and answers empty at once, instead of walking every category again.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Optional<EmbeddedRecipe> lookup(IJeiRuntime runtime, ResourceLocation id) {
+    Optional<EmbeddedRecipe> embedOne(IJeiRuntime runtime, ResourceLocation id) {
+        if (recipeIndex == null) {
+            recipeIndex = buildIndex(runtime);
+        }
+        RecipeRef ref = recipeIndex.get(id);
+        if (ref == null) {
+            return Optional.empty();
+        }
         var manager = runtime.getRecipeManager();
         var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
+        try {
+            Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(ref.category(), ref.recipe(),
+                    focusGroup);
+            return drawable.map(JeiEmbedded::new);
+        } catch (RuntimeException ex) {
+            Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The whole id-to-recipe index for this runtime: every category walked once, every recipe JEI names filed
+     * under that name (the first category naming an id keeps it). Built lazily by the first embed, so a session
+     * that never embeds a recipe never pays for it.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static Map<ResourceLocation, RecipeRef> buildIndex(IJeiRuntime runtime) {
+        var manager = runtime.getRecipeManager();
+        Map<ResourceLocation, RecipeRef> index = new HashMap<>();
         for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
             try {
-                Optional<Object> match = manager.createRecipeLookup(category.getRecipeType()).includeHidden().get()
-                        .filter(recipe -> id.equals(category.getRegistryName(recipe)))
-                        .findFirst();
-                if (match.isEmpty()) {
-                    continue;
-                }
-                Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(category, match.get(), focusGroup);
-                if (drawable.isPresent()) {
-                    return Optional.of(new JeiEmbedded(drawable.get()));
+                for (Object recipe : manager.createRecipeLookup(category.getRecipeType()).includeHidden().get()
+                        .toList()) {
+                    ResourceLocation name = category.getRegistryName(recipe);
+                    if (name != null) {
+                        index.putIfAbsent(name, new RecipeRef(category, recipe));
+                    }
                 }
             } catch (RuntimeException ex) {
-                Constants.LOG.warn("JEI category {} could not be searched for recipe {}", category.getRecipeType(), id, ex);
+                Constants.LOG.warn("JEI category {} could not be indexed", category.getRecipeType(), ex);
             }
         }
-        return Optional.empty();
+        return index;
     }
 
     /** JEI's layout drawable as an {@link EmbeddedRecipe}; tooltips stay JEI's own, drawn by {@code drawOverlays}. */
