@@ -5,6 +5,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -66,20 +67,20 @@ public final class AddonCommand {
                                             return 1;
                                         }))))
                 .then(Commands.literal("warehouse")
-                        .then(Commands.argument("item", StringArgumentType.string())
+                        .then(Commands.argument("item", ResourceLocationArgument.id())
                                 .then(Commands.argument("count", IntegerArgumentType.integer(0))
                                         .executes(context -> {
-                                            String item = StringArgumentType.getString(context, "item");
+                                            String item = ResourceLocationArgument.getId(context, "item").toString();
                                             int count = IntegerArgumentType.getInteger(context, "count");
                                             TrialState.setWarehouse(item, count);
                                             say(context.getSource(), item + " warehouse=" + count);
                                             return 1;
                                         }))))
                 .then(Commands.literal("event")
-                        .then(Commands.argument("event", StringArgumentType.string())
+                        .then(Commands.argument("event", ResourceLocationArgument.id())
                                 .then(Commands.argument("amount", IntegerArgumentType.integer(1))
                                         .executes(context -> {
-                                            String event = StringArgumentType.getString(context, "event");
+                                            String event = ResourceLocationArgument.getId(context, "event").toString();
                                             int amount = IntegerArgumentType.getInteger(context, "amount");
                                             ResourceLocation id = ResourceLocation.tryParse(event);
                                             if (id == null) {

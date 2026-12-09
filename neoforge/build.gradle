@@ -50,7 +50,7 @@ neoForge {
             // scripted walk through the screens with screenshots (client/DevTour); no keyboard or mouse input needed
             systemProperty 'kguide.devTour', 'true'
         }
-        // 人が開いて見る試作アドロンの本（本体と gametest companion の両方を読み、gametest の部品まで描く）
+        // 人が開いて見る試作アドオンの本（本体と gametest companion の両方を読み、gametest の部品まで描く）
         addonClient {
             client()
             sourceSet = sourceSets.gametest

@@ -123,6 +123,12 @@ public final class GuideDataValidator {
         }
     }
 
+    /** A type another mod registered (a condition type or a state reader) is answered by the game, not unknown. */
+    private static boolean registered(String type) {
+        return !type.isEmpty() && (com.kuronami.guide.api.GuideApi.conditionTypeRegistered(type)
+                || com.kuronami.guide.api.GuideApi.stateReaderRegistered(type));
+    }
+
     private void check(Condition condition, Context context, String path, Chapter chapter, String file) {
         if (condition == null) {
             return;
@@ -138,7 +144,7 @@ public final class GuideDataValidator {
             Condition.Leaf leaf = c.leaf();
             String leafType = leaf.type() == null ? "" : leaf.type();
             String localType = leafType.substring(leafType.lastIndexOf(':') + 1);
-            if (!KNOWN_CONDITIONS.contains(localType)) {
+            if (!KNOWN_CONDITIONS.contains(localType) && !registered(leafType)) {
                 add(Severity.WARNING, file, path, "unknown condition type " + quote(leafType)
                         + " stays unsatisfied until the game answers it");
             }
