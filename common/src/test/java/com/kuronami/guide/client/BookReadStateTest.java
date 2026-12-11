@@ -62,4 +62,16 @@ class BookReadStateTest {
         state.markRead("b/a");
         assertTrue(new BookReadState(file).isRead("b/a"));
     }
+
+    @Test
+    void readByDefaultCountsAsRead(@TempDir Path tmp) {
+        BookReadState state = new BookReadState(tmp.resolve("read.json"));
+        List<String> nodes = List.of("b/a", "b/b", "b/c");
+
+        assertTrue(state.isRead("b/a", true));
+        assertFalse(state.isRead("b/a", false));
+        assertEquals(2, state.unreadCount(nodes, java.util.Set.of("b/a")));
+        assertEquals(1, state.readCount(nodes, java.util.Set.of("b/a")));
+        assertEquals(3, state.unreadCount(nodes));
+    }
 }

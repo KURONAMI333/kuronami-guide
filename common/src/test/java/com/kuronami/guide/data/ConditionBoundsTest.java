@@ -46,6 +46,17 @@ class ConditionBoundsTest {
     }
 
     @Test
+    void anAdvancementLeafKeepsItsTarget() {
+        Condition c = leaf("""
+                {"type": "advancement", "advancement": "minecraft:story/root"}""");
+        assertEquals("advancement", c.leaf().type());
+        assertEquals("minecraft:story/root", c.leaf().value());
+        Condition built = Condition.advancement("minecraft:story/root");
+        assertEquals("advancement", built.leaf().type());
+        assertEquals("minecraft:story/root", built.raw().get("advancement").getAsString());
+    }
+
+    @Test
     void fractionalBoundsAreKeptAsDoubles() {
         Condition c = leaf("""
                 {"type": "value", "value": "test:insight", "min": 2.5, "max": 3.75}""");

@@ -1470,6 +1470,29 @@ public final class ProgressService {
                 yield hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult b
                         && blockMatches(player, kind, target, player.level().getBlockState(b.getBlockPos()));
             }
+            case "block_entity", "block_entity_type" -> {
+                double reach = player.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE);
+                HitResult hit = player.pick(reach, 1.0F, false);
+                if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult b)) {
+                    yield false;
+                }
+                var be = player.level().getBlockEntity(b.getBlockPos());
+                if (be == null) {
+                    yield false;
+                }
+                if (kind.equals("block_entity_type")) {
+                    yield blockEntityTypeMatches(target, be);
+                }
+                // block_entity: a block at the looked-at position that holds contents, matched as id, tag or state;
+                // an NBT tail on the target is FTB Quests' contents filter and is not compared here
+                String spec = target;
+                int brace = spec.indexOf('{');
+                if (brace >= 0) {
+                    spec = spec.substring(0, brace);
+                }
+                String subKind = spec.startsWith("#") ? "block_tag" : spec.contains("[") ? "block_state" : "block";
+                yield blockMatches(player, subKind, spec, player.level().getBlockState(b.getBlockPos()));
+            }
             case "entity_type", "entity_type_tag" -> {
                 double reach = player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
                 Vec3 eye = player.getEyePosition();
@@ -2436,6 +2459,18 @@ public final class ProgressService {
         String id = spec.startsWith("#") ? spec.substring(1) : spec;
         ResourceLocation rl = ResourceLocation.tryParse(id);
         return rl != null && block.builtInRegistryHolder().is(TagKey.create(Registries.BLOCK, rl));
+    }
+
+    /** A {@code block_entity_type} observation target against the block entity under the crosshair: id or #tag. */
+    private static boolean blockEntityTypeMatches(String spec, net.minecraft.world.level.block.entity.BlockEntity be) {
+        var type = be.getType();
+        if (spec.startsWith("#")) {
+            ResourceLocation rl = ResourceLocation.tryParse(spec.substring(1));
+            return rl != null && type.builtInRegistryHolder()
+                    .is(TagKey.create(Registries.BLOCK_ENTITY_TYPE, rl));
+        }
+        ResourceLocation key = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
+        return key != null && key.toString().equals(spec.contains(":") ? spec : "minecraft:" + spec);
     }
 
     private static boolean entityTypeTagMatches(String spec, EntityType<?> type) {

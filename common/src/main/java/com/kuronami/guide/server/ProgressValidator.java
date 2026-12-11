@@ -147,7 +147,8 @@ public final class ProgressValidator {
 
     /** The observation kinds {@code ProgressService.observing} answers; any other kind never matches. */
     private static final Set<String> OBSERVE_KINDS = Set.of(
-            "block", "block_tag", "block_state", "entity_type", "entity_type_tag");
+            "block", "block_tag", "block_state", "block_entity", "block_entity_type",
+            "entity_type", "entity_type_tag");
 
     private ProgressValidator() {
     }
@@ -1516,6 +1517,22 @@ public final class ProgressValidator {
                 }
                 id(out, ref, path + ".target", "block", block, registry);
             }
+            case "block_entity" -> {
+                // FTB Quests' block-with-contents target: a block id or tag, optionally with state and NBT after it;
+                // only the block part names a registry id
+                String block = target;
+                int cut = block.indexOf('[');
+                int brace = block.indexOf('{');
+                int end = block.length();
+                if (cut >= 0) {
+                    end = Math.min(end, cut);
+                }
+                if (brace >= 0) {
+                    end = Math.min(end, brace);
+                }
+                id(out, ref, path + ".target", "block", block.substring(0, end), registry);
+            }
+            case "block_entity_type" -> id(out, ref, path + ".target", "block_entity_type", target, registry);
             default -> {
             }
         }
@@ -1564,6 +1581,15 @@ public final class ProgressValidator {
                 }
                 // read with getAsString inside Rewards.give, which catches it and loses the reward, so it only warns
                 textShape(out, ref, path, rw, "mode", Severity.WARNING);
+                JsonElement asCrate = rw.get("as_crate");
+                if (asCrate != null && asCrate.isJsonPrimitive() && asCrate.getAsBoolean()) {
+                    JsonObject t = tables.has(table) && tables.get(table).isJsonObject()
+                            ? tables.getAsJsonObject(table) : null;
+                    if (t != null && !t.has("loot_crate")) {
+                        problem(out, Severity.WARNING, ref, path + ".as_crate",
+                                "crate reward at a table without loot crate settings, so its contents are given instead");
+                    }
+                }
             }
             case "advancement" -> {
                 needs(out, ref, path, rw, "advancement");
@@ -2122,7 +2148,7 @@ public final class ProgressValidator {
      * others (item, fluid, attribute) go through {@code ResourceLocation.tryParse}, which supplies "minecraft" when the
      * namespace is left out, which is why they are not reported.
      */
-    private static final Set<String> NAMESPACE_KINDS = Set.of("block", "entity", "dimension");
+    private static final Set<String> NAMESPACE_KINDS = Set.of("block", "entity", "dimension", "block_entity_type");
 
     private static void id(Result out, ChapterRef ref, String path, String kind, String spec, Registry registry) {
         if (spec.isEmpty() || registry == Registry.NONE) {

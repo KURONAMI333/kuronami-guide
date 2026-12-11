@@ -45,6 +45,13 @@ public final class ServerGameConditions implements GameConditions {
                 return null;
             }
             JsonObject condition = leaf.raw();
+            if ("advancement".equals(leaf.type()) && leaf.value() != null && !leaf.value().isEmpty()
+                    && !condition.has("advancement")) {
+                // a leaf built in code carries the id in its value, not yet in the raw JSON the game side reads;
+                // an advancement that is not registered answers false there, never error
+                condition = condition.deepCopy();
+                condition.addProperty("advancement", leaf.value());
+            }
             return ProgressService.gameCondition(player, condition);
         } catch (IllegalArgumentException ignored) {
             // a non-player actor (a machine stand-in in a test) has no game-side answer

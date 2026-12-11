@@ -557,11 +557,31 @@ public final class GuideMeImporter {
                     }
                 }
                 case "recipe", "recipefor", "recipesfor" -> {
-                    String id = qualify(attributes(content.substring(name.length())).get("id"), namespace);
-                    if (id == null) {
+                    Map<String, String> attrs = attributes(content.substring(name.length()));
+                    String raw = attrs.get("id");
+                    if (raw == null || raw.isBlank()) {
+                        raw = attrs.get("ids");
+                    }
+                    List<String> ids = new ArrayList<>();
+                    if (raw != null) {
+                        for (String part : raw.split("[,\\s]+")) {
+                            if (!part.isBlank()) {
+                                String id = qualify(part, namespace);
+                                if (id != null) {
+                                    ids.add(id);
+                                }
+                            }
+                        }
+                    }
+                    if (ids.isEmpty()) {
                         out.unknown("guideme_tag", name);
                     } else {
-                        result.append("{embed:").append(id).append('}');
+                        for (int k = 0; k < ids.size(); k++) {
+                            if (k > 0) {
+                                result.append('\n');
+                            }
+                            result.append("{embed:").append(ids.get(k)).append('}');
+                        }
                     }
                 }
                 case "commandlink" -> {

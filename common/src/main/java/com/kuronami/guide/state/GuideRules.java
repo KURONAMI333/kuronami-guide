@@ -39,6 +39,8 @@ public final class GuideRules {
     private final GameConditions gameConditions;
     /** Exclusive groups are indexed once: scanning every item on each tile would make the payload O(N²). */
     private final Map<String, List<Item>> exclusiveGroups = new LinkedHashMap<>();
+    /** Pufferfish's Skills exclusive_root roots (item keys per chapter), empty unless opted in with 2+ roots. */
+    private final Map<String, List<Item>> exclusiveRootsByChapter = new LinkedHashMap<>();
     /** Relative item refs parsed fresh at runtime (task/reward gates), resolved by unique suffix; empty = no unique match. */
     private final Map<String, Optional<Item>> relativeItems = new ConcurrentHashMap<>();
 
@@ -57,6 +59,56 @@ public final class GuideRules {
                 exclusiveGroups.computeIfAbsent(group, k -> new ArrayList<>()).add(item);
             }
         }
+        Map<String, List<Item>> byChapter = new LinkedHashMap<>();
+        for (Item item : data.items().values()) {
+            byChapter.computeIfAbsent(item.chapterId(), k -> new ArrayList<>()).add(item);
+        }
+        for (Map.Entry<String, List<Item>> chapter : byChapter.entrySet()) {
+            Chapter ch = data.chapters().get(chapter.getKey());
+            JsonObject points = ch == null ? null : obj(ch.raw().get("points"));
+            if (points == null || !points.has("exclusive_root") || !points.get("exclusive_root").isJsonPrimitive()
+                    || !points.get("exclusive_root").getAsJsonPrimitive().isBoolean()
+                    || !points.get("exclusive_root").getAsBoolean()) {
+                continue;
+            }
+            List<Item> roots = new ArrayList<>();
+            for (Item item : chapter.getValue()) {
+                if (!hasSameChapterRequirement(item, chapter.getKey())) {
+                    roots.add(item);
+                }
+            }
+            if (roots.size() >= 2) {
+                exclusiveRootsByChapter.put(chapter.getKey(), roots);
+            }
+        }
+    }
+
+    /** Whether the item's first-stage gate names another item of the same chapter (a non-root in a skill tree). */
+    private static boolean hasSameChapterRequirement(Item item, String chapterId) {
+        if (item.stages() == null || item.stages().isEmpty()) {
+            return false;
+        }
+        return referencesChapterItem(item.stages().get(0).opens(), chapterId);
+    }
+
+    private static boolean referencesChapterItem(Condition condition, String chapterId) {
+        if (condition == null) {
+            return false;
+        }
+        if (condition.leaf() != null && "item_stage".equals(condition.leaf().type()) && condition.leaf().item() != null) {
+            String target = condition.leaf().item();
+            if (target.startsWith(chapterId + "/")) {
+                return true;
+            }
+        }
+        if (condition.children() != null) {
+            for (Condition child : condition.children()) {
+                if (referencesChapterItem(child, chapterId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public GuideData data() {
@@ -1053,6 +1105,23 @@ public final class GuideRules {
         int need = Math.max(1, intOr(req, "exclusions", 1));
         if (closed >= need) {
             return true;
+        }
+        List<Item> roots = exclusiveRootsByChapter.get(item.chapterId());
+        if (roots != null) {
+            boolean isRoot = false;
+            for (Item root : roots) {
+                if (root.key().equals(item.key())) {
+                    isRoot = true;
+                    break;
+                }
+            }
+            if (isRoot) {
+                for (Item root : roots) {
+                    if (!root.key().equals(item.key()) && doneOnce(root, state, actor)) {
+                        return true;
+                    }
+                }
+            }
         }
         JsonObject ex = obj(item.raw().get("exclusive"));
         String group = str(ex, "group");

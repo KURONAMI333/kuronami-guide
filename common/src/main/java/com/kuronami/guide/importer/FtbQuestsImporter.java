@@ -59,7 +59,9 @@ public final class FtbQuestsImporter {
             Map.entry("stat", Map.of("stat", "stat", "value", "count")), Map.entry("xp", Map.of("value", "count", "points", "points")),
             Map.entry("fluid", Map.of("fluid", "fluid", "amount", "amount")), Map.entry("forge_energy", Map.of("value", "amount", "max_input", "max_input")),
             Map.entry("gamestage", Map.of("stage", "stage", "team_stage", "team")), Map.entry("stage", Map.of("stage", "stage")),
-            Map.entry("interaction", Map.of()),
+            Map.entry("interaction", Map.of("interaction_type", "interaction_type", "to_interact", "to_interact",
+                    "target", "to_interact", "action", "action", "item", "item", "block", "block", "entity", "entity",
+                    "entity_tag", "entity_tag", "recipe", "recipe", "count", "count")),
             Map.entry("custom", Map.of("max_progress", "count", "enable_button", "enable_button")),
             Map.entry("block", Map.of("block", "block", "count", "count")));
     private static final Map<String, String> TASK_RENAME = Map.of("forge_energy", "energy", "gamestage", "stage", "block", "break");
@@ -135,6 +137,7 @@ public final class FtbQuestsImporter {
             }
         }
         tables(questsDir.resolve("reward_tables"), out);
+        markCrateRewards(out);
         lang(questsDir.resolve("lang"), raw, idToNode, out);
         out.count("locales", out.lang.size());
     }
@@ -448,6 +451,9 @@ public final class FtbQuestsImporter {
                     o.addProperty("match_components", match);
                 }
             }
+            if (ty.equals("interaction")) {
+                interaction(o, out);
+            }
             // where the task's own title lives in the language files (from the quest file or FTB's lang files)
             o.addProperty("text", tp);
             tasks.add(o);
@@ -552,6 +558,82 @@ public final class FtbQuestsImporter {
         return "block";
     }
 
+    /** FTB Quests' interaction kinds in the order of its enum; older files store the position, newer ones the name. */
+    private static final List<String> INTERACTION_ORDER = List.of("block", "block_tag", "block_state",
+            "entity_type", "entity_type_tag");
+
+    /**
+     * Turns an FTB Quests interaction task into the fields the server reads: the block or entity to touch, and the
+     * {@code action} ({@code right_click_block} or {@code interact_entity}) that picks the matching path — without an
+     * {@code action} the task never counts and the validator reports it as an error. A task already written in this
+     * guide's own shape ({@code action} beside {@code block}/{@code entity}) is left alone. The property a
+     * {@code block_state} task names is dropped: the interaction matcher compares block ids and tags only. A trailing
+     * {@code {…}} on the target becomes the task's {@code nbt} filter.
+     */
+    private static void interaction(JsonObject o, ImportOutput out) {
+        boolean ftbShape = o.has("interaction_type");
+        JsonElement typeEl = ftbShape ? o.get("interaction_type") : o.get("action");
+        String kind = null;
+        if (typeEl != null && typeEl.isJsonPrimitive()) {
+            JsonPrimitive p = typeEl.getAsJsonPrimitive();
+            if (p.isNumber()) {
+                int i = p.getAsInt();
+                if (i >= 0 && i < INTERACTION_ORDER.size()) {
+                    kind = INTERACTION_ORDER.get(i);
+                }
+            } else if (p.isString()) {
+                String name = p.getAsString().toLowerCase(Locale.ROOT);
+                if (INTERACTION_ORDER.contains(name)) {
+                    kind = name;
+                }
+            }
+        }
+        if (kind == null) {
+            if (ftbShape) {
+                out.unknown("task[interaction]", "interaction_type");
+                o.remove("interaction_type");
+                o.remove("to_interact");
+            }
+            return;
+        }
+        String target = o.has("to_interact") && o.get("to_interact").isJsonPrimitive()
+                ? o.get("to_interact").getAsString() : "";
+        o.remove("interaction_type");
+        o.remove("to_interact");
+        String nbt = "";
+        int brace = target.indexOf('{');
+        if (brace >= 0) {
+            nbt = target.substring(brace);
+            target = target.substring(0, brace);
+        }
+        switch (kind) {
+            case "block" -> {
+                o.addProperty("action", "right_click_block");
+                o.addProperty("block", target);
+            }
+            case "block_tag" -> {
+                o.addProperty("action", "right_click_block");
+                o.addProperty("block", target.startsWith("#") ? target : "#" + target);
+            }
+            case "block_state" -> {
+                o.addProperty("action", "right_click_block");
+                int bracket = target.indexOf('[');
+                o.addProperty("block", bracket >= 0 ? target.substring(0, bracket) : target);
+            }
+            case "entity_type" -> {
+                o.addProperty("action", "interact_entity");
+                o.addProperty("entity", target);
+            }
+            default -> {
+                o.addProperty("action", "interact_entity");
+                o.addProperty("entity_tag", target.startsWith("#") ? target : "#" + target);
+            }
+        }
+        if (!nbt.isEmpty()) {
+            o.addProperty("nbt", nbt);
+        }
+    }
+
     /**
      * A reward table's id as its file is named. FTB Quests points at tables with {@code table_id}, a number (a long),
      * while each table file carries the same id as 16 hex digits; the number has to be turned into that form or no
@@ -603,6 +685,50 @@ public final class FtbQuestsImporter {
                 }
                 out.tables.put(tid, tab);
                 out.count("reward_tables", 1);
+            }
+        }
+    }
+
+    /**
+     * FTB Quests' {@code loot} reward hands out the crate item itself when its table carries loot crate settings,
+     * where a random/choice/all-table reward pays the table's contents. The tables are read after the chapters, so
+     * the mark is added in a pass over the converted rewards (quest rewards and table entries alike).
+     */
+    private static void markCrateRewards(ImportOutput out) {
+        java.util.function.Consumer<JsonObject> mark = rw -> {
+            if (!rw.has("mode") || !rw.get("mode").isJsonPrimitive() || !"loot".equals(rw.get("mode").getAsString())) {
+                return;
+            }
+            if (!rw.has("table") || !rw.get("table").isJsonPrimitive()) {
+                return;
+            }
+            String table = rw.get("table").getAsString();
+            JsonObject tab = out.tables.get(table.substring(table.indexOf(':') + 1));
+            if (tab != null && tab.has("loot_crate")) {
+                rw.addProperty("as_crate", true);
+            }
+        };
+        for (JsonObject chapter : out.chapters.values()) {
+            if (!chapter.has("nodes") || !chapter.get("nodes").isJsonObject()) {
+                continue;
+            }
+            for (Map.Entry<String, JsonElement> entry : chapter.getAsJsonObject("nodes").entrySet()) {
+                JsonElement n = entry.getValue();
+                if (n.isJsonObject()) {
+                    for (JsonElement r : arr(n.getAsJsonObject(), "rewards")) {
+                        if (r.isJsonObject()) {
+                            mark.accept(r.getAsJsonObject());
+                        }
+                    }
+                }
+            }
+        }
+        for (JsonObject tab : out.tables.values()) {
+            for (JsonElement e : arr(tab, "entries")) {
+                if (e.isJsonObject() && e.getAsJsonObject().has("reward")
+                        && e.getAsJsonObject().get("reward").isJsonObject()) {
+                    mark.accept(e.getAsJsonObject().getAsJsonObject("reward"));
+                }
             }
         }
     }

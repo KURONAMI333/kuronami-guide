@@ -370,6 +370,11 @@ public final class GuideBundleMapper {
                 buf.mods.add(leaf.mod());
                 return true;
             }
+            if ("advancement".equals(leaf.type())) {
+                // v1 has no advancement gate: the condition stays a server-evaluated gate in the v2 rules, and the
+                // v1 projection fails closed on it (an unknown gate) rather than dropping it and opening early
+                return false;
+            }
             return false;
         }
         if (c.children().isEmpty()) {

@@ -160,7 +160,9 @@ public final class GuidePageScreen extends Screen {
 
         @Override
         public boolean read(String key) {
-            return BookReadState.get().isRead(key);
+            ClientModel m = ClientProgress.model();
+            ClientModel.Node n = m == null ? null : m.nodesByKey.get(key);
+            return BookReadState.get().isRead(key, n != null && n.readByDefault);
         }
 
         @Override
@@ -893,7 +895,7 @@ public final class GuidePageScreen extends Screen {
             Tiles.icon(g, "lock", rightX - 10, r.y() + (r.h() - 10) / 2f, 10, Ui.DIM);
         } else if (countLabel != null) {
             Ui.textRight(g, font, countLabel, rightX, r.y() + (r.h() - 8) / 2, Ui.MUTED);
-        } else if (!BookReadState.get().isRead(nodeKey)) {
+        } else if (!BookReadState.get().isRead(nodeKey, node != null && node.readByDefault)) {
             BookSpreadIndexScreen.diamond(g, rightX - 5, r.y() + r.h() / 2, 7, UNREAD_BLUE);
         }
     }

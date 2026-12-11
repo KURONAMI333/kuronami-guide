@@ -2,6 +2,10 @@ package com.kuronami.guide.server;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.kuronami.guide.McBootstrap;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -86,5 +90,52 @@ class SkillExperienceTest {
                 {"experience": [{"condition": "1 = 2", "expression": "9"},
                                 {"condition": "true", "expression": "4"}]}""");
         assertEquals(4, SkillExperience.amount("t", ok, new HashMap<>()));
+    }
+
+    @Test
+    void breakBlockVariableReadsTheBrokenState() {
+        McBootstrap.ensure();
+        JsonObject source = data("""
+                {"variables": {"v": {"operations": [
+                    {"type": "get_broken_block_state"},
+                    {"type": "puffish_skills:test", "data": {"block": "minecraft:oak_log"}}]}},
+                 "experience": "v * 3"}""");
+        assertEquals(3, SkillExperience.amount("t", source,
+                Map.of("broken_block_state", Blocks.OAK_LOG.defaultBlockState())));
+        assertEquals(0, SkillExperience.amount("t", source,
+                Map.of("broken_block_state", Blocks.STONE.defaultBlockState())));
+    }
+
+    @Test
+    void criterionVariablesReadTheAdvancementAndItsCriterion() {
+        JsonObject source = data("""
+                {"variables": {"v": {"operations": [
+                    {"type": "get_advancement"},
+                    {"type": "puffish_skills:test", "data": {"advancement": "minecraft:story/mine_stone"}}]}},
+                 "experience": "v * 5"}""");
+        assertEquals(5, SkillExperience.amount("t", source,
+                Map.of("advancement", ResourceLocation.fromNamespaceAndPath("minecraft", "story/mine_stone"))));
+        assertEquals(0, SkillExperience.amount("t", source,
+                Map.of("advancement", ResourceLocation.fromNamespaceAndPath("minecraft", "story/other"))));
+
+        JsonObject byName = data("""
+                {"variables": {"v": {"operations": [
+                    {"type": "get_criterion"},
+                    {"type": "puffish_skills:test", "data": {"criterion": "stone_age"}}]}},
+                 "experience": "v * 2"}""");
+        assertEquals(2, SkillExperience.amount("t", byName, Map.of("criterion", "stone_age")));
+        assertEquals(0, SkillExperience.amount("t", byName, Map.of("criterion", "other")));
+    }
+
+    @Test
+    void sharedKillVariableReadsTheKilledEntityType() {
+        McBootstrap.ensure();
+        JsonObject source = data("""
+                {"variables": {"v": {"operations": [
+                    {"type": "get_killed_living_entity"},
+                    {"type": "puffish_skills:test", "data": {"entity": "minecraft:zombie"}}]}},
+                 "experience": "v * 4"}""");
+        // a live entity cannot be built here; the type value the chain yields (get_type) is tested the same way
+        assertEquals(4, SkillExperience.amount("t", source, Map.of("killed_living_entity", EntityType.ZOMBIE)));
     }
 }

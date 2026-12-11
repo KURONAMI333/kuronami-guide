@@ -574,4 +574,25 @@ class ProgressRulesTest {
         assertEquals(100.0, r.experienceForLevel(m.chapters.get("s:a"), 3), "a syntax error uses the default");
         assertEquals(100.0, r.experienceForLevel(m.chapters.get("s:b"), 3), "a non-finite curve uses the default");
     }
+
+    @Test
+    void exclusiveRootLocksTheOtherRoots() {
+        ProgressModel m = ProgressModel.of(JsonParser.parseString("""
+                {"chapters": {
+                  "t:s": {"points": {"exclusive_root": true},
+                          "nodes": {
+                            "a": {"id": "a"},
+                            "b": {"id": "b"},
+                            "c": {"id": "c", "requires": {"nodes": ["a"]}}}}}}
+                """).getAsJsonObject());
+        ProgressRules r = new ProgressRules(m);
+        PlayerProgress p = new PlayerProgress();
+        ProgressModel.Chapter ch = m.chapters.get("t:s");
+        assertEquals(2, ch.exclusiveRoots.size());
+        assertFalse(r.excluded(p, ch.nodes.get("b")));
+        p.completed.add("t:s/a");
+        assertTrue(r.excluded(p, ch.nodes.get("b")), "taking one root closes the other root");
+        assertFalse(r.excluded(p, ch.nodes.get("a")));
+        assertFalse(r.excluded(p, ch.nodes.get("c")), "a non-root is not locked by the root choice");
+    }
 }

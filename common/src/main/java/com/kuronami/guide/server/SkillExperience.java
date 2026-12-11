@@ -58,8 +58,23 @@ public final class SkillExperience {
     public static void onMine(ServerPlayer player, BlockState state) {
         Map<String, Object> ctx = base(player);
         ctx.put("mined_block_state", state);
+        ctx.put("broken_block_state", state);
         ctx.put("tool_item_stack", player.getMainHandItem());
         award(player, "mine_block", ctx);
+        // Pufferfish's break_block is the same event under its own name; a chapter uses one or the other
+        award(player, "break_block", ctx);
+    }
+
+    /** Pufferfish's {@code criterion} source: an advancement criterion was awarded to the player. */
+    public static void onCriterion(ServerPlayer player, ResourceLocation advancementId, String criterionName) {
+        if (!usedSources(ProgressService.rules().model()).contains("criterion")) {
+            return;
+        }
+        Map<String, Object> ctx = base(player);
+        ctx.put("advancement", advancementId);
+        ctx.put("advancement_id", advancementId == null ? null : advancementId.toString());
+        ctx.put("criterion", criterionName);
+        award(player, "criterion", ctx);
     }
 
     static void onKill(ServerPlayer player, PlayerProgress p, Entity killed) {
@@ -72,6 +87,20 @@ public final class SkillExperience {
         ctx.put("damage_source", living.getLastDamageSource());
         ctx.put("dropped_experience", (double) living.getExperienceReward(player.serverLevel(), player));
         award(player, "kill_entity", ctx);
+        // Pufferfish's shared_kill_entity: nearby teammates share the kill; the killer keeps kill_entity only
+        if (usedSources(ProgressService.rules().model()).contains("shared_kill_entity")) {
+            for (ServerPlayer member : com.kuronami.guide.team.TeamResolver.onlineMembers(player.server, player.getUUID())) {
+                if (member.getUUID().equals(player.getUUID()) || !member.level().equals(player.level())) {
+                    continue;
+                }
+                if (member.distanceToSqr(living) > 32.0 * 32.0) {
+                    continue;
+                }
+                Map<String, Object> shared = new HashMap<>(ctx);
+                shared.put("player", member);
+                award(member, "shared_kill_entity", shared);
+            }
+        }
     }
 
     public static void onCraft(ServerPlayer player, ItemStack crafted) {
@@ -502,6 +531,16 @@ public final class SkillExperience {
             // accepts the vanilla stat name ("minecraft.custom:minecraft.jump") or "<type>:<value>" ids
             String spec = d.has("stat") ? d.get("stat").getAsString() : "";
             return spec.isEmpty() || spec.equals(st.getName()) || spec.equals(statId(st));
+        }
+        if (v instanceof ResourceLocation id && (d.has("advancement") || d.has("id"))) {
+            String spec = d.has("advancement") ? d.get("advancement").getAsString()
+                    : d.get("id").getAsString();
+            return matches(spec, id, tag -> false);
+        }
+        if (v instanceof String s && (d.has("criterion") || d.has("name"))) {
+            String spec = d.has("criterion") ? d.get("criterion").getAsString()
+                    : d.get("name").getAsString();
+            return spec.equals(s);
         }
         warn(where, "test on", v == null ? "nothing" : v.getClass().getSimpleName());
         return false;

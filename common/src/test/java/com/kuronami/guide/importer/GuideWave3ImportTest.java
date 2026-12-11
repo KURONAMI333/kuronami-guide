@@ -166,4 +166,96 @@ class GuideWave3ImportTest {
         assertTrue(out.unmapped.containsKey("guideme_scene.gamescene"), out.unmapped.toString());
         assertFalse(out.pages.get("basics/welcome").contains("{scene:kuronami_test:hollow}"));
     }
+
+    private static ImportOutput patchouliEntry(String entryJson, String categoriesJson) {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("data/kuronami_test/patchouli_books/guide/book.json",
+                "{\"name\":\"Test Guide\",\"icon\":\"minecraft:apple\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/categories/basics.json", categoriesJson);
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/entries/basics/entry.json", entryJson);
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+        return out;
+    }
+
+    @Test
+    void patchouliParentCategoryBecomesChapterGroup() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("data/kuronami_test/patchouli_books/guide/book.json",
+                "{\"name\":\"Test Guide\",\"icon\":\"minecraft:apple\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/categories/root.json",
+                "{\"name\":\"Root\",\"icon\":\"minecraft:book\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/categories/child.json",
+                "{\"name\":\"Child\",\"icon\":\"minecraft:book\",\"parent\":\"root\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/entries/child/e.json",
+                "{\"name\":\"E\",\"icon\":\"minecraft:apple\",\"category\":\"child\",\"pages\":[{\"type\":\"text\",\"text\":\"Hi.\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+        JsonObject child = null;
+        for (JsonObject ch : out.chapters.values()) {
+            if ("Child".equals(ch.has("title") ? ch.get("title").getAsString() : "")) {
+                child = ch;
+            }
+        }
+        assertNotNull(child, out.chapters.toString());
+        assertTrue(child.has("group"), child.toString());
+        assertFalse(out.unmapped.keySet().stream().anyMatch(k -> k.contains("parent")), out.unmapped.toString());
+    }
+
+    @Test
+    void patchouliAdvancementFlagTurninAndReadByDefaultConvert() {
+        ImportOutput modFlag = patchouliEntry(
+                "{\"name\":\"E\",\"icon\":\"minecraft:apple\",\"category\":\"basics\",\"flag\":\"mod:jei\","
+                        + "\"advancement\":\"kuronami_test:first\",\"turnin\":\"kuronami_test:done\","
+                        + "\"read_by_default\":true,\"pages\":[{\"type\":\"text\",\"text\":\"Hi.\"}]}",
+                "{\"name\":\"Basics\",\"icon\":\"minecraft:book\"}");
+        String page = String.join("\n", modFlag.pages.values());
+        assertTrue(page.contains("\"mod_loaded\""), page);
+        assertTrue(page.contains("\"jei\""), page);
+        assertTrue(page.contains("\"advancement\""), page);
+        assertTrue(page.contains("kuronami_test:first"), page);
+        assertTrue(page.contains("kuronami_test:done"), page);
+        assertTrue(page.contains("read_by_default"), page);
+        assertTrue(modFlag.unmapped.keySet().stream()
+                .noneMatch(k -> k.contains("advancement") || k.contains("flag") || k.contains("turnin")
+                        || k.contains("read_by_default")), modFlag.unmapped.toString());
+
+        ImportOutput negated = patchouliEntry(
+                "{\"name\":\"E\",\"icon\":\"minecraft:apple\",\"category\":\"basics\",\"flag\":\"!mod:jei\","
+                        + "\"pages\":[{\"type\":\"text\",\"text\":\"Hi.\"}]}",
+                "{\"name\":\"Basics\",\"icon\":\"minecraft:book\"}");
+        String negPage = String.join("\n", negated.pages.values());
+        assertTrue(negPage.contains("\"not\""), negPage);
+        assertTrue(negPage.contains("\"jei\""), negPage);
+
+        ImportOutput custom = patchouliEntry(
+                "{\"name\":\"E\",\"icon\":\"minecraft:apple\",\"category\":\"basics\",\"flag\":\"seen_intro\","
+                        + "\"pages\":[{\"type\":\"text\",\"text\":\"Hi.\"}]}",
+                "{\"name\":\"Basics\",\"icon\":\"minecraft:book\"}");
+        String customPage = String.join("\n", custom.pages.values());
+        assertTrue(customPage.contains("flag_seen_intro"), customPage);
+    }
+
+    @Test
+    void recipesForExpandsEveryIdOnItsOwnLine() {
+        ImportOutput out = guideMe("""
+                <RecipesFor id="minecraft:apple, minecraft:stick"/>
+                """);
+        String page = out.pages.get("basics/welcome");
+        assertTrue(page.contains("{embed:minecraft:apple}\n{embed:minecraft:stick}"), page);
+
+        ImportOutput byIds = guideMe("""
+                <RecipesFor ids="minecraft:apple minecraft:stick"/>
+                """);
+        assertTrue(byIds.pages.get("basics/welcome")
+                .contains("{embed:minecraft:apple}\n{embed:minecraft:stick}"), byIds.pages.get("basics/welcome"));
+
+        ImportOutput single = guideMe("""
+                <RecipesFor id="minecraft:apple"/>
+                """);
+        assertTrue(single.pages.get("basics/welcome").contains("{embed:minecraft:apple}"),
+                single.pages.get("basics/welcome"));
+        assertFalse(single.pages.get("basics/welcome").contains("{embed:minecraft:apple}\n{embed:"),
+                single.pages.get("basics/welcome"));
+    }
 }

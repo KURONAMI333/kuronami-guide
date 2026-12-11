@@ -587,4 +587,94 @@ class ImporterTest {
         assertEquals("entity", quest.getAsJsonObject("icon").get("type").getAsString());
         assertEquals("minecraft:zombie", quest.getAsJsonObject("icon").get("entity").getAsString());
     }
+
+    @Test
+    void ftbInteractionTasksGainTheServerActionField(@TempDir Path tmp) throws Exception {
+        Path chapters = Files.createDirectories(tmp.resolve("chapters"));
+        Files.writeString(chapters.resolve("c.snbt"), """
+                {
+                    id: "1000000000000001"
+                    filename: "c"
+                    quests: [
+                        {
+                            id: "1000000000000002"
+                            x: 0.0d
+                            y: 0.0d
+                            tasks: [
+                                {
+                                    id: "1000000000000003"
+                                    type: "interaction"
+                                    interaction_type: "block"
+                                    to_interact: "minecraft:lever"
+                                }
+                                {
+                                    id: "1000000000000004"
+                                    type: "interaction"
+                                    interaction_type: 4
+                                    to_interact: "minecraft:undead"
+                                }
+                            ]
+                            rewards: [
+                                {
+                                    id: "1000000000000005"
+                                    type: "loot"
+                                    table_id: "42"
+                                }
+                            ]
+                        }
+                    ]
+                }
+                """);
+        Path tables = Files.createDirectories(tmp.resolve("reward_tables"));
+        Files.writeString(tables.resolve("crate_table.snbt"), """
+                {
+                    id: "000000000000002a"
+                    loot_size: 1
+                    loot_crate: {}
+                    rewards: [
+                        {
+                            id: "1000000000000006"
+                            type: "item"
+                            item: "minecraft:apple"
+                            count: 1
+                        }
+                    ]
+                }
+                """);
+        Files.writeString(tables.resolve("plain_table.snbt"), """
+                {
+                    id: "000000000000002b"
+                    loot_size: 1
+                    rewards: [
+                        {
+                            id: "1000000000000007"
+                            type: "item"
+                            item: "minecraft:apple"
+                            count: 1
+                        }
+                    ]
+                }
+                """);
+        ImportOutput out = new ImportOutput("test");
+        FtbQuestsImporter.convert(tmp, out);
+        JsonObject node = out.chapters.get("c").getAsJsonObject("nodes")
+                .getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
+        JsonObject blockTask = node.getAsJsonArray("tasks").get(0).getAsJsonObject();
+        assertEquals("interaction", blockTask.get("type").getAsString());
+        assertEquals("right_click_block", blockTask.get("action").getAsString());
+        assertEquals("minecraft:lever", blockTask.get("block").getAsString());
+        assertFalse(blockTask.has("interaction_type"));
+        assertFalse(blockTask.has("to_interact"));
+        // ordinal 4 is entity_type_tag in FTB Quests' enum
+        JsonObject entityTask = node.getAsJsonArray("tasks").get(1).getAsJsonObject();
+        assertEquals("interact_entity", entityTask.get("action").getAsString());
+        assertEquals("#minecraft:undead", entityTask.get("entity_tag").getAsString());
+        assertFalse(out.unmapped.containsKey("task[interaction]"), out.unmapped.toString());
+        // a loot reward whose table carries crate settings pays the crate item, not its contents
+        JsonObject reward = node.getAsJsonArray("rewards").get(0).getAsJsonObject();
+        assertEquals("loot", reward.get("mode").getAsString());
+        assertTrue(reward.has("as_crate") && reward.get("as_crate").getAsBoolean(), reward.toString());
+        assertTrue(out.tables.values().stream().anyMatch(t -> t.has("loot_crate")), out.tables.toString());
+        assertTrue(out.tables.values().stream().anyMatch(t -> !t.has("loot_crate")), out.tables.toString());
+    }
 }

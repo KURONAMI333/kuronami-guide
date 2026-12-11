@@ -480,7 +480,7 @@ public final class BookSpreadIndexScreen extends Screen {
         BookReadState store = BookReadState.get();
         for (ClientModel.Node node : nodes) {
             states.add(ClientProgress.state(node.key));
-            read.add(store.isRead(node.key));
+            read.add(store.isRead(node.key, node.readByDefault));
         }
         Stats stats = stats(states, read);
         ChapterBadge badge = badgeFor(stats);
@@ -507,7 +507,7 @@ public final class BookSpreadIndexScreen extends Screen {
     private void drawEntryRow(GuiGraphics g, ClientModel m, ClientModel.Node node, int x, int y, int w,
                               int mouseX, int mouseY) {
         boolean locked = ProgressScreen.refusesDetails(node);
-        EntryBadge badge = entryBadge(ClientProgress.state(node.key), BookReadState.get().isRead(node.key));
+        EntryBadge badge = entryBadge(ClientProgress.state(node.key), BookReadState.get().isRead(node.key, node.readByDefault));
         int badgeW = entryBadgeWidth(g, badge);
         if (node.iconTexture != null) {
             Tiles.textureIcon(g, node.iconTexture, x, y + 2, 12);

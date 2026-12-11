@@ -1220,4 +1220,44 @@ class ProgressValidatorTest {
         assertEquals(0, errors(r), r.problems.toString());
         assertTrue(says(r, "one reward can hand out"), r.problems.toString());
     }
+
+    @Test
+    void ftbInteractionShapesValidateWithoutErrors() {
+        // the shapes FtbQuestsImporter now emits for block and entity interactions
+        ProgressValidator.Result r = validate(chapter(
+                "{\"type\": \"interaction\", \"action\": \"right_click_block\", \"block\": \"minecraft:lever\"},"
+                        + "{\"type\": \"interaction\", \"action\": \"interact_entity\", \"entity_tag\": \"#minecraft:undead\"}",
+                ""));
+        assertEquals(0, errors(r), r.problems.toString());
+        assertEquals(List.of(), r.problems, r.problems.toString());
+    }
+
+    @Test
+    void blockEntityObservationKindsValidateWithoutWarnings() {
+        ProgressValidator.Result r = validate(chapter(
+                "{\"type\": \"observation\", \"observe_type\": \"block_entity\", \"target\": \"minecraft:chest\"},"
+                        + "{\"type\": \"observation\", \"observe_type\": \"block_entity_type\", \"target\": \"minecraft:chest\"}",
+                ""));
+        assertEquals(0, errors(r), r.problems.toString());
+        assertEquals(0, warnings(r), r.problems.toString());
+    }
+
+    @Test
+    void aCrateRewardOnATableWithoutCrateSettingsWarns() {
+        String json = """
+                {"chapters": {"t:basics": {"id": "basics", "nodes": {"a": {"id": "a",
+                    "tasks": [{"type": "checkmark", "count": 1}],
+                    "rewards": [{"type": "table", "mode": "loot", "table": "t:plain", "as_crate": true}]}}}},
+                 "reward_tables": {"t:plain": {"rolls": 1, "entries": []}}}""";
+        ProgressValidator.Result r = validate(json);
+        assertEquals(0, errors(r), r.problems.toString());
+        assertTrue(says(r, "loot crate"), r.problems.toString());
+
+        String withCrate = """
+                {"chapters": {"t:basics": {"id": "basics", "nodes": {"a": {"id": "a",
+                    "tasks": [{"type": "checkmark", "count": 1}],
+                    "rewards": [{"type": "table", "mode": "loot", "table": "t:plain", "as_crate": true}]}}}},
+                 "reward_tables": {"t:plain": {"rolls": 1, "loot_crate": {}, "entries": []}}}""";
+        assertEquals(List.of(), validate(withCrate).problems, validate(withCrate).problems.toString());
+    }
 }

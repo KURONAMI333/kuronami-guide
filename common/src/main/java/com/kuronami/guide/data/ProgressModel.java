@@ -65,6 +65,25 @@ public final class ProgressModel {
                 }
             }
             c.exclusiveGroups.putAll(groups);
+            // Pufferfish's Skills exclusive_root: with 2+ roots in the chapter, completing one root closes the rest
+            if (c.points != null && boolOf(c.points, "exclusive_root")) {
+                List<String> roots = new ArrayList<>();
+                for (Node n : c.nodes.values()) {
+                    boolean hasSameChapterReq = false;
+                    for (String req : n.requires) {
+                        if (req.startsWith(c.id + "/")) {
+                            hasSameChapterReq = true;
+                            break;
+                        }
+                    }
+                    if (!hasSameChapterReq) {
+                        roots.add(n.key);
+                    }
+                }
+                if (roots.size() >= 2) {
+                    c.exclusiveRoots.addAll(roots);
+                }
+            }
         }
         return m;
     }
@@ -98,6 +117,8 @@ public final class ProgressModel {
         /** Skill chapters have a points block (experience sources, curve, limits). */
         public final JsonObject points;
         public final Map<String, List<Node>> exclusiveGroups = new LinkedHashMap<>();
+        /** Pufferfish's Skills exclusive_root roots (global keys), empty unless the chapter opted in with 2+ roots. */
+        public final List<String> exclusiveRoots = new ArrayList<>();
         /** Chapter defaults for its nodes ("hidden_until", "shape", ...). */
         public final JsonObject defaults;
         /** {@code defaults.consume_items}, else the file's {@code default_consume_items}. */
@@ -239,6 +260,49 @@ public final class ProgressModel {
             return "circle";
         }
         return "square";
+    }
+
+    /**
+     * Pufferfish's Skills {@code frame} onto a node shape: shape names pass through ({@code hex} is
+     * {@code hexagon}, {@code rounded} is {@code rsquare}), and the advancement-style frames map
+     * {@code goal} to circle, {@code challenge} to diamond and {@code task} to square. The object form
+     * {@code {"type":"advancement","data":{"frame":...}}} reads its {@code data.frame}. Null when absent
+     * or unknown, so an explicit shape or the chapter default still wins.
+     */
+    public static String frameShape(JsonElement frame) {
+        String name = null;
+        if (frame != null && frame.isJsonPrimitive() && frame.getAsJsonPrimitive().isString()) {
+            name = frame.getAsString();
+        } else if (frame != null && frame.isJsonObject()) {
+            JsonElement inner = frame.getAsJsonObject().get("frame");
+            if (inner == null && frame.getAsJsonObject().has("data") && frame.getAsJsonObject().get("data").isJsonObject()) {
+                inner = frame.getAsJsonObject().getAsJsonObject("data").get("frame");
+            }
+            if (inner != null && inner.isJsonPrimitive() && inner.getAsJsonPrimitive().isString()) {
+                name = inner.getAsString();
+            }
+        }
+        if (name == null) {
+            return null;
+        }
+        String value = name.strip().toLowerCase(java.util.Locale.ROOT);
+        int colon = value.indexOf(':');
+        if (colon >= 0) {
+            value = value.substring(colon + 1);
+        }
+        return switch (value) {
+            case "square" -> "square";
+            case "diamond" -> "diamond";
+            case "circle" -> "circle";
+            case "octagon" -> "octagon";
+            case "hex", "hexagon" -> "hexagon";
+            case "gear" -> "gear";
+            case "rounded" -> "rsquare";
+            case "goal" -> "circle";
+            case "challenge" -> "diamond";
+            case "task" -> "square";
+            default -> null;
+        };
     }
 
     static JsonObject obj(JsonObject o, String k) {

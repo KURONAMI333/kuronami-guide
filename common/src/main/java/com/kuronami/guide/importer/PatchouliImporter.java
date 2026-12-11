@@ -248,7 +248,14 @@ public final class PatchouliImporter {
                 chapter.add("order", category.get("sortnum").deepCopy());
             }
             if (category.has("parent")) {
-                out.unknown("patchouli_category", "parent");
+                String parent = str(category, "parent");
+                String group = parent == null ? null : chapterFor(chapterIds, bookKey, parent);
+                if (group != null) {
+                    chapter.addProperty("group", group);
+                } else {
+                    out.note("patchouli: category '" + id(category) + "' parent '" + parent
+                            + "' has no category file");
+                }
             }
             chapter.add("items", new JsonObject());
             out.chapters.put(chapterId, chapter);
@@ -289,17 +296,71 @@ public final class PatchouliImporter {
                 meta.addProperty("x", (index % COLUMNS) * 2);
                 meta.addProperty("y", (index / COLUMNS) * 2);
                 meta.addProperty("page", pageKey);
+                // the entry's own gates: an advancement asks the server for it, a flag for a mod or a pack value;
+                // both present combine under "all". A turn-in becomes an advancement task on the entry.
+                JsonArray opens = new JsonArray();
+                String advancement = str(entry, "advancement");
+                if (advancement != null && !advancement.isBlank()) {
+                    JsonObject cond = new JsonObject();
+                    cond.addProperty("type", "advancement");
+                    cond.addProperty("advancement", advancement.strip());
+                    opens.add(cond);
+                }
+                String flag = str(entry, "flag");
+                if (flag != null && !flag.isBlank()) {
+                    opens.add(flagCondition(flag.strip()));
+                }
+                if (opens.size() == 1) {
+                    meta.add("opens", opens.get(0));
+                } else if (opens.size() > 1) {
+                    JsonObject all = new JsonObject();
+                    all.add("all", opens);
+                    meta.add("opens", all);
+                }
+                String turnin = str(entry, "turnin");
+                if (turnin != null && !turnin.isBlank()) {
+                    JsonObject task = new JsonObject();
+                    task.addProperty("type", "advancement");
+                    task.addProperty("advancement", turnin.strip());
+                    JsonArray tasks = new JsonArray();
+                    tasks.add(task);
+                    meta.add("tasks", tasks);
+                }
+                JsonElement readByDefault = entry.get("read_by_default");
+                if (readByDefault != null && readByDefault.isJsonPrimitive()
+                        && readByDefault.getAsJsonPrimitive().isBoolean() && readByDefault.getAsBoolean()) {
+                    meta.addProperty("read_by_default", true);
+                }
                 String body = body(entry, out, bookId, chapterId, itemId, chapterIds);
                 out.pages.put(pageKey, FrontmatterWriter.render(meta, body));
-                for (String key : List.of("advancement", "flag", "turnin", "read_by_default")) {
-                    if (entry.has(key)) {
-                        out.unknown("patchouli_entry", key);
-                    }
-                }
                 out.count("nodes", 1);
                 index++;
             }
         }
+    }
+
+    /**
+     * A Patchouli entry flag as a guide condition: {@code mod:x} asks for the mod to be loaded, {@code !mod:x} for
+     * its absence, and any other name is a {@code flag_<name>} value the pack sets itself (negated the same way).
+     */
+    private static JsonObject flagCondition(String flag) {
+        boolean negated = flag.startsWith("!");
+        String name = negated ? flag.substring(1).strip() : flag;
+        JsonObject base = new JsonObject();
+        if (name.startsWith("mod:")) {
+            base.addProperty("type", "mod_loaded");
+            base.addProperty("mod", name.substring(4).strip());
+        } else {
+            base.addProperty("type", "value");
+            base.addProperty("value", "flag_" + name);
+            base.addProperty("min", 1);
+        }
+        if (!negated) {
+            return base;
+        }
+        JsonObject not = new JsonObject();
+        not.add("not", base);
+        return not;
     }
 
     private static String body(JsonObject entry, ImportOutput out, String bookId, String chapterId,

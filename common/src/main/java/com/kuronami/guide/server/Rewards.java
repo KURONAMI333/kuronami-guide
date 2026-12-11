@@ -862,9 +862,9 @@ public final class Rewards {
     }
 
     /**
-     * A reward table. One with {@code loot_crate} metadata is FTB Quests' crate: opening a crate rolls the same table
-     * once, so the roll result is granted here at claim time (2026-10-20). A reward never hands out a loot crate item
-     * to open later (crate items come from recipes, drops and the crate block), so the contents arrive directly.
+     * A reward table. Ordinarily the roll result is granted here at claim time. A reward carrying
+     * {@code "as_crate": true} (FTB Quests' loot reward at a table with crate settings) instead hands out the crate
+     * item itself, to open later; without crate settings there is no crate to give and the contents arrive directly.
      */
     private static boolean table(ServerPlayer player, PlayerProgress p, ProgressModel.Node n, JsonObject rw,
                                  int choice, String rollKey, boolean ignoreBlock) {
@@ -890,6 +890,17 @@ public final class Rewards {
             Constants.LOG.warn("Reward table '{}' of {} has no usable entries; nothing is paid",
                     ProgressService.str(rw, "table"), n.key);
             return false;
+        }
+        // FTB Quests' loot reward with "as_crate": the crate item itself is the payout, to open later; a table
+        // without crate settings has no crate to give, so its contents are paid directly as before
+        if (ProgressModel.boolOf(rw, "as_crate")) {
+            ItemStack crate = LootCrates.stack(ProgressService.str(rw, "table"));
+            if (!crate.isEmpty()) {
+                if (!player.getInventory().add(crate) || !crate.isEmpty()) {
+                    player.drop(crate, false);
+                }
+                return true;
+            }
         }
         String key = rollKey == null || rollKey.isEmpty() ? n.key : rollKey;
         String mode = rw.has("mode") ? rw.get("mode").getAsString() : "random";

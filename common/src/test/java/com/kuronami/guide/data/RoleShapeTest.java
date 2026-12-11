@@ -29,4 +29,22 @@ class RoleShapeTest {
         assertEquals("pentagon", shape("{\"milestone\": true, \"repeat\": true, \"exclusive\": {\"group\": \"g\"}}"));
         assertEquals("diamond", shape("{\"repeat\": true, \"exclusive\": {\"group\": \"g\"}}"));
     }
+
+    @Test
+    void puffishFramesBecomeShapes() {
+        assertEquals("square", ProgressModel.frameShape(JsonParser.parseString("\"square\"")));
+        assertEquals("diamond", ProgressModel.frameShape(JsonParser.parseString("\"diamond\"")));
+        assertEquals("circle", ProgressModel.frameShape(JsonParser.parseString("\"circle\"")));
+        assertEquals("octagon", ProgressModel.frameShape(JsonParser.parseString("\"octagon\"")));
+        assertEquals("hexagon", ProgressModel.frameShape(JsonParser.parseString("\"hex\"")));
+        assertEquals("gear", ProgressModel.frameShape(JsonParser.parseString("\"gear\"")));
+        assertEquals("rsquare", ProgressModel.frameShape(JsonParser.parseString("\"rounded\"")));
+        assertEquals("circle", ProgressModel.frameShape(JsonParser.parseString("\"goal\"")));
+        assertEquals("diamond", ProgressModel.frameShape(JsonParser.parseString("\"challenge\"")));
+        assertEquals("square", ProgressModel.frameShape(JsonParser.parseString("\"task\"")));
+        assertEquals("circle", ProgressModel.frameShape(
+                JsonParser.parseString("{\"type\":\"advancement\",\"data\":{\"frame\":\"goal\"}}")));
+        assertEquals(null, ProgressModel.frameShape(JsonParser.parseString("\"spiral\"")));
+        assertEquals(null, ProgressModel.frameShape(null));
+    }
 }

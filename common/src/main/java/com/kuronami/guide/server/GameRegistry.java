@@ -61,6 +61,7 @@ public final class GameRegistry implements ProgressValidator.Registry {
             case "block" -> BuiltInRegistries.BLOCK.containsKey(rl);
             case "fluid" -> BuiltInRegistries.FLUID.containsKey(rl);
             case "entity" -> BuiltInRegistries.ENTITY_TYPE.containsKey(rl);
+            case "block_entity_type" -> BuiltInRegistries.BLOCK_ENTITY_TYPE.containsKey(rl);
             case "attribute" -> BuiltInRegistries.ATTRIBUTE.containsKey(rl);
             case "dimension" -> server == null || registryOr(Registries.LEVEL_STEM).containsKey(rl);
             case "biome" -> server == null || registryOr(Registries.BIOME).containsKey(rl);
@@ -83,6 +84,7 @@ public final class GameRegistry implements ProgressValidator.Registry {
             case "block" -> tagOf(BuiltInRegistries.BLOCK, Registries.BLOCK, rl);
             case "fluid" -> tagOf(BuiltInRegistries.FLUID, Registries.FLUID, rl);
             case "entity" -> tagOf(BuiltInRegistries.ENTITY_TYPE, Registries.ENTITY_TYPE, rl);
+            case "block_entity_type" -> tagOf(BuiltInRegistries.BLOCK_ENTITY_TYPE, Registries.BLOCK_ENTITY_TYPE, rl);
             case "attribute" -> tagOf(BuiltInRegistries.ATTRIBUTE, Registries.ATTRIBUTE, rl);
             case "biome" -> tagOf(current.registryAccess().registryOrThrow(Registries.BIOME), Registries.BIOME, rl);
             case "structure" -> tagOf(current.registryAccess().registryOrThrow(Registries.STRUCTURE), Registries.STRUCTURE, rl);

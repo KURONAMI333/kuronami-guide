@@ -48,6 +48,11 @@ public final class BookReadState {
         return nodeKey != null && read.contains(nodeKey);
     }
 
+    /** Patchouli {@code read_by_default} entries count as read before they are opened. */
+    public synchronized boolean isRead(String nodeKey, boolean readByDefault) {
+        return readByDefault || isRead(nodeKey);
+    }
+
     public synchronized void markRead(String nodeKey) {
         if (nodeKey != null && read.add(nodeKey)) {
             save();
@@ -70,12 +75,17 @@ public final class BookReadState {
     }
 
     public synchronized int unreadCount(Collection<String> nodeKeys) {
+        return unreadCount(nodeKeys, Set.of());
+    }
+
+    /** Keys in {@code readByDefault} count as read here too. */
+    public synchronized int unreadCount(Collection<String> nodeKeys, Set<String> readByDefault) {
         if (nodeKeys == null) {
             return 0;
         }
         int unseen = 0;
         for (String key : nodeKeys) {
-            if (key == null || !read.contains(key)) {
+            if (key == null || (readByDefault == null || !readByDefault.contains(key)) && !read.contains(key)) {
                 unseen++;
             }
         }
@@ -83,12 +93,16 @@ public final class BookReadState {
     }
 
     public synchronized int readCount(Collection<String> nodeKeys) {
+        return readCount(nodeKeys, Set.of());
+    }
+
+    public synchronized int readCount(Collection<String> nodeKeys, Set<String> readByDefault) {
         if (nodeKeys == null) {
             return 0;
         }
         int seen = 0;
         for (String key : nodeKeys) {
-            if (key != null && read.contains(key)) {
+            if (key != null && (read.contains(key) || readByDefault != null && readByDefault.contains(key))) {
                 seen++;
             }
         }

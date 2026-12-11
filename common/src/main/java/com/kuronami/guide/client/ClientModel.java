@@ -600,6 +600,8 @@ public final class ClientModel {
         public final int cost;
         /** FTB Quests' "flexible" progression: tasks count before the requirements are met (see ProgressRules). */
         public final boolean flexible;
+        /** Patchouli {@code read_by_default}: the entry counts as read until opened. */
+        public final boolean readByDefault;
         /** FTB Quests' {@code require_sequential_tasks}: a task waits for the one before it (2026-10-20). */
         public final boolean sequentialTasks;
         /** A repeatable quest: the details header shows how often it was completed (2026-10-20). */
@@ -649,7 +651,10 @@ public final class ClientModel {
                     : milestone && !ch.defaultSizeSet ? MILESTONE_SIZE : Math.max(0.3, ch.defaultSize);
             String sh = o.has("shape") && o.get("shape").isJsonPrimitive()
                     && o.get("shape").getAsJsonPrimitive().isString() ? o.get("shape").getAsString() : "";
-            String shape = !sh.isEmpty() && !sh.equals("default") ? sh : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
+            String frameShape = ProgressModel.frameShape(o.get("frame"));
+            String shape = !sh.isEmpty() && !sh.equals("default") ? sh
+                    : frameShape != null ? frameShape
+                    : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
             // a named preset (node -> chapter -> file) sets the tile's shape and size, as in FTB Quests
             String presetName = !presetOf(o).isEmpty() ? presetOf(o)
                     : !ch.preset.isEmpty() ? ch.preset : m.file.defaultPreset;
@@ -665,6 +670,7 @@ public final class ClientModel {
             this.shape = shape;
             this.size = size;
             this.optional = o.has("optional") && o.get("optional").isJsonPrimitive() && o.get("optional").getAsBoolean();
+            this.readByDefault = ProgressModel.boolOf(o, "read_by_default");
             this.cost = PackNumbers.intOr(o.get("cost"), 0);
             this.flexible = flexible(o, ch);
             this.sequentialTasks = ProgressModel.boolOr(o, "sequential_tasks", ch.defaultSequentialTasks);

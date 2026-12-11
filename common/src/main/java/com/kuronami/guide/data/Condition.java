@@ -44,6 +44,7 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
             case "item_stage" -> item = JsonHelp.str(o, "item");
             case "value", "spent_value" -> value = JsonHelp.str(o, "value");
             case "mod_loaded" -> mod = JsonHelp.str(o, "mod");
+            case "advancement" -> value = JsonHelp.str(o, "advancement");
             default -> {
             }
         }
@@ -181,6 +182,16 @@ public record Condition(Op op, List<Condition> children, Integer threshold, Leaf
     public static Condition modLoaded(String mod) {
         Leaf leaf = new Leaf("mod_loaded", null, null, mod, null, null, new JsonObject());
         return new Condition(Op.LEAF, List.of(), null, leaf, new JsonObject());
+    }
+
+    /** An advancement gate ({@code {"type": "advancement", "advancement": "ns:path"}}): the id rides in
+     *  {@code value}; only the server answers it, through the built-in advancement condition. */
+    public static Condition advancement(String advancement) {
+        JsonObject raw = new JsonObject();
+        raw.addProperty("type", "advancement");
+        raw.addProperty("advancement", advancement);
+        Leaf leaf = new Leaf("advancement", null, advancement, null, null, null, raw);
+        return new Condition(Op.LEAF, List.of(), null, leaf, raw);
     }
 
     public List<Condition> flatten() {
