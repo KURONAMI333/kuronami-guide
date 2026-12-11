@@ -195,7 +195,8 @@ public final class ClientModel {
      */
     public record BookMeta(String id, String title, String theme, String accent, String pageLayout,
                            String indexLayout, String bookTexture, String fillerTexture, String openSound,
-                           String flipSound, String landingText, String bookModel) {
+                           String flipSound, String landingText, String bookModel,
+                           Map<String, String> macros) {
         public BookMeta {
             if (!"spread".equals(pageLayout)) {
                 pageLayout = "column";
@@ -203,6 +204,15 @@ public final class ClientModel {
             if (!"spread".equals(indexLayout) && !"index".equals(indexLayout)) {
                 indexLayout = "tree";
             }
+            macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
+        }
+
+        /** A book's form written before page macros existed: no macros. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, Map.of());
         }
     }
 
@@ -224,7 +234,22 @@ public final class ClientModel {
         return new BookMeta(bookId, title, str(book, "theme"), str(book, "accent"),
                 layout(features, book, "page_layout"), layout(features, book, "index_layout"),
                 str(book, "book_texture"), str(book, "filler_texture"), str(book, "open_sound"),
-                str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"));
+                str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"),
+                macrosOf(book));
+    }
+
+    /** A book's page macros ({@code "macros": {"key": "value"}} in its settings); the record caps them. */
+    private static Map<String, String> macrosOf(JsonObject book) {
+        if (book == null || !book.has("macros") || !book.get("macros").isJsonObject()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> e : book.getAsJsonObject("macros").entrySet()) {
+            if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isString()) {
+                out.put(e.getKey(), e.getValue().getAsString());
+            }
+        }
+        return out;
     }
 
     private static String layout(JsonObject features, JsonObject book, String key) {
@@ -716,6 +741,12 @@ public final class ClientModel {
                             level != null ? level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY);
                     return c == null ? null : FtbText.componentMarkup(c);
                 });
+            }
+            if (d != null) {
+                // the book's page macros first, then its templates; both are plain-text rewrites of the description
+                d = PageMacros.expand(d, m.bookMeta(ch.bookId).macros());
+                var resources = Minecraft.getInstance().getResourceManager();
+                d = PageTemplates.expand(d, templateId -> TemplateFiles.load(resources, templateId));
             }
             this.descriptionText = d == null ? "" : d;
             this.description = d == null ? List.of() : FtbText.descriptionLines(d);

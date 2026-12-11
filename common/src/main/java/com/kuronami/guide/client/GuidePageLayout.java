@@ -83,6 +83,22 @@ final class GuidePageLayout {
         default int partHeight(String target, Map<String, String> args, int maxWidth) {
             return 0;
         }
+
+        /**
+         * How a {@code {key:<name>}} token shows: the keycap text, brackets included. The screen resolves the real
+         * keybind name; a measurer that cannot keeps the name as written.
+         */
+        default String keybindText(String target) {
+            return target == null ? "" : target;
+        }
+
+        /**
+         * The pages a {@code {subpages}} token lists for {@code chapterId} (empty: the chapter this page is in):
+         * the chapter's visible pages as key/title rows. Empty when the chapter cannot be listed.
+         */
+        default List<Related> subPages(String chapterId) {
+            return List.of();
+        }
     }
 
     record Size(int w, int h) {
@@ -129,7 +145,8 @@ final class GuidePageLayout {
 
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
-            PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor {
+            PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
+            PlacedSubPages {
         int x();
 
         int y();
@@ -192,6 +209,113 @@ final class GuidePageLayout {
             this(x, y, w, h, lines, attributionLines,
                     x + (w - Math.min(48, Math.max(20, w / 3))) / 2,
                     Math.min(48, Math.max(20, w / 3)), y, y + h - 1);
+        }
+    }
+
+    /** One laid-out table row: the header row first when {@code header}, then data rows in source order. */
+    record TableRow(boolean header, int y, int h, List<TableCell> cells) {
+        /** The row with every coordinate moved by {@code (dx, dy)}. */
+        TableRow shifted(int dx, int dy) {
+            List<TableCell> moved = new ArrayList<>(cells.size());
+            for (TableCell cell : cells) {
+                List<Line> lines = new ArrayList<>(cell.lines().size());
+                for (Line line : cell.lines()) {
+                    List<Piece> pieces = new ArrayList<>(line.pieces().size());
+                    for (Piece piece : line.pieces()) {
+                        pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
+                                piece.w(), piece.h(), piece.icon()));
+                    }
+                    lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
+                }
+                moved.add(new TableCell(cell.x() + dx, cell.w(), List.copyOf(lines)));
+            }
+            return new TableRow(header, y + dy, h, List.copyOf(moved));
+        }
+    }
+
+    /** One laid-out table cell: its page rectangle and the lines flowed into it (alignment already applied). */
+    record TableCell(int x, int w, List<Line> lines) {
+    }
+
+    /**
+     * A markdown table: column widths fitted to {@code w}, the header row, and the data rows that follow it (in
+     * spread mode a chunk holds the header again plus the next data rows).
+     */
+    record PlacedTable(int x, int y, int w, int h, List<Integer> colWidths, List<TableRow> rows,
+                       List<PageDoc.Align> aligns) implements Placed {
+        /** The table with every coordinate moved by {@code (dx, dy)} — how a spread page carries its chunk. */
+        PlacedTable shifted(int dx, int dy) {
+            List<TableRow> moved = new ArrayList<>(rows.size());
+            for (TableRow row : rows) {
+                List<TableCell> cells = new ArrayList<>(row.cells().size());
+                for (TableCell cell : row.cells()) {
+                    List<Line> lines = new ArrayList<>(cell.lines().size());
+                    for (Line line : cell.lines()) {
+                        List<Piece> pieces = new ArrayList<>(line.pieces().size());
+                        for (Piece piece : line.pieces()) {
+                            pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
+                                    piece.w(), piece.h(), piece.icon()));
+                        }
+                        lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
+                    }
+                    cells.add(new TableCell(cell.x() + dx, cell.w(), List.copyOf(lines)));
+                }
+                moved.add(new TableRow(row.header(), row.y() + dy, row.h(), List.copyOf(cells)));
+            }
+            return new PlacedTable(x + dx, y + dy, w, h, colWidths, List.copyOf(moved), aligns);
+        }
+    }
+
+    /** One contents row: the heading it jumps to (its ordinal among the page's listed headings), level and lines. */
+    record TocRow(int headingOrdinal, int level, int y, int h, List<Line> lines) {
+        /** The row with every coordinate moved by {@code (dx, dy)}. */
+        TocRow shifted(int dx, int dy) {
+            List<Line> moved = new ArrayList<>(lines.size());
+            for (Line line : lines) {
+                List<Piece> pieces = new ArrayList<>(line.pieces().size());
+                for (Piece piece : line.pieces()) {
+                    pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
+                            piece.w(), piece.h(), piece.icon()));
+                }
+                moved.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
+            }
+            return new TocRow(headingOrdinal, level, y + dy, h, List.copyOf(moved));
+        }
+    }
+
+    /** A {@code {toc}} block: one clickable row per listed heading. */
+    record PlacedToc(int x, int y, int w, int h, List<TocRow> rows) implements Placed {
+        PlacedToc shifted(int dx, int dy) {
+            List<TocRow> moved = new ArrayList<>(rows.size());
+            for (TocRow row : rows) {
+                List<Line> lines = new ArrayList<>(row.lines().size());
+                for (Line line : row.lines()) {
+                    List<Piece> pieces = new ArrayList<>(line.pieces().size());
+                    for (Piece piece : line.pieces()) {
+                        pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
+                                piece.w(), piece.h(), piece.icon()));
+                    }
+                    lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
+                }
+                moved.add(new TocRow(row.headingOrdinal(), row.level(), row.y() + dy, row.h(),
+                        List.copyOf(lines)));
+            }
+            return new PlacedToc(x + dx, y + dy, w, h, List.copyOf(moved));
+        }
+    }
+
+    /** One subpage row: the node it opens and the title it shows. */
+    record SubRow(String key, String title, int y, int h) {
+    }
+
+    /** A {@code {subpages}} block: one clickable row per page of the chapter. */
+    record PlacedSubPages(int x, int y, int w, int h, List<SubRow> rows) implements Placed {
+        PlacedSubPages shifted(int dx, int dy) {
+            List<SubRow> moved = new ArrayList<>(rows.size());
+            for (SubRow row : rows) {
+                moved.add(new SubRow(row.key(), row.title(), row.y() + dy, row.h()));
+            }
+            return new PlacedSubPages(x + dx, y + dy, w, h, List.copyOf(moved));
         }
     }
 
@@ -421,6 +545,7 @@ final class GuidePageLayout {
             y += DIVIDER_GAP;
         }
         List<Placed> placed = new ArrayList<>(blocks.size());
+        List<PageDoc.TocEntry> tocEntries = PageDoc.tocEntries(blocks);
         boolean first = true;
         for (PageDoc.Block block : blocks) {
             switch (block) {
@@ -560,6 +685,25 @@ final class GuidePageLayout {
                             List.copyOf(flavorLines), List.copyOf(attributionLines), ruleX, ruleW, topRuleY,
                             bottomRuleY));
                     y += blockH + 2;
+                }
+                case PageDoc.Table t -> {
+                    y += first ? 0 : 8;
+                    PlacedTable table = layoutTable(t, contentX, y, contentW, measurer, 1f);
+                    placed.add(table);
+                    y += table.h();
+                }
+                case PageDoc.Toc ignored -> {
+                    y += first ? 0 : 8;
+                    PlacedToc toc = layoutToc(tocEntries, contentX, y, contentW, measurer, 1f);
+                    placed.add(toc);
+                    y += toc.h();
+                }
+                case PageDoc.SubPages s -> {
+                    y += first ? 0 : 8;
+                    PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
+                            contentX, y, contentW, measurer, 1f);
+                    placed.add(subpages);
+                    y += subpages.h();
                 }
             }
             first = false;
@@ -769,6 +913,189 @@ final class GuidePageLayout {
         return out;
     }
 
+    /** The narrowest a table column ever gets, padding included. */
+    static final int TABLE_MIN_COL_W = 24;
+    private static final int TABLE_PAD_X = 4;
+    private static final int TABLE_PAD_Y = 2;
+    private static final int TABLE_ROW_GAP = 2;
+
+    /**
+     * Lays a table out at ({@code originX}, {@code originY}) within {@code availW}: column widths fitted to the
+     * room (never below {@link #TABLE_MIN_COL_W} unless the room itself is narrower), every cell wrapped in its
+     * column and lined up by the separator row, rows stacked with a small gap. All coordinates are absolute.
+     */
+    static PlacedTable layoutTable(PageDoc.Table table, int originX, int originY, int availW,
+                                   Measurer measurer, float scale) {
+        int cols = table.headers().size();
+        if (cols == 0) {
+            return new PlacedTable(originX, originY, 0, 0, List.of(), List.of(), table.aligns());
+        }
+        // the columns share what is left once the 1px borders between them are paid for
+        int colBudget = Math.max(cols, availW - Math.max(0, cols - 1));
+        List<Integer> colWidths = tableColumnWidths(table, colBudget, measurer, scale);
+        int totalW = 0;
+        for (int w : colWidths) {
+            totalW += w;
+        }
+        totalW += Math.max(0, cols - 1);
+        int lineH = measurer.lineHeight(scale);
+        List<TableRow> placed = new ArrayList<>();
+        int cursor = originY;
+        for (int r = -1; r < table.rows().size(); r++) {
+            boolean header = r < 0;
+            List<List<FtbText.Token>> cells = header ? table.headers() : table.rows().get(r);
+            int rowY = cursor;
+            int textY = rowY + TABLE_PAD_Y;
+            List<TableCell> laid = new ArrayList<>(cols);
+            int cellH = 0;
+            int cellX = originX;
+            for (int c = 0; c < cols; c++) {
+                int colW = colWidths.get(c);
+                int textW = Math.max(8, colW - 2 * TABLE_PAD_X);
+                List<FtbText.Token> tokens = c < cells.size() ? cells.get(c) : List.of();
+                List<Line> lines = flow(tokens, cellX + TABLE_PAD_X, textW, scale, textY, 2, measurer);
+                PageDoc.Align align = c < table.aligns().size() ? table.aligns().get(c) : PageDoc.Align.LEFT;
+                if (align == PageDoc.Align.CENTER) {
+                    lines = centeredLines(lines, cellX + TABLE_PAD_X, textW);
+                } else if (align == PageDoc.Align.RIGHT) {
+                    lines = rightAlignedLines(lines, cellX + TABLE_PAD_X, textW);
+                }
+                cellH = Math.max(cellH, heightOf(lines, textY));
+                laid.add(new TableCell(cellX, colW, List.copyOf(lines)));
+                cellX += colW + 1;
+            }
+            int rowH = Math.max(lineH, cellH) + 2 * TABLE_PAD_Y;
+            placed.add(new TableRow(header, rowY, rowH, List.copyOf(laid)));
+            cursor = rowY + rowH + TABLE_ROW_GAP;
+        }
+        int h = placed.isEmpty() ? 0 : cursor - TABLE_ROW_GAP - originY;
+        return new PlacedTable(originX, originY, totalW, h, colWidths, List.copyOf(placed), table.aligns());
+    }
+
+    /** Column widths for a table: each column's widest cell, scaled to fill the room, floored at the minimum. */
+    static List<Integer> tableColumnWidths(PageDoc.Table table, int availW, Measurer measurer, float scale) {
+        int cols = table.headers().size();
+        int[] natural = new int[cols];
+        for (int c = 0; c < cols; c++) {
+            int best = TABLE_MIN_COL_W;
+            best = Math.max(best, naturalCellWidth(table.headers().get(c), measurer, scale));
+            for (List<List<FtbText.Token>> row : table.rows()) {
+                if (c < row.size()) {
+                    best = Math.max(best, naturalCellWidth(row.get(c), measurer, scale));
+                }
+            }
+            natural[c] = best;
+        }
+        int[] widths = new int[cols];
+        if (availW < cols * TABLE_MIN_COL_W) {
+            int each = Math.max(1, availW / cols);
+            java.util.Arrays.fill(widths, each);
+            widths[cols - 1] += availW - each * cols;
+        } else {
+            int sum = 0;
+            for (int n : natural) {
+                sum += n;
+            }
+            int total = 0;
+            for (int c = 0; c < cols; c++) {
+                widths[c] = Math.max(TABLE_MIN_COL_W, Math.round(natural[c] * (float) availW / Math.max(1, sum)));
+                total += widths[c];
+            }
+            int diff = availW - total;
+            while (diff != 0) {
+                int pick = 0;
+                for (int c = 1; c < cols; c++) {
+                    if (widths[c] > widths[pick]) {
+                        pick = c;
+                    }
+                }
+                if (diff < 0 && widths[pick] <= TABLE_MIN_COL_W) {
+                    break;
+                }
+                widths[pick] += Integer.signum(diff);
+                diff -= Integer.signum(diff);
+            }
+        }
+        List<Integer> out = new ArrayList<>(cols);
+        for (int w : widths) {
+            out.add(w);
+        }
+        return List.copyOf(out);
+    }
+
+    /** How wide a cell wants to be on one line, padding included. */
+    private static int naturalCellWidth(List<FtbText.Token> cell, Measurer measurer, float scale) {
+        int w = 2 * TABLE_PAD_X;
+        for (FtbText.Token token : cell) {
+            switch (token.kind()) {
+                case TEXT -> w += measurer.width(token.text(), scale);
+                case ITEM, ENTITY -> w += 14;
+                case KEYBIND -> w += measurer.width(measurer.keybindText(token.target()), scale) + 8;
+                case TOOLTIP, COMMAND -> w += measurer.width(token.text(), scale);
+                case QUEST, RECIPE, OPEN_URL -> {
+                    String label = token.text() == null || token.text().isBlank()
+                            ? measurer.display(token) : token.text();
+                    w += measurer.width(label == null ? "" : label, scale);
+                }
+                default -> {
+                }
+            }
+        }
+        return w;
+    }
+
+    /** The rows of a {@code {toc}} block: one per listed heading, indented by level. */
+    static PlacedToc layoutToc(List<PageDoc.TocEntry> entries, int originX, int originY, int availW,
+                               Measurer measurer, float scale) {
+        List<TocRow> rows = new ArrayList<>(entries.size());
+        int lineH = measurer.lineHeight(scale);
+        int cursor = originY;
+        for (int i = 0; i < entries.size(); i++) {
+            PageDoc.TocEntry entry = entries.get(i);
+            int indent = Math.max(0, (entry.level() - 1) * 8);
+            int textW = Math.max(40, availW - indent);
+            List<Line> lines = flow(entry.tokens(), originX + indent, textW, scale, cursor, 2, measurer);
+            int h = Math.max(lineH, heightOf(lines, cursor));
+            rows.add(new TocRow(i, entry.level(), cursor, h, List.copyOf(lines)));
+            cursor += h + 2;
+        }
+        int h = rows.isEmpty() ? 0 : cursor - 2 - originY;
+        return new PlacedToc(originX, originY, availW, h, List.copyOf(rows));
+    }
+
+    /** The rows of a {@code {subpages}} block: one fixed-height row per page. */
+    static PlacedSubPages layoutSubPages(List<Related> pages, int originX, int originY, int availW,
+                                         Measurer measurer, float scale) {
+        int rowH = Math.max(14, measurer.lineHeight(scale) + 6);
+        List<SubRow> rows = new ArrayList<>(pages.size());
+        int cursor = originY;
+        for (Related page : pages) {
+            rows.add(new SubRow(page.key(), page.title(), cursor, rowH));
+            cursor += rowH + 2;
+        }
+        int h = rows.isEmpty() ? 0 : cursor - 2 - originY;
+        return new PlacedSubPages(originX, originY, availW, h, List.copyOf(rows));
+    }
+
+    /** Whether a laid-out heading carries any words (the same test a {@code {toc}} lists by). */
+    static boolean headingHasWords(PlacedHeading heading) {
+        StringBuilder out = new StringBuilder();
+        for (Line line : heading.lines()) {
+            for (Piece piece : line.pieces()) {
+                out.append(piece.text());
+            }
+        }
+        StringBuilder clean = new StringBuilder(out.length());
+        for (int i = 0; i < out.length(); i++) {
+            if (out.charAt(i) == '\u00a7' && i + 1 < out.length()) {
+                i++;
+                continue;
+            }
+            clean.append(out.charAt(i));
+        }
+        return !clean.toString().isBlank();
+    }
+
     /** The block's height: its last line's bottom less where it started. */
     private static int heightOf(List<Line> lines, int start) {
         if (lines.isEmpty()) {
@@ -786,8 +1113,8 @@ final class GuidePageLayout {
      * icon followed by its name; a link keeps its label on one piece and moves down whole when it does not fit. The
      * lines carry absolute coordinates, so the screen draws them exactly where they were measured.
      */
-    private static List<Line> flow(List<FtbText.Token> tokens, int x, int width, float scale, int startY,
-                                   int leading, Measurer measurer) {
+    static List<Line> flow(List<FtbText.Token> tokens, int x, int width, float scale, int startY,
+                           int leading, Measurer measurer) {
         List<Line> out = new ArrayList<>();
         if (tokens.isEmpty()) {
             return out;
@@ -859,6 +1186,75 @@ final class GuidePageLayout {
                         pieces.add(new Piece(token, "", cx, iy, iconW, iconW, true));
                         cx += iconW + iconGap;
                         lineBottom = Math.max(lineBottom, iy + iconW);
+                    }
+                    if (w > width) {
+                        List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
+                        for (int i = 0; i < parts.size(); i++) {
+                            if (i > 0) {
+                                out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                                pieces.clear();
+                                y += advance;
+                                lineBottom = y + lineH;
+                                cx = x;
+                            }
+                            String part = parts.get(i);
+                            int pw = measurer.width(part, scale);
+                            pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                            cx += pw;
+                        }
+                    } else {
+                        pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                        cx += w;
+                    }
+                }
+                case KEYBIND -> {
+                    String label = measurer.keybindText(token.target());
+                    if (label == null || label.isEmpty()) {
+                        continue;
+                    }
+                    int w = measurer.width(label, scale) + 8;
+                    if (cx > x && cx + w > right) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + lineH;
+                        cx = x;
+                    }
+                    pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                    cx += w + 2;
+                }
+                case TOOLTIP -> {
+                    String text = token.text();
+                    if (text.isEmpty()) {
+                        continue;
+                    }
+                    List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
+                    for (int i = 0; i < parts.size(); i++) {
+                        if (i > 0) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y += advance;
+                            lineBottom = y + Math.max(lineH, 0);
+                            cx = x;
+                        }
+                        String part = parts.get(i);
+                        int w = measurer.width(part, scale);
+                        pieces.add(new Piece(token, part, cx, y, w, lineH, false));
+                        cx += w;
+                    }
+                }
+                case COMMAND -> {
+                    String label = token.text();
+                    if (label == null || label.isBlank()) {
+                        continue;
+                    }
+                    int w = measurer.width(label, scale);
+                    if (cx > x && cx + w > right) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + lineH;
+                        cx = x;
                     }
                     if (w > width) {
                         List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);

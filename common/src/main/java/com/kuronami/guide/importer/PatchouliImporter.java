@@ -184,7 +184,24 @@ public final class PatchouliImporter {
         if (json.has("use_resource_pack")) {
             out.unknown("patchouli_book", "use_resource_pack");
         }
-        if (json.has("macros")) {
+        if (json.has("macros") && json.get("macros").isJsonObject()) {
+            JsonObject macros = new JsonObject();
+            for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject("macros").entrySet()) {
+                if (macros.size() >= 128) {
+                    break;
+                }
+                String key = entry.getKey() == null ? "" : entry.getKey().strip();
+                if (key.isEmpty() || !entry.getValue().isJsonPrimitive()
+                        || !entry.getValue().getAsJsonPrimitive().isString()) {
+                    continue;
+                }
+                String value = entry.getValue().getAsString();
+                macros.addProperty(key, value.length() > 1024 ? value.substring(0, 1024) : value);
+            }
+            if (!macros.isEmpty()) {
+                book.add("macros", macros);
+            }
+        } else if (json.has("macros")) {
             out.unknown("patchouli_book", "macros");
         }
         out.books.put(id, book);
@@ -352,14 +369,15 @@ public final class PatchouliImporter {
 
     /**
      * Reads one Patchouli page's text into plain markdown. Line and list codes survive as markdown, a link keeps its
-     * label, and every styling code becomes emphasis; a code with no markdown equivalent is dropped.
+     * label, styling codes become the guide's own decorations, colours become legacy codes, and the keybind, tooltip
+     * and command codes become the guide's tokens; anything else is dropped.
      */
     static String patchouliText(String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
         StringBuilder out = new StringBuilder();
-        StringBuilder open = new StringBuilder();
+        List<Span> open = new ArrayList<>();
         int i = 0;
         while (i < raw.length()) {
             if (raw.charAt(i) != '$' || i + 1 >= raw.length() || raw.charAt(i + 1) != '(') {
@@ -379,35 +397,121 @@ public final class PatchouliImporter {
                 case "br2" -> out.append("\n\n");
                 case "br" -> out.append('\n');
                 case "li" -> out.append("\n- ");
-                case "" -> {
-                    while (open.length() > 0) {
-                        if (open.charAt(open.length() - 1) == 'b') {
-                            out.append("**");
-                        }
-                        open.deleteCharAt(open.length() - 1);
-                    }
-                }
-                case "l", "bold", "item", "thing" -> {
-                    open.append('b');
+                case "" -> closeThrough(out, open, 0);
+                case "b", "l", "bold", "item", "thing" -> {
+                    open.add(new Span('b', null, out.length()));
                     out.append("**");
                 }
-                default -> {
-                    if (code.startsWith("l:")) {
-                        // a link keeps its label only; the closing code pops the link marker
-                        open.append('l');
-                    } else if (code.startsWith("/")) {
-                        if (open.length() > 0) {
-                            if (open.charAt(open.length() - 1) == 'b') {
-                                out.append("**");
-                            }
-                            open.deleteCharAt(open.length() - 1);
-                        }
-                    }
-                    // a colour, keybind or other code with no markdown equivalent is dropped
+                case "i", "o", "italic" -> {
+                    open.add(new Span('i', null, out.length()));
+                    out.append("*");
                 }
+                case "n", "underline" -> {
+                    open.add(new Span('n', null, out.length()));
+                    out.append("__");
+                }
+                case "m", "strike" -> {
+                    open.add(new Span('m', null, out.length()));
+                    out.append("~~");
+                }
+                default -> patchouliCode(code, out, open);
             }
         }
+        closeThrough(out, open, 0);
         return out.toString().strip();
+    }
+
+    /** One open {@code $(...)} span: its kind, its argument (colour digit, tooltip or command text) and where the
+     *  span's label starts in the output, for the spans that wrap their label in a token when they close. */
+    private record Span(char kind, String arg, int start) {
+    }
+
+    private static void patchouliCode(String code, StringBuilder out, List<Span> open) {
+        if (code.startsWith("k:")) {
+            out.append("{key:").append(code.substring(2)).append("}");
+        } else if (code.startsWith("t:")) {
+            open.add(new Span('t', code.substring(2), out.length()));
+        } else if (code.startsWith("command:")) {
+            open.add(new Span('c', code.substring(8), out.length()));
+        } else if (code.startsWith("c:")) {
+            open.add(new Span('c', code.substring(2), out.length()));
+        } else if (code.startsWith("l:")) {
+            // a link keeps its label only; the closing code pops the link span
+            open.add(new Span('l', null, out.length()));
+        } else if (code.startsWith("/")) {
+            closeNamed(code.substring(1), out, open);
+        } else if (code.length() == 1 && Character.digit(code.charAt(0), 16) >= 0) {
+            open.add(new Span('x', code, out.length()));
+            out.append('&').append(code);
+        }
+        // any other code has no guide equivalent and is dropped
+    }
+
+    private static void closeNamed(String name, StringBuilder out, List<Span> open) {
+        if (name.equals("l")) {
+            // both the bold shorthand and a link close with /l: close whichever sits nearer the top
+            closeNearest(out, open, 'l', 'b');
+            return;
+        }
+        char kind = switch (name) {
+            case "b", "bold", "item", "thing" -> 'b';
+            case "i", "o", "italic" -> 'i';
+            case "n", "underline" -> 'n';
+            case "m", "strike" -> 'm';
+            case "t" -> 't';
+            case "c", "command" -> 'c';
+            default -> name.length() == 1 && Character.digit(name.charAt(0), 16) >= 0 ? 'x' : '\0';
+        };
+        if (kind == '\0') {
+            // an unknown closer pops the innermost span, as it always did
+            if (!open.isEmpty()) {
+                closeThrough(out, open, open.size() - 1);
+            }
+            return;
+        }
+        closeNearest(out, open, kind, kind);
+    }
+
+    private static void closeNearest(StringBuilder out, List<Span> open, char first, char second) {
+        for (int index = open.size() - 1; index >= 0; index--) {
+            char kind = open.get(index).kind();
+            if (kind == first || kind == second) {
+                closeThrough(out, open, index);
+                return;
+            }
+        }
+    }
+
+    /** Closes every span from the top of the stack down to {@code index} inclusive, innermost first. */
+    private static void closeThrough(StringBuilder out, List<Span> open, int index) {
+        while (open.size() > index) {
+            emitClose(out, open.remove(open.size() - 1));
+        }
+    }
+
+    private static void emitClose(StringBuilder out, Span span) {
+        switch (span.kind()) {
+            case 'b' -> out.append("**");
+            case 'i' -> out.append("*");
+            case 'n' -> out.append("__");
+            case 'm' -> out.append("~~");
+            case 'x' -> out.append("&r");
+            case 't' -> {
+                String label = out.substring(span.start());
+                out.setLength(span.start());
+                out.append("{tip:").append(label).append('|')
+                        .append(span.arg() == null ? "" : span.arg()).append('}');
+            }
+            case 'c' -> {
+                String label = out.substring(span.start());
+                out.setLength(span.start());
+                out.append("{command:").append(span.arg() == null ? "" : span.arg()).append('|')
+                        .append(label).append('}');
+            }
+            default -> {
+                // a link span leaves only its label behind
+            }
+        }
     }
 
     /** Turns an inline Patchouli multiblock into a static guide scene, or reports an external one. */

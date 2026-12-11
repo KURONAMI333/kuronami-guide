@@ -28,7 +28,8 @@ final class GuideItems {
         for (FtbText.Line line : lines) {
             for (FtbText.Token token : line.tokens()) {
                 if (token.kind() == FtbText.Token.Kind.ITEM) {
-                    if (!token.target().isEmpty()) {
+                    // a #tag item names no single item for the G key; the screen resolves it when drawn
+                    if (!token.target().isEmpty() && !token.target().startsWith("#")) {
                         out.add(token.target());
                     }
                 } else if (token.kind() == FtbText.Token.Kind.RECIPE_EMBED && recipeItems != null) {
@@ -41,5 +42,10 @@ final class GuideItems {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** Which member of a {@code size}-member tag shows at {@code millis}: one step a second, wrapping. */
+    static int tagIndex(long millis, int size) {
+        return size <= 0 ? 0 : (int) ((millis / 1000L) % size);
     }
 }

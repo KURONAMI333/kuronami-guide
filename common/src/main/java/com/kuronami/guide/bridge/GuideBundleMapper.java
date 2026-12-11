@@ -106,6 +106,14 @@ public final class GuideBundleMapper {
                     perBook.addProperty(key, meta);
                 }
             }
+            // the book's page macros travel with its settings, already capped by the book model
+            if (book.macros() != null && !book.macros().isEmpty()) {
+                JsonObject macros = new JsonObject();
+                for (Map.Entry<String, String> macro : book.macros().entrySet()) {
+                    macros.addProperty(macro.getKey(), macro.getValue());
+                }
+                perBook.add("macros", macros);
+            }
             perBook.addProperty("default_autoclaim_rewards",
                     book.features().autoClaim() ? "enabled" : "disabled");
             perBook.add("features", features(book.features()));

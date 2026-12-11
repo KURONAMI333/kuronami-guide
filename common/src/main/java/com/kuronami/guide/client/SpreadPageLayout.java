@@ -171,6 +171,11 @@ final class SpreadPageLayout {
                 case PageDoc.PartRow p -> cur = placePart(cur, pages, m, measurer, input, scale, bookX, bookY, p);
                 case PageDoc.Flavor f -> cur = placeFlavor(cur, pages, m, measurer, input, scale, bookX, bookY,
                         f.lines(), f.attribution(), 12, 0);
+                case PageDoc.Table t -> cur = placeTable(cur, pages, m, measurer, input, scale, bookX, bookY, t);
+                case PageDoc.Toc ignored -> cur = placeToc(cur, pages, m, measurer, input, scale, bookX, bookY,
+                        PageDoc.tocEntries(blocks));
+                case PageDoc.SubPages s -> cur = placeSubPages(cur, pages, m, measurer, input, scale, bookX, bookY,
+                        measurer.subPages(s.chapterId()));
             }
         }
         if (input.flavorText() != null && !input.flavorText().isBlank()) {
@@ -548,6 +553,9 @@ final class SpreadPageLayout {
                 yield h <= 0 ? 0 : SCENE_GAP + h;
             }
             case PageDoc.Flavor ignored -> 12 + measurer.lineHeight(scale);
+            case PageDoc.Table ignored -> 8 + measurer.lineHeight(scale) + 4;
+            case PageDoc.Toc ignored -> 8 + measurer.lineHeight(scale);
+            case PageDoc.SubPages ignored -> 8 + Math.max(14, measurer.lineHeight(scale) + 6);
         };
     }
 
@@ -573,7 +581,195 @@ final class SpreadPageLayout {
             case PageDoc.RecipeRow r -> measurer.recipeSize(r.target()).w() > 0;
             case PageDoc.PartRow p -> measurer.partHeight(p.target(), p.args(), contentW) > 0;
             case PageDoc.Flavor f -> !f.lines().isEmpty();
+            case PageDoc.Table t -> !t.headers().isEmpty();
+            case PageDoc.Toc ignored -> true;
+            case PageDoc.SubPages s -> !measurer.subPages(s.chapterId()).isEmpty();
         };
+    }
+
+    /**
+     * A table across pages: the header row repeats on every page the data rows reach, and data rows move whole —
+     * a row that does not fit what is left stays for the next page rather than splitting.
+     */
+    private static PageB placeTable(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, PageDoc.Table table) {
+        GuidePageLayout.PlacedTable rel = GuidePageLayout.layoutTable(table, 0, 0, cur.contentW, measurer, scale);
+        if (rel.rows().isEmpty()) {
+            return cur;
+        }
+        GuidePageLayout.TableRow header = rel.rows().get(0);
+        int from = 1;
+        boolean firstChunk = true;
+        while (true) {
+            int gap = firstChunk ? gapBefore(cur, 8) : 0;
+            int startY = cur.cursor + gap;
+            if (startY + header.h() > cur.contentBottom && cur.hasContent) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                continue;
+            }
+            int y = startY + header.h() + 2;
+            int take = 0;
+            while (from + take < rel.rows().size()
+                    && y + rel.rows().get(from + take).h() <= cur.contentBottom) {
+                y += rel.rows().get(from + take).h() + 2;
+                take++;
+            }
+            if (take == 0 && from < rel.rows().size()) {
+                if (startY > cur.bodyTop) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
+                take = 1;
+                y += rel.rows().get(from).h() + 2;
+            }
+            List<GuidePageLayout.TableRow> chunk = new ArrayList<>(take + 1);
+            chunk.add(header.shifted(cur.contentX, startY - header.y()));
+            int ry = startY + header.h() + 2;
+            for (int r = 0; r < take; r++) {
+                GuidePageLayout.TableRow row = rel.rows().get(from + r);
+                chunk.add(row.shifted(cur.contentX, ry - row.y()));
+                ry += row.h() + 2;
+            }
+            int bottom = ry - 2;
+            cur.blocks.add(new GuidePageLayout.PlacedTable(cur.contentX, startY, rel.w(), bottom - startY,
+                    rel.colWidths(), List.copyOf(chunk), rel.aligns()));
+            cur.hasContent = true;
+            cur.cursor = bottom;
+            from += take;
+            firstChunk = false;
+            if (from >= rel.rows().size()) {
+                return cur;
+            }
+            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+        }
+    }
+
+    /** A contents list across pages: rows move whole, like paragraph lines. */
+    private static PageB placeToc(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                  GuidePageLayout.Measurer measurer, Input input, float scale,
+                                  int bookX, int bookY, List<PageDoc.TocEntry> entries) {
+        GuidePageLayout.PlacedToc rel = GuidePageLayout.layoutToc(entries, 0, 0, cur.contentW, measurer, scale);
+        if (rel.rows().isEmpty()) {
+            return cur;
+        }
+        int from = 0;
+        boolean firstChunk = true;
+        while (from < rel.rows().size()) {
+            int gap = firstChunk ? gapBefore(cur, 8) : 0;
+            int startY = cur.cursor + gap;
+            int fit = 0;
+            int y = startY;
+            while (from + fit < rel.rows().size()) {
+                int rowH = rel.rows().get(from + fit).h();
+                if (y + rowH > cur.contentBottom) {
+                    break;
+                }
+                y += rowH + 2;
+                fit++;
+            }
+            if (fit == 0) {
+                if (cur.hasContent) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
+                fit = 1;
+                y = startY + rel.rows().get(from).h();
+            }
+            int dy = startY - rel.rows().get(from).y();
+            List<GuidePageLayout.TocRow> chunk = new ArrayList<>(fit);
+            for (int r = 0; r < fit; r++) {
+                chunk.add(rel.rows().get(from + r).shifted(cur.contentX, dy));
+            }
+            int bottom = y - 2;
+            cur.blocks.add(new GuidePageLayout.PlacedToc(cur.contentX, startY, cur.contentW, bottom - startY,
+                    List.copyOf(chunk)));
+            cur.hasContent = true;
+            cur.cursor = bottom;
+            from += fit;
+            firstChunk = false;
+            if (from < rel.rows().size()) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+        }
+        return cur;
+    }
+
+    /** A subpage list across pages: rows move whole, like paragraph lines. */
+    private static PageB placeSubPages(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                       GuidePageLayout.Measurer measurer, Input input, float scale,
+                                       int bookX, int bookY, List<GuidePageLayout.Related> related) {
+        GuidePageLayout.PlacedSubPages rel = GuidePageLayout.layoutSubPages(related, 0, 0, cur.contentW,
+                measurer, scale);
+        if (rel.rows().isEmpty()) {
+            return cur;
+        }
+        int from = 0;
+        boolean firstChunk = true;
+        while (from < rel.rows().size()) {
+            int gap = firstChunk ? gapBefore(cur, 8) : 0;
+            int startY = cur.cursor + gap;
+            int fit = 0;
+            int y = startY;
+            while (from + fit < rel.rows().size()) {
+                int rowH = rel.rows().get(from + fit).h();
+                if (y + rowH > cur.contentBottom) {
+                    break;
+                }
+                y += rowH + 2;
+                fit++;
+            }
+            if (fit == 0) {
+                if (cur.hasContent) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
+                fit = 1;
+                y = startY + rel.rows().get(from).h();
+            }
+            int dy = startY - rel.rows().get(from).y();
+            List<GuidePageLayout.SubRow> chunk = new ArrayList<>(fit);
+            for (int r = 0; r < fit; r++) {
+                GuidePageLayout.SubRow row = rel.rows().get(from + r);
+                chunk.add(new GuidePageLayout.SubRow(row.key(), row.title(), row.y() + dy, row.h()));
+            }
+            int bottom = y - 2;
+            cur.blocks.add(new GuidePageLayout.PlacedSubPages(cur.contentX, startY, cur.contentW,
+                    bottom - startY, List.copyOf(chunk)));
+            cur.hasContent = true;
+            cur.cursor = bottom;
+            from += fit;
+            firstChunk = false;
+            if (from < rel.rows().size()) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+        }
+        return cur;
+    }
+
+    /**
+     * The spread a {@code {toc}} row jumps to: the spread holding the {@code ordinal}-th listed heading (headings
+     * with no words are not listed), or -1 when the page has no such heading.
+     */
+    static int spreadIndexOfHeading(Document doc, int ordinal) {
+        if (doc == null || ordinal < 0) {
+            return -1;
+        }
+        int seen = -1;
+        for (Spread spread : doc.spreads()) {
+            for (PageSide side : List.of(spread.left(), spread.right())) {
+                for (GuidePageLayout.Placed placed : side.blocks()) {
+                    if (placed instanceof GuidePageLayout.PlacedHeading heading
+                            && GuidePageLayout.headingHasWords(heading)) {
+                        seen++;
+                        if (seen == ordinal) {
+                            return spread.spreadIndex();
+                        }
+                    }
+                }
+            }
+        }
+        return -1;
     }
 
     /** Where a dwelling block lands: its page and top, or the empty page it must shrink into. */
@@ -979,110 +1175,10 @@ final class SpreadPageLayout {
     }
 
     /**
-     * Flows tokens into lines at {@code x}/{@code width}, as the one-column page does: text wraps through the
-     * measurer, an inline item is a 12px icon, and a link keeps its label together where it can.
+     * Flows tokens into lines at {@code x}/{@code width}, exactly as the one-column page does.
      */
     private static List<GuidePageLayout.Line> flow(List<FtbText.Token> tokens, int x, int width, float scale,
                                                    int startY, int leading, GuidePageLayout.Measurer measurer) {
-        List<GuidePageLayout.Line> out = new ArrayList<>();
-        if (tokens.isEmpty()) {
-            return out;
-        }
-        int lineH = measurer.lineHeight(scale);
-        int advance = lineH + leading;
-        int right = x + Math.max(1, width);
-        int y = startY;
-        int cx = x;
-        List<GuidePageLayout.Piece> pieces = new ArrayList<>();
-        int lineBottom = y + lineH;
-        for (FtbText.Token token : tokens) {
-            switch (token.kind()) {
-                case TEXT -> {
-                    String text = token.text();
-                    if (text.isEmpty()) {
-                        continue;
-                    }
-                    List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
-                    for (int i = 0; i < parts.size(); i++) {
-                        if (i > 0) {
-                            out.add(new GuidePageLayout.Line(y, lineBottom - y, List.copyOf(pieces)));
-                            pieces.clear();
-                            y += advance;
-                            lineBottom = y + Math.max(lineH, 0);
-                            cx = x;
-                        }
-                        String part = parts.get(i);
-                        int w = measurer.width(part, scale);
-                        pieces.add(new GuidePageLayout.Piece(token, part, cx, y, w, lineH, false));
-                        cx += w;
-                    }
-                }
-                case ITEM, ENTITY -> {
-                    int icon = 12;
-                    if (cx > x && cx + icon > right) {
-                        out.add(new GuidePageLayout.Line(y, lineBottom - y, List.copyOf(pieces)));
-                        pieces.clear();
-                        y += advance;
-                        lineBottom = y + lineH;
-                        cx = x;
-                    }
-                    int iy = y + (lineH - icon) / 2;
-                    pieces.add(new GuidePageLayout.Piece(token, "", cx, iy, icon, icon, true));
-                    cx += icon + 2;
-                    lineBottom = Math.max(lineBottom, iy + icon);
-                }
-                case QUEST, RECIPE, OPEN_URL -> {
-                    boolean isRecipe = token.kind() == FtbText.Token.Kind.RECIPE;
-                    String label = isRecipe && token.text().equals(token.target())
-                            ? measurer.display(token) : token.text();
-                    if (label == null || label.isBlank()) {
-                        continue;
-                    }
-                    int iconW = isRecipe ? 12 : 0;
-                    int iconGap = isRecipe ? 2 : 0;
-                    int w = measurer.width(label, scale);
-                    int totalW = iconW + iconGap + w;
-                    if (cx > x && cx + totalW > right) {
-                        out.add(new GuidePageLayout.Line(y, lineBottom - y, List.copyOf(pieces)));
-                        pieces.clear();
-                        y += advance;
-                        lineBottom = y + lineH;
-                        cx = x;
-                    }
-                    if (isRecipe) {
-                        int iy = y + (lineH - iconW) / 2;
-                        pieces.add(new GuidePageLayout.Piece(token, "", cx, iy, iconW, iconW, true));
-                        cx += iconW + iconGap;
-                        lineBottom = Math.max(lineBottom, iy + iconW);
-                    }
-                    if (w > width) {
-                        List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
-                        for (int i = 0; i < parts.size(); i++) {
-                            if (i > 0) {
-                                out.add(new GuidePageLayout.Line(y, lineBottom - y, List.copyOf(pieces)));
-                                pieces.clear();
-                                y += advance;
-                                lineBottom = y + lineH;
-                                cx = x;
-                            }
-                            String part = parts.get(i);
-                            int pw = measurer.width(part, scale);
-                            pieces.add(new GuidePageLayout.Piece(token, part, cx, y, pw, lineH, false));
-                            cx += pw;
-                        }
-                    } else {
-                        pieces.add(new GuidePageLayout.Piece(token, label, cx, y, w, lineH, false));
-                        cx += w;
-                    }
-                }
-                default -> {
-                    // scenes, images and embeds are standalone blocks; a stray one draws nothing
-                }
-            }
-        }
-        if (!pieces.isEmpty()) {
-            out.add(new GuidePageLayout.Line(y, lineBottom - y, List.copyOf(pieces)));
-        }
-        return out;
+        return GuidePageLayout.flow(tokens, x, width, scale, startY, leading, measurer);
     }
 }

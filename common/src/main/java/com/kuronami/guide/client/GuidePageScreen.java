@@ -8,8 +8,13 @@ import com.kuronami.guide.client.compat.PonderBridge;
 import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -1232,6 +1237,9 @@ public final class GuidePageScreen extends Screen {
                 drawLines(g, f.lines(), off, 1f, Ui.FLAVOR_TEXT, mouseX, mouseY, true);
                 drawLines(g, f.attributionLines(), off, 1f, Ui.DIM, mouseX, mouseY, true);
             }
+            case GuidePageLayout.PlacedTable t -> drawTable(g, t, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedToc t -> drawToc(g, t, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedSubPages s -> drawSubPages(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off);
             case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
@@ -1285,7 +1293,11 @@ public final class GuidePageScreen extends Screen {
                     drawItem(g, stack, px, py, 12);
                     if (!stack.isEmpty()) {
                         if (over) {
-                            hoverStack = stack;
+                            if (isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
                         }
                         bodyClick(px, py, 12, 12, () -> {
                             ProgressFeedback.click();
@@ -1295,10 +1307,16 @@ public final class GuidePageScreen extends Screen {
                     continue;
                 }
                 FtbText.Token.Kind kind = token.kind();
+                if (kind == FtbText.Token.Kind.KEYBIND) {
+                    Ui.surface(g, px, py, pw, ph, Ui.R2, Ui.PAGE_HEADER);
+                    Ui.outline(g, px, py, pw, ph, Ui.R2, Ui.HAIRLINE);
+                    Ui.textScaled(g, font, piece.text(), px + 4, py, scale, Ui.TEXT);
+                    continue;
+                }
                 boolean link = kind == FtbText.Token.Kind.QUEST || kind == FtbText.Token.Kind.RECIPE
                         || kind == FtbText.Token.Kind.OPEN_URL;
                 int color = baseColor;
-                if (link) {
+                if (link || kind == FtbText.Token.Kind.COMMAND) {
                     color = Ui.ACCENT;
                 } else if ((kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) && over) {
                     color = Ui.ACCENT;
@@ -1310,6 +1328,12 @@ public final class GuidePageScreen extends Screen {
                     Ui.textScaled(g, font, Ui.emphasizeBold(piece.text(), Ui.PAGE_BOLD), px, py, scale, color);
                 } else {
                     Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                }
+                if (kind == FtbText.Token.Kind.TOOLTIP) {
+                    g.fill(px, py + ph - 1, px + pw, py + ph, Ui.DIM);
+                    if (over) {
+                        hoverTip = List.of(Component.literal(FtbText.legacyColors(token.target())));
+                    }
                 }
                 if (link) {
                     if (over) {
@@ -1331,11 +1355,21 @@ public final class GuidePageScreen extends Screen {
                             activate(linkToken);
                         }
                     });
+                } else if (kind == FtbText.Token.Kind.COMMAND) {
+                    if (over) {
+                        g.fill(px, py + ph, px + pw, py + ph + 1, Ui.ACCENT);
+                    }
+                    String command = token.target();
+                    bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> confirmCommand(command));
                 } else if (kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) {
                     ItemStack stack = stackOf(token);
                     if (!stack.isEmpty()) {
                         if (over) {
-                            hoverStack = stack;
+                            if (isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
                         }
                         bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> {
                             ProgressFeedback.click();
@@ -1345,6 +1379,135 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
+    }
+
+    private void drawTable(GuiGraphics g, GuidePageLayout.PlacedTable table, int off, int mouseX, int mouseY) {
+        int top = table.y() + off;
+        int bottom = top + table.h();
+        int dataRow = 0;
+        for (GuidePageLayout.TableRow row : table.rows()) {
+            int ry = row.y() + off;
+            if (row.header()) {
+                if ((Ui.PAGE_HEADER >>> 24) > 0) {
+                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), Ui.PAGE_HEADER);
+                }
+            } else {
+                if ((dataRow & 1) == 1) {
+                    int tint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0D000000;
+                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), tint);
+                }
+                dataRow++;
+            }
+        }
+        for (GuidePageLayout.TableRow row : table.rows()) {
+            int ry = row.y() + off;
+            int color = row.header() ? Ui.PAGE_HEADING : Ui.TEXT;
+            for (GuidePageLayout.TableCell cell : row.cells()) {
+                drawLines(g, cell.lines(), off, 1f, color, mouseX, mouseY);
+            }
+        }
+        for (GuidePageLayout.TableRow row : table.rows()) {
+            int ry = row.y() + off;
+            g.fill(table.x(), ry, table.x() + table.w(), ry + 1, Ui.HAIRLINE);
+        }
+        if (!table.rows().isEmpty()) {
+            g.fill(table.x(), bottom - 1, table.x() + table.w(), bottom, Ui.HAIRLINE);
+        }
+        int colX = table.x();
+        for (int i = 0; i < table.colWidths().size(); i++) {
+            colX += table.colWidths().get(i);
+            int lineX = i + 1 < table.colWidths().size() ? colX : table.x() + table.w() - 1;
+            g.fill(lineX, top, lineX + 1, bottom, Ui.HAIRLINE);
+        }
+    }
+
+    private void drawToc(GuiGraphics g, GuidePageLayout.PlacedToc toc, int off, int mouseX, int mouseY) {
+        for (GuidePageLayout.TocRow row : toc.rows()) {
+            drawLines(g, row.lines(), off, 1f, Ui.TEXT, mouseX, mouseY);
+            int ordinal = row.headingOrdinal();
+            bodyClick(toc.x(), row.y() + off, toc.w(), row.h(), () -> jumpToHeading(ordinal));
+        }
+    }
+
+    private void jumpToHeading(int ordinal) {
+        if (spreadMode) {
+            int index = SpreadPageLayout.spreadIndexOfHeading(spreadDoc, ordinal);
+            if (index >= 0) {
+                spreadIndex = index;
+            }
+            return;
+        }
+        if (page == null) {
+            return;
+        }
+        int seen = -1;
+        for (GuidePageLayout.Placed placed : page.blocks()) {
+            if (placed instanceof GuidePageLayout.PlacedHeading heading
+                    && GuidePageLayout.headingHasWords(heading)) {
+                seen++;
+                if (seen == ordinal) {
+                    int target = heading.y() - page.contentTop();
+                    smoothScroll.jumpTo(Math.max(0, Math.min(page.maxScroll(), target)));
+                    scroll = (int) Math.round(smoothScroll.position());
+                    return;
+                }
+            }
+        }
+    }
+
+    private void drawSubPages(GuiGraphics g, GuidePageLayout.PlacedSubPages sub, int off, int mouseX, int mouseY) {
+        ClientModel model = ClientProgress.model();
+        for (GuidePageLayout.SubRow row : sub.rows()) {
+            int ry = row.y() + off;
+            ClientModel.Node target = model == null ? null : model.nodesByKey.get(row.key());
+            ItemStack icon = target == null ? ItemStack.EMPTY : target.icon;
+            if (icon != null && !icon.isEmpty()) {
+                int iconY = ry + Math.max(0, (row.h() - 12) / 2);
+                drawItem(g, icon, sub.x() + 2, iconY, 12);
+                if (hit(mouseX, mouseY, sub.x() + 2, ry, 12, row.h()) && inBody(ry, row.h())) {
+                    hoverStack = icon;
+                }
+            }
+            String title = ellipsizeTitle(row.title(), Math.max(0, sub.w() - 18));
+            int textY = ry + Math.max(0, (row.h() - 9) / 2);
+            Ui.text(g, font, title, sub.x() + 18, textY, Ui.TEXT);
+            String key = row.key();
+            bodyClick(sub.x(), ry, sub.w(), row.h(), () -> {
+                ProgressFeedback.click();
+                open(this, key);
+            });
+        }
+    }
+
+    private String ellipsizeTitle(String title, int maxWidth) {
+        if (title == null || font.width(title) <= maxWidth) {
+            return title == null ? "" : title;
+        }
+        String dots = "…";
+        int dotsW = font.width(dots);
+        if (dotsW > maxWidth) {
+            return "";
+        }
+        return font.plainSubstrByWidth(title, maxWidth - dotsW) + dots;
+    }
+
+    private void confirmCommand(String command) {
+        String cmd = command == null ? "" : command.strip();
+        if (cmd.startsWith("/")) {
+            cmd = cmd.substring(1);
+        }
+        String shown = "/" + cmd;
+        String run = cmd;
+        Minecraft mc = Minecraft.getInstance();
+        mc.setScreen(new ConfirmScreen(ok -> {
+            if (ok && mc.player != null) {
+                mc.player.connection.sendCommand(run);
+            }
+            mc.setScreen(this);
+        }, Component.translatable("screen.kuronami_guide.command.title"),
+                Component.literal(shown),
+                Component.translatable("screen.kuronami_guide.command.run"),
+                Component.translatable("screen.kuronami_guide.command.cancel")));
     }
 
     private void drawImage(GuiGraphics g, GuidePageLayout.PlacedImage img, int off) {
@@ -1689,6 +1852,35 @@ public final class GuidePageScreen extends Screen {
         }
 
         @Override
+        public String keybindText(String target) {
+            return "[" + Component.keybind(target == null ? "" : target).getString() + "]";
+        }
+
+        @Override
+        public List<GuidePageLayout.Related> subPages(String chapterId) {
+            ClientModel m = ClientProgress.model();
+            if (m == null) {
+                return List.of();
+            }
+            String id = chapterId == null || chapterId.isEmpty() ? GuidePageScreen.this.chapterId : chapterId;
+            if (id == null || id.isEmpty() || ClientProgress.chapterAlwaysHidden(id)) {
+                return List.of();
+            }
+            String prefix = id + "/";
+            List<GuidePageLayout.Related> out = new ArrayList<>();
+            for (ClientModel.Node n : m.nodesByKey.values()) {
+                if (!n.key.startsWith(prefix) || n.key.equals(GuidePageScreen.this.nodeKey)) {
+                    continue;
+                }
+                if (!ClientProgress.visible(n.key)) {
+                    continue;
+                }
+                out.add(new GuidePageLayout.Related(n.key, n.title == null ? n.id : n.title.getString()));
+            }
+            return List.copyOf(out);
+        }
+
+        @Override
         public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
             ResourceLocation rl = ResourceLocation.tryParse(target);
             int tw = 0;
@@ -1729,7 +1921,34 @@ public final class GuidePageScreen extends Screen {
     }
 
     private static ItemStack stackOf(FtbText.Token token) {
+        if (token.kind() == FtbText.Token.Kind.ITEM && token.target().startsWith("#")) {
+            return resolveTag(token.target());
+        }
         return token.kind() == FtbText.Token.Kind.ENTITY ? entityIcon(token.target()) : itemStack(token.target());
+    }
+
+    /**
+     * The item a {@code #tag} token shows right now: one member of the tag, turning over once a second so a tag
+     * reads as "any of these" instead of silently picking the first. No member (or no such tag) shows nothing.
+     */
+    private static ItemStack resolveTag(String target) {
+        if (target == null || !target.startsWith("#")) {
+            return ItemStack.EMPTY;
+        }
+        ResourceLocation id = ResourceLocation.tryParse(target.substring(1));
+        if (id == null) {
+            return ItemStack.EMPTY;
+        }
+        var holders = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, id));
+        if (holders.isEmpty() || holders.get().size() <= 0) {
+            return ItemStack.EMPTY;
+        }
+        Item item = holders.get().get(GuideItems.tagIndex(System.currentTimeMillis(), holders.get().size())).value();
+        return item == null ? ItemStack.EMPTY : new ItemStack(item);
+    }
+
+    private static boolean isTagToken(FtbText.Token token) {
+        return token.kind() == FtbText.Token.Kind.ITEM && token.target().startsWith("#");
     }
 
     private static ItemStack recipeStack(String target) {

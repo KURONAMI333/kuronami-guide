@@ -38,7 +38,8 @@ final class FtbText {
      */
     record Token(Kind kind, String text, String target, int width, int height, int count, Map<String, String> args) {
         enum Kind {
-            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART
+            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART,
+            KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES
         }
 
         Token {
@@ -79,6 +80,31 @@ final class FtbText {
         static Token part(String target, Map<String, String> args) {
             return new Token(Kind.PART, "", target, 0, 0, 1, args);
         }
+
+        /** A key name ({@code {key:...}}): {@code target} is the keybind id the screen resolves to a key label. */
+        static Token keybind(String target) {
+            return new Token(Kind.KEYBIND, "", target, 0, 0, 1, Map.of());
+        }
+
+        /** A hover tip: {@code text} is the drawn label, {@code target} the legacy-coloured hover text. */
+        static Token tooltip(String label, String hover) {
+            return new Token(Kind.TOOLTIP, label, hover, 0, 0, 1, Map.of());
+        }
+
+        /** A command link: {@code target} is the command as written, {@code text} the label it shows. */
+        static Token command(String command, String label) {
+            return new Token(Kind.COMMAND, label, command, 0, 0, 1, Map.of());
+        }
+
+        /** A table of contents token ({@code {toc}}): lists this page's headings. */
+        static Token toc() {
+            return new Token(Kind.TOC, "", "", 0, 0, 1, Map.of());
+        }
+
+        /** A subpage list token: {@code target} is the chapter id, or empty for the chapter this page belongs to. */
+        static Token subpages(String chapterId) {
+            return new Token(Kind.SUBPAGES, "", chapterId == null ? "" : chapterId, 0, 0, 1, Map.of());
+        }
     }
 
     /** One source line. A blank line is a paragraph break, not an empty drawing line. */
@@ -88,6 +114,9 @@ final class FtbText {
                 if (t.kind() == Token.Kind.IMAGE || t.kind() == Token.Kind.ITEM
                         || t.kind() == Token.Kind.ENTITY || t.kind() == Token.Kind.RECIPE_EMBED
                         || t.kind() == Token.Kind.SCENE || t.kind() == Token.Kind.PART
+                        || t.kind() == Token.Kind.KEYBIND || t.kind() == Token.Kind.TOOLTIP
+                        || t.kind() == Token.Kind.COMMAND || t.kind() == Token.Kind.TOC
+                        || t.kind() == Token.Kind.SUBPAGES
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -413,9 +442,44 @@ final class FtbText {
             }
             return Token.image(parts[0], width, height);
         }
+        if (body.equals("toc")) {
+            return Token.toc();
+        }
+        if (body.equals("subpages") || body.equals("category_index")) {
+            return Token.subpages("");
+        }
+        if (body.startsWith("subpages:")) {
+            String chapter = body.substring("subpages:".length()).strip();
+            return chapter.isEmpty() ? Token.subpages("") : Token.subpages(chapter);
+        }
+        if (body.startsWith("category_index:")) {
+            String chapter = body.substring("category_index:".length()).strip();
+            return chapter.isEmpty() ? Token.subpages("") : Token.subpages(chapter);
+        }
+        if (body.startsWith("key:")) {
+            String name = body.substring("key:".length()).strip();
+            return name.isEmpty() ? null : Token.keybind(name);
+        }
+        if (body.startsWith("tip:")) {
+            String rest = body.substring("tip:".length());
+            int split = rest.indexOf('|');
+            if (split < 0) {
+                // no hover text: the braces stay prose
+                return null;
+            }
+            String label = rest.substring(0, split).strip();
+            String hover = rest.substring(split + 1).strip();
+            return label.isEmpty() || hover.isEmpty() ? null : Token.tooltip(label, hover);
+        }
+        if (body.startsWith("command:")) {
+            return command(body.substring("command:".length()));
+        }
+        if (body.startsWith("tag:")) {
+            return tag(body.substring("tag:".length()));
+        }
         if (body.startsWith("item:")) {
             String[] parts = body.substring("item:".length()).strip().split("\\s+");
-            if (parts.length == 0 || !ITEM_TARGET.matcher(parts[0]).matches()) {
+            if (parts.length == 0 || !itemTargetOk(parts[0])) {
                 // an id the game could never parse would draw nothing; keep the braces as prose instead
                 return null;
             }
@@ -559,6 +623,63 @@ final class FtbText {
             }
         }
         return true;
+    }
+
+    /** An item id, or a {@code #tag} id: the leading {@code #} rides along so the screen can resolve the tag. */
+    private static boolean itemTargetOk(String id) {
+        String bare = id.startsWith("#") ? id.substring(1) : id;
+        return !bare.isEmpty() && ITEM_TARGET.matcher(bare).matches();
+    }
+
+    /** {@code {tag:<id>}} / {@code {tag:<id> <count>}}: the same item token as {@code {item:#<id>}}. */
+    private static Token tag(String rest) {
+        String[] parts = rest.strip().split("\\s+");
+        if (parts.length == 0 || parts[0].isEmpty() || !ITEM_TARGET.matcher(parts[0]).matches()) {
+            return null;
+        }
+        int count = 1;
+        if (parts.length > 1) {
+            String value = parts[1].startsWith("x") || parts[1].startsWith("X")
+                    ? parts[1].substring(1) : parts[1];
+            try {
+                count = Math.max(1, Math.min(9999, Integer.parseInt(value)));
+            } catch (NumberFormatException notANumber) {
+                count = 1;
+            }
+        }
+        return Token.item("#" + parts[0], count);
+    }
+
+    /**
+     * {@code {command:<cmd>|<label>}} or {@code {command:<cmd> <label>}}: with a {@code |} the part before it is the
+     * whole command and the part after the label; without one the first space splits command from label, and a
+     * command alone shows itself. The command is never run from here: the screen confirms it first.
+     */
+    private static Token command(String rest) {
+        String value = rest.strip();
+        if (value.isEmpty()) {
+            return null;
+        }
+        int bar = value.indexOf('|');
+        String cmd;
+        String label;
+        if (bar >= 0) {
+            cmd = value.substring(0, bar).strip();
+            label = value.substring(bar + 1).strip();
+        } else {
+            int split = value.indexOf(' ');
+            if (split < 0) {
+                cmd = value;
+                label = value;
+            } else {
+                cmd = value.substring(0, split).strip();
+                label = value.substring(split + 1).strip();
+            }
+        }
+        if (cmd.isEmpty()) {
+            return null;
+        }
+        return Token.command(cmd, label.isEmpty() ? cmd : label);
     }
 
     /** A link token's body is {@code target} or {@code target label}. */

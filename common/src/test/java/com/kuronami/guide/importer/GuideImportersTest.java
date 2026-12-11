@@ -85,7 +85,8 @@ class GuideImportersTest {
         assertEquals(1, bookChapters.size());
         assertEquals("basics", bookChapters.get(0).getAsString());
         assertTrue(out.unmapped.containsKey("patchouli_book.use_resource_pack"), out.unmapped.toString());
-        assertTrue(out.unmapped.containsKey("patchouli_book.macros"), out.unmapped.toString());
+        assertFalse(out.unmapped.containsKey("patchouli_book.macros"), out.unmapped.toString());
+        assertEquals("y", book.getAsJsonObject("macros").get("x").getAsString());
 
         JsonObject chapter = out.chapters.get("basics");
         assertEquals("guide", chapter.get("book").getAsString());
@@ -138,7 +139,7 @@ class GuideImportersTest {
                 PatchouliImporter.patchouliText("Hello $(bold)world$()$(br)Line$(li)Item"));
         assertEquals("link label", PatchouliImporter.patchouliText("$(l:basics/welcome)link label$(/l)"));
         assertEquals("a\n- b\n- c", PatchouliImporter.patchouliText("a$(li)b$(li)c"));
-        assertEquals("key", PatchouliImporter.patchouliText("$(k:key.test)key"));
+        assertEquals("{key:key.test}key", PatchouliImporter.patchouliText("$(k:key.test)key"));
         assertEquals("**Iron**", PatchouliImporter.patchouliText("$(item)Iron$(/item)"));
     }
 

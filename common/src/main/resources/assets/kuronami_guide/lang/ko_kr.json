@@ -750,5 +750,8 @@
   "screen.kuronami_guide.book_chapters": "장",
   "screen.kuronami_guide.book_entries": "항목",
   "screen.kuronami_guide.book_claim": "받기",
-  "screen.kuronami_guide.book_search": "검색"
+  "screen.kuronami_guide.book_search": "검색",
+  "screen.kuronami_guide.command.title": "명령 실행",
+  "screen.kuronami_guide.command.run": "실행",
+  "screen.kuronami_guide.command.cancel": "취소"
 }

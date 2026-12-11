@@ -460,6 +460,7 @@ public final class GuideMeImporter {
      */
     private static String tags(String text, String namespace, ImportOutput out) {
         StringBuilder result = new StringBuilder();
+        List<GuideSpan> open = new ArrayList<>();
         int i = 0;
         while (true) {
             int start = text.indexOf('<', i);
@@ -488,10 +489,11 @@ public final class GuideMeImporter {
                 result.append(text, start, end + 1);
                 continue;
             }
+            String lower = name.toLowerCase(Locale.ROOT);
             if (closing) {
+                closeGuideTag(lower, result, open);
                 continue;
             }
-            String lower = name.toLowerCase(Locale.ROOT);
             switch (lower) {
                 case "br" -> result.append('\n');
                 case "itemimage", "itemlink", "itemicon", "blockimage" -> {
@@ -510,14 +512,103 @@ public final class GuideMeImporter {
                         result.append("{embed:").append(id).append('}');
                     }
                 }
-                case "row", "column", "itemgrid", "color", "optionalsection", "commandlink",
-                        "a", "p", "span", "div", "strong", "em", "b", "i", "u", "code", "pre", "sub", "sup" -> {
-                    // layout and inline formatting: the tag goes, the content stays
+                case "commandlink" -> {
+                    String command = attributes(content.substring(name.length())).get("command");
+                    if (command == null || command.isBlank()) {
+                        out.unknown("guideme_tag", name);
+                    } else {
+                        open.add(new GuideSpan(null, command.strip(), result.length()));
+                    }
+                }
+                case "categoryindex", "subpages" -> {
+                    String category = attributes(content.substring(name.length())).get("category");
+                    if (category == null || category.isBlank()) {
+                        result.append("{subpages}");
+                    } else {
+                        result.append("{subpages:").append(category.strip()).append('}');
+                    }
+                }
+                case "keybind" -> {
+                    String id = attributes(content.substring(name.length())).get("id");
+                    if (id == null || id.isBlank()) {
+                        out.unknown("guideme_tag", name);
+                    } else {
+                        result.append("{key:").append(id.strip()).append('}');
+                    }
+                }
+                case "strong", "b" -> {
+                    open.add(new GuideSpan("**", null, 0));
+                    result.append("**");
+                }
+                case "em", "i" -> {
+                    open.add(new GuideSpan("*", null, 0));
+                    result.append("*");
+                }
+                case "u" -> {
+                    open.add(new GuideSpan("__", null, 0));
+                    result.append("__");
+                }
+                case "s", "del" -> {
+                    open.add(new GuideSpan("~~", null, 0));
+                    result.append("~~");
+                }
+                case "code" -> {
+                    open.add(new GuideSpan("`", null, 0));
+                    result.append('`');
+                }
+                case "row", "column", "itemgrid", "color", "optionalsection",
+                        "a", "p", "span", "div", "pre", "sub", "sup" -> {
+                    // layout tags: the tag goes, the content stays
                 }
                 default -> out.unknown("guideme_tag", name);
             }
         }
+        closeGuideSpans(result, open, 0);
         return result.toString();
+    }
+
+    /** One open GuideME inline span: a formatting marker to repeat on close, or a command whose label is being read. */
+    private record GuideSpan(String marker, String command, int start) {
+    }
+
+    private static void closeGuideTag(String lower, StringBuilder result, List<GuideSpan> open) {
+        String marker = switch (lower) {
+            case "strong", "b" -> "**";
+            case "em", "i" -> "*";
+            case "u" -> "__";
+            case "s", "del" -> "~~";
+            case "code" -> "`";
+            default -> null;
+        };
+        if (marker != null) {
+            for (int index = open.size() - 1; index >= 0; index--) {
+                if (marker.equals(open.get(index).marker())) {
+                    closeGuideSpans(result, open, index);
+                    return;
+                }
+            }
+        } else if (lower.equals("commandlink")) {
+            for (int index = open.size() - 1; index >= 0; index--) {
+                if (open.get(index).command() != null) {
+                    closeGuideSpans(result, open, index);
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Closes every span from the top of the stack down to {@code index} inclusive, innermost first. */
+    private static void closeGuideSpans(StringBuilder result, List<GuideSpan> open, int index) {
+        while (open.size() > index) {
+            GuideSpan span = open.remove(open.size() - 1);
+            if (span.marker() != null) {
+                result.append(span.marker());
+            } else if (span.command() != null) {
+                String label = result.substring(span.start());
+                result.setLength(span.start());
+                result.append("{command:").append(span.command()).append('|').append(label).append('}');
+            }
+        }
     }
 
     /** Resolves a page link; a relative link is tried from the page's own folder first, then from the guide root. */

@@ -161,7 +161,7 @@ public final class GuideDataReader {
                     JsonHelp.strOr(raw, "order", "free"), Collections.unmodifiableMap(values),
                     Features.of(JsonHelp.obj(raw, "features")),
                     JsonHelp.obj(raw, "settings") == null ? new JsonObject() : JsonHelp.obj(raw, "settings"),
-                    List.copyOf(bookChapters), implicit, raw));
+                    List.copyOf(bookChapters), implicit, raw, macrosOf(raw)));
             if (implicit) {
                 sources.putIfAbsent("books/" + name, new GuideData.Source("books/" + name + ".json", ""));
             }
@@ -174,6 +174,26 @@ public final class GuideDataReader {
 
     public static Amount amount(JsonElement e) {
         return Amount.of(e);
+    }
+
+    /** The book's page macros as written ({@code "macros": {"key": "value"}}); {@link Book} caps them. */
+    private static Map<String, String> macrosOf(JsonObject raw) {
+        JsonObject macros = JsonHelp.obj(raw, "macros");
+        if (macros == null) {
+            // an importer may carry the macros in the book's own settings instead
+            JsonObject settings = JsonHelp.obj(raw, "settings");
+            macros = settings == null ? null : JsonHelp.obj(settings, "macros");
+        }
+        if (macros == null) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> e : macros.entrySet()) {
+            if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isString()) {
+                out.put(e.getKey(), e.getValue().getAsString());
+            }
+        }
+        return out;
     }
 
     private static Item item(String id, String chapterId, String namespace,

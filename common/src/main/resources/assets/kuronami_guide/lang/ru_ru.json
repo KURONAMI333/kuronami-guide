@@ -750,5 +750,8 @@
   "screen.kuronami_guide.book_chapters": "Главы",
   "screen.kuronami_guide.book_entries": "Записи",
   "screen.kuronami_guide.book_claim": "Забрать",
-  "screen.kuronami_guide.book_search": "Поиск"
+  "screen.kuronami_guide.book_search": "Поиск",
+  "screen.kuronami_guide.command.title": "Выполнить команду",
+  "screen.kuronami_guide.command.run": "Выполнить",
+  "screen.kuronami_guide.command.cancel": "Отмена"
 }

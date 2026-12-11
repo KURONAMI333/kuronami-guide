@@ -750,5 +750,8 @@
   "screen.kuronami_guide.book_chapters": "Capítulos",
   "screen.kuronami_guide.book_entries": "Itens",
   "screen.kuronami_guide.book_claim": "Resgatar",
-  "screen.kuronami_guide.book_search": "Pesquisar"
+  "screen.kuronami_guide.book_search": "Pesquisar",
+  "screen.kuronami_guide.command.title": "Executar comando",
+  "screen.kuronami_guide.command.run": "Executar",
+  "screen.kuronami_guide.command.cancel": "Cancelar"
 }

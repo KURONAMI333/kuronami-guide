@@ -578,6 +578,7 @@ public final class ClientProgress {
     public static void onResourceReload() {
         Ui.invalidatePalette();
         Tiles.reload();
+        TemplateFiles.clear();
         reloadOpenScreens();
     }
 
