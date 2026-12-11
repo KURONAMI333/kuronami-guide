@@ -320,6 +320,32 @@ final class ProgressFeedback {
         play(sound.value(), pitch, volume);
     }
 
+    /** The sound of opening this book: the book's own ({@code open_sound}) when it names a real one, else the screen's. */
+    static void bookOpen(String soundId) {
+        SoundEvent sound = soundOf(soundId);
+        play(sound != null ? sound : QtSounds.OPEN, 1f, 1f);
+    }
+
+    /** The sound of turning one of this book's pages ({@code flip_sound}), pitched a little either way. */
+    static void bookFlip(String soundId) {
+        SoundEvent sound = soundOf(soundId);
+        if (sound != null) {
+            play(sound, 1f, 1f);
+            return;
+        }
+        float pitch = 0.95f + net.minecraft.util.RandomSource.create().nextFloat() * 0.1f;
+        play(net.minecraft.sounds.SoundEvents.BOOK_PAGE_TURN, pitch, 0.7f);
+    }
+
+    /** A book's own sound by id, or null when it names none or the id cannot be read: the caller falls back. */
+    private static SoundEvent soundOf(String soundId) {
+        if (soundId == null || soundId.isBlank()) {
+            return null;
+        }
+        var id = net.minecraft.resources.ResourceLocation.tryParse(soundId.trim());
+        return id == null ? null : SoundEvent.createVariableRangeEvent(id);
+    }
+
     /** Short sound for clicks on locked nodes. */
     static void locked() {
         play(QtSounds.LOCKED, 1, 0.6f);

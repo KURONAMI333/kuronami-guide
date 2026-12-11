@@ -98,6 +98,14 @@ public final class GuideBundleMapper {
             if (bookAccent != null) {
                 perBook.addProperty("accent", bookAccent);
             }
+            // the book's own form (its sheet, sounds and landing text), carried through untouched when the author wrote it
+            for (String key : List.of("book_texture", "filler_texture", "open_sound", "flip_sound",
+                    "landing_text", "book_model")) {
+                String meta = nonBlankString(book.raw().get(key));
+                if (meta != null) {
+                    perBook.addProperty(key, meta);
+                }
+            }
             perBook.addProperty("default_autoclaim_rewards",
                     book.features().autoClaim() ? "enabled" : "disabled");
             perBook.add("features", features(book.features()));
@@ -303,6 +311,8 @@ public final class GuideBundleMapper {
         out.addProperty("tasks", f.tasks());
         out.addProperty("rewards", f.rewards());
         out.addProperty("points", f.points());
+        out.addProperty("page_layout", f.pageLayout());
+        out.addProperty("index_layout", f.indexLayout());
         return out;
     }
 

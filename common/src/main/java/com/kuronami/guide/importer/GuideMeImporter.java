@@ -192,7 +192,10 @@ public final class GuideMeImporter {
                     ? "minecraft:book" : rootIndex.icon));
             book.add("chapters", bookChapters.getOrDefault(id, new JsonArray()));
             book.addProperty("order", "free");
-            book.add("features", ImportOutput.readingFeatures());
+            JsonObject features = ImportOutput.readingFeatures();
+            features.addProperty("page_layout", "column");
+            features.addProperty("index_layout", "index");
+            book.add("features", features);
             out.books.put(id, book);
             out.count("books", 1);
         }

@@ -137,7 +137,16 @@ public final class ModonomiconImporter {
             }
             model.add("chapters", chapters);
             model.addProperty("order", "free");
-            model.add("features", ImportOutput.readingFeatures());
+            JsonObject features = ImportOutput.readingFeatures();
+            features.addProperty("page_layout", "spread");
+            String displayMode = str(json, "display_mode");
+            features.addProperty("index_layout",
+                    displayMode != null && displayMode.trim().equals("index") ? "index" : "tree");
+            model.add("features", features);
+            String flipSound = str(json, "turn_page_sound");
+            if (flipSound != null && !flipSound.isBlank()) {
+                model.addProperty("flip_sound", flipSound);
+            }
             out.books.put(id, model);
             out.count("books", 1);
         }

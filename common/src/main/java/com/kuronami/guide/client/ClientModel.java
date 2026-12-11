@@ -189,6 +189,58 @@ public final class ClientModel {
         return ch == null ? null : bookSetting(ch.bookId, "accent");
     }
 
+    /**
+     * One book's own form: how its pages and its index are laid out, and the sheet and sounds it carries. A field the
+     * book never set stays null (the layouts read as the defaults), so a plain book needs nothing written.
+     */
+    public record BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                           String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                           String flipSound, String landingText, String bookModel) {
+        public BookMeta {
+            if (!"spread".equals(pageLayout)) {
+                pageLayout = "column";
+            }
+            if (!"spread".equals(indexLayout) && !"index".equals(indexLayout)) {
+                indexLayout = "tree";
+            }
+        }
+    }
+
+    /** The form of one book ({@code book_settings.<id>}), for the screens that draw it as a book. */
+    public BookMeta bookMeta(String bookId) {
+        JsonObject book = bookId != null && bookSettings.has(bookId) && bookSettings.get(bookId).isJsonObject()
+                ? bookSettings.getAsJsonObject(bookId) : null;
+        Component titled = bookId == null ? null : groupTitles.get(bookId);
+        return bookMeta(bookId, book, titled != null ? titled.getString() : bookId);
+    }
+
+    /**
+     * The same reading from one book's settings object alone, so it can be checked without a client: the layouts come
+     * from the {@code features} it carries (a top-level layout key is read too), the rest from its top level.
+     */
+    static BookMeta bookMeta(String bookId, JsonObject book, String title) {
+        JsonObject features = book != null && book.has("features") && book.get("features").isJsonObject()
+                ? book.getAsJsonObject("features") : null;
+        return new BookMeta(bookId, title, str(book, "theme"), str(book, "accent"),
+                layout(features, book, "page_layout"), layout(features, book, "index_layout"),
+                str(book, "book_texture"), str(book, "filler_texture"), str(book, "open_sound"),
+                str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"));
+    }
+
+    private static String layout(JsonObject features, JsonObject book, String key) {
+        String value = str(features, key);
+        return value != null ? value : str(book, key);
+    }
+
+    private static String str(JsonObject o, String key) {
+        if (o == null || !o.has(key) || !o.get(key).isJsonPrimitive()
+                || !o.get(key).getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        String value = o.get(key).getAsString().trim();
+        return value.isEmpty() ? null : value;
+    }
+
     Component component(String key, Component orElse) {
         String v = lookup(key);
         if (v != null) {

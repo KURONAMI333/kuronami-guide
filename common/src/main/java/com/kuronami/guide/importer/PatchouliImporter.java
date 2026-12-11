@@ -166,7 +166,21 @@ public final class PatchouliImporter {
         }
         book.add("chapters", chapters);
         book.addProperty("order", "free");
-        book.add("features", ImportOutput.readingFeatures());
+        JsonObject features = ImportOutput.readingFeatures();
+        features.addProperty("page_layout", "spread");
+        features.addProperty("index_layout", "spread");
+        book.add("features", features);
+        // the book's own form, carried over when Patchouli wrote it: its sheet, its sounds and its landing text
+        for (String key : List.of("landing_text", "book_texture", "filler_texture", "open_sound", "flip_sound")) {
+            String meta = str(json, key);
+            if (meta != null && !meta.isBlank()) {
+                book.addProperty(key, meta);
+            }
+        }
+        String model = str(json, "model");
+        if (model != null && !model.isBlank()) {
+            book.addProperty("book_model", model);
+        }
         if (json.has("use_resource_pack")) {
             out.unknown("patchouli_book", "use_resource_pack");
         }

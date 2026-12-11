@@ -1,0 +1,290 @@
+package com.kuronami.guide.client;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The spread division: blocks flow left page, right page, next spread; text splits, headings never strand. */
+class SpreadPageLayoutTest {
+
+    private static final int CHAR = 6;
+
+    /** The same fake the one-column tests use: 6px a character, 10px a line at 1x. */
+    private static class Fake implements GuidePageLayout.Measurer {
+
+        @Override
+        public int lineHeight(float scale) {
+            return Math.round(10 * scale);
+        }
+
+        @Override
+        public int width(String text, float scale) {
+            return Math.round(text.length() * CHAR * scale);
+        }
+
+        @Override
+        public List<String> wrap(String text, int firstWidth, int width, float scale) {
+            List<String> out = new ArrayList<>();
+            if (text.isEmpty()) {
+                return out;
+            }
+            int perChar = Math.max(1, Math.round(CHAR * scale));
+            int room = Math.max(perChar, firstWidth);
+            StringBuilder line = new StringBuilder();
+            int used = 0;
+            int i = 0;
+            while (i < text.length()) {
+                int start = i;
+                while (i < text.length() && text.charAt(i) != ' ') {
+                    i++;
+                }
+                while (i < text.length() && text.charAt(i) == ' ') {
+                    i++;
+                }
+                String word = text.substring(start, i);
+                int wordW = word.length() * perChar;
+                if (used > 0 && used + wordW > room) {
+                    out.add(line.toString());
+                    line.setLength(0);
+                    used = 0;
+                    room = Math.max(perChar, width);
+                }
+                if (wordW > room) {
+                    for (int c = 0; c < word.length(); c++) {
+                        if (used + perChar > room && used > 0) {
+                            out.add(line.toString());
+                            line.setLength(0);
+                            used = 0;
+                            room = Math.max(perChar, width);
+                        }
+                        line.append(word.charAt(c));
+                        used += perChar;
+                    }
+                } else {
+                    line.append(word);
+                    used += wordW;
+                }
+            }
+            if (line.length() > 0) {
+                out.add(line.toString());
+            }
+            return out;
+        }
+
+        @Override
+        public String display(FtbText.Token token) {
+            return token.text().isBlank() ? token.target() : token.text();
+        }
+
+        @Override
+        public int sceneHeight(String target, int width) {
+            return 120;
+        }
+
+        @Override
+        public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
+            if (declaredWidth > 0 && declaredHeight > 0 && declaredWidth <= maxWidth) {
+                return new GuidePageLayout.Size(declaredWidth, declaredHeight);
+            }
+            int w = Math.min(maxWidth, 200);
+            return new GuidePageLayout.Size(w, 100);
+        }
+
+        @Override
+        public GuidePageLayout.Size recipeSize(String target) {
+            return new GuidePageLayout.Size(120, 60);
+        }
+
+        @Override
+        public int partHeight(String target, Map<String, String> args, int maxWidth) {
+            return "test:meter".equals(target) ? 42 : 0;
+        }
+    }
+
+    /** A wide recipe and a wide picture, so the shrinking to the page width can be seen. */
+    private static final class Wide extends Fake {
+        @Override
+        public GuidePageLayout.Size recipeSize(String target) {
+            return "wide".equals(target) ? new GuidePageLayout.Size(400, 100) : super.recipeSize(target);
+        }
+
+        @Override
+        public GuidePageLayout.Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth) {
+            return "wide.png".equals(target) ? new GuidePageLayout.Size(296, 120)
+                    : super.imageSize(target, declaredWidth, declaredHeight, maxWidth);
+        }
+    }
+
+    private static final Fake MEASURER = new Fake();
+    private static final Wide WIDE = new Wide();
+    private static final int SCREEN_W = 800;
+    private static final int SCREEN_H = 600;
+
+    /** A paragraph of exactly {@code lines} wrapped lines: 24 characters a line at the default sheet's width. */
+    private static PageDoc.Paragraph lines(int lines) {
+        return new PageDoc.Paragraph(List.of(FtbText.Token.text("a".repeat(lines * 24))), false);
+    }
+
+    private static SpreadPageLayout.Input input(List<PageDoc.Block> blocks) {
+        return new SpreadPageLayout.Input("Chapter", "Title", null, false, false, false, false, false,
+                false, 0, 0, blocks, null, null, List.of(), List.of(), 1f);
+    }
+
+    private static SpreadPageLayout.Input input(List<PageDoc.Block> blocks, boolean hasQuest, int stripH,
+                                                int miniStripH, List<GuidePageLayout.Related> next) {
+        return new SpreadPageLayout.Input("Chapter", "Title", null, false, false, false, false, false,
+                hasQuest, stripH, miniStripH, blocks, null, null, next, List.of(), 1f);
+    }
+
+    private static SpreadPageLayout.Document layout(GuidePageLayout.Measurer measurer,
+                                                    SpreadPageLayout.Input input) {
+        return SpreadPageLayout.layout(BookAppearance.Metrics.DEFAULT, measurer, SCREEN_W, SCREEN_H, input);
+    }
+
+    private static List<SpreadPageLayout.PageSide> pages(SpreadPageLayout.Document doc) {
+        List<SpreadPageLayout.PageSide> all = new ArrayList<>();
+        for (SpreadPageLayout.Spread spread : doc.spreads()) {
+            all.add(spread.left());
+            all.add(spread.right());
+        }
+        return all;
+    }
+
+    /** The number of lines of the {@code index}-th block of a page, when it is a paragraph. */
+    private static int paragraphLines(SpreadPageLayout.PageSide page, int index) {
+        return ((GuidePageLayout.PlacedParagraph) page.blocks().get(index)).lines().size();
+    }
+
+    @Test
+    void shortTextFitsTheFirstSpread() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(2))));
+
+        assertEquals(1, doc.spreads().size());
+        assertEquals(2, doc.totalPages());
+        SpreadPageLayout.PageSide left = doc.spreads().get(0).left();
+        SpreadPageLayout.PageSide right = doc.spreads().get(0).right();
+        assertNotNull(left.header());
+        assertNull(right.header());
+        assertEquals(1, left.blocks().size());
+        assertEquals(2, paragraphLines(left, 0));
+        assertTrue(right.blocks().isEmpty());
+    }
+
+    @Test
+    void aLongParagraphSplitsAcrossPagesAndSpreads() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(20))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(2, doc.spreads().size());
+        assertEquals(4, doc.totalPages());
+        assertEquals(7, paragraphLines(all.get(0), 0));
+        assertEquals(11, paragraphLines(all.get(1), 0));
+        assertEquals(2, paragraphLines(all.get(2), 0));
+        assertTrue(all.get(3).blocks().isEmpty());
+        for (int i = 0; i < all.size(); i++) {
+            assertEquals(i + 1, all.get(i).pageNumber());
+            for (GuidePageLayout.Placed placed : all.get(i).blocks()) {
+                assertTrue(placed.y() + placed.h() <= all.get(i).footerRect().y(),
+                        "the body of page " + (i + 1) + " reaches into its footer");
+            }
+        }
+    }
+
+    @Test
+    void aHeadingIsNeverStrandedAtTheFootOfItsPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                lines(5),
+                new PageDoc.Heading(2, List.of(FtbText.Token.text("Next part"))),
+                lines(3))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertTrue(all.get(1).blocks().get(0) instanceof GuidePageLayout.PlacedHeading);
+    }
+
+    @Test
+    void anImageMovesWholeToTheNextPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                lines(3), new PageDoc.Image("test:textures/gui/pic.png", 0, 0))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        GuidePageLayout.PlacedImage image = (GuidePageLayout.PlacedImage) all.get(1).blocks().get(0);
+        assertEquals(100, image.h());
+        assertEquals(all.get(1).contentRect().y(), image.y());
+    }
+
+    @Test
+    void aWideRecipeAndPictureShrinkIntoThePage() {
+        SpreadPageLayout.Document recipes = layout(WIDE, input(List.of(new PageDoc.RecipeRow("wide"))));
+        GuidePageLayout.PlacedRecipeEmbed embed =
+                (GuidePageLayout.PlacedRecipeEmbed) recipes.spreads().get(0).left().blocks().get(0);
+        assertEquals(0.37f, embed.scale(), 0.001f);
+        assertEquals(37, embed.h());
+        assertEquals(recipes.spreads().get(0).left().contentRect().x(), embed.embedX());
+
+        SpreadPageLayout.Document pictures = layout(WIDE, input(List.of(new PageDoc.Image("wide.png", 0, 0))));
+        GuidePageLayout.PlacedImage image =
+                (GuidePageLayout.PlacedImage) pictures.spreads().get(0).left().blocks().get(0);
+        assertEquals(148, image.imageW());
+        assertEquals(60, image.imageH());
+        assertEquals(pictures.spreads().get(0).left().contentRect().x(), image.imageX());
+    }
+
+    @Test
+    void theSecondSpreadCarriesTheMiniBandOnlyForAQuestBook() {
+        SpreadPageLayout.Document quested = layout(MEASURER, input(List.of(lines(25)), true, 0, 14, List.of()));
+        SpreadPageLayout.PageSide secondLeft = quested.spreads().get(1).left();
+
+        assertNull(quested.spreads().get(0).left().miniBand());
+        assertNull(quested.spreads().get(0).right().miniBand());
+        assertNotNull(secondLeft.miniBand());
+        assertEquals(14, secondLeft.miniBand().rect().h());
+        assertEquals("Title", secondLeft.miniBand().title());
+        assertTrue(secondLeft.blocks().get(0).y() >= secondLeft.miniBand().rect().y() + 14);
+
+        SpreadPageLayout.Document plain = layout(MEASURER, input(List.of(lines(25)), false, 0, 14, List.of()));
+        assertNull(plain.spreads().get(1).left().miniBand());
+    }
+
+    @Test
+    void theQuestStripSitsUnderTheHeaderOnTheFirstPageOnly() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(2)), true, 20, 14, List.of()));
+        SpreadPageLayout.PageSide left = doc.spreads().get(0).left();
+
+        assertNotNull(left.stripRect());
+        assertEquals(20, left.stripRect().h());
+        assertTrue(left.blocks().get(0).y() >= left.stripRect().y() + 20);
+        assertNull(doc.spreads().get(0).right().stripRect());
+    }
+
+    @Test
+    void anEmptyBodyStillReturnsOneSpread() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of()));
+
+        assertEquals(1, doc.spreads().size());
+        assertEquals(2, doc.totalPages());
+        assertNotNull(doc.spreads().get(0).left().header());
+        assertTrue(doc.spreads().get(0).right().blocks().isEmpty());
+    }
+
+    @Test
+    void relatedItemsFollowTheLastPageOfText() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6)), false, 0, 0,
+                List.of(new GuidePageLayout.Related("test:next", "Next"))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertNull(all.get(0).related());
+        assertNotNull(all.get(1).related());
+        assertEquals(1, all.get(1).related().next().size());
+        assertEquals("test:next", all.get(1).related().next().get(0).key());
+    }
+}
