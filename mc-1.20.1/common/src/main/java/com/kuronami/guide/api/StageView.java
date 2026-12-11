@@ -2,7 +2,7 @@ package com.kuronami.guide.api;
 
 /**
  * Where one item stands for one player: its tile state, the stage being worked on, and how many stages are done.
- * Returned by {@code GuideProgress.item}.
+ * Returned by {@link GuideProgress#item}.
  *
  * @param state      the item's state for this player
  * @param stage      the index of the stage being worked on (the first not-done stage); on a finished item the last

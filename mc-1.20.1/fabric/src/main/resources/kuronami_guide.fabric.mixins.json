@@ -1,0 +1,16 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.kuronami.guide.mixin",
+    "refmap": "kuronami_guide.refmap.json",
+    "compatibilityLevel": "JAVA_17",
+    "mixins": [
+        "FabricActuallyHurtMixin",
+        "FabricPlayerActuallyHurtMixin"
+    ],
+    "client": [],
+    "server": [],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

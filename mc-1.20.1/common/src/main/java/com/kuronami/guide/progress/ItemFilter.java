@@ -2,21 +2,49 @@ package com.kuronami.guide.progress;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DynamicOps;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.kuronami.guide.platform.ResourceIds;
 
 /**
- * Wave 1 (1.20.1) pure half of {@code ItemFilter}: the expression parser (cached {@link #parse}, the
- * {@link Node} tree it builds, {@link #filterExpression} for a smart-filter item's JSON) verbatim, without the
- * evaluation half that reads live item stacks and registries ({@code test(...)}/{@code examples()} and their
- * {@code Eval} helper name 1.21.1 Minecraft types). The loader port in Wave 2 brings evaluation back against
- * 1.20.1 stacks; until then {@code ProgressValidator} and {@code ItemFilterTest} read only the parsed shape.
+ * An FTB Filter System "smart filter" expression (the {@code ftbfiltersystem:filter} component of an
+ * {@code ftbfiltersystem:smart_filter} item), as FTB Quests uses it for item tasks and icons.
+ * <p>
+ * The grammar follows FTB Filter System 21.1.4 ({@code dev.ftb.mods.ftbfiltersystem.util.FilterParser}):
+ * a filter is a list of {@code name(argument)} terms with no separator, and the whole list must match (an implicit
+ * {@code and}). The name is a resource location whose namespace defaults to {@code ftbfiltersystem}. The argument
+ * runs to the matching {@code )}; a backslash makes the next character literal (it is skipped when matching
+ * parentheses and removed from the argument). Compound filters ({@code and}, {@code or}, {@code not},
+ * {@code only_one}) parse their argument again as a list.
+ * <p>
+ * Parsing is pure (no registry access) so it can be unit tested; only {@link #test} and {@link #examples} touch the
+ * game registries, through the nested {@code Eval} class, which is loaded only when they are called.
  */
 public final class ItemFilter {
 
@@ -26,6 +54,7 @@ public final class ItemFilter {
     public static final String FILTER_COMPONENT = "ftbfiltersystem:filter";
 
     private static final String NAMESPACE = "ftbfiltersystem";
+    private static final int MAX_EXAMPLES = 64;
     // nesting deeper than this is treated as malformed instead of risking a stack overflow
     private static final int MAX_DEPTH = 64;
     private static final int CACHE_LIMIT = 4096;
@@ -35,6 +64,8 @@ public final class ItemFilter {
     private final Node root;
     private final String error;
     private final Set<String> unsupported;
+    // examples are derived from registries and tags, so they are kept until clearCache() (tag reload, world change)
+    private volatile List<ItemStack> examples;
 
     private ItemFilter(String expression, Node root, String error, Set<String> unsupported) {
         this.expression = expression;
@@ -73,6 +104,9 @@ public final class ItemFilter {
 
     /** Drops the parse cache and every cached example list. Call after tags or registries are reloaded. */
     public static void clearCache() {
+        for (ItemFilter f : CACHE.values()) {
+            f.examples = null;
+        }
         CACHE.clear();
     }
 
@@ -130,10 +164,55 @@ public final class ItemFilter {
         return unsupported;
     }
 
+    /** Whether the stack passes the filter. Same as {@code test(stack, null)}. */
+    public boolean test(ItemStack stack) {
+        return test(stack, null);
+    }
+
+    /**
+     * Whether the stack passes the filter. Empty stacks never pass. {@code registries} (may be null) is used to
+     * decode {@code component(...)} values that refer to registry entries; without it plain NBT ops are used.
+     * Any failure while evaluating counts as no match.
+     */
+    public boolean test(ItemStack stack, HolderLookup.Provider registries) {
+        if (root == null || stack == null) {
+            return false;
+        }
+        try {
+            return Eval.test(root, stack, registries);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Items the filter stands for, for a cycling icon (at most 64): {@code item} and {@code item_tag} terms are
+     * expanded, {@code or} joins its children, and {@code and} takes the first child that yields items and keeps
+     * those passing the whole {@code and} (all of them if none pass, so an icon still shows). Empty when nothing can
+     * be derived, e.g. {@code block()} alone. Never throws; cached until {@link #clearCache()}.
+     */
+    public List<ItemStack> examples() {
+        if (root == null) {
+            return List.of();
+        }
+        List<ItemStack> e = examples;
+        if (e == null) {
+            try {
+                e = Eval.examples(root);
+            } catch (RuntimeException ex) {
+                e = List.of();
+            }
+            examples = e;
+        }
+        return e;
+    }
+
     @Override
     public String toString() {
         return root == null ? "invalid(" + expression + ")" : root.childrenString();
     }
+
+    // ---- parsing (pure) ----
 
     private static final class Malformed extends Exception {
         Malformed(String message) {
@@ -420,6 +499,264 @@ public final class ItemFilter {
                 }
             }
             return false;
+        }
+    }
+
+    // ---- evaluation (touches the game; loaded only when test/examples run) ----
+
+    private static final class Eval {
+
+        static boolean test(Node n, ItemStack s, HolderLookup.Provider reg) {
+            if (s.isEmpty()) {
+                return false;
+            }
+            try {
+                return switch (n.kind) {
+                    case AND -> {
+                        for (Node c : n.children) {
+                            if (!test(c, s, reg)) {
+                                yield false;
+                            }
+                        }
+                        yield true;
+                    }
+                    case OR -> {
+                        for (Node c : n.children) {
+                            if (test(c, s, reg)) {
+                                yield true;
+                            }
+                        }
+                        yield false;
+                    }
+                    case ONLY_ONE -> {
+                        int hits = 0;
+                        for (Node c : n.children) {
+                            if (test(c, s, reg) && ++hits > 1) {
+                                yield false;
+                            }
+                        }
+                        yield hits == 1;
+                    }
+                    // an unsupported term is "unknown", not "no": negating it must not turn every item into a match
+                    case NOT -> !n.children.isEmpty() && !n.children.get(0).containsUnsupported()
+                            && !test(n.children.get(0), s, reg);
+                    case ITEM -> {
+                        Item item = item(n);
+                        yield item != null && s.is(item);
+                    }
+                    case ITEM_TAG -> s.is(tag(n));
+                    case MOD -> BuiltInRegistries.ITEM.getKey(s.getItem()).getNamespace().equals(n.argument);
+                    case BLOCK -> s.getItem() instanceof BlockItem && s.getItem() != Items.AIR;
+                    case COMPONENT -> component(n, s, reg);
+                    case STACK_SIZE -> compare(n, s.getCount());
+                    case MAX_STACK_SIZE -> compare(n, s.getMaxStackSize());
+                    case DURABILITY -> {
+                        int max = s.getMaxDamage();
+                        int left = max == 0 ? 0 : max - s.getDamageValue();
+                        yield compare(n, max != 0 && n.percent ? (int) (left * 100L / max) : left);
+                    }
+                    case FOOD_VALUE -> {
+                        FoodProperties food = s.getItem().getFoodProperties();
+                        yield compare(n, food == null ? 0 : food.getNutrition());
+                    }
+                    case EXPRESSION -> test(n.children.get(0), s, reg);
+                    case CUSTOM, UNKNOWN -> false;
+                };
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        static boolean compare(Node n, int v) {
+            return switch (n.op) {
+                case "=" -> v == n.value;
+                case "!=" -> v != n.value;
+                case ">" -> v > n.value;
+                case "<" -> v < n.value;
+                case "<=" -> v <= n.value;
+                case ">=" -> v >= n.value;
+                default -> false;
+            };
+        }
+
+        static Item item(Node n) {
+            Object r = n.resolved;
+            if (r == null) {
+                ResourceLocation id = ResourceIds.tryParse(n.argument);
+                Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+                r = item == null || item == Items.AIR ? Boolean.FALSE : item;
+                n.resolved = r;
+            }
+            return r instanceof Item i ? i : null;
+        }
+
+        @SuppressWarnings("unchecked")
+        static TagKey<Item> tag(Node n) {
+            Object r = n.resolved;
+            if (r == null) {
+                r = TagKey.create(Registries.ITEM, ResourceIds.parse(n.argument));
+                n.resolved = r;
+            }
+            return (TagKey<Item>) r;
+        }
+
+        static CompoundTag componentTag(Node n) {
+            Object r = n.resolved;
+            if (r == null) {
+                String d = n.data;
+                // FTB Filter System wraps the SNBT in braces unless it starts or ends with one
+                if (!d.startsWith("{") && !d.endsWith("}")) {
+                    d = "{" + d + "}";
+                }
+                try {
+                    r = TagParser.parseTag(d);
+                } catch (Exception e) {
+                    r = Boolean.FALSE;
+                }
+                n.resolved = r;
+            }
+            return r instanceof CompoundTag t ? t : null;
+        }
+
+        /**
+         * fuzzy: every listed component is present and equal (as FTB Filter System, a stack without any component
+         * changes only matches an empty list). strict: additionally, the stack adds no component beyond the listed.
+         * On 1.20.1 the components live in the stack's tag, so the wanted tag is matched against it directly.
+         */
+        static boolean component(Node n, ItemStack s, HolderLookup.Provider reg) {
+            CompoundTag want = componentTag(n);
+            if (want == null) {
+                return false;
+            }
+            CompoundTag have = s.getTag();
+            if (have == null) {
+                return want.isEmpty();
+            }
+            if (n.strict) {
+                for (String key : have.getAllKeys()) {
+                    if (!want.contains(key)) {
+                        return false;
+                    }
+                }
+                return NbtUtils.compareNbt(want, have, false);
+            }
+            for (String key : want.getAllKeys()) {
+                Tag wanted = want.get(key);
+                Tag actual = have.get(key);
+                if (actual == null || wanted == null || !NbtUtils.compareNbt(wanted, actual, true)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static List<ItemStack> examples(Node root) {
+            Set<Item> items = new LinkedHashSet<>();
+            collect(root, items);
+            List<ItemStack> out = new ArrayList<>(items.size());
+            for (Item i : items) {
+                out.add(new ItemStack(i));
+            }
+            return List.copyOf(out);
+        }
+
+        static void collect(Node n, Set<Item> out) {
+            if (out.size() >= MAX_EXAMPLES) {
+                return;
+            }
+            try {
+                switch (n.kind) {
+                    case OR -> {
+                        for (Node c : n.children) {
+                            collect(c, out);
+                        }
+                    }
+                    case ONLY_ONE -> {
+                        Set<Item> all = new LinkedHashSet<>();
+                        for (Node c : n.children) {
+                            collect(c, all);
+                        }
+                        keepPassing(n, all, out, false);
+                    }
+                    case AND -> {
+                        for (Node c : n.children) {
+                            if (c.kind == Node.Kind.NOT || c.containsUnsupported()) {
+                                continue;
+                            }
+                            Set<Item> candidates = new LinkedHashSet<>();
+                            collect(c, candidates);
+                            if (!candidates.isEmpty()) {
+                                keepPassing(n, candidates, out, true);
+                                return;
+                            }
+                        }
+                    }
+                    case EXPRESSION -> collect(n.children.get(0), out);
+                    case ITEM -> {
+                        Item item = item(n);
+                        if (item != null) {
+                            out.add(item);
+                        }
+                    }
+                    case ITEM_TAG -> BuiltInRegistries.ITEM.getTag(tag(n)).ifPresent(set -> {
+                        for (Holder<Item> h : set) {
+                            if (out.size() >= MAX_EXAMPLES) {
+                                break;
+                            }
+                            if (h.value() != Items.AIR) {
+                                out.add(h.value());
+                            }
+                        }
+                    });
+                    case MOD -> {
+                        for (Item item : modItems(n)) {
+                            if (out.size() >= MAX_EXAMPLES) {
+                                break;
+                            }
+                            out.add(item);
+                        }
+                    }
+                    default -> {
+                        // block(), component(), comparisons, not(), unknown: no item list to derive
+                    }
+                }
+            } catch (RuntimeException e) {
+                // keep what was collected so far
+            }
+        }
+
+        static void keepPassing(Node n, Set<Item> candidates, Set<Item> out, boolean fallBackToAll) {
+            List<Item> passing = new ArrayList<>();
+            for (Item i : candidates) {
+                if (test(n, new ItemStack(i), null)) {
+                    passing.add(i);
+                }
+            }
+            for (Item i : passing.isEmpty() && fallBackToAll ? candidates : passing) {
+                if (out.size() >= MAX_EXAMPLES) {
+                    break;
+                }
+                out.add(i);
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        static List<Item> modItems(Node n) {
+            Object r = n.resolved;
+            if (r == null) {
+                List<Item> items = new ArrayList<>();
+                for (Item item : BuiltInRegistries.ITEM) {
+                    if (items.size() >= MAX_EXAMPLES) {
+                        break;
+                    }
+                    if (item != Items.AIR && BuiltInRegistries.ITEM.getKey(item).getNamespace().equals(n.argument)) {
+                        items.add(item);
+                    }
+                }
+                r = List.copyOf(items);
+                n.resolved = r;
+            }
+            return (List<Item>) r;
         }
     }
 }

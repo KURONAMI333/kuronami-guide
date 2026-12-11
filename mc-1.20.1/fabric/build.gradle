@@ -7,8 +7,14 @@ base {
     archivesName = mod_id
 }
 
+repositories {
+    maven { url = 'https://maven.teamreborn.energy/releases' }
+}
+
 dependencies {
     runtimeOnly 'org.jetbrains:annotations:24.1.0'
+    // optional at runtime (loaded only when the mod is present); compile-only here
+    modCompileOnly "teamreborn:energy:3.0.0"
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.layered {
         officialMojangMappings()

@@ -1,18 +1,23 @@
 package com.kuronami.guide.progress;
 
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 import com.kuronami.guide.data.ProgressModel;
+import com.google.gson.JsonObject;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
 
 import java.util.Locale;
+import com.kuronami.guide.platform.ResourceIds;
 
 /**
  * What a task screen may insert (2026-10-22, parity with FTB Quests' task screens): only the three task types that
  * hold a resource. Item screens use the same component-aware matcher as a hand-in; a fluid task takes its fluid, and
  * an energy task takes FE.
- * <p>
- * Wave 1 (1.20.1) pure half: {@code acceptsItem} (live stacks and registries) and {@code acceptsFluid} (live fluid
- * holders) name 1.21.1 Minecraft types and land with the loader port in Wave 2; everything below is verbatim.
  */
 public final class ScreenRules {
 
@@ -37,6 +42,26 @@ public final class ScreenRules {
     public static boolean takesItem(ProgressModel.Node node, JsonObject task) {
         return type(task).equals("item")
                 && (ProgressRules.consumes(node, task) || screenOnly(task));
+    }
+
+    public static boolean acceptsItem(JsonObject task, ItemStack stack, HolderLookup.Provider registries) {
+        return type(task).equals("item") && ItemRequirement.of(task).matches(stack, registries);
+    }
+
+    /** A blank fluid spec takes any fluid; an id takes that fluid, and {@code #tag} takes the tag. */
+    public static boolean acceptsFluid(JsonObject task, Fluid fluid) {
+        if (!type(task).equals("fluid")) {
+            return false;
+        }
+        String spec = fluidSpec(task);
+        if (spec.isEmpty()) {
+            return true;
+        }
+        if (spec.startsWith("#")) {
+            ResourceLocation id = ResourceIds.tryParse(spec.substring(1));
+            return id != null && BuiltInRegistries.FLUID.wrapAsHolder(fluid).is(TagKey.create(Registries.FLUID, id));
+        }
+        return BuiltInRegistries.FLUID.getKey(fluid).toString().equals(spec);
     }
 
     public static boolean acceptsEnergy(JsonObject task) {
