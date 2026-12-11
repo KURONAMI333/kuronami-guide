@@ -249,6 +249,9 @@ public class GuideNeoForge {
         });
         modBus.addListener(GuideNeoForge::registerPayloads);
         modBus.addListener(GuideNeoForge::registerCapabilities);
+        if (net.neoforged.fml.loading.FMLEnvironment.getDist() == net.neoforged.api.distmarker.Dist.CLIENT) {
+            GuideNeoForgeClient.register(modBus);
+        }
         NeoForge.EVENT_BUS.addListener(GuideNeoForge::addReloadListener);
         NeoForge.EVENT_BUS.addListener((OnDatapackSyncEvent e) -> e.getRelevantPlayers().forEach(CommonClass::onSyncToPlayer));
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> CommonClass.registerCommands(e.getDispatcher()));
@@ -327,22 +330,26 @@ public class GuideNeoForge {
         // 9: page-part data requests, answers and client-fired events), so an older client fails the handshake
         // instead of silently missing a feature.
         var r = event.registrar("9");
-        r.playToClient(SyncPayload.TYPE, SyncPayload.STREAM_CODEC, (payload, context) -> {});
+        r.playToClient(SyncPayload.TYPE, SyncPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onSync.accept(payload)));
         r.playToClient(com.kuronami.guide.network.CrateLootPayload.TYPE,
                 com.kuronami.guide.network.CrateLootPayload.STREAM_CODEC,
-                (payload, context) -> {});
-        r.playToClient(ProgressPayload.TYPE, ProgressPayload.STREAM_CODEC, (payload, context) -> {});
-        r.playToClient(OpenPayload.TYPE, OpenPayload.STREAM_CODEC, (payload, context) -> {});
-        r.playToClient(TeamPayload.TYPE, TeamPayload.STREAM_CODEC, (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onCrateLoot.accept(payload)));
+        r.playToClient(ProgressPayload.TYPE, ProgressPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onProgress.accept(payload)));
+        r.playToClient(OpenPayload.TYPE, OpenPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onOpen.accept(payload)));
+        r.playToClient(TeamPayload.TYPE, TeamPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onTeam.accept(payload)));
         r.playToClient(com.kuronami.guide.network.CuePayload.TYPE, com.kuronami.guide.network.CuePayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onCue.accept(payload)));
         r.playToClient(EditorReplyPayload.TYPE, EditorReplyPayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onEditorReply.accept(payload)));
         r.playToClient(EditorStatePayload.TYPE, EditorStatePayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onEditorState.accept(payload)));
         r.playToClient(com.kuronami.guide.network.EditorChangePayload.TYPE,
                 com.kuronami.guide.network.EditorChangePayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onEditorChange.accept(payload)));
         r.playToServer(ActionPayload.TYPE, ActionPayload.STREAM_CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer sp) {
                 CommonClass.onAction(sp, payload);
@@ -354,7 +361,7 @@ public class GuideNeoForge {
             }
         });
         r.playToClient(ScreenBindOpenPayload.TYPE, ScreenBindOpenPayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onScreenBindOpen.accept(payload)));
         r.playToServer(ScreenBindPayload.TYPE, ScreenBindPayload.STREAM_CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer sp) {
                 TaskScreenService.bind(sp, payload.pos(), payload.node(), payload.index());
@@ -362,7 +369,7 @@ public class GuideNeoForge {
         });
         r.playToClient(com.kuronami.guide.network.PartDataPayload.TYPE,
                 com.kuronami.guide.network.PartDataPayload.STREAM_CODEC,
-                (payload, context) -> {});
+                (payload, context) -> context.enqueueWork(() -> com.kuronami.guide.client.ClientPayloadHooks.onPartData.accept(payload)));
         r.playToServer(com.kuronami.guide.network.PartDataRequestPayload.TYPE,
                 com.kuronami.guide.network.PartDataRequestPayload.STREAM_CODEC, (payload, context) -> {
                     if (context.player() instanceof ServerPlayer sp) {

@@ -21,7 +21,7 @@ class BookKeysTest {
     @Test
     void duplicateIsRegisteredAndTheScreenAsksTheMapping() throws IOException {
         String keys = source("common/src/main/java/com/kuronami/guide/client/BookKeys.java");
-        assertTrue(keys.contains("DUPLICATE = key(\"editor_duplicate\", GLFW.GLFW_KEY_D)"),
+        assertTrue(keys.contains("DUPLICATE = key(\"editor_duplicate\", InputConstants.KEY_D)"),
                 "DUPLICATE must be registered with D as its default");
 
         String screen = source("common/src/main/java/com/kuronami/guide/client/ProgressScreen.java");

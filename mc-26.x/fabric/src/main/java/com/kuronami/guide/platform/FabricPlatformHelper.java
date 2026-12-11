@@ -69,16 +69,44 @@ public class FabricPlatformHelper implements IPlatformHelper {
         return ClientOnly.readAssets(folder, suffix);
     }
 
-    /** Kept in its own class so a dedicated server never loads a client screen. Wave X2: client screens are X3. */
+    /** Kept in its own class so a dedicated server never loads a client screen. */
     private static final class ClientOnly {
         static void open(String node) {
+            if (node == null || node.isEmpty()) {
+                com.kuronami.guide.client.ProgressScreen.open();
+            } else {
+                com.kuronami.guide.client.ProgressScreen.openAt(node);
+            }
         }
 
         static void openBook(String bookId) {
+            com.kuronami.guide.client.ProgressScreen.openBook(bookId);
         }
 
+        /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */
         static Map<String, String> readAssets(String folder, String suffix) {
-            return Map.of();
+            Map<String, String> files = new TreeMap<>();
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+            if (client == null) {
+                return files;
+            }
+            net.minecraft.server.packs.resources.ResourceManager manager = client.getResourceManager();
+            for (Map.Entry<net.minecraft.resources.Identifier, net.minecraft.server.packs.resources.Resource> e
+                    : manager.listResources(folder, id -> id.getPath().endsWith(suffix)).entrySet()) {
+                net.minecraft.resources.Identifier id = e.getKey();
+                try (java.io.Reader reader = e.getValue().openAsReader()) {
+                    StringBuilder text = new StringBuilder();
+                    char[] buffer = new char[8192];
+                    int read;
+                    while ((read = reader.read(buffer)) >= 0) {
+                        text.append(buffer, 0, read);
+                    }
+                    files.put("assets/" + id.getNamespace() + "/" + id.getPath(), text.toString());
+                } catch (Exception ex) {
+                    com.kuronami.guide.Constants.LOG.warn("Skipping unreadable client asset {}: {}", id, ex.getMessage());
+                }
+            }
+            return files;
         }
     }
 }

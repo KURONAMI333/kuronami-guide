@@ -1,4 +1,1 @@
-com/kuronami/guide/client/BookKeysTest.java
-com/kuronami/guide/client/GuideWave2BTest.java
-com/kuronami/guide/client/GuideWave2Test.java
-com/kuronami/guide/client/GuideWave3Test.java
+# Wave X3B: the four tests excluded while the 26.x client port was missing are re-enabled.

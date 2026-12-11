@@ -8,6 +8,25 @@ def fabricExcludes = rootProject.file('fabric-excludes.txt').readLines()
         .collect { it.trim() }.findAll { it && !it.startsWith('#') }
 sourceSets.main.java.exclude(fabricExcludes as String[])
 
+// Wave X3B: the client wiring differs by version (the KeyEvent scan-code component is renamed at 26.3,
+// and the block entity renderer registration moves into Minecraft's client registry at 26.4), so the
+// adapters live in version-scoped srcDirs and exactly one copy of each compiles per -Pmc row.
+def mcSel = (rootProject.findProperty('mc') ?: '26.3').toString()
+afterEvaluate {
+    sourceSets.main.java {
+        if (mcSel in ['26.1.2', '26.2']) {
+            srcDir 'src/mcEarly/java'
+        } else {
+            srcDir 'src/mcMid/java'
+        }
+        if (mcSel == '26.4') {
+            srcDir 'src/mc264/java'
+        } else {
+            srcDir 'src/mcPre264/java'
+        }
+    }
+}
+
 base {
     archivesName = mod_id
 }

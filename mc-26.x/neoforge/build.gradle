@@ -42,3 +42,20 @@ dependencies {
     compileOnly group: 'com.google.code.gson', name: 'gson', version: '2.11.0'
     compileOnly group: 'org.jetbrains', name: 'annotations', version: '26.0.2'
 }
+
+// Wave X3B: the client wiring differs at 26.4 (RegisterHudLayersEvent + registry-based block entity
+// renderers instead of RegisterGuiLayersEvent + EntityRenderersEvent), so GuideNeoForgeClient lives in
+// version-scoped srcDirs and exactly one copy compiles per -Pmc row.
+def mcSel = (rootProject.findProperty('mc') ?: '26.3').toString()
+sourceSets.main.java {
+    if (mcSel in ['26.1.2', '26.2']) {
+        srcDir 'src/mcEarly/java'
+    } else if (mcSel == '26.3') {
+        srcDir 'src/mcMid/java'
+    }
+    if (mcSel == '26.4') {
+        srcDir 'src/mc264/java'
+    } else {
+        srcDir 'src/mcPre264/java'
+    }
+}
