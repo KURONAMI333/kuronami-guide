@@ -4,8 +4,10 @@ import com.kuronami.guide.progress.ProgressRules.State;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
@@ -79,6 +81,39 @@ final class BookIndexLogic {
             }
         }
         return withoutAlwaysHidden(out, chapter -> chapter.id, alwaysHidden);
+    }
+
+    /** One book the library card shows: its id, its title, and the chapters a player can open in it. */
+    record VisibleBook(String bookId, String title, List<ClientModel.Chapter> chapters) {
+    }
+
+    /**
+     * Every book holding at least one chapter that is not {@code always_hidden}, in first-chapter order: a book
+     * the player cannot open anywhere gets no card. The library is the chooser among exactly these.
+     */
+    static List<VisibleBook> visibleBooks(@Nullable ClientModel m) {
+        return visibleBooks(m, ClientProgress::chapterAlwaysHidden);
+    }
+
+    static List<VisibleBook> visibleBooks(@Nullable ClientModel m, Predicate<String> alwaysHidden) {
+        Map<String, List<ClientModel.Chapter>> byBook = new LinkedHashMap<>();
+        if (m != null) {
+            for (ClientModel.Chapter chapter : m.chapters) {
+                String bookId = effectiveBookId(chapter);
+                if (bookId == null || alwaysHidden.test(chapter.id)) {
+                    continue;
+                }
+                byBook.computeIfAbsent(bookId, k -> new ArrayList<>()).add(chapter);
+            }
+        }
+        List<VisibleBook> out = new ArrayList<>(byBook.size());
+        for (Map.Entry<String, List<ClientModel.Chapter>> entry : byBook.entrySet()) {
+            ClientModel.BookMeta meta = m.bookMeta(entry.getKey());
+            String title = meta != null && meta.title() != null && !meta.title().isEmpty()
+                    ? meta.title() : entry.getKey();
+            out.add(new VisibleBook(entry.getKey(), title, List.copyOf(entry.getValue())));
+        }
+        return out;
     }
 
     /** The items whose id the predicate does not hide, in order. */

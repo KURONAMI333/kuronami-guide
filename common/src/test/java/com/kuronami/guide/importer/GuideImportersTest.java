@@ -538,6 +538,59 @@ class GuideImportersTest {
     }
 
     @Test
+    void guideMeHeadingLinksBecomeSectionQuestLinks(@TempDir Path tmp) throws Exception {
+        Map<String, String> files = new LinkedHashMap<>(guideMePack());
+        files.put("assets/kuronami_fi/guide/basics/welcome.md", """
+                ---
+                navigation:
+                  title: "Welcome"
+                  icon: "minecraft:apple"
+                  parent: "basics/index"
+                ---
+                # Welcome
+
+                See [the heading](welcome.md#details) and [here](#details) and [the index section](index.md#top).
+                """);
+        ImportOutput out = new ImportOutput("kuronami_test");
+        GuideMeImporter.convert(files, out);
+        out.writeV2To(tmp);
+
+        Pack pack = readPack(tmp, "kuronami_test");
+        assertValid(pack);
+        String body = body(pack, "basics/welcome");
+        assertTrue(body.contains("{quest:basics/welcome#details the heading}"), body);
+        assertTrue(body.contains("{quest:#details here}"), body);
+        assertTrue(body.contains("{quest:basics/index#top the index section}"), body);
+    }
+
+    @Test
+    void patchouliExtendIsWrittenToTheChildBook(@TempDir Path tmp) throws Exception {
+        Map<String, String> files = new LinkedHashMap<>(patchouliPack());
+        files.put("data/kuronami_test/patchouli_books/expansion/book.json",
+                "{\"name\":\"Expansion\",\"icon\":\"minecraft:apple\",\"extend\":\"kuronami_test:guide\"}");
+        files.put("data/kuronami_test/patchouli_books/expansion/en_us/categories/extra.json",
+                "{\"name\":\"Extra\",\"icon\":\"minecraft:book\",\"sortnum\":1}");
+        files.put("data/kuronami_test/patchouli_books/expansion/en_us/entries/extra/more.json",
+                "{\"name\":\"More\",\"icon\":\"minecraft:apple\",\"category\":\"extra\",\"sortnum\":1,"
+                        + "\"pages\":[{\"type\":\"text\",\"text\":\"More text\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+        out.writeV2To(tmp);
+
+        Pack pack = readPack(tmp, "kuronami_test");
+        assertValid(pack);
+        JsonObject child = out.books.get("expansion");
+        assertNotNull(child, out.books.keySet().toString());
+        assertEquals("guide", child.get("extend").getAsString());
+        // the reader folds the extension into its target instead of keeping it as a book of its own
+        assertFalse(pack.read().data().books().containsKey("kuronami_test:expansion"),
+                pack.read().data().books().keySet().toString());
+        assertTrue(pack.read().data().books().containsKey("kuronami_test:guide"));
+        assertTrue(pack.read().data().books().get("kuronami_test:guide").chapters().contains("extra"),
+                pack.read().data().books().get("kuronami_test:guide").chapters().toString());
+    }
+
+    @Test
     void guideMeUnlocalizedPageWins() {
         Map<String, String> files = new LinkedHashMap<>(guideMePack());
         files.put("assets/kuronami_fi/guide/_ja_jp/basics/welcome.md", """

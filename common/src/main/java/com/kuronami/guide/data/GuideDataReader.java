@@ -66,6 +66,7 @@ public final class GuideDataReader {
             sources.put("chapters/" + name, new GuideData.Source(file, e.getValue()));
         }
         applyPages(namespace, bookJson, chapterJson, mdPages, problems);
+        resolveBookExtends(namespace, bookJson, chapterJson, problems);
 
         Map<String, Features> bookFeatures = new LinkedHashMap<>();
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
@@ -161,7 +162,7 @@ public final class GuideDataReader {
                     JsonHelp.strOr(raw, "order", "free"), Collections.unmodifiableMap(values),
                     Features.of(JsonHelp.obj(raw, "features")),
                     JsonHelp.obj(raw, "settings") == null ? new JsonObject() : JsonHelp.obj(raw, "settings"),
-                    List.copyOf(bookChapters), implicit, raw, macrosOf(raw)));
+                    List.copyOf(bookChapters), implicit, raw, macrosOf(raw), extendTarget(namespace, raw)));
             if (implicit) {
                 sources.putIfAbsent("books/" + name, new GuideData.Source("books/" + name + ".json", ""));
             }
@@ -170,6 +171,131 @@ public final class GuideDataReader {
                 Collections.unmodifiableMap(chapterModels), Collections.unmodifiableMap(itemModels),
                 Collections.unmodifiableMap(sources));
         return new ReadResult(data, List.copyOf(problems));
+    }
+
+    /** The qualified book id a book's {@code extend} names (a bare name stays in this namespace), or null. */
+    static String extendTarget(String namespace, JsonObject raw) {
+        String extend = JsonHelp.str(raw, "extend");
+        if (extend == null || extend.isBlank()) {
+            return null;
+        }
+        extend = extend.strip();
+        return extend.contains(":") ? extend : namespace + ":" + extend;
+    }
+
+    /**
+     * Folds every book whose {@code extend} names a book of this same namespace into that target book, so the
+     * extending book never stands on its own: its chapters, values, macros, settings and explicit feature keys join
+     * the target, and chapters written against it move to the target. A target in another namespace is left for the
+     * cross-namespace merge at load; a missing same-namespace target only warns and keeps the book as written.
+     */
+    private static void resolveBookExtends(String namespace, Map<String, JsonObject> bookJson,
+                                           Map<String, JsonObject> chapterJson,
+                                           List<GuideDataValidator.Problem> problems) {
+        Set<String> settled = new LinkedHashSet<>();
+        boolean progressed = true;
+        while (progressed) {
+            progressed = false;
+            for (String id : new ArrayList<>(bookJson.keySet())) {
+                if (settled.contains(id)) {
+                    continue;
+                }
+                JsonObject raw = bookJson.get(id);
+                String targetId = extendTarget(namespace, raw);
+                if (targetId == null) {
+                    settled.add(id);
+                    continue;
+                }
+                if (targetId.equals(id)) {
+                    problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
+                            "books/" + localName(id) + ".json", id,
+                            "book extends itself; the extend is ignored"));
+                    settled.add(id);
+                    continue;
+                }
+                JsonObject target = bookJson.get(targetId);
+                if (target == null) {
+                    if (targetId.startsWith(namespace + ":")) {
+                        problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
+                                "books/" + localName(id) + ".json", id,
+                                "extend target '" + targetId + "' was not found; the book is kept as written"));
+                    }
+                    settled.add(id);
+                    continue;
+                }
+                mergeBookJson(target, raw);
+                bookJson.remove(id);
+                for (JsonObject chapter : chapterJson.values()) {
+                    String declared = JsonHelp.str(chapter, "book");
+                    if (declared == null || declared.isEmpty()) {
+                        continue;
+                    }
+                    String owner = declared.contains(":") ? declared : namespace + ":" + declared;
+                    if (owner.equals(id)) {
+                        chapter.addProperty("book", targetId);
+                    }
+                }
+                settled.remove(targetId);
+                progressed = true;
+            }
+        }
+    }
+
+    /** Folds one book's JSON into its extend target's: chapters dedup-append, the rest merge per key. */
+    private static void mergeBookJson(JsonObject target, JsonObject extra) {
+        JsonArray chapters = JsonHelp.arr(target, "chapters");
+        JsonArray extraChapters = JsonHelp.arr(extra, "chapters");
+        if (extraChapters != null) {
+            if (chapters == null) {
+                chapters = new JsonArray();
+                target.add("chapters", chapters);
+            }
+            Set<String> present = new LinkedHashSet<>();
+            for (JsonElement c : chapters) {
+                if (c.isJsonPrimitive()) {
+                    present.add(c.getAsString());
+                }
+            }
+            for (JsonElement c : extraChapters) {
+                if (c.isJsonPrimitive() && present.add(c.getAsString())) {
+                    chapters.add(c.getAsString());
+                }
+            }
+        }
+        mergeJsonObject(target, "values", extra, "values");
+        mergeJsonObject(target, "features", extra, "features");
+        mergeBookSettings(target, extra);
+        mergeBookMacros(target, extra);
+    }
+
+    /** Copies every key of one object of {@code extra} into the same-named object of {@code target} (created if absent). */
+    private static void mergeJsonObject(JsonObject target, String key, JsonObject extra, String extraKey) {
+        JsonObject from = JsonHelp.obj(extra, extraKey);
+        if (from == null || from.isEmpty()) {
+            return;
+        }
+        JsonObject into = JsonHelp.obj(target, key);
+        if (into == null) {
+            into = new JsonObject();
+            target.add(key, into);
+        }
+        for (Map.Entry<String, JsonElement> e : from.entrySet()) {
+            into.add(e.getKey(), e.getValue().deepCopy());
+        }
+    }
+
+    /** Settings merge per key: the extending book's keys join the target's, its own keys winning. */
+    private static void mergeBookSettings(JsonObject target, JsonObject extra) {
+        mergeJsonObject(target, "settings", extra, "settings");
+    }
+
+    /** Macros merge per key from either place a book may carry them, into the target's top-level macros. */
+    private static void mergeBookMacros(JsonObject target, JsonObject extra) {
+        mergeJsonObject(target, "macros", extra, "macros");
+        JsonObject settings = JsonHelp.obj(extra, "settings");
+        if (settings != null) {
+            mergeJsonObject(target, "macros", settings, "macros");
+        }
     }
 
     public static Amount amount(JsonElement e) {

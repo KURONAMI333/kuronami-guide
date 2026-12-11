@@ -1618,18 +1618,40 @@ public final class ClientModel {
         }
         Item item = BuiltInRegistries.ITEM.get(rl);
         if (item == Items.AIR) {
-            // an id the pack names but this game does not have (a mod it was written for, or a typo): FTB Quests
-            // shows its own missing-item block; we show a barrier named as such, with the raw id underneath
-            ItemStack missing = new ItemStack(Items.BARRIER);
-            missing.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
-                    Component.translatable("item.kuronami_guide.missing"));
-            missing.set(net.minecraft.core.component.DataComponents.LORE,
-                    new net.minecraft.world.item.component.ItemLore(List.of(Component.literal(id))));
-            return missing;
+            return missingStack(id);
         }
         int count = e.isJsonObject()
                 ? PackNumbers.intOr(e.getAsJsonObject().get("count"), 1) : 1;
         return new ItemStack(item, Math.max(1, count));
+    }
+
+    /**
+     * The one missing-content stand-in: an id the pack names but this game does not have (a mod it was written
+     * for, or a typo) shows as a barrier named as missing, with the raw id underneath. Every surface that resolves
+     * an id draws this instead of nothing, so a broken reference stays visible.
+     */
+    static ItemStack missingStack(String rawId) {
+        ItemStack missing = new ItemStack(Items.BARRIER);
+        missing.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                Component.translatable("item.kuronami_guide.missing"));
+        missing.set(net.minecraft.core.component.DataComponents.LORE,
+                new net.minecraft.world.item.component.ItemLore(List.of(Component.literal(rawId == null ? "" : rawId))));
+        return missing;
+    }
+
+    /** The missing stand-in for an entity id; same barrier, kept separate so call sites read by what they asked for. */
+    static ItemStack missingEntityStack(String rawId) {
+        return missingStack(rawId);
+    }
+
+    /** Whether a stack is the {@link #missingStack} stand-in (a real barrier item never carries that name). */
+    static boolean isMissingStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !stack.is(Items.BARRIER)) {
+            return false;
+        }
+        Component name = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME);
+        return name != null && name.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents translatable
+                && "item.kuronami_guide.missing".equals(translatable.getKey());
     }
 
     static JsonObject obj(JsonObject o, String k) {

@@ -402,15 +402,28 @@ public final class GuideMeImporter {
             result.append(text, i, open);
             String label = text.substring(open + 1, close).strip();
             String target = text.substring(close + 2, end).strip();
-            if (!target.endsWith(".md")) {
+            int anchor = target.indexOf('#');
+            String path = anchor < 0 ? target : target.substring(0, anchor);
+            String fragment = anchor < 0 ? null : target.substring(anchor + 1);
+            if (path.isEmpty() && fragment != null) {
+                // a same-page heading link stays on the page it stands on
+                result.append("{quest:#").append(fragment);
+                if (!label.isEmpty()) {
+                    result.append(' ').append(label);
+                }
+                result.append('}');
+            } else if (!path.endsWith(".md")) {
                 result.append(text, open, end + 1);
             } else {
-                Page resolved = resolve(target, folder + "/x", byPath);
+                Page resolved = resolve(path, folder + "/x", byPath);
                 if (resolved == null) {
                     out.unknown("guideme_link", target);
                     result.append(label.isEmpty() ? target : label);
                 } else {
                     result.append("{quest:").append(resolved.chapter).append('/').append(resolved.item);
+                    if (fragment != null) {
+                        result.append('#').append(fragment);
+                    }
                     if (!label.isEmpty()) {
                         result.append(' ').append(label);
                     }

@@ -36,6 +36,27 @@ class PageDocTest {
     }
 
     @Test
+    void sectionAnchorsMatchHeadingsBySlugTextAndPrefix() {
+        List<PageDoc.Block> blocks = parse("# Getting Started\n## 鉄の作り方\n## Smelting Basics");
+        // slug and folded-text forms name the first heading
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "getting-started"));
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "Getting Started"));
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "GETTING STARTED"));
+        // a Japanese heading answers to its own text
+        assertEquals(1, PageDoc.matchHeadingIndex(blocks, "鉄の作り方"));
+        // a prefix of the folded text (or of its slug) reaches the heading it starts
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "smelting"));
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "Smelt"));
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "smelting-basics"));
+        // nothing answers, or nothing was asked
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, "missing"));
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, ""));
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, null));
+        assertEquals(-1, PageDoc.matchHeadingIndex(null, "x"));
+        assertEquals(-1, PageDoc.matchHeadingIndex(List.of(), "x"));
+    }
+
+    @Test
     void aHashWithoutSpaceStaysAParagraph() {
         List<PageDoc.Block> blocks = parse("##NoSpace");
         assertEquals(1, blocks.size());

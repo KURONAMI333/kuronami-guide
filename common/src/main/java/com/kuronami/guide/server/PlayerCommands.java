@@ -50,6 +50,7 @@ import java.util.function.BiConsumer;
  * /kguide complete_all &lt;players&gt;               finish every quest (skills are left alone)
  * /kguide progress &lt;players&gt; &lt;node&gt; &lt;task&gt; &lt;value&gt;  set one task's counter (task counted from 1)
  * /kguide book_lock &lt;players&gt; on|off           close/open the book for a whole team
+ * /kguide book &lt;book_id&gt;                       give yourself a guide book bound to that book
  * /kguide respec &lt;players&gt; &lt;chapter&gt;          give back every point spent in a skill chapter
  * /kguide points &lt;players&gt; &lt;chapter&gt; &lt;n&gt;      add (or remove) spendable points
  * /kguide experience &lt;players&gt; &lt;chapter&gt; &lt;n&gt;  add experience to a skill chapter
@@ -65,6 +66,8 @@ final class PlayerCommands {
 
     private static final SuggestionProvider<CommandSourceStack> CHAPTERS = (c, b) ->
             SharedSuggestionProvider.suggest(ProgressService.rules().model().chapters.keySet(), b);
+    private static final SuggestionProvider<CommandSourceStack> BOOKS = (c, b) ->
+            SharedSuggestionProvider.suggest(ProgressData.guide().books().keySet(), b);
     private static final SuggestionProvider<CommandSourceStack> SKILL_CHAPTERS = (c, b) ->
             SharedSuggestionProvider.suggest(ProgressService.rules().model().chapters.values().stream()
                     .filter(ProgressModel.Chapter::isSkills).map(ch -> ch.id), b);
@@ -122,6 +125,9 @@ final class PlayerCommands {
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.literal("on").executes(c -> bookLock(c, true)))
                                 .then(Commands.literal("off").executes(c -> bookLock(c, false)))))
+                .then(Commands.literal("book").requires(s -> s.hasPermission(2))
+                        .then(Commands.argument("book_id", StringArgumentType.string()).suggests(BOOKS)
+                                .executes(c -> giveBook(c, StringArgumentType.getString(c, "book_id")))))
                 .then(Commands.literal("respec").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", ResourceLocationArgument.id()).suggests(SKILL_CHAPTERS)
@@ -542,6 +548,33 @@ final class PlayerCommands {
         }
         String label = parsed.isTask() ? parsed.node() + "#" + parsed.task() : parsed.node();
         return give(c, com.kuronami.guide.block.ModBlocks.detectorItem(label, radius), label);
+    }
+
+    private static int giveBook(CommandContext<CommandSourceStack> c, String bookId) throws CommandSyntaxException {
+        com.kuronami.guide.data.Book book = ProgressData.guide().books().get(bookId);
+        if (book == null) {
+            return unknown(c, bookId);
+        }
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        var stack = com.kuronami.guide.item.GuideBookItem.ofBook(bookId, bookModelOf(book));
+        if (!stack.isEmpty()) {
+            if (!player.getInventory().add(stack)) {
+                player.drop(stack, false);
+            }
+        }
+        c.getSource().sendSuccess(() -> Component.translatableWithFallback("commands.kuronami_guide.block_given",
+                "Gave %s block(s) for %s", 1, bookId), true);
+        return 1;
+    }
+
+    /** The book's own {@code book_model} (its custom model data), when the author wrote one. */
+    private static String bookModelOf(com.kuronami.guide.data.Book book) {
+        var raw = book.raw();
+        if (raw != null && raw.has("book_model") && raw.get("book_model").isJsonPrimitive()) {
+            String value = raw.get("book_model").getAsString();
+            return value == null || value.isBlank() ? null : value;
+        }
+        return null;
     }
 
     private static int unknown(CommandContext<CommandSourceStack> c, String key) {

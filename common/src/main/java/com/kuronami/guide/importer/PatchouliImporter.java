@@ -102,7 +102,7 @@ public final class PatchouliImporter {
         }
 
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
-            book(e.getKey(), bookIds.get(e.getKey()), e.getValue(), categories.get(e.getKey()), chapterIds, out);
+            book(e.getKey(), bookIds.get(e.getKey()), e.getValue(), categories.get(e.getKey()), chapterIds, bookIds, out);
         }
         for (Map.Entry<String, List<JsonObject>> e : categories.entrySet()) {
             chapter(e.getKey(), bookIds.get(e.getKey()), e.getValue(), chapterIds, out);
@@ -142,8 +142,27 @@ public final class PatchouliImporter {
         return ids;
     }
 
+    /**
+     * The output id a Patchouli {@code extend} names: the book it resolves to among the converted books, by full key
+     * or by folder name either way, else the slugged last segment so an outside target still reads as one.
+     */
+    private static String mappedExtend(String raw, Map<String, String> bookIds) {
+        String direct = bookIds.get(raw);
+        if (direct != null) {
+            return direct;
+        }
+        String name = raw.contains(":") ? raw.substring(raw.indexOf(':') + 1) : raw;
+        name = name.contains("/") ? name.substring(name.lastIndexOf('/') + 1) : name;
+        for (Map.Entry<String, String> e : bookIds.entrySet()) {
+            if (bookName(e.getKey()).equals(name)) {
+                return e.getValue();
+            }
+        }
+        return name.isBlank() ? null : singleSegment(ImportOutput.slug(name));
+    }
+
     private static void book(String bookKey, String id, JsonObject json, List<JsonObject> categories,
-                             Map<String, String> chapterIds, ImportOutput out) {
+                             Map<String, String> chapterIds, Map<String, String> bookIds, ImportOutput out) {
         JsonObject book = new JsonObject();
         String name = str(json, "name");
         if (name != null && !name.isBlank()) {
@@ -165,6 +184,13 @@ public final class PatchouliImporter {
             }
         }
         book.add("chapters", chapters);
+        String extend = str(json, "extend");
+        if (extend != null && !extend.isBlank()) {
+            String target = mappedExtend(extend.strip(), bookIds);
+            if (target != null && !target.isBlank()) {
+                book.addProperty("extend", target);
+            }
+        }
         book.addProperty("order", "free");
         JsonObject features = ImportOutput.readingFeatures();
         features.addProperty("page_layout", "spread");

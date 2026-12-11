@@ -9,7 +9,7 @@ import java.util.Map;
 public record Book(String id, String namespace, String name, JsonObject icon, String order,
                    Map<String, ValueDecl> values, Features features, JsonObject settings,
                    List<String> chapters, boolean implicit, JsonObject raw,
-                   Map<String, String> macros) {
+                   Map<String, String> macros, String extend) {
 
     /** The most page macros one book may carry. */
     public static final int MAX_MACROS = 128;
@@ -18,13 +18,56 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
 
     public Book {
         macros = sanitizeMacros(macros);
+        extend = extend == null || extend.isBlank() ? null : extend.strip();
     }
 
     /** A book written before page macros existed: no macros. */
     public Book(String id, String namespace, String name, JsonObject icon, String order,
                 Map<String, ValueDecl> values, Features features, JsonObject settings,
                 List<String> chapters, boolean implicit, JsonObject raw) {
-        this(id, namespace, name, icon, order, values, features, settings, chapters, implicit, raw, Map.of());
+        this(id, namespace, name, icon, order, values, features, settings, chapters, implicit, raw, Map.of(), null);
+    }
+
+    /**
+     * This book with another book's contents folded in (the {@code extend} merge): chapters dedup-append, values and
+     * macros merge with the folded-in book winning per key (macros stay capped), settings merge per key, and features
+     * take only the keys the folded-in book wrote explicitly. Identity (id, name, icon) stays this book's.
+     */
+    public Book mergedWith(Book extra) {
+        java.util.List<String> mergedChapters = new java.util.ArrayList<>(chapters == null ? List.of() : chapters);
+        if (extra.chapters != null) {
+            for (String chapter : extra.chapters) {
+                if (!mergedChapters.contains(chapter)) {
+                    mergedChapters.add(chapter);
+                }
+            }
+        }
+        Map<String, ValueDecl> mergedValues = new LinkedHashMap<>(values == null ? Map.of() : values);
+        if (extra.values != null) {
+            mergedValues.putAll(extra.values);
+        }
+        Map<String, String> mergedMacros = new LinkedHashMap<>(macros == null ? Map.of() : macros);
+        if (extra.macros != null) {
+            mergedMacros.putAll(extra.macros);
+        }
+        JsonObject mergedSettings = settings == null ? new JsonObject() : settings.deepCopy();
+        if (extra.settings != null) {
+            for (Map.Entry<String, com.google.gson.JsonElement> e : extra.settings.entrySet()) {
+                mergedSettings.add(e.getKey(), e.getValue().deepCopy());
+            }
+        }
+        Features mergedFeatures = features == null ? Features.DEFAULT : features;
+        JsonObject extraFeatures = JsonHelp.obj(extra.raw, "features");
+        if (extraFeatures != null) {
+            mergedFeatures = mergedFeatures.overlay(extraFeatures);
+        }
+        JsonObject mergedRaw = raw == null ? new JsonObject() : raw.deepCopy();
+        if (extra.settings != null && !extra.settings.isEmpty()) {
+            mergedRaw.add("settings", mergedSettings.deepCopy());
+        }
+        return new Book(id, namespace, name, icon, order,
+                java.util.Collections.unmodifiableMap(mergedValues), mergedFeatures, mergedSettings,
+                List.copyOf(mergedChapters), implicit, mergedRaw, mergedMacros, extend);
     }
 
     /** The book's page macros ({@code "macros"} in its JSON), capped so a pack cannot bloat a page by accident. */

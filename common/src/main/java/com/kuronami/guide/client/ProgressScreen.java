@@ -196,6 +196,42 @@ public class ProgressScreen extends Screen {
         return GuideGate.refuse(ProgressScreen::refuseDisabled, ProgressScreen::refuseLocked);
     }
 
+    /**
+     * Opens one book at its first visible chapter: on its index when the book's form is an index, else on the
+     * tree. With no book named, several visible books open the library; one book (or none) opens as {@link #open}
+     * always has. This is the guide book item's way in.
+     */
+    public static void openBook(String bookId) {
+        ClientModel m = ClientProgress.model();
+        if (bookId == null || bookId.isEmpty()) {
+            if (m != null && BookIndexLogic.visibleBooks(m).size() >= 2) {
+                if (refused()) {
+                    return;
+                }
+                PendingToasts.suspendOnce();
+                ProgressFeedback.click();
+                net.minecraft.client.Minecraft.getInstance().setScreen(new BookLibraryScreen(null));
+                return;
+            }
+            open();
+            return;
+        }
+        if (m == null || refused()) {
+            return;
+        }
+        java.util.List<ClientModel.Chapter> chapters = BookIndexLogic.chaptersOf(m, bookId, null);
+        if (chapters.isEmpty()) {
+            open();
+            return;
+        }
+        String wanted = BookIndexLogic.effectiveBookId(chapters.get(0));
+        if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
+            BookSpreadIndexScreen.open(null, wanted, chapters.get(0).id);
+        } else {
+            openTree(wanted, chapters.get(0).id);
+        }
+    }
+
     /** {@code disable_gui}: the pack turned the book off; every route in (item, key, sidebar) stays closed. */
     static boolean refuseDisabled() {
         ClientModel m = ClientProgress.model();
@@ -1482,7 +1518,10 @@ public class ProgressScreen extends Screen {
         boolean showIndex = headerModel != null && BookIndexLogic.indexLayoutOf(headerModel,
                 BookIndexLogic.effectiveBookId(ch)) != null;
         int indexBtn = showIndex ? pin : 0;
-        int maxTitleW = Math.max(0, limitRight - left - icon - Ui.S1 - Ui.S1 - editBtn - pin - searchBtn - claimW - skillW - Ui.S2 - indexBtn);
+        // with several books to choose from, the way back to the library sits beside the index button
+        boolean showLibrary = headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
+        int libBtn = showLibrary ? pin : 0;
+        int maxTitleW = Math.max(0, limitRight - left - icon - Ui.S1 - Ui.S1 - editBtn - pin - searchBtn - claimW - skillW - Ui.S2 - indexBtn - libBtn);
         Component title = ch.title;
         int titleW = Ui.textWidth(font, title);
         int contentW;
@@ -1497,7 +1536,7 @@ public class ProgressScreen extends Screen {
             }
             contentW = titleW;
         }
-        int gw = icon + Ui.S1 + contentW + Ui.S1 + editBtn + pin + indexBtn + searchBtn + claimW + skillW;
+        int gw = icon + Ui.S1 + contentW + Ui.S1 + editBtn + pin + indexBtn + libBtn + searchBtn + claimW + skillW;
         int x = left + (avail - gw) / 2;
         if (x + gw > limitRight) {
             x = limitRight - gw;
@@ -1507,9 +1546,10 @@ public class ProgressScreen extends Screen {
         int ex = tx + contentW + Ui.S1;
         int px = ex + editBtn;
         int ix = px + pin;
-        // the magnifier sits directly right of the pin (and of the index button when there is one); the field
-        // already holds one at its left
-        int sx = ix + indexBtn;
+        // the magnifier sits directly right of the pin (and of the index and library buttons when there are
+        // ones); the field already holds one at its left
+        int lx = ix + indexBtn;
+        int sx = lx + libBtn;
         int cx = sx + searchBtn;
         int skillX = cx + claimW + Ui.S2;
         int py = Ui.S2;
@@ -1612,6 +1652,19 @@ public class ProgressScreen extends Screen {
                 String indexBook = BookIndexLogic.effectiveBookId(ch);
                 buttons.add(new Button(ix, py, pin, pin,
                         () -> BookSpreadIndexScreen.open(this, indexBook, ch.id)));
+            }
+        }
+        if (showLibrary) {
+            boolean lover = mouseX >= lx && mouseX < lx + pin && mouseY >= py && mouseY < py + pin && mouseX < open;
+            if (lover) {
+                Ui.surface(g, lx, py, pin, pin, Ui.CORNER, Ui.OVERLAY_1);
+                pendingTip = List.of(Component.translatable("screen.kuronami_guide.book_library"));
+            }
+            Tiles.icon(g, "book", lx + (pin - TITLE_GLYPH) / 2f, py + (pin - TITLE_GLYPH) / 2f, TITLE_GLYPH,
+                    lover ? Ui.TEXT : Ui.DIM);
+            if (lx + pin <= open) {
+                buttons.add(new Button(lx, py, pin, pin,
+                        () -> net.minecraft.client.Minecraft.getInstance().setScreen(new BookLibraryScreen(this))));
             }
         }
         if (waiting > 0) {

@@ -112,6 +112,27 @@ class GuideSearchModalTest {
     }
 
     @Test
+    void operatorsWorkInTheModal() {
+        List<GuideSearchModal.Entry> pages = List.of(
+                page("a/iron", "Iron", "C", "an iron sword"),
+                page("a/steel", "Steel", "C", "a steel shield"),
+                page("a/copper", "Copper", "C", "a copper plate"));
+        // OR groups find either page
+        List<GuideSearchModal.Hit> hits = GuideSearchModal.search(pages, "iron | steel");
+        assertEquals(2, hits.size());
+        hits = GuideSearchModal.search(pages, "iron OR steel");
+        assertEquals(2, hits.size());
+        // an exclusion can empty the list
+        assertTrue(GuideSearchModal.search(pages, "sword -iron").isEmpty());
+        // a phrase needs the whole run
+        hits = GuideSearchModal.search(pages, "\"iron sword\"");
+        assertEquals(1, hits.size());
+        assertEquals("a/iron", hits.get(0).key());
+        // exclusions alone look for nothing in the modal, though the bare matcher matches all
+        assertTrue(GuideSearchModal.search(pages, "-iron").isEmpty());
+    }
+
+    @Test
     void markdownMarkersAreStrippedFromPlainSnippets() {
         String raw = "## 構造\n- **鉄鉱石** を `溶鉱炉` で溶かす\n> 注意点";
         String plain = GuideSearch.plain(raw);

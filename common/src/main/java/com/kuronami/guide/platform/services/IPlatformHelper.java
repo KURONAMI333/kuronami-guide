@@ -29,6 +29,14 @@ public interface IPlatformHelper {
     }
 
     /**
+     * Opens one book directly, or — with a null or empty id — the library when several books are visible and the
+     * usual progression screen otherwise. Called from the guide book item on the client only.
+     */
+    default void openBookScreen(String bookId) {
+        openProgressionScreen();
+    }
+
+    /**
      * Reads files of a client resource pack folder into memory, keyed by {@code assets/<namespace>/<path>}.
      * <p>
      * Import commands need the books a client mod ships (Patchouli, Modonomicon, GuideME), which exist only in the

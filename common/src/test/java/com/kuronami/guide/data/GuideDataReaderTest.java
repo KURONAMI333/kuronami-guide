@@ -272,4 +272,49 @@ class GuideDataReaderTest {
         assertNotNull(value);
         assertEquals(ValueDecl.Owner.TEAM, value.owner());
     }
+
+    @Test
+    void extendFoldsIntoTheTargetBookInTheSameNamespace() {
+        GuideData data = GuideDataReader.read("kuronami_fi",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+                         "values": {"insight": {"owner": "team", "start": 0, "max": null}},
+                         "settings": {"landing": "main"}, "macros": {"a": "1"},
+                         "features": {"hud": false}}
+                        """, "books/extra.json", """
+                        {"chapters": ["p2"], "extend": "main",
+                         "values": {"insight": {"owner": "team", "start": 3, "max": null},
+                                    "luck": {"owner": "team", "start": 0, "max": null}},
+                         "settings": {"open_sound": "ding"}, "macros": {"b": "2"},
+                         "features": {"book_item": false}}
+                        """),
+                Map.of("chapters/p1.json", "{\"book\": \"kuronami_fi:main\", \"items\": {}}",
+                        "chapters/p2.json", "{\"book\": \"kuronami_fi:extra\", \"items\": {}}"));
+        assertEquals(1, data.books().size(), "the extending book never stands on its own");
+        Book main = data.books().get("kuronami_fi:main");
+        assertNotNull(main);
+        assertTrue(main.chapters().contains("p1"));
+        assertTrue(main.chapters().contains("p2"));
+        assertEquals("kuronami_fi:main", data.chapters().get("kuronami_fi:p2").bookId());
+        assertEquals("1", main.macros().get("a"));
+        assertEquals("2", main.macros().get("b"));
+        assertEquals(3.0, main.values().get("kuronami_fi:insight").start());
+        assertNotNull(main.values().get("kuronami_fi:luck"));
+        assertEquals("main", main.settings().get("landing").getAsString());
+        assertEquals("ding", main.settings().get("open_sound").getAsString());
+        assertFalse(main.features().hud(), "the target's explicit hud stays off");
+        assertFalse(main.features().bookItem(), "the extending book's explicit book_item folds in");
+    }
+
+    @Test
+    void extendWithAMissingTargetKeepsTheBookAndWarns() {
+        GuideDataReader.ReadResult result = GuideDataReader.readWithPages("kuronami_fi",
+                Map.of("books/extra.json", "{\"chapters\": [\"p2\"], \"extend\": \"ghost\"}"),
+                Map.of("chapters/p2.json", "{\"book\": \"kuronami_fi:extra\", \"items\": {}}"),
+                Map.of());
+        assertNotNull(result.data().books().get("kuronami_fi:extra"));
+        assertTrue(result.problems().stream().anyMatch(p ->
+                p.severity() == GuideDataValidator.Severity.WARNING
+                        && p.message().contains("extend target 'kuronami_fi:ghost' was not found")));
+    }
 }

@@ -59,6 +59,13 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public void openBookScreen(String bookId) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            ClientOnly.openBook(bookId);
+        }
+    }
+
+    @Override
     public Map<String, String> readClientAssets(String folder, String suffix) {
         if (FMLEnvironment.dist != Dist.CLIENT) {
             return Map.of();
@@ -74,6 +81,10 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
             } else {
                 com.kuronami.guide.client.ProgressScreen.openAt(node);
             }
+        }
+
+        static void openBook(String bookId) {
+            com.kuronami.guide.client.ProgressScreen.openBook(bookId);
         }
 
         /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */

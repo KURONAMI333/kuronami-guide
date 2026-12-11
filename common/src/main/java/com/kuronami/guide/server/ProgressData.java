@@ -380,18 +380,13 @@ public final class ProgressData {
         return pack;
     }
 
-    private static GuideData merge(List<GuideData> parts) {
-        Map<String, com.kuronami.guide.data.Book> books = new LinkedHashMap<>();
-        Map<String, com.kuronami.guide.data.Chapter> chapters = new LinkedHashMap<>();
-        Map<String, com.kuronami.guide.data.Item> items = new LinkedHashMap<>();
-        Map<String, GuideData.Source> sources = new LinkedHashMap<>();
-        for (GuideData part : parts) {
-            books.putAll(part.books());
-            chapters.putAll(part.chapters());
-            items.putAll(part.items());
-            sources.putAll(part.sources());
-        }
-        return new GuideData(Map.copyOf(books), Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
+    /**
+     * Combines the per-namespace reads. A book id carried by two parts merges instead of replacing, and a book whose
+     * {@code extend} names a book of another part folds into that target (its chapters follow), so an extending book
+     * never stands on its own. A missing extend target only warns and keeps the book as written.
+     */
+    static GuideData merge(List<GuideData> parts) {
+        return BookMerge.merge(parts);
     }
 
     private static ProgressValidator.Severity severityOf(GuideDataValidator.Severity severity) {

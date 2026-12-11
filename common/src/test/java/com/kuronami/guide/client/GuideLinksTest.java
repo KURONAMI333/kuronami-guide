@@ -37,6 +37,30 @@ class GuideLinksTest {
     }
 
     @Test
+    void sectionAnchorsSplitOffBeforeResolving() {
+        GuideLinks.QuestTarget t = GuideLinks.resolveQuestTargetWithSection("guide:intro/forge#basics", "guide:intro");
+        assertEquals("guide:intro/forge", t.nodeKey());
+        assertEquals("basics", t.section());
+
+        t = GuideLinks.resolveQuestTargetWithSection("forge#basics", "guide:intro");
+        assertEquals("guide:intro/forge", t.nodeKey());
+        assertEquals("basics", t.section());
+
+        t = GuideLinks.resolveQuestTargetWithSection("#basics", "guide:intro");
+        assertEquals("", t.nodeKey());
+        assertEquals("basics", t.section());
+
+        t = GuideLinks.resolveQuestTargetWithSection("forge", "guide:intro");
+        assertEquals("guide:intro/forge", t.nodeKey());
+        assertEquals(null, t.section());
+
+        // the old entry point keeps stripping the anchor
+        assertEquals("guide:intro/forge", GuideLinks.resolveQuestTarget("forge#basics", "guide:intro"));
+        assertEquals("", GuideLinks.resolveQuestTarget("#basics", "guide:intro"));
+        assertEquals("", GuideLinks.resolveQuestTarget(null, "guide:intro"));
+    }
+
+    @Test
     void aConverterDescriptionRoundTripsThroughTheParser() {
         String raw = "説明 {quest:guide:intro/iron 鉄の時代}\\n{embed:minecraft:iron_pickaxe}";
         List<FtbText.Line> lines = FtbText.descriptionLines(raw);

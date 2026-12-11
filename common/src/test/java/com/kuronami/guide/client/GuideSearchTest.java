@@ -52,6 +52,67 @@ class GuideSearchTest {
     }
 
     @Test
+    void queryLanguageGroupsAndExcludes() {
+        // space-separated terms are ANDed inside a group
+        assertTrue(GuideSearch.parseQuery("iron sword").matches("an iron sword"));
+        assertFalse(GuideSearch.parseQuery("iron sword").matches("iron shield"));
+        // | and OR start a new group
+        assertTrue(GuideSearch.parseQuery("iron | steel").matches("steel plate"));
+        assertFalse(GuideSearch.parseQuery("iron | steel").matches("copper plate"));
+        assertTrue(GuideSearch.parseQuery("iron OR steel").matches("steel plate"));
+        assertFalse(GuideSearch.parseQuery("iron OR steel").matches("copper"));
+        // a leading - excludes the next term, quoted or not
+        assertTrue(GuideSearch.parseQuery("iron -sword").matches("iron shield"));
+        assertFalse(GuideSearch.parseQuery("iron -sword").matches("iron sword"));
+        assertTrue(GuideSearch.parseQuery("-sword").matches("iron shield"));
+        assertFalse(GuideSearch.parseQuery("-sword").matches("iron sword"));
+        assertTrue(GuideSearch.parseQuery("-\"iron sword\" iron").matches("iron shield"));
+        assertFalse(GuideSearch.parseQuery("-\"iron sword\" iron").matches("iron sword"));
+        // an empty query matches everything, as before
+        assertTrue(GuideSearch.parseQuery("").matches("anything"));
+        assertTrue(GuideSearch.parseQuery(null).matches("anything"));
+        assertTrue(GuideSearch.parseQuery("   ").matches("anything"));
+    }
+
+    @Test
+    void phrasesNeedTheWholeRunOfText() {
+        assertTrue(GuideSearch.parseQuery("\"iron sword\"").matches("an iron sword"));
+        assertFalse(GuideSearch.parseQuery("\"iron sword\"").matches("iron big sword"));
+        assertTrue(GuideSearch.parseQuery("\"iron sword\" steel").matches("iron sword, steel plate"));
+        assertFalse(GuideSearch.parseQuery("\"iron sword\" steel").matches("iron sword, copper plate"));
+        // a hyphen inside a word is part of the term, not an exclusion
+        assertTrue(GuideSearch.parseQuery("atm-x").matches("the atm-x machine"));
+        assertFalse(GuideSearch.parseQuery("atm-x").matches("the atm machine"));
+    }
+
+    @Test
+    void stemsFoldPluralsAndVerbEndingsBothWays() {
+        assertEquals("furnace", GuideSearch.stem("furnaces"));
+        assertEquals("smelt", GuideSearch.stem("smelting"));
+        assertEquals("smelt", GuideSearch.stem("smelted"));
+        assertEquals("story", GuideSearch.stem("stories"));
+        assertEquals("watch", GuideSearch.stem("watches"));
+        assertEquals("class", GuideSearch.stem("classes"));
+        assertEquals(null, GuideSearch.stem("gas"));
+        assertEquals(null, GuideSearch.stem("boss"));
+        assertEquals(null, GuideSearch.stem("鋼鉄"));
+
+        assertTrue(GuideSearch.parseQuery("furnaces").matches("a furnace"));
+        assertTrue(GuideSearch.parseQuery("furnace").matches("two furnaces"));
+        assertTrue(GuideSearch.parseQuery("smelting").matches("smelt ore"));
+        assertTrue(GuideSearch.parseQuery("smelted").matches("smelting ore"));
+        assertTrue(GuideSearch.parseQuery("stories").matches("one story"));
+    }
+
+    @Test
+    void japaneseQueriesStayPlainSubstrings() {
+        assertTrue(GuideSearch.parseQuery("鋼").matches("鋼は工具の材料"));
+        assertFalse(GuideSearch.parseQuery("鋼").matches("鉄の時代"));
+        assertTrue(GuideSearch.parseQuery("鉄 インゴット").matches("鉄のインゴットと鋼"));
+        assertTrue(GuideSearch.matches("鉄 インゴット", "　鉄　インゴット　"));
+    }
+
+    @Test
     void aFullWidthTitleMatchesBothWidthsInTheCachedNodeText() {
         String text = GuideSearch.nodeSearchText("ＡＴＭ", List.of("鉄インゴット"), List.of("ダイヤモンド"),
                 List.of(), "本文");

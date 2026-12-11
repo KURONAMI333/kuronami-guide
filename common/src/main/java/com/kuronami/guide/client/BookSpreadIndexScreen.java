@@ -402,6 +402,14 @@ public final class BookSpreadIndexScreen extends Screen {
         int y = c.y();
         iconButton(g, "back", Ui.MUTED, c.x(), y, 18, 9,
                 List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY, this::close);
+        // with several books, the way back to the library sits beside the back button
+        ClientModel headerModel = ClientProgress.model();
+        boolean showLibrary = headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
+        if (showLibrary) {
+            iconButton(g, "book", Ui.MUTED, c.x() + 22, y, 18, 11,
+                    List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
+                    () -> Minecraft.getInstance().setScreen(new BookLibraryScreen(this)));
+        }
         String title = meta == null || meta.title() == null || meta.title().isBlank()
                 ? Component.translatable("screen.kuronami_guide.book_index").getString() : meta.title();
         int right = c.x() + c.w();
@@ -430,7 +438,7 @@ public final class BookSpreadIndexScreen extends Screen {
             Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
         }
-        int titleX = c.x() + 22;
+        int titleX = c.x() + 22 + (showLibrary ? 22 : 0);
         int titleW = Math.max(20, right - treeW - introW - titleX);
         Ui.text(g, font, trim(title, titleW), titleX, y + 5, Ui.BRIGHT);
         return y + 18;

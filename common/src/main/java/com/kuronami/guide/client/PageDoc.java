@@ -313,6 +313,65 @@ final class PageDoc {
         }
     }
 
+    /**
+     * The listed-heading ordinal a {@code #section} anchor names, by the same numbering {@link #tocEntries} uses:
+     * exact match on the folded text or its slug first, then a heading the anchor prefixes, then any heading
+     * containing it. -1 when the anchor is blank or no heading answers to it.
+     */
+    static int matchHeadingIndex(List<Block> blocks, String section) {
+        if (blocks == null || section == null || section.isBlank()) {
+            return -1;
+        }
+        List<TocEntry> entries = tocEntries(blocks);
+        String wanted = GuideSearch.normalizeQuery(section);
+        String wantedSlug = headingSlug(section);
+        if (wanted.isEmpty() && wantedSlug.isEmpty()) {
+            return -1;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            String title = entries.get(i).title();
+            if (GuideSearch.normalizeQuery(title).equals(wanted)
+                    || (!wantedSlug.isEmpty() && headingSlug(title).equals(wantedSlug))) {
+                return i;
+            }
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            String title = entries.get(i).title();
+            if (!wanted.isEmpty() && GuideSearch.normalizeQuery(title).startsWith(wanted)) {
+                return i;
+            }
+            if (!wantedSlug.isEmpty() && headingSlug(title).startsWith(wantedSlug)) {
+                return i;
+            }
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            if (!wanted.isEmpty() && GuideSearch.normalizeQuery(entries.get(i).title()).contains(wanted)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** A heading as an anchor slug: folded, with every run of non-letter/digit text becoming one dash. */
+    static String headingSlug(String text) {
+        String folded = GuideSearch.normalizeQuery(text == null ? "" : text);
+        StringBuilder out = new StringBuilder(folded.length());
+        boolean dash = true;
+        for (int i = 0; i < folded.length(); i++) {
+            char c = folded.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                if (dash && !out.isEmpty()) {
+                    out.append('-');
+                }
+                dash = false;
+                out.append(c);
+            } else {
+                dash = true;
+            }
+        }
+        return out.toString();
+    }
+
     /** A listed heading whose words are a key name or a bare recipe id: that target is its readable title. */
     private static String headingTitleFallback(List<FtbText.Token> tokens) {
         StringBuilder out = new StringBuilder();

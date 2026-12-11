@@ -45,57 +45,49 @@ final class GuideSearchModal {
     }
 
     /**
-     * Space-separated tokens match as AND against {@code haystack}; hits whose title matches come before body-only
-     * hits while keeping chapter order inside each tier.
+     * The query language of {@link GuideSearch#parseQuery} matches against {@code haystack}; hits whose title
+     * matches come before body-only hits while keeping chapter order inside each tier. A query with nothing to
+     * look for (blank, or exclusions only) finds nothing here, even though the bare matcher would match all.
      */
     static Result searchResult(List<Entry> entries, String rawQuery, int limit) {
-        String query = GuideSearch.normalizeQuery(rawQuery);
-        if (query.isEmpty() || entries == null || limit <= 0) {
+        GuideSearch.Query query = GuideSearch.parseQuery(rawQuery);
+        if (query.isEmpty() || !query.hasPositive() || entries == null || limit <= 0) {
             return new Result(List.of(), 0);
         }
-        String[] tokens = query.split("\\s+");
         record Scored(Entry entry, int rank, int order) {
         }
         List<Scored> matched = new ArrayList<>();
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
             String haystack = entry.haystack() == null ? "" : entry.haystack();
-            if (!matchesAll(haystack, tokens)) {
+            if (!query.matches(haystack)) {
                 continue;
             }
-            matched.add(new Scored(entry, rank(entry.title(), query, tokens), i));
+            matched.add(new Scored(entry, rank(entry.title(), query), i));
         }
         matched.sort(Comparator.comparingInt(Scored::rank).reversed().thenComparingInt(Scored::order));
         int cap = Math.min(limit, matched.size());
         List<Hit> hits = new ArrayList<>(cap);
         for (int i = 0; i < cap; i++) {
             Entry entry = matched.get(i).entry();
-            hits.add(new Hit(entry.key(), entry.title(), entry.chapter(), snippet(entry.body(), tokens)));
+            hits.add(new Hit(entry.key(), entry.title(), entry.chapter(), snippet(entry.body(), query.positiveTexts())));
         }
         return new Result(hits, matched.size());
     }
 
-    private static boolean matchesAll(String haystack, String[] tokens) {
-        for (String token : tokens) {
-            if (!token.isEmpty() && !haystack.contains(token)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static int rank(String rawTitle, String query, String[] tokens) {
+    private static int rank(String rawTitle, GuideSearch.Query query) {
         String title = GuideSearch.normalizeQuery(rawTitle);
-        if (title.equals(query)) {
+        String raw = query.normalised();
+        if (title.equals(raw)) {
             return 300;
         }
-        if (title.startsWith(query)) {
+        if (!raw.isEmpty() && title.startsWith(raw)) {
             return 220;
         }
-        if (title.contains(query)) {
+        if (!raw.isEmpty() && title.contains(raw)) {
             return 160;
         }
-        if (matchesAll(title, tokens)) {
+        if (query.positiveMatches(title)) {
             return 140;
         }
         return 60;
@@ -103,12 +95,10 @@ final class GuideSearchModal {
 
     /** The body around the first match, collapsed to one line; the start when the query is only in the title. */
     static String snippet(String body, String normalizedQuery) {
-        String[] tokens = normalizedQuery == null || normalizedQuery.isEmpty()
-                ? new String[0] : normalizedQuery.split("\\s+");
-        return snippet(body, tokens);
+        return snippet(body, GuideSearch.parseQuery(normalizedQuery).positiveTexts());
     }
 
-    private static String snippet(String body, String[] tokens) {
+    private static String snippet(String body, List<String> tokens) {
         if (body == null) {
             return "";
         }

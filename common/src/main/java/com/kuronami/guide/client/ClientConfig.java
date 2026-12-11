@@ -24,7 +24,7 @@ public final class ClientConfig {
 
     /** Where a quest or skill completion is announced (FTB Quests' completion style, 2026-10-20). */
     public enum NotificationStyle {
-        TOAST("toast"), ACTION_BAR("action_bar"), NONE("none");
+        TOAST("toast"), ACTION_BAR("action_bar"), CHAT("chat"), NONE("none");
 
         final String id;
 
@@ -76,7 +76,7 @@ public final class ClientConfig {
     /** Liquid Glass on the screen's controls and panels; off draws them as flat panels (less to look through). */
     public static boolean glass = false;
 
-    /** Completion notice: toast, action bar, or nothing. Gameplay notices never use chat. */
+    /** Completion notice: toast, action bar, chat, or nothing. */
     public static NotificationStyle notificationStyle = NotificationStyle.TOAST;
     /** What a claimed reward shows: a toast, the action bar, or nothing (FTB Quests' separate reward style). */
     public static NotificationStyle rewardStyle = NotificationStyle.TOAST;

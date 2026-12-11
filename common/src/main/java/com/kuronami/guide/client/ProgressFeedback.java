@@ -72,6 +72,7 @@ final class ProgressFeedback {
         java.util.Set<String> played = new java.util.HashSet<>();
         java.util.List<ItemStack> rewardIcons = new java.util.ArrayList<>();
         java.util.List<Component> rewardNames = new java.util.ArrayList<>();
+        java.util.List<Component> chatRewardNames = new java.util.ArrayList<>();
         for (String ev : events) {
             Event event = Event.parse(ev);
             String kind = event.kind();
@@ -113,6 +114,7 @@ final class ProgressFeedback {
                                 rewardNames.add(name);
                             }
                             case ACTION_BAR -> actionBar(Component.translatable("toast.kuronami_guide.reward"), name);
+                            case CHAT -> chatRewardNames.add(name);
                             case NONE -> { }
                         }
                     }
@@ -124,6 +126,16 @@ final class ProgressFeedback {
             }
         }
         RewardToast.show(rewardIcons, rewardNames);
+        if (!chatRewardNames.isEmpty()) {
+            // chat takes one line for the whole update's rewards, never one line per reward
+            Component line = Component.translatable("toast.kuronami_guide.reward");
+            boolean first = true;
+            for (Component rewardName : chatRewardNames) {
+                line = line.copy().append(first ? ": " : ", ").append(rewardName);
+                first = false;
+            }
+            chat(line);
+        }
     }
 
     /** The display stack of a raw reward index, or empty for a reward that has no item. */
@@ -243,6 +255,7 @@ final class ProgressFeedback {
         switch (ClientConfig.notificationStyle()) {
             case TOAST -> QuestToast.show(n, state, top);
             case ACTION_BAR -> actionBar(top, n.title);
+            case CHAT -> chat(top.copy().append(" ").append(n.title));
             case NONE -> { }
         }
     }
@@ -280,6 +293,14 @@ final class ProgressFeedback {
         var player = Minecraft.getInstance().player;
         if (player != null) {
             player.displayClientMessage(top.copy().append(" ").append(title), true);
+        }
+    }
+
+    /** One chat line (the chat form of a completion or a reward summary); the overlay flag stays off. */
+    private static void chat(Component message) {
+        var player = Minecraft.getInstance().player;
+        if (player != null) {
+            player.displayClientMessage(message, false);
         }
     }
 

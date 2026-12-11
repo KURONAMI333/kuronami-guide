@@ -61,6 +61,8 @@ public final class GuidePageScreen extends Screen {
     private ClientModel.Node node;
     private String chapterTitle = "";
     private String chapterId = "";
+    /** A {@code #section} anchor from the link that opened this page, applied once the first layout stands. */
+    private String pendingSection;
     private String nodeId = "";
     private List<PageDoc.Block> blocks = List.of();
     private int scroll;
@@ -231,11 +233,12 @@ public final class GuidePageScreen extends Screen {
         }
     };
 
-    private GuidePageScreen(Screen parent, String nodeKey, @Nullable BlockPos origin) {
+    private GuidePageScreen(Screen parent, String nodeKey, @Nullable BlockPos origin, @Nullable String section) {
         super(Component.literal(""));
         this.parent = parent;
         this.nodeKey = nodeKey;
         this.origin = origin == null ? null : origin.immutable();
+        this.pendingSection = section;
         Minecraft mc = Minecraft.getInstance();
         this.originDimension = origin != null && mc != null && mc.level != null && mc.player != null
                 ? mc.level.dimension().location() : null;
@@ -266,6 +269,14 @@ public final class GuidePageScreen extends Screen {
      * open without it.
      */
     public static void open(Screen parent, String nodeKey, @Nullable BlockPos origin) {
+        open(parent, nodeKey, origin, null);
+    }
+
+    /**
+     * Opens a node as a page and, once its first layout stands, jumps to the heading a {@code #section} anchor
+     * names; a null or unmatched anchor leaves the page at its top.
+     */
+    public static void open(Screen parent, String nodeKey, @Nullable BlockPos origin, @Nullable String section) {
         ClientModel m = ClientProgress.model();
         ClientModel.Node target = m == null ? null : m.nodesByKey.get(nodeKey);
         if (target == null || !ClientProgress.visible(nodeKey)) {
@@ -288,7 +299,7 @@ public final class GuidePageScreen extends Screen {
         } else {
             ProgressFeedback.click();
         }
-        Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin));
+        Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin, section));
     }
 
     /**
@@ -482,6 +493,7 @@ public final class GuidePageScreen extends Screen {
         page = current;
         smoothScroll.setMax(current.maxScroll());
         scroll = smoothScroll.tick(System.nanoTime());
+        applyPendingSection();
 
         // the book's blur, ground and one sheet, so the page reads as part of the book (and follows its theme and packs)
         renderBlurredBackground(partialTick);
@@ -640,6 +652,7 @@ public final class GuidePageScreen extends Screen {
             spreadKey = key;
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
+        applyPendingSection();
         spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
@@ -1629,6 +1642,19 @@ public final class GuidePageScreen extends Screen {
         }
     }
 
+    /** Jumps to the {@code #section} anchor the opening link carried, once; later layouts leave the place alone. */
+    private void applyPendingSection() {
+        if (pendingSection == null) {
+            return;
+        }
+        String section = pendingSection;
+        pendingSection = null;
+        int index = PageDoc.matchHeadingIndex(blocks, section);
+        if (index >= 0) {
+            jumpToHeading(index);
+        }
+    }
+
     private void jumpToHeading(int ordinal) {
         if (spreadMode) {
             int index = SpreadPageLayout.spreadIndexOfHeading(spreadDoc, ordinal);
@@ -1988,8 +2014,12 @@ public final class GuidePageScreen extends Screen {
         if (!drawn) {
             ItemStack egg = entityIcon(view.entityId());
             if (!egg.isEmpty()) {
-                drawItem(g, egg, view.boxX() + Math.max(0, (view.boxW() - 32) / 2),
-                        by + Math.max(0, (view.boxH() - 32) / 2), 32);
+                int ex = view.boxX() + Math.max(0, (view.boxW() - 32) / 2);
+                int ey = by + Math.max(0, (view.boxH() - 32) / 2);
+                drawItem(g, egg, ex, ey, 32);
+                if (ClientModel.isMissingStack(egg) && hit(mouseX, mouseY, ex, ey, 32, 32) && inBody(ey, 32)) {
+                    hoverStack = egg;
+                }
             }
         }
         if (!view.nameLines().isEmpty()) {
@@ -2602,7 +2632,8 @@ public final class GuidePageScreen extends Screen {
 
     /**
      * The item a {@code #tag} token shows right now: one member of the tag, turning over once a second so a tag
-     * reads as "any of these" instead of silently picking the first. No member (or no such tag) shows nothing.
+     * reads as "any of these" instead of silently picking the first. No member (or no such tag) shows the
+     * missing stand-in, so the broken reference stays visible.
      */
     private static ItemStack resolveTag(String target) {
         if (target == null || !target.startsWith("#")) {
@@ -2610,14 +2641,14 @@ public final class GuidePageScreen extends Screen {
         }
         ResourceLocation id = ResourceLocation.tryParse(target.substring(1));
         if (id == null) {
-            return ItemStack.EMPTY;
+            return ClientModel.missingStack(target);
         }
         var holders = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, id));
         if (holders.isEmpty() || holders.get().size() <= 0) {
-            return ItemStack.EMPTY;
+            return ClientModel.missingStack(target);
         }
         Item item = holders.get().get(GuideItems.tagIndex(System.currentTimeMillis(), holders.get().size())).value();
-        return item == null ? ItemStack.EMPTY : new ItemStack(item);
+        return item == null ? ClientModel.missingStack(target) : new ItemStack(item);
     }
 
     private static boolean isTagToken(FtbText.Token token) {
@@ -2625,13 +2656,25 @@ public final class GuidePageScreen extends Screen {
     }
 
     private static ItemStack recipeStack(String target) {
-        ItemStack item = itemStack(target);
+        ItemStack item = realItemStack(target);
         return !item.isEmpty() ? item : RecipeItems.resultStack(target);
     }
 
     private void activate(FtbText.Token token) {
         switch (token.kind()) {
-            case QUEST -> open(this, GuideLinks.resolveQuestTarget(token.target(), chapterId));
+            case QUEST -> {
+                GuideLinks.QuestTarget target = GuideLinks.resolveQuestTargetWithSection(token.target(), chapterId);
+                String dest = target.nodeKey().isEmpty() ? nodeKey : target.nodeKey();
+                if (target.section() != null && dest.equals(nodeKey)) {
+                    // a same-page anchor moves this page in place instead of reopening it
+                    int index = PageDoc.matchHeadingIndex(blocks, target.section());
+                    if (index >= 0) {
+                        jumpToHeading(index);
+                    }
+                } else {
+                    open(this, dest, null, target.section());
+                }
+            }
             case RECIPE -> showRecipes(recipeStack(token.target()));
             case OPEN_URL -> {
                 if (token.target().startsWith("http://") || token.target().startsWith("https://")) {
@@ -2646,12 +2689,13 @@ public final class GuidePageScreen extends Screen {
 
     private static void showRecipes(ItemStack stack) {
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (viewer != null && !stack.isEmpty()) {
+        if (viewer != null && !stack.isEmpty() && !ClientModel.isMissingStack(stack)) {
             viewer.showRecipes(stack);
         }
     }
 
-    private static ItemStack itemStack(String id) {
+    /** The item the id names, or empty when this game has no such item; the display form is {@link #itemStack}. */
+    private static ItemStack realItemStack(String id) {
         ResourceLocation rl = ResourceLocation.tryParse(id);
         if (rl == null) {
             return ItemStack.EMPTY;
@@ -2660,14 +2704,23 @@ public final class GuidePageScreen extends Screen {
                 .orElse(ItemStack.EMPTY);
     }
 
+    /**
+     * The item a token shows: the real item when the id resolves, else the missing stand-in, so a pack written
+     * for a mod that is not installed (or with a typo) still shows something in place of nothing.
+     */
+    private static ItemStack itemStack(String id) {
+        ItemStack real = realItemStack(id);
+        return !real.isEmpty() ? real : ClientModel.missingStack(id);
+    }
+
     private static ItemStack entityIcon(String id) {
         ResourceLocation rl = ResourceLocation.tryParse(id);
         if (rl == null) {
-            return ItemStack.EMPTY;
+            return ClientModel.missingEntityStack(id);
         }
         var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(rl).orElse(null);
         if (type == null) {
-            return ItemStack.EMPTY;
+            return ClientModel.missingEntityStack(id);
         }
         var egg = net.minecraft.world.item.SpawnEggItem.byId(type);
         return new ItemStack(egg != null ? egg : net.minecraft.world.item.Items.SPAWNER);
