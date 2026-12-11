@@ -128,6 +128,75 @@ class BookAppearanceTest {
     }
 
     @Test
+    void responsiveGrowsTheStandardBookToTheScreen() {
+        BookAppearance.Metrics base = BookAppearance.Metrics.DEFAULT;
+
+        BookAppearance.Metrics big = BookAppearance.responsive(960, 540, base, false);
+        assertEquals(640, big.bookW());
+        assertEquals(416, big.bookH());
+        // 854x480 reaches the same cap: the height margin is what is left of the screen there
+        BookAppearance.Metrics wide = BookAppearance.responsive(854, 480, base, false);
+        assertEquals(640, wide.bookW());
+        assertEquals(416, wide.bookH());
+
+        BookAppearance.Metrics mid = BookAppearance.responsive(640, 360, base, false);
+        assertEquals(480, mid.bookW());
+        assertEquals(312, mid.bookH());
+
+        // the smallest screens keep the aspect and stay inside on the width the tabs need
+        BookAppearance.Metrics small = BookAppearance.responsive(427, 240, base, false);
+        assertEquals(332, small.bookW());
+        assertEquals(216, small.bookH());
+        assertTrue(small.bookW() + 48 + base.bookmarks().w() <= 427);
+    }
+
+    @Test
+    void responsivePagesKeepTheFrameAtNaturalPixels() {
+        BookAppearance.Metrics base = BookAppearance.Metrics.DEFAULT;
+        for (int[] screen : new int[][] {{960, 540}, {854, 480}, {640, 360}, {427, 240}}) {
+            BookAppearance.Metrics m = BookAppearance.responsive(screen[0], screen[1], base, false);
+            String where = screen[0] + "x" + screen[1];
+            assertEquals(m.leftPage().w(), m.rightPage().w(), where);
+            assertEquals(16, m.rightPage().x() - (m.leftPage().x() + m.leftPage().w()), where);
+            assertEquals(16, m.leftPage().x(), where);
+            assertEquals(14, m.leftPage().y(), where);
+            assertEquals(m.bookH() - 14 - 18, m.leftPage().h(), where);
+            assertEquals(m.bookW() - 2, m.bookmarkX(), where);
+            assertEquals(512, m.sheetW(), where);
+            assertEquals(256, m.sheetH(), where);
+            assertTrue(m.bookW() <= 640 && m.bookH() <= 416, where);
+            assertTrue(Math.abs(m.bookW() / (float) m.bookH() - 1.54f) < 0.03f, where);
+        }
+    }
+
+    @Test
+    void responsiveLeavesCompactAndOtherSheetsAlone() {
+        BookAppearance.Metrics base = BookAppearance.Metrics.DEFAULT;
+        assertSame(base, BookAppearance.responsive(960, 540, base, true));
+
+        BookAppearance.Metrics patchouli = BookAppearance.Metrics.PATCHOULI_COMPAT;
+        assertSame(patchouli, BookAppearance.responsive(960, 540, patchouli, false));
+        assertFalse(BookAppearance.sliceable(patchouli));
+        assertTrue(BookAppearance.sliceable(base));
+
+        BookAppearance.Metrics custom = BookAppearance.Metrics.fromJson(
+                JsonParser.parseString("{\"book_w\": 300}").getAsJsonObject());
+        assertSame(custom, BookAppearance.responsive(960, 540, custom, false));
+    }
+
+    @Test
+    void spreadScaleStaysAtOneForTheSliceableSheet() {
+        assertEquals(1f, BookAppearance.spreadScale(960, 540, BookAppearance.Metrics.DEFAULT, false), 0f);
+        assertEquals(1f, BookAppearance.spreadScale(960, 540, BookAppearance.Metrics.DEFAULT, true), 0f);
+        // a one-picture sheet keeps the old fit, capped so its letters stay readable
+        assertEquals(1.5f, BookAppearance.spreadScale(960, 540,
+                BookAppearance.Metrics.PATCHOULI_COMPAT, false), 0f);
+        assertTrue(BookAppearance.canEnlarge(960, 540, BookAppearance.Metrics.DEFAULT));
+        assertFalse(BookAppearance.canEnlarge(427, 240, BookAppearance.Metrics.DEFAULT));
+        assertTrue(BookAppearance.canEnlarge(960, 540, BookAppearance.Metrics.PATCHOULI_COMPAT));
+    }
+
+    @Test
     void compactDefaultsOffAndToggles() {
         assertFalse(BookAppearance.compact());
         BookAppearance.toggleCompact();

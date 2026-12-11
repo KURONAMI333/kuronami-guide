@@ -39,8 +39,8 @@ final class SpreadPageLayout {
     }
     private static final int HERO_ICON = 24;
     private static final int HERO_GAP = 10;
-    private static final int DIVIDER_GAP = 10;
-    private static final int SCENE_GAP = 10;
+    private static final int DIVIDER_GAP = 6;
+    private static final int SCENE_GAP = 6;
     /** The footer band at every page's foot: turn arrows and the page number live here, and body never enters. */
     private static final int FOOTER_H = 16;
     private static final int PILL_H = 22;
@@ -342,7 +342,7 @@ final class SpreadPageLayout {
         int from = 0;
         boolean firstChunk = true;
         while (from < lines.size()) {
-            int gap = firstChunk ? gapBefore(cur, paragraph.paragraphBreak() ? 10 : 4) : 0;
+            int gap = firstChunk ? gapBefore(cur, paragraph.paragraphBreak() ? 6 : 4) : 0;
             int startY = cur.cursor + gap;
             int fit = fitLines(lines, from, startY, cur.contentBottom);
             if (fit == 0) {
@@ -605,10 +605,10 @@ final class SpreadPageLayout {
     private static PageB placeRule(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                    GuidePageLayout.Measurer measurer, Input input, float scale,
                                    int bookX, int bookY) {
-        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, 1, 10);
+        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, 1, 6);
         at.page().blocks.add(new GuidePageLayout.PlacedRule(at.page().contentX, at.y(), at.page().contentW, 1));
         at.page().hasContent = true;
-        at.page().cursor = at.y() + 1 + 10;
+        at.page().cursor = at.y() + 1 + 6;
         return at.page();
     }
 

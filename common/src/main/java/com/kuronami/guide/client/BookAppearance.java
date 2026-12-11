@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.Constants;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.IOException;
@@ -114,6 +115,11 @@ final class BookAppearance {
                         new Separator(-1, -1, sep.w(), sep.h()));
             }
             return DEFAULT;
+        }
+
+        /** The responsive size of this sheet on a screen of the given size; see {@link BookAppearance#responsive}. */
+        static Metrics responsive(int screenW, int screenH, Metrics base, boolean compact) {
+            return BookAppearance.responsive(screenW, screenH, base, compact);
         }
 
         /** Whether an arrow's normal and hovered pictures both lie inside this sheet. */
@@ -276,6 +282,137 @@ final class BookAppearance {
     /** Switches between the screen-fitting size and the natural 1.0x size. */
     static void toggleCompact() {
         compactMode = !compactMode;
+    }
+
+    /** Whether a sheet is the standard wide guidebook sheet whose book can be re-cut slice by slice. */
+    static boolean sliceable(Metrics metrics) {
+        return metrics != null && metrics.sheetW() == 512 && metrics.sheetH() == 256
+                && metrics.bookW() == 376 && metrics.bookH() == 220;
+    }
+
+    /**
+     * The book size for this screen: for the standard sheet the book grows to fill the screen (24px to spare on
+     * every side, the bookmark tabs included) between 360x216 and 640x416 at a fixed 1.54 aspect, its pages
+     * widening while every frame part keeps its natural pixels. Compact mode and any other sheet keep
+     * {@code base} as it is, so a one-picture sheet is never re-cut.
+     */
+    static Metrics responsive(int screenW, int screenH, Metrics base, boolean compact) {
+        if (base == null || compact || !sliceable(base)) {
+            return base;
+        }
+        int bookmarkW = base.bookmarks() == null ? 0 : base.bookmarks().w();
+        int maxW = Math.min(640, Math.max(360, screenW - 48 - bookmarkW));
+        int maxH = Math.min(416, Math.max(216, screenH - 48));
+        int bookH = Math.min(maxH, Math.round(maxW / 1.54f));
+        int bookW = Math.min(maxW, Math.round(bookH * 1.54f));
+        bookW &= ~1;
+        bookH &= ~1;
+        int pageW = (bookW - 16 - 16 - 16) / 2;
+        int pageH = bookH - 14 - 18;
+        GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(16, 14, pageW, pageH);
+        GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(16 + pageW + 16, 14, pageW, pageH);
+        return new Metrics(base.sheetW(), base.sheetH(), bookW, bookH, leftPage, rightPage,
+                base.padTop(), base.padBottom(), base.padOuter(), base.padInner(),
+                bookW - 2, base.bookmarkY(), base.bookmarkGap(),
+                base.arrowLeft(), base.arrowRight(), base.bookmarks(), base.separator());
+    }
+
+    /** The pose scale a spread is drawn at: 1 for the sliceable sheet (its pages grow instead, so text stays
+     *  at natural size), else the screen fit capped so the letters never grow past 1.5x. */
+    static float spreadScale(int screenW, int screenH, Metrics base, boolean compact) {
+        if (base == null || compact || sliceable(base)) {
+            return 1f;
+        }
+        return Math.min(1.5f, fitScale(screenW, screenH, base, false));
+    }
+
+    /** Whether this screen can show the book larger than its natural size (the size switch's condition). */
+    static boolean canEnlarge(int screenW, int screenH, Metrics base) {
+        if (base == null) {
+            return false;
+        }
+        return sliceable(base)
+                ? responsive(screenW, screenH, base, false).bookW() > base.bookW()
+                : fitScale(screenW, screenH, base, false) > 1f;
+    }
+
+    /**
+     * Draws the book at {@code active}: the standard sheet re-cut into fifteen slices so the corner fittings,
+     * leather, paper stacks, valley folds and spine stitch stay at their natural pixels while the flat paper
+     * between them stretches; any other sheet, and the natural size, draw as one picture. The spine's middle
+     * band tiles its stitch (a 12px period) instead of stretching it.
+     */
+    static void drawBook(GuiGraphics g, Resolved resolved, int bookX, int bookY, Metrics active) {
+        if (g == null || resolved == null || resolved.texture() == null || resolved.metrics() == null) {
+            return;
+        }
+        Metrics base = resolved.metrics();
+        if (!sliceable(base) || active == null
+                || (active.bookW() == base.bookW() && active.bookH() == base.bookH())) {
+            g.blit(resolved.texture(), bookX, bookY, 0, 0, base.bookW(), base.bookH(),
+                    base.sheetW(), base.sheetH());
+            return;
+        }
+        int leftFlatW = Math.max(1, active.leftPage().w() - 14);
+        int rightFlatW = Math.max(1, active.rightPage().w() - 14);
+        int midH = Math.max(1, active.bookH() - 44);
+        int[] srcX = {0, 16, 166, 180, 196, 210, 360, 376};
+        int[] dstX = {0, 16, 16 + leftFlatW, 16 + leftFlatW + 14, 16 + leftFlatW + 14 + 16,
+                16 + leftFlatW + 14 + 16 + 14, 16 + leftFlatW + 14 + 16 + 14 + rightFlatW, active.bookW()};
+        int[] srcY = {0, 20, 196, 220};
+        int[] dstY = {0, 20, 20 + midH, active.bookH()};
+        for (int yi = 0; yi < 3; yi++) {
+            int dh = dstY[yi + 1] - dstY[yi];
+            if (dh <= 0) {
+                continue;
+            }
+            for (int xi = 0; xi < 7; xi++) {
+                int dw = dstX[xi + 1] - dstX[xi];
+                if (dw <= 0) {
+                    continue;
+                }
+                int dx = bookX + dstX[xi];
+                int dy = bookY + dstY[yi];
+                int sw = srcX[xi + 1] - srcX[xi];
+                int sh = srcY[yi + 1] - srcY[yi];
+                if (xi == 3 && yi == 1) {
+                    int drawn = 0;
+                    while (drawn < dh) {
+                        int chunk = Math.min(12, dh - drawn);
+                        g.blit(resolved.texture(), dx, dy + drawn, dw, chunk, srcX[xi], 30, sw, chunk,
+                                base.sheetW(), base.sheetH());
+                        drawn += chunk;
+                    }
+                } else {
+                    g.blit(resolved.texture(), dx, dy, dw, dh, srcX[xi], srcY[yi], sw, sh,
+                            base.sheetW(), base.sheetH());
+                }
+            }
+        }
+    }
+
+    /** The sheet's decorative rule centred on {@code cx} at {@code y}, clipped to {@code maxW}; a sheet
+     *  carrying no rule in its picture falls back to the plain divider line. */
+    static void drawSeparator(GuiGraphics g, Resolved resolved, int cx, int y, int maxW) {
+        if (g == null || resolved == null || resolved.metrics() == null || maxW <= 0) {
+            return;
+        }
+        Metrics metrics = resolved.metrics();
+        Separator sep = metrics.separator();
+        if (sep == null || sep.w() <= 0 || sep.h() <= 0) {
+            return;
+        }
+        int w = Math.min(sep.w(), maxW);
+        if (w <= 0) {
+            return;
+        }
+        if (metrics.separatorInSheet() && resolved.texture() != null) {
+            int srcX = sep.u() + Math.max(0, (sep.w() - w) / 2);
+            g.blit(resolved.texture(), cx - w / 2, y, srcX, sep.v(), w, sep.h(),
+                    metrics.sheetW(), metrics.sheetH());
+        } else {
+            Ui.divider(g, cx - w / 2, y + Math.max(0, sep.h() / 2), w);
+        }
     }
 
     /**

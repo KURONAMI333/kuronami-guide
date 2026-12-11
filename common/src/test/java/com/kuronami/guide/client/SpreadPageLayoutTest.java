@@ -185,9 +185,9 @@ class SpreadPageLayoutTest {
 
         assertEquals(2, doc.spreads().size());
         assertEquals(4, doc.totalPages());
-        assertEquals(7, paragraphLines(all.get(0), 0));
+        assertEquals(8, paragraphLines(all.get(0), 0));
         assertEquals(11, paragraphLines(all.get(1), 0));
-        assertEquals(2, paragraphLines(all.get(2), 0));
+        assertEquals(1, paragraphLines(all.get(2), 0));
         assertTrue(all.get(3).blocks().isEmpty());
         for (int i = 0; i < all.size(); i++) {
             assertEquals(i + 1, all.get(i).pageNumber());
@@ -350,6 +350,30 @@ class SpreadPageLayoutTest {
                 .filter(block -> block instanceof GuidePageLayout.PlacedCallout)
                 .count();
         assertEquals(1, boxes);
+    }
+
+    @Test
+    void theEnlargedBookFitsFarMoreOnOneSpread() {
+        BookAppearance.Metrics big = BookAppearance.responsive(854, 480,
+                BookAppearance.Metrics.DEFAULT, false);
+        assertEquals(640, big.bookW());
+        assertEquals(416, big.bookH());
+
+        SpreadPageLayout.Document small = layout(MEASURER, input(List.of(lines(20))));
+        SpreadPageLayout.Document doc = SpreadPageLayout.layout(big, MEASURER, 854, 480,
+                input(List.of(lines(20))));
+
+        assertTrue(doc.spreads().get(0).left().contentRect().w()
+                > small.spreads().get(0).left().contentRect().w());
+        assertEquals(1, doc.spreads().size());
+        assertEquals(2, doc.totalPages());
+        assertTrue(doc.spreads().size() < small.spreads().size());
+        for (SpreadPageLayout.PageSide page : pages(doc)) {
+            for (GuidePageLayout.Placed placed : page.blocks()) {
+                assertTrue(placed.y() + placed.h() <= page.footerRect().y(),
+                        "the body of an enlarged page reaches into its footer");
+            }
+        }
     }
 
     @Test

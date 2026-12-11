@@ -211,15 +211,16 @@ public final class BookSpreadIndexScreen extends Screen {
         if (m == null || resolved == null) {
             return;
         }
-        BookAppearance.Metrics mt = resolved.metrics();
+        BookAppearance.Metrics baseMt = resolved.metrics();
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
         lastBookX = (width - mt.bookW()) / 2;
         lastBookY = (height - mt.bookH()) / 2;
         lastBookW = mt.bookW();
         lastBookH = mt.bookH();
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
-        // the same screen fit the page spread uses, around the same centre, so this book is exactly as large
-        // there as on a page; every press converts back through spreadScale
-        spreadScale = BookAppearance.fitScale(width, height, mt, BookAppearance.compact());
+        // the same responsive size the page spread uses, around the same centre, so this book is exactly as
+        // large there as on a page; every press converts back through spreadScale
+        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -230,7 +231,7 @@ public final class BookSpreadIndexScreen extends Screen {
             g.pose().scale(spreadScale, spreadScale, 1f);
             g.pose().translate(-width / 2f, -height / 2f, 0);
         }
-        g.blit(resolved.texture(), lastBookX, lastBookY, 0, 0, mt.bookW(), mt.bookH(), mt.sheetW(), mt.sheetH());
+        BookAppearance.drawBook(g, resolved, lastBookX, lastBookY, mt);
 
         GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(lastBookX + mt.leftPage().x(),
                 lastBookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
@@ -279,7 +280,8 @@ public final class BookSpreadIndexScreen extends Screen {
         drawBookProgress(g, m, c.x(), y, c.w());
         y += 22;
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.MUTED);
-        y += 11;
+        BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
+        y += 19;
         int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
         chapterPage = clampPage(chapterPage, bookChapters.size(), cap);
         for (ClientModel.Chapter chapter : pageSlice(bookChapters, chapterPage, cap)) {
@@ -298,13 +300,7 @@ public final class BookSpreadIndexScreen extends Screen {
             y += 13;
         }
         BookAppearance.Separator sep = mt.separator();
-        int sepW = Math.min(sep.w(), c.w());
-        if (mt.separatorInSheet()) {
-            g.blit(resolved.texture(), c.x() + (c.w() - sepW) / 2, y, sep.u(), sep.v(), sepW, sep.h(),
-                    mt.sheetW(), mt.sheetH());
-        } else {
-            Ui.divider(g, c.x() + (c.w() - sepW) / 2, y + Math.max(0, sep.h() / 2), sepW);
-        }
+        BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y, c.w());
         y += sep.h() + 8;
         int limit = footerY - 30;
         for (String line : GuidePageLayout.wrapLines(meta == null || meta.landingText() == null ? "" : meta.landingText(),
@@ -323,7 +319,8 @@ public final class BookSpreadIndexScreen extends Screen {
         drawSearchField(g, c, mouseX, mouseY);
         int y = c.y() + 18;
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), c.x(), y, Ui.MUTED);
-        y += 11;
+        BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
+        y += 19;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
         int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
         entryPage = clampPage(entryPage, entries.size(), cap);
@@ -355,14 +352,15 @@ public final class BookSpreadIndexScreen extends Screen {
         drawBookProgress(g, m, left.x(), y, left.w());
         y += 22;
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), left.x(), y, Ui.MUTED);
-        y += 11;
+        BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
+        y += 19;
         List<ClientModel.Node> all = new ArrayList<>();
         for (ClientModel.Chapter chapter : bookChapters) {
             all.addAll(entriesOf(chapter));
         }
         List<ClientModel.Node> filtered = filterEntries(all);
         int leftCap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
-        int perSpread = leftCap + rowCapacity(right.y() + 29, footerY, ROW_H, ROW_GAP);
+        int perSpread = leftCap + rowCapacity(right.y() + 37, footerY, ROW_H, ROW_GAP);
         flatPage = clampPage(flatPage, filtered.size(), perSpread);
         int from = flatPage * perSpread;
         int rowY = y;
@@ -376,7 +374,8 @@ public final class BookSpreadIndexScreen extends Screen {
         if (rightHas) {
             Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), right.x(), rightY,
                     Ui.MUTED);
-            rightY += 11;
+            BookAppearance.drawSeparator(g, resolved, right.x() + right.w() / 2, rightY + 9, right.w());
+            rightY += 19;
         }
         for (int i = from + leftCap; i < Math.min(filtered.size(), from + perSpread); i++) {
             drawEntryRow(g, m, filtered.get(i), right.x(), rightY, right.w(), mouseX, mouseY);
@@ -755,7 +754,7 @@ public final class BookSpreadIndexScreen extends Screen {
     /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
      *  screen top: minus while fitted, plus at natural size. Drawn in book coordinates under the same centre scale. */
     private void drawSizeToggle(GuiGraphics g, BookAppearance.Metrics mt, int mouseX, int mouseY) {
-        if (BookAppearance.fitScale(width, height, mt, false) <= 1f) {
+        if (!BookAppearance.canEnlarge(width, height, resolved.metrics())) {
             return;
         }
         int size = 16;

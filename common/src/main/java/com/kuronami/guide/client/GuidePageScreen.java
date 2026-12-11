@@ -90,6 +90,8 @@ public final class GuidePageScreen extends Screen {
     private final List<String> bookmarkHitKeys = new ArrayList<>();
     /** The scale the last spread frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
     private float spreadScale = 1f;
+    /** The responsive metrics the last spread frame was laid out at; null until the first spread render. */
+    private BookAppearance.Metrics activeSpread;
     private SpreadPageLayout.Document spreadDoc;
     private SpreadKey spreadKey;
 
@@ -477,12 +479,15 @@ public final class GuidePageScreen extends Screen {
     /**
      * A book opened on its spread: the sheet centred, the current spread's two pages drawn under their own
      * scissor with the block drawing the column uses, and the fore-edge its bookmarks. The layout is memoised
-     * like the column's, so an unchanged page is not re-measured every frame; the book is scaled to fit the
-     * screen from its centre (unless compact) and every press converts back through {@link #spreadScale}.
+     * like the column's, so an unchanged page is not re-measured every frame; the standard sheet's pages grow
+     * to the screen at natural text size (unless compact), other sheets keep the capped centre scale, and every
+     * press converts back through {@link #spreadScale}.
      */
     private void renderSpread(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         ClientModel m = ClientProgress.model();
-        BookAppearance.Metrics mt = spreadAppearance.metrics();
+        BookAppearance.Metrics baseMt = spreadAppearance.metrics();
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
+        activeSpread = mt;
         boolean hasIcon = node != null && !node.icon.isEmpty();
         boolean hasViewer = RecipeViewer.Holder.get() != null
                 && !genericBook(node == null ? ItemStack.EMPTY : node.icon);
@@ -526,7 +531,7 @@ public final class GuidePageScreen extends Screen {
             spreadKey = key;
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
-        spreadScale = BookAppearance.fitScale(width, height, mt, BookAppearance.compact());
+        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -540,8 +545,7 @@ public final class GuidePageScreen extends Screen {
             g.pose().scale(spreadScale, spreadScale, 1f);
             g.pose().translate(-width / 2f, -height / 2f, 0);
         }
-        g.blit(spreadAppearance.texture(), spreadDoc.bookX(), spreadDoc.bookY(), 0, 0, mt.bookW(), mt.bookH(),
-                mt.sheetW(), mt.sheetH());
+        BookAppearance.drawBook(g, spreadAppearance, spreadDoc.bookX(), spreadDoc.bookY(), mt);
         if (!spreadDoc.spreads().isEmpty()) {
             SpreadPageLayout.Spread spread = spreadDoc.spreads().get(spreadIndex);
             drawSpreadSide(g, spread.left(), true, m, title, subtitle, hasIcon, hasViewer, umx, umy);
@@ -559,6 +563,14 @@ public final class GuidePageScreen extends Screen {
             }
         }
         searchOverlay().render(g, width, height, mouseX, mouseY);
+    }
+
+    /** The metrics the spread on screen was laid out at (the responsive size), or the sheet's own before the first frame. */
+    private BookAppearance.Metrics spreadMetrics() {
+        if (activeSpread != null) {
+            return activeSpread;
+        }
+        return spreadAppearance == null ? null : spreadAppearance.metrics();
     }
 
     /** One side of the current spread, under its own scissor. The shared block drawing reads {@link #page} for
@@ -654,7 +666,7 @@ public final class GuidePageScreen extends Screen {
         int dividerLeft = crumb != null ? crumb.x() : backRect.x();
         int dividerW = (backRect.x() + backRect.w()) - dividerLeft;
         if (dividerW > 0) {
-            Ui.divider(g, dividerLeft, h.dividerY(), dividerW);
+            BookAppearance.drawSeparator(g, spreadAppearance, dividerLeft + dividerW / 2, h.dividerY(), dividerW);
         }
         if (hasIcon && h.heroIcon() != null) {
             GuidePageLayout.Rect hero = h.heroIcon();
@@ -766,7 +778,7 @@ public final class GuidePageScreen extends Screen {
     private void drawSpreadFooter(GuiGraphics g, SpreadPageLayout.PageSide side, boolean left, int mouseX,
                                   int mouseY) {
         GuidePageLayout.Rect f = side.footerRect();
-        BookAppearance.Metrics mt = spreadAppearance.metrics();
+        BookAppearance.Metrics mt = spreadMetrics();
         String number = side.pageNumber() + " / " + spreadDoc.totalPages();
         int textY = f.y() + (f.h() - 8) / 2;
         if (left) {
@@ -787,15 +799,15 @@ public final class GuidePageScreen extends Screen {
     private void drawTurnArrow(GuiGraphics g, BookAppearance.Arrow arrow, int x, int y, boolean enabled, int dir,
                                int mouseX, int mouseY) {
         boolean over = enabled && mouseX >= x && mouseX < x + arrow.w() && mouseY >= y && mouseY < y + arrow.h();
-        if (!spreadAppearance.metrics().arrowInSheet(arrow)) {
-            String icon = arrow == spreadAppearance.metrics().arrowLeft() ? "back" : "chevron_right";
+        BookAppearance.Metrics mt = spreadMetrics();
+        if (mt == null || !mt.arrowInSheet(arrow)) {
+            String icon = mt != null && arrow == mt.arrowLeft() ? "back" : "chevron_right";
             Tiles.icon(g, icon, x + (arrow.w() - 11) / 2f, y + (arrow.h() - 11) / 2f, 11f,
                     over ? Ui.BRIGHT : Ui.MUTED);
         } else {
             int u = over ? arrow.hoverU() : arrow.u();
             int v = over ? arrow.hoverV() : arrow.v();
-            g.blit(spreadAppearance.texture(), x, y, u, v, arrow.w(), arrow.h(),
-                    spreadAppearance.metrics().sheetW(), spreadAppearance.metrics().sheetH());
+            g.blit(spreadAppearance.texture(), x, y, u, v, arrow.w(), arrow.h(), mt.sheetW(), mt.sheetH());
         }
         if (enabled) {
             headerClicks.add(new Click(x, y, arrow.w(), arrow.h(), () -> turnSpread(dir), ItemStack.EMPTY));
@@ -821,7 +833,10 @@ public final class GuidePageScreen extends Screen {
         if (m == null || bookId == null) {
             return;
         }
-        BookAppearance.Metrics mt = spreadAppearance.metrics();
+        BookAppearance.Metrics mt = spreadMetrics();
+        if (mt == null || mt.bookmarks() == null) {
+            return;
+        }
         BookAppearance.BookmarkStrip strip = mt.bookmarks();
         int gap = mt.bookmarkGapFor(BookBookmarks.MAX_BOOKMARKS);
         List<String> marks = BookBookmarks.get().list(bookId);
@@ -873,8 +888,8 @@ public final class GuidePageScreen extends Screen {
     private void drawBookmarkTab(GuiGraphics g, BookAppearance.BookmarkStrip strip, int slot, int x, int y,
                                  ClientModel.Node marked, int mouseX, int mouseY, Runnable action) {
         boolean over = mouseX >= x && mouseX < x + strip.w() && mouseY >= y && mouseY < y + strip.h();
-        BookAppearance.Metrics tm = spreadAppearance.metrics();
-        if (tm.bookmarksInSheet()) {
+        BookAppearance.Metrics tm = spreadMetrics();
+        if (tm != null && tm.bookmarksInSheet()) {
             int u = over ? strip.hoverU() : strip.u();
             int v = strip.v() + BookBookmarks.colorIndex(slot) * strip.stepV();
             g.blit(spreadAppearance.texture(), x, y, u, v, strip.w(), strip.h(),
@@ -900,8 +915,8 @@ public final class GuidePageScreen extends Screen {
     /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
      *  screen top: minus while fitted, plus at natural size. Shown only where fitting enlarges the book at all. */
     private void drawSizeToggle(GuiGraphics g, int mouseX, int mouseY) {
-        BookAppearance.Metrics mt = spreadAppearance.metrics();
-        if (BookAppearance.fitScale(width, height, mt, false) <= 1f) {
+        BookAppearance.Metrics mt = spreadMetrics();
+        if (mt == null || !BookAppearance.canEnlarge(width, height, spreadAppearance.metrics())) {
             return;
         }
         int size = 16;
@@ -1016,9 +1031,10 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
-        BookAppearance.Metrics mt = spreadAppearance.metrics();
+        BookAppearance.Metrics mt = spreadMetrics();
+        int bookW = mt == null ? spreadDoc.bookW() : mt.bookmarkX() + mt.bookmarks().w();
         GuidePageLayout.Rect book = new GuidePageLayout.Rect(spreadDoc.bookX(), spreadDoc.bookY(),
-                mt.bookmarkX() + mt.bookmarks().w(), spreadDoc.bookH());
+                bookW, spreadDoc.bookH());
         if (!book.contains(mx, my)) {
             back();
         }
