@@ -1484,14 +1484,31 @@ public final class ProgressService {
                     yield blockEntityTypeMatches(target, be);
                 }
                 // block_entity: a block at the looked-at position that holds contents, matched as id, tag or state;
-                // an NBT tail on the target is FTB Quests' contents filter and is not compared here
+                // an NBT tail on the target is FTB Quests' contents filter and is compared against the block
+                // entity's saved NBT when one is written
                 String spec = target;
+                String nbtText = null;
                 int brace = spec.indexOf('{');
                 if (brace >= 0) {
+                    nbtText = spec.substring(brace);
                     spec = spec.substring(0, brace);
                 }
                 String subKind = spec.startsWith("#") ? "block_tag" : spec.contains("[") ? "block_state" : "block";
-                yield blockMatches(player, subKind, spec, player.level().getBlockState(b.getBlockPos()));
+                if (!blockMatches(player, subKind, spec, player.level().getBlockState(b.getBlockPos()))) {
+                    yield false;
+                }
+                if (nbtText == null || nbtText.isBlank()) {
+                    yield true;
+                }
+                java.util.Optional<CompoundTag> filter = NBT_FILTERS.computeIfAbsent(nbtText, text -> {
+                    try {
+                        return java.util.Optional.of(TagParser.parseTag(text));
+                    } catch (CommandSyntaxException e) {
+                        return java.util.Optional.empty();
+                    }
+                });
+                yield filter.isPresent() && NbtUtils.compareNbt(filter.get(),
+                        be.saveWithoutMetadata(player.level().registryAccess()), true);
             }
             case "entity_type", "entity_type_tag" -> {
                 double reach = player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);

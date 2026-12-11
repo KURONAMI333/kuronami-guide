@@ -562,8 +562,8 @@ final class PlayerCommands {
                 player.drop(stack, false);
             }
         }
-        c.getSource().sendSuccess(() -> Component.translatableWithFallback("commands.kuronami_guide.block_given",
-                "Gave %s block(s) for %s", 1, bookId), true);
+        c.getSource().sendSuccess(() -> Component.translatableWithFallback("commands.kuronami_guide.book_given",
+                "Gave guide book %s to %s", bookId, player.getGameProfile().getName()), true);
         return 1;
     }
 

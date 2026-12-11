@@ -60,12 +60,17 @@ public final class BookReadState {
     }
 
     public synchronized void markAllRead(Collection<String> nodeKeys) {
+        markAllRead(nodeKeys, Set.of());
+    }
+
+    /** {@code readByDefault} keys are already read, so they are skipped instead of persisted. */
+    public synchronized void markAllRead(Collection<String> nodeKeys, Set<String> readByDefault) {
         if (nodeKeys == null) {
             return;
         }
         boolean changed = false;
         for (String key : nodeKeys) {
-            if (key != null) {
+            if (key != null && (readByDefault == null || !readByDefault.contains(key))) {
                 changed |= read.add(key);
             }
         }

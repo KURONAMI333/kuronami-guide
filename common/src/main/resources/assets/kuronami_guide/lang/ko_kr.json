@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "퀘스트 관문",
   "block.kuronami_guide.quest_barrier.desc": "팩 도구: 퀘스트를 완료하면 열립니다",
   "commands.kuronami_guide.block_given": "%s개의 블록을 %s에게 지급했습니다",
+  "commands.kuronami_guide.book_given": "가이드북 %s을(를) %s에게 지급했습니다",
   "message.kuronami_guide.currency_failed": "화폐 보상을 지급하지 못했습니다. 미수령 상태입니다.",
   "message.kuronami_guide.choice_blocked": "보상이 차단되어 선택이 유지되지 않았습니다.",
   "message.kuronami_guide.team_owner_only": "팀 소유자만 사용할 수 있습니다.",

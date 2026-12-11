@@ -317,4 +317,53 @@ class GuideDataReaderTest {
                 p.severity() == GuideDataValidator.Severity.WARNING
                         && p.message().contains("extend target 'kuronami_fi:ghost' was not found")));
     }
+
+    @Test
+    void threeDeepExtendChainFoldsIntoTheFinalBookInAnyReadOrder() {
+        // b is read first, then a (extends b), then c (the book both ultimately extend): a one-hop-at-a-time
+        // fold lost a when b disappeared into c before a was seen
+        Map<String, String> books = new java.util.LinkedHashMap<>();
+        books.put("books/b.json", """
+                {"chapters": ["pb"], "extend": "c", "macros": {"bonly": "B", "shared": "from-b"}}
+                """);
+        books.put("books/a.json", """
+                {"chapters": ["pa"], "extend": "b", "macros": {"aonly": "A"}}
+                """);
+        // the final target carries its macros only in settings: the extending books' top-level macros must not hide them
+        books.put("books/c.json", """
+                {"chapters": ["pc"], "settings": {"macros": {"tonly": "T", "shared": "from-c-settings"}}}
+                """);
+        Map<String, String> chapters = new java.util.LinkedHashMap<>();
+        chapters.put("chapters/pa.json", "{\"book\": \"kuronami_fi:a\", \"items\": {}}");
+        chapters.put("chapters/pb.json", "{\"book\": \"kuronami_fi:b\", \"items\": {}}");
+        chapters.put("chapters/pc.json", "{\"book\": \"kuronami_fi:c\", \"items\": {}}");
+
+        GuideData data = GuideDataReader.read("kuronami_fi", books, chapters);
+
+        assertEquals(1, data.books().size(), "both extending books fold into the final target");
+        Book c = data.books().get("kuronami_fi:c");
+        assertNotNull(c);
+        assertEquals("kuronami_fi:c", data.chapters().get("kuronami_fi:pa").bookId());
+        assertEquals("kuronami_fi:c", data.chapters().get("kuronami_fi:pb").bookId());
+        assertTrue(c.chapters().containsAll(java.util.List.of("pc", "pb", "pa")), c.chapters().toString());
+        assertEquals("T", c.macros().get("tonly"), "the target's settings macros survive the fold");
+        assertEquals("B", c.macros().get("bonly"));
+        assertEquals("A", c.macros().get("aonly"));
+        assertEquals("from-b", c.macros().get("shared"), "the nearer extending book wins per key");
+    }
+
+    @Test
+    void cyclicExtendKeepsBothBooksAndWarns() {
+        Map<String, String> books = new java.util.LinkedHashMap<>();
+        books.put("books/a.json", "{\"chapters\": [\"pa\"], \"extend\": \"b\"}");
+        books.put("books/b.json", "{\"chapters\": [\"pb\"], \"extend\": \"a\"}");
+
+        GuideDataReader.ReadResult result = GuideDataReader.readWithPages("kuronami_fi", books,
+                Map.of(), Map.of());
+
+        assertEquals(2, result.data().books().size(), "a cycle folds nothing instead of looping");
+        assertTrue(result.problems().stream().anyMatch(p ->
+                p.severity() == GuideDataValidator.Severity.WARNING && p.message().contains("cycle")),
+                result.problems().toString());
+    }
 }

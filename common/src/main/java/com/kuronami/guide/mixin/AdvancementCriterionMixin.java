@@ -17,9 +17,11 @@ public abstract class AdvancementCriterionMixin {
     @Shadow
     private ServerPlayer player;
 
-    @Inject(method = "award", at = @At("HEAD"))
+    @Inject(method = "award", at = @At("RETURN"))
     private void kGuide$criterion(AdvancementHolder advancement, String criterionName, CallbackInfoReturnable<Boolean> cir) {
-        if (player != null && advancement != null && advancement.id() != null) {
+        // only a criterion this call actually awarded counts: an already-held criterion (or an automatic
+        // re-check awarding nothing new) returns false and must not pay experience a second time
+        if (cir.getReturnValueZ() && player != null && advancement != null && advancement.id() != null) {
             SkillExperience.onCriterion(player, advancement.id(), criterionName);
         }
     }

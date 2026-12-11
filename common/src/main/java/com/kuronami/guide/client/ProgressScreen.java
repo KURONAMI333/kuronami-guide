@@ -442,13 +442,13 @@ public class ProgressScreen extends Screen {
         if (!searching()) {
             return;
         }
-        String q = GuideSearch.normalizeQuery(query);
+        GuideSearch.Query parsed = GuideSearch.parseQuery(query);
         for (ClientModel.Chapter c : m.chapters) {
             if (ClientProgress.chapterHidden(c.id)) {
                 continue;
             }
             for (ClientModel.Node n : c.nodes.values()) {
-                if (ClientProgress.visible(n.key) && nodeMatches(n, q)) {
+                if (ClientProgress.visible(n.key) && nodeMatches(n, parsed)) {
                     matches.add(n.key);
                     matchSet.add(n.key);
                     matchCount.merge(c.id, 1, Integer::sum);
@@ -535,8 +535,8 @@ public class ProgressScreen extends Screen {
         return tip;
     }
 
-    private static boolean nodeMatches(ClientModel.Node n, String q) {
-        return GuideSearch.matchesNormalized(n.searchText(), q);
+    private static boolean nodeMatches(ClientModel.Node n, GuideSearch.Query parsed) {
+        return parsed.matches(n.searchText());
     }
 
     /** Enter: the next match (in the open chapter first, then across chapters), centred and selected. */

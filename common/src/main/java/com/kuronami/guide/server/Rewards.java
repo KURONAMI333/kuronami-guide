@@ -886,21 +886,22 @@ public final class Rewards {
                 break;
             }
         }
-        if (!payable) {
+        // FTB Quests' loot reward with "as_crate": the crate item itself is the payout, to open later; a table
+        // without crate settings has no crate to give, so its contents are paid directly as before. Decided
+        // before the payable check below, so a crate table whose entries are all empty still hands out the crate.
+        boolean asCrate = ProgressModel.boolOf(rw, "as_crate");
+        ItemStack crate = asCrate ? LootCrates.stack(ProgressService.str(rw, "table")) : ItemStack.EMPTY;
+        RewardGate.TableGate gate = RewardGate.tableGate(asCrate, payable, !crate.isEmpty());
+        if (gate == RewardGate.TableGate.PAY_CRATE) {
+            if (!player.getInventory().add(crate) || !crate.isEmpty()) {
+                player.drop(crate, false);
+            }
+            return true;
+        }
+        if (gate == RewardGate.TableGate.FAIL) {
             Constants.LOG.warn("Reward table '{}' of {} has no usable entries; nothing is paid",
                     ProgressService.str(rw, "table"), n.key);
             return false;
-        }
-        // FTB Quests' loot reward with "as_crate": the crate item itself is the payout, to open later; a table
-        // without crate settings has no crate to give, so its contents are paid directly as before
-        if (ProgressModel.boolOf(rw, "as_crate")) {
-            ItemStack crate = LootCrates.stack(ProgressService.str(rw, "table"));
-            if (!crate.isEmpty()) {
-                if (!player.getInventory().add(crate) || !crate.isEmpty()) {
-                    player.drop(crate, false);
-                }
-                return true;
-            }
         }
         String key = rollKey == null || rollKey.isEmpty() ? n.key : rollKey;
         String mode = rw.has("mode") ? rw.get("mode").getAsString() : "random";

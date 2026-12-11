@@ -1651,7 +1651,7 @@ public final class GuidePageScreen extends Screen {
         }
         String section = pendingSection;
         pendingSection = null;
-        int index = PageDoc.matchHeadingIndex(blocks, section);
+        int index = PageDoc.matchHeadingIndex(GuidePageLayout.expandConditionals(blocks, measurer), section);
         if (index >= 0) {
             jumpToHeading(index);
         }
@@ -2669,7 +2669,7 @@ public final class GuidePageScreen extends Screen {
                 String dest = target.nodeKey().isEmpty() ? nodeKey : target.nodeKey();
                 if (target.section() != null && dest.equals(nodeKey)) {
                     // a same-page anchor moves this page in place instead of reopening it
-                    int index = PageDoc.matchHeadingIndex(blocks, target.section());
+                    int index = PageDoc.matchHeadingIndex(GuidePageLayout.expandConditionals(blocks, measurer), target.section());
                     if (index >= 0) {
                         jumpToHeading(index);
                     }

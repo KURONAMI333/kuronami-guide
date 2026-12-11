@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "クエストの関所",
   "block.kuronami_guide.quest_barrier.desc": "パック用ツール：クエストを達成すると開く",
   "commands.kuronami_guide.block_given": "%s 人に %s のブロックを渡しました",
+  "commands.kuronami_guide.book_given": "ガイドブック %s を %s に渡しました",
   "message.kuronami_guide.currency_failed": "通貨報酬を支払えません。未受け取りです。",
   "message.kuronami_guide.choice_blocked": "報酬停止中は受け取れません。選択は保持されません。",
   "message.kuronami_guide.team_owner_only": "チームの持ち主だけが使える",

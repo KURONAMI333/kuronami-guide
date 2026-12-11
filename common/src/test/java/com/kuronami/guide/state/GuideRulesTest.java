@@ -341,6 +341,65 @@ class GuideRulesTest {
                 "a ref that names no item stays unsatisfied");
     }
 
+    private static GuideData dataWithExclusiveRoot(String items) {
+        return GuideDataReader.read("test", Map.of("books/main.json", BOOK),
+                Map.of("chapters/p1.json",
+                        "{\"book\":\"test:main\",\"points\":{\"exclusive_root\":true},\"items\":" + items + "}"));
+    }
+
+    /**
+     * exclusive_root roots (same definition as the client's ProgressModel): relative refs ("p1/a", "a") and a
+     * visible condition both make an item a non-root, a ref inside not(...) does not, and taking one root
+     * closes the other roots only.
+     */
+    @Test
+    void exclusiveRootRootsFollowVisibleOpensRelativeRefsAndNot() {
+        GuideData data = dataWithExclusiveRoot("""
+                {"a": {"stages": [{"tasks": [{"type": "checkmark"}]}]},
+                 "b": {"stages": [{"tasks": [{"type": "checkmark"}]}]},
+                 "c": {"stages": [{"opens": {"type": "item_stage", "item": "p1/a"},
+                                   "tasks": [{"type": "checkmark"}]}]},
+                 "d": {"stages": [{"opens": {"type": "item_stage", "item": "a"},
+                                   "tasks": [{"type": "checkmark"}]}]},
+                 "e": {"visible": {"type": "item_stage", "item": "test:p1/a"},
+                       "stages": [{"tasks": [{"type": "checkmark"}]}]},
+                 "f": {"stages": [{"opens": {"not": {"type": "item_stage", "item": "a"}},
+                                   "tasks": [{"type": "checkmark"}]}]}}
+                """);
+        GuideState state = new GuideState();
+        GuideRules rules = rules(data);
+        GuideOps ops = new GuideOps(data, rules);
+        ops.completeStage(state, ALICE, START, key("a"), LOW);
+
+        assertFalse(rules.excluded(data.item(key("a")), state, ALICE, START));
+        assertTrue(rules.excluded(data.item(key("b")), state, ALICE, START),
+                "taking one root closes the other root");
+        assertTrue(rules.excluded(data.item(key("f")), state, ALICE, START),
+                "a not(...) ref does not cost f its root, so the root choice closes it too");
+        assertFalse(rules.excluded(data.item(key("c")), state, ALICE, START),
+                "a relative p1/a ref makes c a non-root");
+        assertFalse(rules.excluded(data.item(key("d")), state, ALICE, START),
+                "a bare relative ref makes d a non-root");
+        assertFalse(rules.excluded(data.item(key("e")), state, ALICE, START),
+                "a visible condition makes e a non-root");
+    }
+
+    @Test
+    void exclusiveRootWithOneRootExcludesNothing() {
+        GuideData data = dataWithExclusiveRoot("""
+                {"a": {"stages": [{"tasks": [{"type": "checkmark"}]}]},
+                 "c": {"stages": [{"opens": {"type": "item_stage", "item": "test:p1/a"},
+                                   "tasks": [{"type": "checkmark"}]}]}}
+                """);
+        GuideState state = new GuideState();
+        GuideRules rules = rules(data);
+        GuideOps ops = new GuideOps(data, rules);
+        ops.completeStage(state, ALICE, START, key("a"), LOW);
+
+        assertFalse(rules.excluded(data.item(key("c")), state, ALICE, START),
+                "a chapter with a single root has no root choice to enforce");
+    }
+
     /** A count written as a string ("16") reads as that number wherever the target is read from. */
     @Test
     void stringCountsReadAsNumbers() {

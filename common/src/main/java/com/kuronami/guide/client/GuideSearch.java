@@ -143,11 +143,6 @@ final class GuideSearch {
         return parseQuery(query).matches(normalisedText);
     }
 
-    /** Both sides already normalised: the search loop normalises the query once, not once per node. */
-    static boolean matchesNormalized(String normalisedText, String normalisedQuery) {
-        return parseQuery(normalisedQuery).matches(normalisedText);
-    }
-
     /**
      * One search term. A bare word matches as a substring (plus its {@link #stem} for ASCII words); a quoted
      * phrase matches only as the whole substring, so {@code "iron sword"} needs that exact run of text.
@@ -292,23 +287,21 @@ final class GuideSearch {
                 return null;
             }
         }
+        String stem = null;
         if (word.endsWith("ies") && len >= 5) {
-            return word.substring(0, len - 3) + "y";
-        }
-        if (word.endsWith("ing") && len >= 6) {
-            return dedup(word.substring(0, len - 3));
-        }
-        if (word.endsWith("ed") && len >= 5) {
-            return dedup(word.substring(0, len - 2));
-        }
-        if (word.endsWith("ches") || word.endsWith("shes") || word.endsWith("ses")
+            stem = word.substring(0, len - 3) + "y";
+        } else if (word.endsWith("ing") && len >= 6) {
+            stem = dedup(word.substring(0, len - 3));
+        } else if (word.endsWith("ed") && len >= 5) {
+            stem = dedup(word.substring(0, len - 2));
+        } else if (word.endsWith("ches") || word.endsWith("shes") || word.endsWith("ses")
                 || word.endsWith("xes") || word.endsWith("zes")) {
-            return word.substring(0, len - 2);
+            stem = word.substring(0, len - 2);
+        } else if (word.endsWith("s") && !word.endsWith("ss")) {
+            stem = word.substring(0, len - 1);
         }
-        if (word.endsWith("s") && !word.endsWith("ss")) {
-            return word.substring(0, len - 1);
-        }
-        return null;
+        // a stem under three letters is too weak to fold on: "uses" -> "us" would match unrelated text ("because")
+        return stem != null && stem.length() >= 3 ? stem : null;
     }
 
     /** Drops one of a doubled final consonant left by suffix stripping: {@code runn} to {@code run}. */

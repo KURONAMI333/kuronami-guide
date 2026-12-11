@@ -74,4 +74,23 @@ class BookReadStateTest {
         assertEquals(1, state.readCount(nodes, java.util.Set.of("b/a")));
         assertEquals(3, state.unreadCount(nodes));
     }
+
+    @Test
+    void markAllReadSkipsReadByDefaultKeys(@TempDir Path tmp) {
+        Path file = tmp.resolve("read.json");
+        BookReadState state = new BookReadState(file);
+        List<String> nodes = List.of("b/a", "b/b", "b/c");
+
+        state.markAllRead(nodes, java.util.Set.of("b/a"));
+
+        assertFalse(state.isRead("b/a"), "a read-by-default key is not persisted");
+        assertTrue(state.isRead("b/b"));
+        assertEquals(3, state.readCount(nodes, java.util.Set.of("b/a")));
+        assertEquals(0, state.unreadCount(nodes, java.util.Set.of("b/a")));
+
+        BookReadState reread = new BookReadState(file);
+        assertFalse(reread.isRead("b/a"));
+        assertTrue(reread.isRead("b/b"));
+        assertEquals(2, reread.readCount(nodes));
+    }
 }

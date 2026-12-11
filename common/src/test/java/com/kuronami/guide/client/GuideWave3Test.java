@@ -204,6 +204,24 @@ class GuideWave3Test {
     }
 
     @Test
+    void sectionJumpCountsOnlyTheVisibleHeadings() {
+        // the anchor index must come from the blocks the layout actually shows: a heading in the untaken
+        // :::if branch is not laid out, so counting it (as the unexpanded list does) shifts every later jump
+        List<PageDoc.Block> blocks = parse("# Alpha\n:::if done:a/x\n# Secret\n:::\n# Beta\n");
+        Fake fake = new Fake();
+
+        List<PageDoc.Block> expanded = GuidePageLayout.expandConditionals(blocks, fake);
+
+        assertEquals(1, PageDoc.matchHeadingIndex(expanded, "Beta"),
+                "Beta is the second visible heading once the untaken branch is folded away");
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "Beta"),
+                "the unexpanded list still counts the hidden heading (the old jump target)");
+        assertEquals(-1, PageDoc.matchHeadingIndex(expanded, "Secret"),
+                "a heading in the untaken branch has no jump target");
+        assertEquals(2, PageDoc.tocEntries(expanded).size(), "only Alpha and Beta are laid out");
+    }
+
+    @Test
     void conditionalFencesParseWithElseAndNesting() {
         List<PageDoc.Block> blocks = parse(":::if done:a/x\nAlpha\n:::else\nBeta\n:::\n");
         assertEquals(1, blocks.size(), blocks.toString());

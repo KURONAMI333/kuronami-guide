@@ -248,17 +248,19 @@ public final class ProgressRules {
         if (closed >= Math.max(1, n.requiredExclusions)) {
             return true;
         }
-        if (n.exclusiveGroup != null) {
-            List<ProgressModel.Node> group = n.chapter.exclusiveGroups.get(n.exclusiveGroup);
-            long done = group == null ? 0 : group.stream().filter(g -> doneOnce(p, g.key)).count();
-            return done >= n.exclusiveMax;
-        }
+        // same order as the server's GuideRules.excluded: exclusive_with, then exclusive_root, then the group —
+        // a grouped root is still closed by another root being taken
         if (n.chapter.exclusiveRoots.contains(n.key)) {
             for (String root : n.chapter.exclusiveRoots) {
                 if (!root.equals(n.key) && doneOnce(p, root)) {
                     return true;
                 }
             }
+        }
+        if (n.exclusiveGroup != null) {
+            List<ProgressModel.Node> group = n.chapter.exclusiveGroups.get(n.exclusiveGroup);
+            long done = group == null ? 0 : group.stream().filter(g -> doneOnce(p, g.key)).count();
+            return done >= n.exclusiveMax;
         }
         return false;
     }

@@ -70,4 +70,35 @@ class BookMergeTest {
 
         assertEquals(List.of("c1", "c2"), merged.books().get("alpha:main").chapters());
     }
+
+    @Test
+    void threeDeepExtendChainFoldsIntoTheFinalBookInAnyReadOrder() {
+        // b (extends c) is read before a (extends b): the whole chain must still land on c
+        Map<String, Book> books = new java.util.LinkedHashMap<>();
+        books.put("ns:b", book("ns:b", "ns", "b", List.of("pb"), "ns:c"));
+        books.put("ns:a", book("ns:a", "ns", "a", List.of("pa"), "ns:b"));
+        books.put("ns:c", book("ns:c", "ns", "c", List.of("pc"), null));
+        Map<String, Chapter> chapters = new java.util.LinkedHashMap<>();
+        chapters.put("ns:pa", chapter("ns:pa", "ns", "pa", "ns:a"));
+        chapters.put("ns:pb", chapter("ns:pb", "ns", "pb", "ns:b"));
+        chapters.put("ns:pc", chapter("ns:pc", "ns", "pc", "ns:c"));
+
+        GuideData merged = BookMerge.merge(List.of(part(books, chapters)));
+
+        assertEquals(1, merged.books().size(), "both extending books fold into the final target");
+        assertEquals(List.of("pc", "pb", "pa"), merged.books().get("ns:c").chapters());
+        assertEquals("ns:c", merged.chapters().get("ns:pa").bookId());
+        assertEquals("ns:c", merged.chapters().get("ns:pb").bookId());
+    }
+
+    @Test
+    void cyclicExtendKeepsBothBooks() {
+        Map<String, Book> books = new java.util.LinkedHashMap<>();
+        books.put("ns:a", book("ns:a", "ns", "a", List.of("pa"), "ns:b"));
+        books.put("ns:b", book("ns:b", "ns", "b", List.of("pb"), "ns:a"));
+
+        GuideData merged = BookMerge.merge(List.of(part(books, Map.of())));
+
+        assertEquals(2, merged.books().size(), "a cycle folds nothing instead of looping");
+    }
 }

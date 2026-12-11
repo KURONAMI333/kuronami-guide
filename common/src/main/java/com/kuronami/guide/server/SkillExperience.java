@@ -271,16 +271,17 @@ public final class SkillExperience {
                                        Map<String, Object> ctx) {
         // Pufferfish's Skills keeps anti-farming per player: one player farming a chunk must not eat another's window
         String window = player + "|" + where + "#" + index;
-        if (!source.equals("kill_entity") && !source.equals("deal_damage")) {
+        boolean killLike = source.equals("kill_entity") || source.equals("shared_kill_entity");
+        if (!killLike && !source.equals("deal_damage")) {
             return amount(where, data, ctx);
         }
-        Object targetValue = ctx.get(source.equals("kill_entity") ? "killed_living_entity" : "damaged_living_entity");
+        Object targetValue = ctx.get(killLike ? "killed_living_entity" : "damaged_living_entity");
         if (!(targetValue instanceof Entity target)) {
             return amount(where, data, ctx);
         }
         JsonObject chunk = object(data, "anti_farming_per_chunk");
         JsonObject entity = source.equals("deal_damage") ? object(data, "anti_farming_per_entity") : null;
-        if (source.equals("kill_entity") && chunk == null) {
+        if (killLike && chunk == null) {
             chunk = object(data, "anti_farming");
         }
         if (source.equals("deal_damage") && entity == null) {

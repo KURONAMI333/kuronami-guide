@@ -105,6 +105,19 @@ class GuideSearchTest {
     }
 
     @Test
+    void shortStemsDoNotFoldOntoUnrelatedWords() {
+        // "uses" would stem to "us", a substring of unrelated words: no stem is offered under three letters
+        assertEquals(null, GuideSearch.stem("uses"));
+        assertFalse(GuideSearch.parseQuery("uses").matches("because it works"));
+        assertTrue(GuideSearch.parseQuery("uses").matches("it uses coal"));
+        // longer words still fold both ways
+        assertTrue(GuideSearch.parseQuery("furnaces").matches("a furnace"));
+        assertTrue(GuideSearch.parseQuery("smelting").matches("smelt ore"));
+        assertEquals("furnace", GuideSearch.stem("furnaces"));
+        assertEquals("smelt", GuideSearch.stem("smelting"));
+    }
+
+    @Test
     void japaneseQueriesStayPlainSubstrings() {
         assertTrue(GuideSearch.parseQuery("鋼").matches("鋼は工具の材料"));
         assertFalse(GuideSearch.parseQuery("鋼").matches("鉄の時代"));

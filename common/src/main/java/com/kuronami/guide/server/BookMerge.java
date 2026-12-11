@@ -41,52 +41,119 @@ final class BookMerge {
         return new GuideData(Map.copyOf(books), Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
     }
 
-    /** Folds each extending book into its target book and moves its chapters over; chains settle in a few passes. */
+    /**
+     * Folds each extending book into its final target and moves its chapters over. Every book's final target is
+     * resolved from the snapshot taken before any book is removed (visited set per chain, cycles kept as
+     * written), so a three-deep chain settles on its last book in any read order and the removal of folded
+     * books cannot shrink the work bound mid-merge.
+     */
     private static void resolveExtends(Map<String, Book> books, Map<String, Chapter> chapters) {
-        Set<String> settled = new LinkedHashSet<>();
-        boolean progressed = true;
-        int guard = 0;
-        while (progressed && guard++ <= books.size() + 1) {
-            progressed = false;
-            for (String id : new ArrayList<>(books.keySet())) {
-                if (settled.contains(id)) {
-                    continue;
-                }
-                Book book = books.get(id);
-                if (book == null) {
-                    continue;
-                }
-                String targetId = book.extend();
-                if (targetId == null || targetId.isBlank()) {
-                    settled.add(id);
-                    continue;
-                }
-                if (targetId.equals(id)) {
-                    warn("Guide book {} extends itself; the extend is ignored", id);
-                    settled.add(id);
-                    continue;
-                }
-                Book target = books.get(targetId);
-                if (target == null) {
-                    warn("Guide book {} extends {} which was not found; the book is kept as written",
-                            id, targetId);
-                    settled.add(id);
-                    continue;
-                }
-                books.put(targetId, target.mergedWith(book));
-                books.remove(id);
-                for (Map.Entry<String, Chapter> e : new ArrayList<>(chapters.entrySet())) {
-                    Chapter chapter = e.getValue();
-                    if (id.equals(chapter.bookId())) {
-                        chapters.put(e.getKey(), new Chapter(chapter.id(),
-                                chapter.namespace(), chapter.name(), targetId, chapter.layout(), chapter.raw(),
-                                chapter.features(), chapter.items()));
-                    }
-                }
-                settled.remove(targetId);
-                progressed = true;
+        Map<String, String> immediate = new LinkedHashMap<>();
+        for (Book book : books.values()) {
+            String targetId = book.extend();
+            if (targetId != null && !targetId.isBlank()) {
+                immediate.put(book.id(), targetId);
             }
         }
+        Map<String, String> finalOf = new LinkedHashMap<>();
+        Map<String, Integer> depthOf = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : immediate.entrySet()) {
+            String id = e.getKey();
+            String targetId = e.getValue();
+            if (targetId.equals(id)) {
+                warn("Guide book {} extends itself; the extend is ignored", id);
+                continue;
+            }
+            Set<String> visited = new LinkedHashSet<>();
+            String current = id;
+            String end = null;
+            int hops = 0;
+            while (true) {
+                String next = immediate.get(current);
+                if (next == null) {
+                    end = current;
+                    break;
+                }
+                if (!visited.add(current)) {
+                    end = null;
+                    break;
+                }
+                hops++;
+                if (next.equals(current)) {
+                    end = null;
+                    break;
+                }
+                if (!books.containsKey(next)) {
+                    warn("Guide book {} extends {} which was not found; the book is kept as written", id, next);
+                    end = null;
+                    break;
+                }
+                current = next;
+            }
+            if (end == null) {
+                if (visited.size() > 1) {
+                    warn("Guide book {} is part of an extend cycle; the books are kept as written", id);
+                }
+                continue;
+            }
+            if (!end.equals(id)) {
+                finalOf.put(id, end);
+                depthOf.put(id, hops);
+            }
+        }
+        // Fold shallow books first so a deeper extending book's keys win per key, as a chain read in order would.
+        List<String> extending = new ArrayList<>(finalOf.keySet());
+        extending.sort((a, b) -> Integer.compare(depthOf.getOrDefault(a, 0), depthOf.getOrDefault(b, 0)));
+        for (String id : extending) {
+            Book book = books.get(id);
+            String end = finalOf.get(id);
+            Book target = end == null ? null : books.get(end);
+            if (book == null || target == null) {
+                continue;
+            }
+            books.put(end, foldSettingsMacros(target).mergedWith(book));
+        }
+        for (String id : extending) {
+            books.remove(id);
+        }
+        for (Map.Entry<String, Chapter> e : new ArrayList<>(chapters.entrySet())) {
+            Chapter chapter = e.getValue();
+            String end = finalOf.get(chapter.bookId());
+            if (end != null) {
+                chapters.put(e.getKey(), new Chapter(chapter.id(),
+                        chapter.namespace(), chapter.name(), end, chapter.layout(), chapter.raw(),
+                        chapter.features(), chapter.items()));
+            }
+        }
+    }
+
+    /**
+     * A target carrying macros only in its {@code settings.macros} keeps them beside the extending book's
+     * top-level macros: {@link Book#mergedWith} joins the macro maps per key, so the settings copy is folded
+     * into the map first (the book's own top-level macros still win per key).
+     */
+    private static Book foldSettingsMacros(Book target) {
+        com.google.gson.JsonObject settings = target.settings();
+        com.google.gson.JsonObject settingMacros = settings != null && settings.has("macros")
+                && settings.get("macros").isJsonObject() ? settings.getAsJsonObject("macros") : null;
+        if (settingMacros == null || settingMacros.isEmpty()) {
+            return target;
+        }
+        Map<String, String> macros = new LinkedHashMap<>();
+        for (Map.Entry<String, com.google.gson.JsonElement> e : settingMacros.entrySet()) {
+            if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isString()) {
+                macros.put(e.getKey(), e.getValue().getAsString());
+            }
+        }
+        if (target.macros() != null) {
+            macros.putAll(target.macros());
+        }
+        if (macros.equals(target.macros())) {
+            return target;
+        }
+        return new Book(target.id(), target.namespace(), target.name(), target.icon(), target.order(),
+                target.values(), target.features(), target.settings(), target.chapters(), target.implicit(),
+                target.raw(), macros, target.extend());
     }
 
     /** A failure to write the log must never fail the merge itself. */

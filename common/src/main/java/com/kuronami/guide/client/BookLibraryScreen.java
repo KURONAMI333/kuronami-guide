@@ -125,7 +125,14 @@ public final class BookLibraryScreen extends Screen {
                 g.fill(cx + 8, barY, cx + 8 + filled, barY + 6, Tiles.GREEN_TEXT);
             }
             String bookId = book.bookId();
-            clicks.add(new Click(cx, cy, CARD_W, CARD_H, () -> ProgressScreen.openBook(bookId)));
+            // only the part inside the scrolled view answers clicks: a card cut off by the scissor must not
+            // take clicks on the strip the drawing never showed
+            int visibleTop = Math.max(cy, TOP);
+            int visibleBottom = Math.min(cy + CARD_H, TOP + viewH);
+            if (visibleBottom > visibleTop) {
+                clicks.add(new Click(cx, visibleTop, CARD_W, visibleBottom - visibleTop,
+                        () -> ProgressScreen.openBook(bookId)));
+            }
         }
         g.disableScissor();
     }

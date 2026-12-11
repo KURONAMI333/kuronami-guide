@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "Questschranke",
   "block.kuronami_guide.quest_barrier.desc": "Ein Pack-Werkzeug: öffnet sich, wenn seine Quest erfüllt ist",
   "commands.kuronami_guide.block_given": "%s Blöcke an %s gegeben",
+  "commands.kuronami_guide.book_given": "Guidebuch %s an %s gegeben",
   "message.kuronami_guide.currency_failed": "Währungsbelohnung fehlgeschlagen; bleibt offen.",
   "message.kuronami_guide.choice_blocked": "Belohnungen gesperrt; Auswahl nicht gespeichert.",
   "message.kuronami_guide.team_owner_only": "Nur der Team-Besitzer kann das benutzen.",

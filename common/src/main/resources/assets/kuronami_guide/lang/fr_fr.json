@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "Portail de quête",
   "block.kuronami_guide.quest_barrier.desc": "Outil de pack : s'ouvre quand sa quête est terminée",
   "commands.kuronami_guide.block_given": "%s bloc(s) donné(s) pour %s",
+  "commands.kuronami_guide.book_given": "Livre guide %s donné à %s",
   "message.kuronami_guide.currency_failed": "Paiement de la monnaie impossible ; reste à réclamer.",
   "message.kuronami_guide.choice_blocked": "Récompenses bloquées ; choix non conservé.",
   "message.kuronami_guide.team_owner_only": "Seul le propriétaire de l'équipe peut utiliser ceci.",

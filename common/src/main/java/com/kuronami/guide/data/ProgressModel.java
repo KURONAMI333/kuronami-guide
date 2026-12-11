@@ -65,7 +65,10 @@ public final class ProgressModel {
                 }
             }
             c.exclusiveGroups.putAll(groups);
-            // Pufferfish's Skills exclusive_root: with 2+ roots in the chapter, completing one root closes the rest
+            // Pufferfish's Skills exclusive_root: with 2+ roots in the chapter, completing one root closes the rest.
+            // A root is a node with no same-chapter prerequisite: the resolved requires list (the bundle mapper
+            // already folds visible + first-stage opens into it) plus the node's own visible condition, with
+            // relative refs normalised and refs inside a not(...) never counting — the server's definition.
             if (c.points != null && boolOf(c.points, "exclusive_root")) {
                 List<String> roots = new ArrayList<>();
                 for (Node n : c.nodes.values()) {
@@ -75,6 +78,9 @@ public final class ProgressModel {
                             hasSameChapterReq = true;
                             break;
                         }
+                    }
+                    if (!hasSameChapterReq && referencesChapterItem(Condition.of(n.json.get("visible")), c)) {
+                        hasSameChapterReq = true;
                     }
                     if (!hasSameChapterReq) {
                         roots.add(n.key);
@@ -86,6 +92,27 @@ public final class ProgressModel {
             }
         }
         return m;
+    }
+
+    /** Whether this condition tree names an {@code item_stage} of the chapter (relative refs normalised, {@code not} skipped). */
+    private static boolean referencesChapterItem(Condition condition, Chapter chapter) {
+        if (condition == null || condition.op() == Condition.Op.NOT) {
+            return false;
+        }
+        if (condition.leaf() != null && "item_stage".equals(condition.leaf().type()) && condition.leaf().item() != null) {
+            String resolved = Condition.resolveItemRef(condition.leaf().item(), chapter.namespace, chapter.id);
+            if (resolved != null && resolved.startsWith(chapter.id + "/")) {
+                return true;
+            }
+        }
+        if (condition.children() != null) {
+            for (Condition child : condition.children()) {
+                if (referencesChapterItem(child, chapter)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

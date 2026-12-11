@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "任务门",
   "block.kuronami_guide.quest_barrier.desc": "整合包工具：完成任务后开启",
   "commands.kuronami_guide.block_given": "已给予%s个方块，用于%s",
+  "commands.kuronami_guide.book_given": "已给予指南书%s，接收者为%s",
   "message.kuronami_guide.currency_failed": "货币奖励发放失败，仍可领取。",
   "message.kuronami_guide.choice_blocked": "奖励被禁止，选择未保留。",
   "message.kuronami_guide.team_owner_only": "只有队伍所有者才能使用。",

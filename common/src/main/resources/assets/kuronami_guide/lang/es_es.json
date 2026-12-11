@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "Puerta de misión",
   "block.kuronami_guide.quest_barrier.desc": "Herramienta de paquete: se abre al completar su misión",
   "commands.kuronami_guide.block_given": "Entregados %s bloque(s) para %s",
+  "commands.kuronami_guide.book_given": "Entregado el libro guía %s a %s",
   "message.kuronami_guide.currency_failed": "No se pudo pagar la moneda; sigue sin reclamar.",
   "message.kuronami_guide.choice_blocked": "Recompensas bloqueadas; elección no guardada.",
   "message.kuronami_guide.team_owner_only": "Solo el propietario del equipo puede usar esto.",

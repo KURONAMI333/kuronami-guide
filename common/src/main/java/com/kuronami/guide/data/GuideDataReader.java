@@ -192,51 +192,92 @@ public final class GuideDataReader {
     private static void resolveBookExtends(String namespace, Map<String, JsonObject> bookJson,
                                            Map<String, JsonObject> chapterJson,
                                            List<GuideDataValidator.Problem> problems) {
-        Set<String> settled = new LinkedHashSet<>();
-        boolean progressed = true;
-        while (progressed) {
-            progressed = false;
-            for (String id : new ArrayList<>(bookJson.keySet())) {
-                if (settled.contains(id)) {
-                    continue;
+        // Resolve every book's final target up front (visited set per chain), so a chain of three or more
+        // settles on its last book no matter which book was read first; merging one hop at a time lost the
+        // chain when the middle book was folded away before the book extending it was seen.
+        Map<String, String> immediate = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
+            String targetId = extendTarget(namespace, e.getValue());
+            if (targetId != null) {
+                immediate.put(e.getKey(), targetId);
+            }
+        }
+        Map<String, String> finalOf = new LinkedHashMap<>();
+        Map<String, Integer> depthOf = new LinkedHashMap<>();
+        for (String id : immediate.keySet()) {
+            String targetId = immediate.get(id);
+            if (targetId.equals(id)) {
+                problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
+                        "books/" + localName(id) + ".json", id,
+                        "book extends itself; the extend is ignored"));
+                continue;
+            }
+            Set<String> visited = new LinkedHashSet<>();
+            String current = id;
+            String end = null;
+            int hops = 0;
+            while (true) {
+                String next = immediate.get(current);
+                if (next == null) {
+                    end = current;
+                    break;
                 }
-                JsonObject raw = bookJson.get(id);
-                String targetId = extendTarget(namespace, raw);
-                if (targetId == null) {
-                    settled.add(id);
-                    continue;
+                if (!visited.add(current)) {
+                    end = null;
+                    break;
                 }
-                if (targetId.equals(id)) {
-                    problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
-                            "books/" + localName(id) + ".json", id,
-                            "book extends itself; the extend is ignored"));
-                    settled.add(id);
-                    continue;
+                hops++;
+                if (next.equals(current)) {
+                    end = null;
+                    break;
                 }
-                JsonObject target = bookJson.get(targetId);
-                if (target == null) {
-                    if (targetId.startsWith(namespace + ":")) {
+                if (!bookJson.containsKey(next)) {
+                    if (next.startsWith(namespace + ":")) {
                         problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
                                 "books/" + localName(id) + ".json", id,
-                                "extend target '" + targetId + "' was not found; the book is kept as written"));
+                                "extend target '" + next + "' was not found; the book is kept as written"));
                     }
-                    settled.add(id);
-                    continue;
+                    end = null;
+                    break;
                 }
-                mergeBookJson(target, raw);
-                bookJson.remove(id);
-                for (JsonObject chapter : chapterJson.values()) {
-                    String declared = JsonHelp.str(chapter, "book");
-                    if (declared == null || declared.isEmpty()) {
-                        continue;
-                    }
-                    String owner = declared.contains(":") ? declared : namespace + ":" + declared;
-                    if (owner.equals(id)) {
-                        chapter.addProperty("book", targetId);
-                    }
+                current = next;
+            }
+            if (end == null) {
+                if (visited.size() > 1) {
+                    problems.add(new GuideDataValidator.Problem(GuideDataValidator.Severity.WARNING,
+                            "books/" + localName(id) + ".json", id,
+                            "book extend forms a cycle; the books are kept as written"));
                 }
-                settled.remove(targetId);
-                progressed = true;
+                continue;
+            }
+            if (!end.equals(id)) {
+                finalOf.put(id, end);
+                depthOf.put(id, hops);
+            }
+        }
+        // Fold shallow books first so a deeper extending book's keys win per key, as a chain read in order would.
+        List<String> extending = new ArrayList<>(finalOf.keySet());
+        extending.sort((a, b) -> Integer.compare(depthOf.getOrDefault(a, 0), depthOf.getOrDefault(b, 0)));
+        for (String id : extending) {
+            JsonObject target = bookJson.get(finalOf.get(id));
+            JsonObject raw = bookJson.get(id);
+            if (target == null || raw == null) {
+                continue;
+            }
+            mergeBookJson(target, raw);
+        }
+        for (String id : extending) {
+            bookJson.remove(id);
+        }
+        for (JsonObject chapter : chapterJson.values()) {
+            String declared = JsonHelp.str(chapter, "book");
+            if (declared == null || declared.isEmpty()) {
+                continue;
+            }
+            String owner = declared.contains(":") ? declared : namespace + ":" + declared;
+            String end = finalOf.get(owner);
+            if (end != null) {
+                chapter.addProperty("book", end);
             }
         }
     }
@@ -291,6 +332,22 @@ public final class GuideDataReader {
 
     /** Macros merge per key from either place a book may carry them, into the target's top-level macros. */
     private static void mergeBookMacros(JsonObject target, JsonObject extra) {
+        // Fold the target's own settings macros into its top level first: a book carrying macros only there
+        // would otherwise lose them behind the extending book's top-level macros (macrosOf prefers the top).
+        JsonObject targetSettings = JsonHelp.obj(target, "settings");
+        JsonObject targetSettingMacros = targetSettings == null ? null : JsonHelp.obj(targetSettings, "macros");
+        if (targetSettingMacros != null && !targetSettingMacros.isEmpty()) {
+            JsonObject top = JsonHelp.obj(target, "macros");
+            if (top == null) {
+                top = new JsonObject();
+                target.add("macros", top);
+            }
+            for (Map.Entry<String, JsonElement> e : targetSettingMacros.entrySet()) {
+                if (!top.has(e.getKey())) {
+                    top.add(e.getKey(), e.getValue().deepCopy());
+                }
+            }
+        }
         mergeJsonObject(target, "macros", extra, "macros");
         JsonObject settings = JsonHelp.obj(extra, "settings");
         if (settings != null) {

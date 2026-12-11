@@ -96,14 +96,22 @@ public class GuideBookItem extends Item {
         }
     }
 
-    /** The bound book's title from the client model; the raw id when this client has no such book. */
+    /**
+     * The bound book's title from the client model; the raw id when this client has no such book. The client
+     * model classes exist only on a client, so a dedicated server reaching this tooltip must see the raw id
+     * instead of a linkage failure.
+     */
     private static String boundTitle(String bookId) {
-        ClientModel model = ClientProgress.model();
-        if (model == null) {
+        try {
+            ClientModel model = ClientProgress.model();
+            if (model == null) {
+                return bookId;
+            }
+            ClientModel.BookMeta meta = model.bookMeta(bookId);
+            return meta != null && meta.title() != null && !meta.title().isEmpty() ? meta.title() : bookId;
+        } catch (LinkageError | RuntimeException ignored) {
             return bookId;
         }
-        ClientModel.BookMeta meta = model.bookMeta(bookId);
-        return meta != null && meta.title() != null && !meta.title().isEmpty() ? meta.title() : bookId;
     }
 
     @Override

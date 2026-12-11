@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "Quest Gate",
   "block.kuronami_guide.quest_barrier.desc": "A pack tool: opens when its quest is done",
   "commands.kuronami_guide.block_given": "Gave %s block(s) for %s",
+  "commands.kuronami_guide.book_given": "Gave guide book %s to %s",
   "message.kuronami_guide.currency_failed": "Currency reward failed; it stays unclaimed.",
   "message.kuronami_guide.choice_blocked": "Rewards are blocked; the choice was not kept.",
   "message.kuronami_guide.team_owner_only": "Only the team owner can use this.",

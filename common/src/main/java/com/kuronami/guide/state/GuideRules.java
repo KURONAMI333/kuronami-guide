@@ -83,27 +83,37 @@ public final class GuideRules {
         }
     }
 
-    /** Whether the item's first-stage gate names another item of the same chapter (a non-root in a skill tree). */
+    /**
+     * Whether the item depends on another item of the same chapter (a non-root in a skill tree). Both gates
+     * count — the {@code visible} condition and the first stage's {@code opens} — with relative refs normalised
+     * into this chapter first, and refs inside a {@code not(...)} never counting as a prerequisite. This is the
+     * same definition the client builds its roots from ({@code ProgressModel}), so the two sides agree on which
+     * roots an exclusive_root chapter has.
+     */
     private static boolean hasSameChapterRequirement(Item item, String chapterId) {
+        if (referencesChapterItem(item.visible(), item)) {
+            return true;
+        }
         if (item.stages() == null || item.stages().isEmpty()) {
             return false;
         }
-        return referencesChapterItem(item.stages().get(0).opens(), chapterId);
+        return referencesChapterItem(item.stages().get(0).opens(), item);
     }
 
-    private static boolean referencesChapterItem(Condition condition, String chapterId) {
-        if (condition == null) {
+    private static boolean referencesChapterItem(Condition condition, Item item) {
+        if (condition == null || condition.op() == Condition.Op.NOT) {
+            // a ref that only appears negated is the opposite of a prerequisite: it must not cost the item its root
             return false;
         }
         if (condition.leaf() != null && "item_stage".equals(condition.leaf().type()) && condition.leaf().item() != null) {
-            String target = condition.leaf().item();
-            if (target.startsWith(chapterId + "/")) {
+            String resolved = Condition.resolveItemRef(condition.leaf().item(), item.namespace(), item.chapterId());
+            if (resolved != null && resolved.startsWith(item.chapterId() + "/")) {
                 return true;
             }
         }
         if (condition.children() != null) {
             for (Condition child : condition.children()) {
-                if (referencesChapterItem(child, chapterId)) {
+                if (referencesChapterItem(child, item)) {
                     return true;
                 }
             }

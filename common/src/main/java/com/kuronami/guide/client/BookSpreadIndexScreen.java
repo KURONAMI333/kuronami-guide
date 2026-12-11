@@ -329,8 +329,12 @@ public final class BookSpreadIndexScreen extends Screen {
             y += ROW_H + ROW_GAP;
         }
         List<String> keys = new ArrayList<>();
+        java.util.Set<String> readByDefault = new java.util.HashSet<>();
         for (ClientModel.Node node : entriesOf(selectedChapter())) {
             keys.add(node.key);
+            if (node.readByDefault) {
+                readByDefault.add(node.key);
+            }
         }
         drawPager(g, mt, c.x() + 20, footerY + 1, c.w() - 20, entryPage, pageCount(entries.size(), cap),
                 () -> entryPage = clampPage(entryPage - 1, entries.size(), cap), mouseX, mouseY,
@@ -338,7 +342,7 @@ public final class BookSpreadIndexScreen extends Screen {
         iconButton(g, "tick", tilesColor(), c.x(), footerY + 1, 14, 10,
                 List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
                 () -> {
-                    BookReadState.get().markAllRead(keys);
+                    BookReadState.get().markAllRead(keys, readByDefault);
                     ProgressFeedback.click();
                 });
     }
@@ -385,13 +389,17 @@ public final class BookSpreadIndexScreen extends Screen {
                 () -> flatPage = clampPage(flatPage - 1, filtered.size(), perSpread), mouseX, mouseY,
                 () -> flatPage = clampPage(flatPage + 1, filtered.size(), perSpread));
         List<String> keys = new ArrayList<>();
+        java.util.Set<String> readByDefault = new java.util.HashSet<>();
         for (ClientModel.Node node : all) {
             keys.add(node.key);
+            if (node.readByDefault) {
+                readByDefault.add(node.key);
+            }
         }
         iconButton(g, "tick", tilesColor(), right.x(), footerY + 1, 14, 10,
                 List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
                 () -> {
-                    BookReadState.get().markAllRead(keys);
+                    BookReadState.get().markAllRead(keys, readByDefault);
                     ProgressFeedback.click();
                 });
     }

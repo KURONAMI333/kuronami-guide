@@ -534,6 +534,7 @@
   "block.kuronami_guide.quest_barrier": "Врата заданий",
   "block.kuronami_guide.quest_barrier.desc": "Инструмент пака: открывается после выполнения задания",
   "commands.kuronami_guide.block_given": "Выдано блоков: %s для %s",
+  "commands.kuronami_guide.book_given": "Выдана книга %s игроку %s",
   "message.kuronami_guide.currency_failed": "Не удалось выплатить валюту; награда не получена.",
   "message.kuronami_guide.choice_blocked": "Награды заблокированы; выбор не сохранён.",
   "message.kuronami_guide.team_owner_only": "Использовать это может только владелец команды.",
