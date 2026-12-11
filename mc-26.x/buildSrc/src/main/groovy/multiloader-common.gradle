@@ -1,0 +1,100 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+base {
+    archivesName = "${mod_id}-${project.name}-${minecraft_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version)
+    withSourcesJar()
+    withJavadocJar()
+}
+
+// Retained pure files carry {@link} references to not-yet-ported classes in
+// their javadoc; a missing reference must not fail the build (same allowance
+// the isekai-api 26.x cells use for their scoped javadoc).
+tasks.named('javadoc', Javadoc) {
+    options.encoding = 'UTF-8'
+    options.addStringOption('Xdoclint:all,-missing,-reference', '-quiet')
+}
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Sponge'
+                url = 'https://repo.spongepowered.org/repository/maven-public'
+            }
+        }
+        filter { includeGroupAndSubgroups('org.spongepowered') }
+    }
+}
+
+// Wave X1: the common tree carries every pure-Java source copied from the 1.21.1
+// cell, including files that still reference not-yet-ported Minecraft classes.
+// Those files stay in the tree for later waves and are excluded from compilation
+// here (and again in multiloader-loader for the loader cells). Lift an entry
+// from pure-excludes.txt as its dependencies land.
+def pureExcludes = rootProject.file('pure-excludes.txt').readLines()
+        .collect { it.trim() }.findAll { it }
+sourceSets.main.java.exclude(pureExcludes as String[])
+
+sourcesJar {
+    from(rootProject.file('LICENSE')) {
+        rename { "${it}_${mod_name}" }
+    }
+}
+
+jar {
+    from(rootProject.file('LICENSE')) {
+        rename { "${it}_${mod_name}" }
+    }
+
+    manifest {
+        attributes([
+                'Specification-Title'   : mod_name,
+                'Specification-Vendor'  : mod_author,
+                'Specification-Version' : project.jar.archiveVersion,
+                'Implementation-Title'  : project.name,
+                'Implementation-Version': project.jar.archiveVersion,
+                'Implementation-Vendor' : mod_author,
+                'Built-On-Minecraft'    : minecraft_version
+        ])
+    }
+}
+
+processResources {
+    var expandProps = [
+            'version'                      : version,
+            'mod_version'                  : mod_version,
+            'group'                        : project.group,
+            'minecraft_version'            : minecraft_version,
+            'minecraft_version_range'      : minecraft_version_range,
+            'mod_name'                     : mod_name,
+            'mod_author'                   : mod_author,
+            'mod_authors'                  : mod_authors,
+            'mod_id'                       : mod_id,
+            'license'                      : license,
+            'mod_license'                  : mod_license,
+            'description'                  : mod_description,
+            'mod_description'              : mod_description,
+            'neoforge_version'             : neoforge_version,
+            'neoforge_loader_version_range': neoforge_loader_version_range,
+            'loader_version_range'         : loader_version_range,
+            'neo_version'                  : neo_version,
+            'credits'                      : credits,
+            'java_version'                 : java_version,
+            'fabric_version'               : fabric_version,
+            'fabric_loader_version'        : fabric_loader_version,
+            'fabric_loader_min_version'    : fabric_loader_min_version
+    ]
+
+    filesMatching(['pack.mcmeta', 'fabric.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml', '*.mixins.json']) {
+        expand expandProps
+    }
+    inputs.properties(expandProps)
+}

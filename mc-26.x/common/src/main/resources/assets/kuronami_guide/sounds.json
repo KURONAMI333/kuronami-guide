@@ -1,0 +1,67 @@
+{
+  "ui.chapter": {
+    "sounds": [
+      "kuronami_guide:ui/chapter"
+    ]
+  },
+  "ui.claim": {
+    "sounds": [
+      "kuronami_guide:ui/claim"
+    ]
+  },
+  "ui.click": {
+    "sounds": [
+      "kuronami_guide:ui/click"
+    ]
+  },
+  "ui.exclude": {
+    "sounds": [
+      "kuronami_guide:ui/exclude"
+    ]
+  },
+  "ui.fill": {
+    "sounds": [
+      "kuronami_guide:ui/fill"
+    ]
+  },
+  "ui.import_done": {
+    "sounds": [
+      "kuronami_guide:ui/import_done"
+    ]
+  },
+  "ui.level": {
+    "sounds": [
+      "kuronami_guide:ui/level"
+    ]
+  },
+  "ui.locked": {
+    "sounds": [
+      "kuronami_guide:ui/locked"
+    ]
+  },
+  "ui.open": {
+    "sounds": [
+      "kuronami_guide:ui/open"
+    ]
+  },
+  "ui.submit": {
+    "sounds": [
+      "kuronami_guide:ui/submit"
+    ]
+  },
+  "ui.toast_in": {
+    "sounds": [
+      "kuronami_guide:ui/toast_in"
+    ]
+  },
+  "ui.toast_out": {
+    "sounds": [
+      "kuronami_guide:ui/toast_out"
+    ]
+  },
+  "ui.unlock": {
+    "sounds": [
+      "kuronami_guide:ui/unlock"
+    ]
+  }
+}

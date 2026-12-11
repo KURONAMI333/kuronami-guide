@@ -1,0 +1,247 @@
+package com.kuronami.guide.client;
+
+import com.kuronami.guide.progress.ProgressRules.State;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
+
+/**
+ * The spread index's pure half: which book a chapter belongs to, which chapters a book holds, how its pages
+ * divide and filter, and the one mark each row carries. Kept off the screen so it can be tested without a
+ * client; {@link BookSpreadIndexScreen} draws what these helpers decide.
+ */
+final class BookIndexLogic {
+
+    private BookIndexLogic() {
+    }
+
+    /** The book a chapter belongs to: its own book, else its group (imported books name the group). */
+    static String effectiveBookId(@Nullable ClientModel.Chapter chapter) {
+        if (chapter == null) {
+            return null;
+        }
+        return chapter.bookId != null ? chapter.bookId : chapter.group;
+    }
+
+    /** The form of one book, or null without a model. */
+    static ClientModel.BookMeta metaOf(@Nullable ClientModel m, @Nullable String bookId) {
+        return m == null ? null : m.bookMeta(bookId);
+    }
+
+    /** The index layout that opens here ({@code spread} or {@code index}), or null for the tree. */
+    static String indexLayoutOf(@Nullable ClientModel m, @Nullable String bookId) {
+        ClientModel.BookMeta book = metaOf(m, bookId);
+        String layout = book == null ? null : book.indexLayout();
+        return routesToIndex(layout) ? layout : null;
+    }
+
+    /** Whether an index layout opens on the spread index instead of the tree. */
+    static boolean routesToIndex(@Nullable String indexLayout) {
+        return "spread".equals(indexLayout) || "index".equals(indexLayout);
+    }
+
+    /** The theme a book's sheet is drawn in: the book's own when it names one, else the player's, never over contrast. */
+    static String effectiveTheme(@Nullable ClientModel.BookMeta book) {
+        String theme = book != null && Themes.isKnown(book.theme()) ? book.theme() : ClientConfig.theme();
+        return Themes.effective(theme, ClientConfig.highContrast());
+    }
+
+    /** The chapters of one book, in book order; a missing book id falls back to the first chapter's book. */
+    static List<ClientModel.Chapter> chaptersOf(ClientModel m, @Nullable String bookId, @Nullable String chapterId) {
+        return chaptersOf(m, bookId, chapterId, ClientProgress::chapterAlwaysHidden);
+    }
+
+    /**
+     * The same list with the pack's {@code always_hidden} chapters left out, as the rail leaves them out: a hidden
+     * chapter never reaches the spread index (its rows, its entries, the flat flow and the book's progress alike).
+     */
+    static List<ClientModel.Chapter> chaptersOf(ClientModel m, @Nullable String bookId, @Nullable String chapterId,
+                                                Predicate<String> alwaysHidden) {
+        String wanted = bookId;
+        if (wanted == null && chapterId != null) {
+            ClientModel.Chapter named = m.chapters.stream().filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
+            wanted = effectiveBookId(named);
+        }
+        if (wanted == null && !m.chapters.isEmpty()) {
+            wanted = effectiveBookId(m.chapters.get(0));
+        }
+        List<ClientModel.Chapter> out = new ArrayList<>();
+        for (ClientModel.Chapter chapter : m.chapters) {
+            if (java.util.Objects.equals(effectiveBookId(chapter), wanted)
+                    || java.util.Objects.equals(chapter.bookId, wanted)
+                    || java.util.Objects.equals(chapter.group, wanted)) {
+                out.add(chapter);
+            }
+        }
+        return withoutAlwaysHidden(out, chapter -> chapter.id, alwaysHidden);
+    }
+
+    /** One book the library card shows: its id, its title, and the chapters a player can open in it. */
+    record VisibleBook(String bookId, String title, List<ClientModel.Chapter> chapters) {
+    }
+
+    /**
+     * Every book holding at least one chapter that is not {@code always_hidden}, in first-chapter order: a book
+     * the player cannot open anywhere gets no card. The library is the chooser among exactly these.
+     */
+    static List<VisibleBook> visibleBooks(@Nullable ClientModel m) {
+        return visibleBooks(m, ClientProgress::chapterAlwaysHidden);
+    }
+
+    static List<VisibleBook> visibleBooks(@Nullable ClientModel m, Predicate<String> alwaysHidden) {
+        Map<String, List<ClientModel.Chapter>> byBook = new LinkedHashMap<>();
+        if (m != null) {
+            for (ClientModel.Chapter chapter : m.chapters) {
+                String bookId = effectiveBookId(chapter);
+                if (bookId == null || alwaysHidden.test(chapter.id)) {
+                    continue;
+                }
+                byBook.computeIfAbsent(bookId, k -> new ArrayList<>()).add(chapter);
+            }
+        }
+        List<VisibleBook> out = new ArrayList<>(byBook.size());
+        for (Map.Entry<String, List<ClientModel.Chapter>> entry : byBook.entrySet()) {
+            ClientModel.BookMeta meta = m.bookMeta(entry.getKey());
+            String title = meta != null && meta.title() != null && !meta.title().isEmpty()
+                    ? meta.title() : entry.getKey();
+            out.add(new VisibleBook(entry.getKey(), title, List.copyOf(entry.getValue())));
+        }
+        return out;
+    }
+
+    /** The items whose id the predicate does not hide, in order. */
+    static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
+                                           @Nullable Predicate<String> alwaysHidden) {
+        if (alwaysHidden == null) {
+            return List.copyOf(items);
+        }
+        List<T> out = new ArrayList<>(items.size());
+        for (T item : items) {
+            if (!alwaysHidden.test(idOf.apply(item))) {
+                out.add(item);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * How many rows of {@code rowH} at {@code rowGap} pitch fit from the first row's top {@code startY} down to the
+     * footer's top {@code footerY}: the last row's bottom ends at or above the footer, never underneath it.
+     */
+    static int rowCapacity(int startY, int footerY, int rowH, int rowGap) {
+        int step = Math.max(1, rowH + rowGap);
+        return Math.max(1, (footerY - startY + rowGap) / step);
+    }
+
+    // ------------------------------------------------------------------ pure helpers
+
+    /** One chapter's counts: how many entries it holds, finished, claimable and not yet opened. */
+    record Stats(int total, int done, int claim, int unread) {
+    }
+
+    /** Which mark a chapter row carries, in the order they are shown. */
+    enum ChapterBadge { CLAIM, UNREAD, DONE, PROGRESS }
+
+    /** Which mark an entry row carries. */
+    enum EntryBadge { LOCKED, CLAIM, DONE, UNREAD, NONE }
+
+    /** Counts a chapter from its entry states and read flags, in step. */
+    static Stats stats(List<State> states, List<Boolean> read) {
+        int done = 0;
+        int claim = 0;
+        int unread = 0;
+        int n = Math.min(states.size(), read.size());
+        for (int i = 0; i < n; i++) {
+            State state = states.get(i);
+            if (state == State.DONE) {
+                done++;
+            } else if (state == State.CLAIM) {
+                claim++;
+            }
+            if (!read.get(i)) {
+                unread++;
+            }
+        }
+        return new Stats(n, done, claim, unread);
+    }
+
+    /** The one mark a chapter row shows: claimable first, then unread, then finished, else its progress. */
+    static ChapterBadge badgeFor(Stats stats) {
+        if (stats.claim() > 0) {
+            return ChapterBadge.CLAIM;
+        }
+        if (stats.unread() > 0) {
+            return ChapterBadge.UNREAD;
+        }
+        if (stats.total() > 0 && stats.done() == stats.total()) {
+            return ChapterBadge.DONE;
+        }
+        return ChapterBadge.PROGRESS;
+    }
+
+    /** The one mark an entry row shows, locked before everything else. */
+    static EntryBadge entryBadge(State state, boolean read) {
+        if (state == State.LOCKED || state == State.EXCLUDED) {
+            return EntryBadge.LOCKED;
+        }
+        if (state == State.CLAIM) {
+            return EntryBadge.CLAIM;
+        }
+        if (state == State.DONE) {
+            return EntryBadge.DONE;
+        }
+        return read ? EntryBadge.NONE : EntryBadge.UNREAD;
+    }
+
+    /** How many pages {@code total} items make at {@code perPage} a page (never a page of nothing). */
+    static int pageCount(int total, int perPage) {
+        int per = Math.max(1, perPage);
+        return total <= 0 ? 0 : (total + per - 1) / per;
+    }
+
+    /** A page brought back inside its pages. */
+    static int clampPage(int page, int total, int perPage) {
+        int pages = pageCount(total, perPage);
+        return Math.max(0, Math.min(page, Math.max(0, pages - 1)));
+    }
+
+    /** The items on one page, in order. */
+    static <T> List<T> pageSlice(List<T> items, int page, int perPage) {
+        int per = Math.max(1, perPage);
+        int clamped = clampPage(page, items.size(), per);
+        int from = Math.min(items.size(), clamped * per);
+        int to = Math.min(items.size(), from + per);
+        return List.copyOf(items.subList(from, to));
+    }
+
+    /** The indexes of the titles a search keeps: case-insensitive contains, everything when the query is blank. */
+    static List<Integer> matchingIndices(List<String> titles, @Nullable String query) {
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < titles.size(); i++) {
+            if (q.isEmpty() || titles.get(i) != null
+                    && titles.get(i).toLowerCase(Locale.ROOT).contains(q)) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    /** Whether a key is among the unread of a set read by predicate (the read store's own counting, for tests). */
+    static int unreadBy(List<String> keys, IntPredicate readAt) {
+        int unseen = 0;
+        for (int i = 0; i < keys.size(); i++) {
+            if (!readAt.test(i)) {
+                unseen++;
+            }
+        }
+        return unseen;
+    }
+}

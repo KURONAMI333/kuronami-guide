@@ -1,0 +1,49 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.fabricmc.fabric-loom'
+}
+
+base {
+    archivesName = mod_id
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    // 26.x is unobfuscated: no mappings block. Loader/API go through implementation.
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+    compileOnly group: 'com.google.code.gson', name: 'gson', version: '2.11.0'
+    compileOnly group: 'org.jetbrains', name: 'annotations', version: '26.0.2'
+}
+
+loom {
+    mixin {
+        defaultRefmapName.set('kuronami_guide.refmap.json')
+    }
+    runs {
+        client {
+            client()
+            setConfigName('Fabric Client')
+            ideConfigGenerated(true)
+            runDir('runs/client')
+        }
+        server {
+            server()
+            setConfigName('Fabric Server')
+            ideConfigGenerated(true)
+            runDir('runs/server')
+        }
+    }
+}
+
+// The published artifact name distinguishes the loader cell and the Minecraft
+// version selected by -Pmc: kuronami_guide-<version>+fabric-<minecraft>.jar
+// Non-obfuscated 26.x Loom has no remapJar task (there is no intermediary
+// mapping to remap from), so the plain jar task produces the shipped artifact.
+tasks.named('jar', Jar) {
+    archiveFileName.set("${mod_id}-${mod_version}+fabric-${minecraft_version}.jar")
+}
+
+jar {
+    from(rootProject.file('LICENSE'))
+}

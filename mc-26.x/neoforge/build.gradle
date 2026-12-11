@@ -1,0 +1,44 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.neoforged.moddev'
+    id 'idea'
+}
+
+// JAR name carries the Minecraft version selected by -Pmc, so the four rows
+// (26.1.2 / 26.2 / 26.3 / 26.4) never collide in one output directory:
+// kuronami_guide-<minecraft>-<version>.jar
+base {
+    archivesName = "${mod_id}-${minecraft_version}"
+}
+
+neoForge {
+    version = neoforge_version
+    // Parchment is not used for 26.1+ - MC 26.x ships unobfuscated with official names.
+
+    runs {
+        client {
+            client()
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    compileOnly group: 'com.google.code.gson', name: 'gson', version: '2.11.0'
+    compileOnly group: 'org.jetbrains', name: 'annotations', version: '26.0.2'
+}

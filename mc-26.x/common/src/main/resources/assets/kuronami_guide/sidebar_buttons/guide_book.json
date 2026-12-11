@@ -1,0 +1,7 @@
+{
+  "icon": "item:kuronami_guide:guide_book",
+  "sort_index": 576,
+  "click": [
+    "static_method:com.kuronami.guide.client.FtbSidebarButton:openGuideBook"
+  ]
+}

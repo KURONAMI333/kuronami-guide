@@ -1,0 +1,269 @@
+package com.kuronami.guide.client;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The guide page's one column: every description construct maps to exactly one block. */
+class PageDocTest {
+
+    private static List<PageDoc.Block> parse(String raw) {
+        return PageDoc.parse(FtbText.descriptionLines(raw));
+    }
+
+    private static String textOf(List<FtbText.Token> tokens) {
+        StringBuilder out = new StringBuilder();
+        for (FtbText.Token token : tokens) {
+            out.append(token.text());
+        }
+        return out.toString();
+    }
+
+    @Test
+    void headingLevels() {
+        List<PageDoc.Block> blocks = parse("# One\n## Two\n### Three");
+        assertEquals(3, blocks.size());
+        assertEquals(1, ((PageDoc.Heading) blocks.get(0)).level());
+        assertEquals(2, ((PageDoc.Heading) blocks.get(1)).level());
+        assertEquals(3, ((PageDoc.Heading) blocks.get(2)).level());
+        assertEquals("One", textOf(((PageDoc.Heading) blocks.get(0)).tokens()));
+        assertEquals("Two", textOf(((PageDoc.Heading) blocks.get(1)).tokens()));
+        assertEquals("Three", textOf(((PageDoc.Heading) blocks.get(2)).tokens()));
+    }
+
+    @Test
+    void sectionAnchorsMatchHeadingsBySlugTextAndPrefix() {
+        List<PageDoc.Block> blocks = parse("# Getting Started\n## 鉄の作り方\n## Smelting Basics");
+        // slug and folded-text forms name the first heading
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "getting-started"));
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "Getting Started"));
+        assertEquals(0, PageDoc.matchHeadingIndex(blocks, "GETTING STARTED"));
+        // a Japanese heading answers to its own text
+        assertEquals(1, PageDoc.matchHeadingIndex(blocks, "鉄の作り方"));
+        // a prefix of the folded text (or of its slug) reaches the heading it starts
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "smelting"));
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "Smelt"));
+        assertEquals(2, PageDoc.matchHeadingIndex(blocks, "smelting-basics"));
+        // nothing answers, or nothing was asked
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, "missing"));
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, ""));
+        assertEquals(-1, PageDoc.matchHeadingIndex(blocks, null));
+        assertEquals(-1, PageDoc.matchHeadingIndex(null, "x"));
+        assertEquals(-1, PageDoc.matchHeadingIndex(List.of(), "x"));
+    }
+
+    @Test
+    void aHashWithoutSpaceStaysAParagraph() {
+        List<PageDoc.Block> blocks = parse("##NoSpace");
+        assertEquals(1, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Paragraph);
+        assertEquals("##NoSpace", textOf(((PageDoc.Paragraph) blocks.get(0)).tokens()));
+    }
+
+    @Test
+    void bulletMarkers() {
+        List<PageDoc.Block> blocks = parse("- dash\n* star\n・dot");
+        assertEquals(3, blocks.size());
+        for (PageDoc.Block block : blocks) {
+            assertTrue(block instanceof PageDoc.Bullet, "expected a bullet: " + block);
+        }
+        assertEquals("dash", textOf(((PageDoc.Bullet) blocks.get(0)).tokens()));
+        assertEquals("star", textOf(((PageDoc.Bullet) blocks.get(1)).tokens()));
+        assertEquals("dot", textOf(((PageDoc.Bullet) blocks.get(2)).tokens()));
+    }
+
+    @Test
+    void aStarWithoutSpaceStaysAParagraph() {
+        assertTrue(parse("*star").get(0) instanceof PageDoc.Paragraph);
+    }
+
+    @Test
+    void calloutsGroupAndKeepTheirKind() {
+        List<PageDoc.Block> normal = parse("> one\n> two");
+        assertEquals(1, normal.size());
+        PageDoc.Callout callout = (PageDoc.Callout) normal.get(0);
+        assertFalse(callout.warning());
+        assertEquals(2, callout.lines().size());
+        assertEquals("one", textOf(callout.lines().get(0)));
+        assertEquals("two", textOf(callout.lines().get(1)));
+
+        List<PageDoc.Block> warning = parse("> ! careful\n>! also");
+        assertEquals(1, warning.size());
+        PageDoc.Callout warn = (PageDoc.Callout) warning.get(0);
+        assertTrue(warn.warning());
+        assertEquals(2, warn.lines().size());
+        assertEquals("careful", textOf(warn.lines().get(0)));
+        assertEquals("also", textOf(warn.lines().get(1)));
+    }
+
+    @Test
+    void aChangeOfCalloutKindStartsANewBlock() {
+        List<PageDoc.Block> blocks = parse("> note\n> ! warn");
+        assertEquals(2, blocks.size());
+        assertFalse(((PageDoc.Callout) blocks.get(0)).warning());
+        assertTrue(((PageDoc.Callout) blocks.get(1)).warning());
+    }
+
+    @Test
+    void rules() {
+        List<PageDoc.Block> blocks = parse("---\ntext\n***");
+        assertEquals(3, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Rule);
+        assertTrue(blocks.get(1) instanceof PageDoc.Paragraph);
+        assertTrue(blocks.get(2) instanceof PageDoc.Rule);
+    }
+
+    @Test
+    void boldBecomesMarkupAndAnUnclosedMarkerStays() {
+        String paired = textOf(((PageDoc.Paragraph) parse("a **bold** b").get(0)).tokens());
+        assertEquals("a \u00a7lbold\u00a7r b", paired);
+        String unclosed = textOf(((PageDoc.Paragraph) parse("a **bold b").get(0)).tokens());
+        assertEquals("a **bold b", unclosed);
+    }
+
+    @Test
+    void aBlankLineIsAParagraphBreakAndASingleNewlineIsNot() {
+        List<PageDoc.Block> tight = parse("one\ntwo");
+        assertEquals(2, tight.size());
+        assertFalse(((PageDoc.Paragraph) tight.get(0)).paragraphBreak());
+        assertFalse(((PageDoc.Paragraph) tight.get(1)).paragraphBreak());
+
+        List<PageDoc.Block> spaced = parse("one\n\ntwo");
+        assertEquals(2, spaced.size());
+        assertFalse(((PageDoc.Paragraph) spaced.get(0)).paragraphBreak());
+        assertTrue(((PageDoc.Paragraph) spaced.get(1)).paragraphBreak());
+    }
+
+    @Test
+    void aSceneStandaloneSplitsSurroundingText() {
+        List<PageDoc.Block> blocks = parse("before {scene:test:machines/press} after");
+        assertEquals(3, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Paragraph);
+        assertTrue(blocks.get(1) instanceof PageDoc.Scene);
+        assertTrue(blocks.get(2) instanceof PageDoc.Paragraph);
+        assertEquals("test:machines/press", ((PageDoc.Scene) blocks.get(1)).target());
+        assertEquals("before ", textOf(((PageDoc.Paragraph) blocks.get(0)).tokens()));
+        assertEquals(" after", textOf(((PageDoc.Paragraph) blocks.get(2)).tokens()));
+    }
+
+    @Test
+    void anImageKeepsItsDeclaredSize() {
+        List<PageDoc.Block> blocks = parse("x {image:test:textures/gui/pic.png width:150 height:90} y");
+        assertEquals(3, blocks.size());
+        PageDoc.Image image = (PageDoc.Image) blocks.get(1);
+        assertEquals("test:textures/gui/pic.png", image.target());
+        assertEquals(150, image.width());
+        assertEquals(90, image.height());
+    }
+
+    @Test
+    void anEmbedBecomesARecipeRow() {
+        List<PageDoc.Block> blocks = parse("x {embed:minecraft:iron_pickaxe} y");
+        assertEquals(3, blocks.size());
+        assertTrue(blocks.get(1) instanceof PageDoc.RecipeRow);
+        assertEquals("minecraft:iron_pickaxe", ((PageDoc.RecipeRow) blocks.get(1)).target());
+    }
+
+    @Test
+    void aLineOfOnlyWhitespaceTokensIsDropped() {
+        List<PageDoc.Block> blocks = parse("one\n   \ntwo");
+        assertEquals(2, blocks.size());
+        assertTrue(((PageDoc.Paragraph) blocks.get(1)).paragraphBreak());
+    }
+
+    @Test
+    void anEmptyDescriptionHasNoBlocks() {
+        assertTrue(PageDoc.parse(List.of()).isEmpty());
+        assertTrue(parse("").isEmpty());
+    }
+
+    @Test
+    void flavourLinesGroupAndTheirSignatureLeavesTheLines() {
+        List<PageDoc.Block> blocks = parse("> ~ The forge remembers every hammer.\n> ~ -- Old Marta");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(1, flavor.lines().size());
+        assertEquals("The forge remembers every hammer.", textOf(flavor.lines().get(0)));
+        assertTrue(flavor.attribution() != null, "the signed line is the attribution");
+        assertEquals("Old Marta", textOf(flavor.attribution()));
+    }
+
+    @Test
+    void flavourWithoutASignatureHasNoAttribution() {
+        List<PageDoc.Block> blocks = parse(">~ First voice.\n>~ Second voice.");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(2, flavor.lines().size());
+        assertEquals("First voice.", textOf(flavor.lines().get(0)));
+        assertEquals("Second voice.", textOf(flavor.lines().get(1)));
+        assertEquals(null, flavor.attribution());
+    }
+
+    @Test
+    void flavourWithAnEmDashSignature() {
+        List<PageDoc.Block> blocks = parse("> ~ A quiet line.\n> ~ — a quiet hand");
+        assertEquals(1, blocks.size());
+        PageDoc.Flavor flavor = (PageDoc.Flavor) blocks.get(0);
+        assertEquals(1, flavor.lines().size());
+        assertEquals("A quiet line.", textOf(flavor.lines().get(0)));
+        assertEquals("a quiet hand", textOf(flavor.attribution()));
+    }
+
+    @Test
+    void aPlainCalloutAfterFlavourStaysACallout() {
+        List<PageDoc.Block> blocks = parse("> ~ flavour\n> note");
+        assertEquals(2, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Flavor);
+        assertTrue(blocks.get(1) instanceof PageDoc.Callout);
+    }
+
+    @Test
+    void aPartBecomesAPartRowWithItsArguments() {
+        List<PageDoc.Block> blocks = parse("{part:test:machine_slots machine=fantasyindustrial:press label=\"steam press\"}");
+        assertEquals(1, blocks.size());
+        PageDoc.PartRow row = (PageDoc.PartRow) blocks.get(0);
+        assertEquals("test:machine_slots", row.target());
+        assertEquals("fantasyindustrial:press", row.args().get("machine"));
+        assertEquals("steam press", row.args().get("label"));
+    }
+
+    @Test
+    void aPartSplitsSurroundingTextLikeAnEmbed() {
+        List<PageDoc.Block> blocks = parse("x {part:test:meter level=3} y");
+        assertEquals(3, blocks.size());
+        assertTrue(blocks.get(1) instanceof PageDoc.PartRow);
+        assertEquals("3", ((PageDoc.PartRow) blocks.get(1)).args().get("level"));
+    }
+
+    @Test
+    void aRepeatedPartArgumentKeepsItsLastValue() {
+        List<PageDoc.Block> blocks = parse("{part:test:meter level=1 level=2}");
+        assertEquals("2", ((PageDoc.PartRow) blocks.get(0)).args().get("level"));
+    }
+
+    @Test
+    void malformedPartSyntaxStaysProse() {
+        for (String raw : List.of(
+                "{part:test:meter level}",
+                "{part:test:meter level=}",
+                "{part:test:meter label=\"unclosed}",
+                "{part: level=1}",
+                "{part:TEST:meter level=1}")) {
+            List<PageDoc.Block> blocks = parse(raw);
+            assertEquals(1, blocks.size(), raw);
+            assertTrue(blocks.get(0) instanceof PageDoc.Paragraph, raw + " -> " + blocks.get(0));
+            assertTrue(textOf(((PageDoc.Paragraph) blocks.get(0)).tokens()).contains("{part:"), raw);
+        }
+    }
+
+    @Test
+    void aSceneAloneIsOneBlock() {
+        List<PageDoc.Block> blocks = parse("{scene:test:one}");
+        assertEquals(1, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Scene);
+    }
+}
