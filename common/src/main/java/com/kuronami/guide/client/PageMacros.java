@@ -51,6 +51,12 @@ final class PageMacros {
                 if (next.length() > MAX_OUTPUT) {
                     return next.substring(0, MAX_OUTPUT);
                 }
+                if (isDelimitedMacroKey(key)) {
+                    next = next.replace(key, value);
+                    if (next.length() > MAX_OUTPUT) {
+                        return next.substring(0, MAX_OUTPUT);
+                    }
+                }
             }
             if (next.equals(current)) {
                 return current;
@@ -58,5 +64,14 @@ final class PageMacros {
             current = next;
         }
         return current.length() > MAX_OUTPUT ? current.substring(0, MAX_OUTPUT) : current;
+    }
+
+    /** Delimited keys such as Patchouli's {@code $(brand)} replace verbatim; bare words stay gated by {@code %key%}. */
+    private static boolean isDelimitedMacroKey(String key) {
+        if (key.length() < 2) {
+            return false;
+        }
+        char first = key.charAt(0);
+        return !Character.isLetterOrDigit(first) && first != '_' && first != '-';
     }
 }

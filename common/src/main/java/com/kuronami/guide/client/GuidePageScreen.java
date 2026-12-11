@@ -1431,8 +1431,10 @@ public final class GuidePageScreen extends Screen {
         boolean over = !b.done() && hit(mouseX, mouseY, b.x(), y, b.w(), b.h()) && inBody(y, b.h());
         Ui.surface(g, b.x(), y, b.w(), b.h(), Ui.R2, b.done() ? Ui.PANEL_TRANSLUCENT : Ui.ACCENT);
         Ui.outline(g, b.x(), y, b.w(), b.h(), Ui.R2, Ui.HAIRLINE);
+        int buttonInk = TextContrast.contrast(0xFF141518, Ui.ACCENT) >= TextContrast.contrast(0xFFFFFFFF, Ui.ACCENT)
+                ? 0xFF141518 : 0xFFFFFFFF;
         Ui.textCenter(g, font, shown, b.x() + b.w() / 2, y + (b.h() - 8) / 2,
-                b.done() ? Ui.DIM : Ui.BADGE_TEXT);
+                b.done() ? Ui.DIM : buttonInk);
         if (!b.done()) {
             bodyClick(b.x(), y, b.w(), b.h(), () -> {
                 ResourceLocation id = ResourceLocation.tryParse(b.eventId());

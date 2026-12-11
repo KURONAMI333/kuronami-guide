@@ -555,4 +555,11 @@ class GuideWave2Test {
         String big = PageTemplates.expand("{template:test:big}", id -> "x".repeat(70_000));
         assertEquals(PageTemplates.MAX_OUTPUT, big.length());
     }
+
+    @Test
+    void delimitedMacroKeysExpandVerbatimWhileBareWordsRequireMarkers() {
+        Map<String, String> macros = Map.of("$(brand)", "**Workshop**", "iron", "Steel");
+        assertEquals("**Workshop** uses iron and Steel",
+                PageMacros.expand("$(brand) uses iron and %iron%", macros));
+    }
 }

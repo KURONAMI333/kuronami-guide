@@ -419,6 +419,8 @@ public final class GuideScene {
             // scene away. Start the frame on a clean depth buffer, and hand one back to the page when done.
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             drawScene(g, x, y, w, h, lastScale);
+            // annotations draw as 2D overlays after the 3D blocks; clear depth so the blocks do not occlude them
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             drawAnnotations(g, x, y, w, h, lastScale);
         } finally {
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
