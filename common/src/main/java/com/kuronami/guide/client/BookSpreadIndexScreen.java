@@ -752,18 +752,17 @@ public final class BookSpreadIndexScreen extends Screen {
         }
     }
 
-    /** The size switch above the book's top-right corner, clear of the book's frame: minus while the book is
-     *  fitted to the screen, plus at its natural size. Shown only where fitting enlarges the book at all;
-     *  drawn in the book's own coordinates, under the same centre scale as the page spread. */
+    /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
+     *  screen top: minus while fitted, plus at natural size. Drawn in book coordinates under the same centre scale. */
     private void drawSizeToggle(GuiGraphics g, BookAppearance.Metrics mt, int mouseX, int mouseY) {
         if (BookAppearance.fitScale(width, height, mt, false) <= 1f) {
             return;
         }
         int size = 16;
-        int x = lastBookX + lastBookW - size;
-        int y = Math.max(0, lastBookY - size - 2);
+        int x = lastBookX + mt.bookmarkX() + 2;
+        int y = lastBookY + lastBookH - size - 6;
         boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
-        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.BADGE);
+        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.FLOATING);
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }

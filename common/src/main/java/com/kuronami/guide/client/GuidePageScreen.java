@@ -897,17 +897,18 @@ public final class GuidePageScreen extends Screen {
         headerClicks.add(new Click(x, y, strip.w(), strip.h(), action, ItemStack.EMPTY));
     }
 
-    /** The size switch above the book's top-right corner, clear of the book's frame: minus while the book is
-     *  fitted to the screen, plus at its natural size. Shown only where fitting enlarges the book at all. */
+    /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
+     *  screen top: minus while fitted, plus at natural size. Shown only where fitting enlarges the book at all. */
     private void drawSizeToggle(GuiGraphics g, int mouseX, int mouseY) {
-        if (BookAppearance.fitScale(width, height, spreadAppearance.metrics(), false) <= 1f) {
+        BookAppearance.Metrics mt = spreadAppearance.metrics();
+        if (BookAppearance.fitScale(width, height, mt, false) <= 1f) {
             return;
         }
         int size = 16;
-        int x = spreadDoc.bookX() + spreadDoc.bookW() - size;
-        int y = Math.max(0, spreadDoc.bookY() - size - 2);
+        int x = spreadDoc.bookX() + mt.bookmarkX() + 2;
+        int y = spreadDoc.bookY() + spreadDoc.bookH() - size - 6;
         boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
-        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.BADGE);
+        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.FLOATING);
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
