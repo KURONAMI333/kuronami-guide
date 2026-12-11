@@ -58,6 +58,8 @@ public final class BookSpreadIndexScreen extends Screen {
     /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
     private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
     private final List<String> bookmarkHitKeys = new ArrayList<>();
+    /** The scale the last frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
+    private float spreadScale = 1f;
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -215,6 +217,19 @@ public final class BookSpreadIndexScreen extends Screen {
         lastBookW = mt.bookW();
         lastBookH = mt.bookH();
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
+        // the same screen fit the page spread uses, around the same centre, so this book is exactly as large
+        // there as on a page; every press converts back through spreadScale
+        spreadScale = BookAppearance.fitScale(width, height, mt, BookAppearance.compact());
+        int umx = spreadScale == 1f ? mouseX
+                : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
+        int umy = spreadScale == 1f ? mouseY
+                : Math.round(height / 2f + (mouseY - height / 2f) / spreadScale);
+        g.pose().pushPose();
+        if (spreadScale != 1f) {
+            g.pose().translate(width / 2f, height / 2f, 0);
+            g.pose().scale(spreadScale, spreadScale, 1f);
+            g.pose().translate(-width / 2f, -height / 2f, 0);
+        }
         g.blit(resolved.texture(), lastBookX, lastBookY, 0, 0, mt.bookW(), mt.bookH(), mt.sheetW(), mt.sheetH());
 
         GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(lastBookX + mt.leftPage().x(),
@@ -225,12 +240,14 @@ public final class BookSpreadIndexScreen extends Screen {
         lastRight = contentOf(rightPage, mt, false);
 
         if (indexMode) {
-            drawFlat(g, m, mt, mouseX, mouseY);
+            drawFlat(g, m, mt, umx, umy);
         } else {
-            drawSpreadLeft(g, m, mt, mouseX, mouseY);
-            drawSpreadRight(g, m, mt, mouseX, mouseY);
+            drawSpreadLeft(g, m, mt, umx, umy);
+            drawSpreadRight(g, m, mt, umx, umy);
         }
-        drawBookmarks(g, m, mt, mouseX, mouseY);
+        drawBookmarks(g, m, mt, umx, umy);
+        drawSizeToggle(g, mt, umx, umy);
+        g.pose().popPose();
         if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
                 g.renderTooltip(font, hoverStack, mouseX, mouseY);
@@ -735,20 +752,55 @@ public final class BookSpreadIndexScreen extends Screen {
         }
     }
 
+    /** The size switch above the book's top-right corner, clear of the book's frame: minus while the book is
+     *  fitted to the screen, plus at its natural size. Shown only where fitting enlarges the book at all;
+     *  drawn in the book's own coordinates, under the same centre scale as the page spread. */
+    private void drawSizeToggle(GuiGraphics g, BookAppearance.Metrics mt, int mouseX, int mouseY) {
+        if (BookAppearance.fitScale(width, height, mt, false) <= 1f) {
+            return;
+        }
+        int size = 16;
+        int x = lastBookX + lastBookW - size;
+        int y = Math.max(0, lastBookY - size - 2);
+        boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
+        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.BADGE);
+        if (over) {
+            hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
+        }
+        Tiles.icon(g, BookAppearance.compact() ? "plus" : "minus", x + (size - 10) / 2f,
+                y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
+        clicks.add(new Click(x, y, size, size, () -> {
+            BookAppearance.toggleCompact();
+            ProgressFeedback.click();
+        }));
+    }
+
+    /** The pointer in the book's own coordinates: the fit scale turned back around the screen centre. */
+    private int spreadMouseX(double mouseX) {
+        return spreadScale == 1f ? (int) mouseX
+                : Math.round(width / 2f + ((float) mouseX - width / 2f) / spreadScale);
+    }
+
+    private int spreadMouseY(double mouseY) {
+        return spreadScale == 1f ? (int) mouseY
+                : Math.round(height / 2f + ((float) mouseY - height / 2f) / spreadScale);
+    }
+
     // ------------------------------------------------------------------ input
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (searchOverlay().isOpen()) {
+            // the overlay is drawn unscaled at the real pointer, so it takes the real coordinates
             searchOverlay().mouseClicked(mouseX, mouseY, button);
             return true;
         }
-        if (super.mouseClicked(mouseX, mouseY, button)) {
+        int mx = spreadMouseX(mouseX);
+        int my = spreadMouseY(mouseY);
+        if (super.mouseClicked(mx, my, button)) {
             return true;
         }
         if (button == 1) {
-            int mx = (int) mouseX;
-            int my = (int) mouseY;
             for (int i = 0; i < bookmarkHits.size(); i++) {
                 GuidePageLayout.Rect hit = bookmarkHits.get(i);
                 if (mx >= hit.x() && mx < hit.x() + hit.w() && my >= hit.y() && my < hit.y() + hit.h()) {
@@ -762,8 +814,6 @@ public final class BookSpreadIndexScreen extends Screen {
         if (button != 0) {
             return false;
         }
-        int mx = (int) mouseX;
-        int my = (int) mouseY;
         for (Click click : clicks) {
             if (mx >= click.x() && mx < click.x() + click.w() && my >= click.y() && my < click.y() + click.h()) {
                 click.action().run();
@@ -778,6 +828,24 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (searchOverlay().isOpen()) {
+            return true;
+        }
+        float scale = Math.max(0.01f, spreadScale);
+        return super.mouseDragged(spreadMouseX(mouseX), spreadMouseY(mouseY), button,
+                dragX / scale, dragY / scale);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (searchOverlay().isOpen()) {
+            return true;
+        }
+        return super.mouseReleased(spreadMouseX(mouseX), spreadMouseY(mouseY), button);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
         if (searchOverlay().isOpen()) {
             searchOverlay().mouseScrolled(mouseX, mouseY, deltaY);
@@ -787,9 +855,11 @@ public final class BookSpreadIndexScreen extends Screen {
         if (dir == 0) {
             return true;
         }
+        int mx = spreadMouseX(mouseX);
+        int my = spreadMouseY(mouseY);
         if (indexMode) {
             flatPage += dir;
-        } else if (lastRight != null && mouseX >= lastRight.x() && mouseY >= lastRight.y()) {
+        } else if (lastRight != null && mx >= lastRight.x() && my >= lastRight.y()) {
             entryPage += dir;
         } else {
             chapterPage += dir;

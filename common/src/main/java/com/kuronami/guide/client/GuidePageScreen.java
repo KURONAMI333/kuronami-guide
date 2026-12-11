@@ -85,11 +85,10 @@ public final class GuidePageScreen extends Screen {
     private BookAppearance.Resolved spreadAppearance;
     private boolean spreadMode;
     private int spreadIndex;
-    private boolean spreadEnlarge;
     /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
     private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
     private final List<String> bookmarkHitKeys = new ArrayList<>();
-    /** The scale the last spread frame was drawn at (1, or 1.25 while enlarged): presses convert back through it. */
+    /** The scale the last spread frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
     private float spreadScale = 1f;
     private SpreadPageLayout.Document spreadDoc;
     private SpreadKey spreadKey;
@@ -478,8 +477,8 @@ public final class GuidePageScreen extends Screen {
     /**
      * A book opened on its spread: the sheet centred, the current spread's two pages drawn under their own
      * scissor with the block drawing the column uses, and the fore-edge its bookmarks. The layout is memoised
-     * like the column's, so an unchanged page is not re-measured every frame; the enlarge toggle scales the
-     * whole frame from the screen centre and every press converts back through {@link #spreadScale}.
+     * like the column's, so an unchanged page is not re-measured every frame; the book is scaled to fit the
+     * screen from its centre (unless compact) and every press converts back through {@link #spreadScale}.
      */
     private void renderSpread(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         ClientModel m = ClientProgress.model();
@@ -527,9 +526,7 @@ public final class GuidePageScreen extends Screen {
             spreadKey = key;
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
-        boolean enlarged = spreadEnlarge && mt.bookW() * 5 <= (width - 8) * 4
-                && mt.bookH() * 5 <= (height - 8) * 4;
-        spreadScale = enlarged ? 1.25f : 1f;
+        spreadScale = BookAppearance.fitScale(width, height, mt, BookAppearance.compact());
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -551,7 +548,7 @@ public final class GuidePageScreen extends Screen {
             drawSpreadSide(g, spread.right(), false, m, title, subtitle, hasIcon, hasViewer, umx, umy);
         }
         drawSpreadBookmarks(g, m, umx, umy);
-        drawEnlargeToggle(g, umx, umy);
+        drawSizeToggle(g, umx, umy);
         g.pose().popPose();
 
         if (!searchOverlay().isOpen()) {
@@ -900,9 +897,12 @@ public final class GuidePageScreen extends Screen {
         headerClicks.add(new Click(x, y, strip.w(), strip.h(), action, ItemStack.EMPTY));
     }
 
-    /** The enlarge switch above the book's top-right corner, clear of the book's own frame: plus while the book
-     *  is natural size, minus while blown up. */
-    private void drawEnlargeToggle(GuiGraphics g, int mouseX, int mouseY) {
+    /** The size switch above the book's top-right corner, clear of the book's frame: minus while the book is
+     *  fitted to the screen, plus at its natural size. Shown only where fitting enlarges the book at all. */
+    private void drawSizeToggle(GuiGraphics g, int mouseX, int mouseY) {
+        if (BookAppearance.fitScale(width, height, spreadAppearance.metrics(), false) <= 1f) {
+            return;
+        }
         int size = 16;
         int x = spreadDoc.bookX() + spreadDoc.bookW() - size;
         int y = Math.max(0, spreadDoc.bookY() - size - 2);
@@ -911,10 +911,10 @@ public final class GuidePageScreen extends Screen {
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
-        Tiles.icon(g, spreadEnlarge ? "minus" : "plus", x + (size - 10) / 2f, y + (size - 10) / 2f, 10,
-                over ? Ui.BRIGHT : Ui.MUTED);
+        Tiles.icon(g, BookAppearance.compact() ? "plus" : "minus", x + (size - 10) / 2f,
+                y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(x, y, size, size, () -> {
-            spreadEnlarge = !spreadEnlarge;
+            BookAppearance.toggleCompact();
             ProgressFeedback.click();
         }, ItemStack.EMPTY));
     }
@@ -1024,7 +1024,7 @@ public final class GuidePageScreen extends Screen {
         return true;
     }
 
-    /** The pointer in the book's own coordinates: the enlarge scale turned back around the screen centre. */
+    /** The pointer in the book's own coordinates: the fit scale turned back around the screen centre. */
     private int spreadMouseX(double mouseX) {
         return spreadScale == 1f ? (int) mouseX
                 : Math.round(width / 2f + ((float) mouseX - width / 2f) / spreadScale);

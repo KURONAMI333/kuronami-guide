@@ -330,6 +330,29 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void aCalloutThatMissesThePageFootMovesWholeToTheNextPage() {
+        // five paragraph lines leave room for only the first of the callout's three lines on the first page;
+        // the box must not be torn in two there, it goes whole onto the facing page
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                lines(5),
+                new PageDoc.Callout(false, List.of(List.of(FtbText.Token.text("a".repeat(66))))))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertEquals(1, all.get(1).blocks().size());
+        GuidePageLayout.PlacedCallout callout =
+                (GuidePageLayout.PlacedCallout) all.get(1).blocks().get(0);
+        assertEquals(3, callout.lines().size());
+        assertEquals(all.get(1).contentRect().y(), callout.y());
+        long boxes = all.stream()
+                .flatMap(page -> page.blocks().stream())
+                .filter(block -> block instanceof GuidePageLayout.PlacedCallout)
+                .count();
+        assertEquals(1, boxes);
+    }
+
+    @Test
     void theEnlargedScissorGrowsAroundTheCentre() {
         assertArrayEquals(new int[] {300, 200, 500, 400},
                 SpreadPageLayout.scaledScissor(800, 600, 1f, 300, 200, 500, 400));

@@ -264,6 +264,51 @@ final class BookAppearance {
     record Resolved(ResourceLocation texture, Metrics metrics) {
     }
 
+    /** Whether the spread screens stay at their natural 1.0x size instead of fitting the screen (shared by the
+     *  page and index spreads, so turning between them never changes the book's size). */
+    private static boolean compactMode;
+
+    /** Whether the book stays at 1.0x; false (the default) fits it to the screen. */
+    static boolean compact() {
+        return compactMode;
+    }
+
+    /** Switches between the screen-fitting size and the natural 1.0x size. */
+    static void toggleCompact() {
+        compactMode = !compactMode;
+    }
+
+    /**
+     * The scale a spread is drawn at so the whole book, bookmark tabs included, fills the screen with 20px to
+     * spare on every side. Never below 1: a screen too small for the book keeps the natural size and lets the
+     * frame run past the edges. Large screens snap to a whole multiple (2.0x, 2.5x) so the pixel art stays
+     * crisp; between 1x and 2x the scale steps by eighths. Compact mode is always 1.
+     */
+    static float fitScale(int screenW, int screenH, Metrics mt, boolean compact) {
+        if (compact || mt == null) {
+            return 1f;
+        }
+        int bookmarkW = mt.bookmarks() == null ? 0 : mt.bookmarks().w();
+        int fullW = Math.max(mt.bookW(), mt.bookmarkX() + bookmarkW);
+        int fullH = mt.bookH();
+        if (fullW <= 0 || fullH <= 0) {
+            return 1f;
+        }
+        int availW = Math.max(1, screenW - 40);
+        int availH = Math.max(1, screenH - 40);
+        float raw = Math.min(availW / (float) fullW, availH / (float) fullH);
+        if (raw < 1f) {
+            return 1f;
+        }
+        if (raw >= 2.5f) {
+            return 2.5f;
+        }
+        if (raw >= 2.0f) {
+            return 2.0f;
+        }
+        return (float) (Math.floor(raw * 8f) / 8.0);
+    }
+
     /**
      * The sheet a book draws on. Its own {@code book_texture} wins when the pack ships it (a sidecar metrics file
      * beside the picture, else the metrics its size implies, Patchouli's leaf among them); without one, the pack,

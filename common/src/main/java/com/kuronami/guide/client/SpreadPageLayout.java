@@ -428,6 +428,19 @@ final class SpreadPageLayout {
         if (lines.isEmpty()) {
             return cur;
         }
+        // A warning box is one box: when it does not fit what is left of this page but fits a fresh page whole,
+        // it moves there unsplit instead of leaving a torn half-box at the foot. Only a box taller than a fresh
+        // page (peeked, then put back) is split across pages as before.
+        int wholeH = Math.max(lineH, heightOf(lines, lines.get(0).y())) + 16;
+        int wholeGap = cur.hasContent ? 12 : 0;
+        if (cur.cursor + wholeGap + wholeH > cur.contentBottom) {
+            PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            if (wholeH <= peek.emptyBodyH()) {
+                cur = peek;
+            } else {
+                pages.remove(pages.size() - 1);
+            }
+        }
         int from = 0;
         boolean firstChunk = true;
         while (from < lines.size()) {

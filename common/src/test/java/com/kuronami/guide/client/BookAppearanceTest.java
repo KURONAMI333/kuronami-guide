@@ -109,4 +109,33 @@ class BookAppearanceTest {
         assertEquals(4, BookAppearance.Metrics.DEFAULT.bookmarkGapFor(10));
         assertEquals(0, BookAppearance.Metrics.forSize(272, 180).bookmarkGapFor(10));
     }
+
+    @Test
+    void fitScaleFillsCommonScreens() {
+        BookAppearance.Metrics m = BookAppearance.Metrics.DEFAULT;
+
+        // 1920x1080 at GUI scale 2: a whole 2.0x so the pixels stay square
+        assertEquals(2.0f, BookAppearance.fitScale(960, 540, m, false), 0f);
+        // 1280x720 at GUI scale 2
+        assertEquals(1.375f, BookAppearance.fitScale(640, 360, m, false), 0f);
+        // smaller windows stay at the natural size rather than shrinking the book
+        assertEquals(1.0f, BookAppearance.fitScale(480, 270, m, false), 0f);
+        assertEquals(1.0f, BookAppearance.fitScale(427, 240, m, false), 0f);
+        // very large screens stop at 2.5x
+        assertEquals(2.5f, BookAppearance.fitScale(1280, 720, m, false), 0f);
+        // compact mode is always the natural size
+        assertEquals(1.0f, BookAppearance.fitScale(960, 540, m, true), 0f);
+    }
+
+    @Test
+    void compactDefaultsOffAndToggles() {
+        assertFalse(BookAppearance.compact());
+        BookAppearance.toggleCompact();
+        try {
+            assertTrue(BookAppearance.compact());
+        } finally {
+            BookAppearance.toggleCompact();
+        }
+        assertFalse(BookAppearance.compact());
+    }
 }
