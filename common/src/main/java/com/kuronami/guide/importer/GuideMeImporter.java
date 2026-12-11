@@ -461,6 +461,8 @@ public final class GuideMeImporter {
     private static String tags(String text, String namespace, ImportOutput out) {
         StringBuilder result = new StringBuilder();
         List<GuideSpan> open = new ArrayList<>();
+        List<List<String>> gridItems = new ArrayList<>();
+        List<String> gridCols = new ArrayList<>();
         int i = 0;
         while (true) {
             int start = text.indexOf('<', i);
@@ -491,7 +493,13 @@ public final class GuideMeImporter {
             }
             String lower = name.toLowerCase(Locale.ROOT);
             if (closing) {
-                closeGuideTag(lower, result, open);
+                if (lower.equals("row")) {
+                    result.append("\n:::\n");
+                } else if (lower.equals("itemgrid") && !gridItems.isEmpty()) {
+                    emitItemGrid(result, gridItems, gridCols);
+                } else {
+                    closeGuideTag(lower, result, open);
+                }
                 continue;
             }
             switch (lower) {
@@ -500,8 +508,36 @@ public final class GuideMeImporter {
                     String id = qualify(attributes(content.substring(name.length())).get("id"), namespace);
                     if (id == null) {
                         out.unknown("guideme_tag", name);
+                    } else if (!gridItems.isEmpty()) {
+                        gridItems.get(gridItems.size() - 1).add(id);
                     } else {
                         result.append("{item:").append(id).append('}');
+                    }
+                }
+                case "row" -> {
+                    String weights = attributes(content.substring(name.length())).get("weights");
+                    result.append("\n:::row");
+                    if (weights != null && weights.strip().matches("\\d+(:\\d+)*")) {
+                        result.append(' ').append(weights.strip());
+                    }
+                    result.append('\n');
+                }
+                case "column" -> result.append("\n:::col\n");
+                case "itemgrid" -> {
+                    gridItems.add(new ArrayList<>());
+                    gridCols.add(attributes(content.substring(name.length())).get("cols"));
+                }
+                case "image", "img" -> {
+                    Map<String, String> attrs = attributes(content.substring(name.length()));
+                    String src = attrs.get("src");
+                    if (src == null || src.isBlank()) {
+                        src = attrs.get("id");
+                    }
+                    String id = qualify(src, namespace);
+                    if (id == null) {
+                        out.unknown("guideme_tag", name);
+                    } else {
+                        result.append("{image:").append(id).append('}');
                     }
                 }
                 case "recipe", "recipefor", "recipesfor" -> {
@@ -556,7 +592,7 @@ public final class GuideMeImporter {
                     open.add(new GuideSpan("`", null, 0));
                     result.append('`');
                 }
-                case "row", "column", "itemgrid", "color", "optionalsection",
+                case "color", "optionalsection",
                         "a", "p", "span", "div", "pre", "sub", "sup" -> {
                     // layout tags: the tag goes, the content stays
                 }
@@ -564,7 +600,24 @@ public final class GuideMeImporter {
             }
         }
         closeGuideSpans(result, open, 0);
+        while (!gridItems.isEmpty()) {
+            emitItemGrid(result, gridItems, gridCols);
+        }
         return result.toString();
+    }
+
+    /** Writes one collected {@code <ItemGrid>} as an {@code {item_grid:...}} token and drops its capture. */
+    private static void emitItemGrid(StringBuilder result, List<List<String>> gridItems, List<String> gridCols) {
+        List<String> items = gridItems.remove(gridItems.size() - 1);
+        String cols = gridCols.remove(gridCols.size() - 1);
+        if (items.isEmpty()) {
+            return;
+        }
+        result.append("{item_grid:").append(String.join(",", items));
+        if (cols != null && cols.strip().matches("\\d+")) {
+            result.append(" cols=").append(cols.strip());
+        }
+        result.append('}');
     }
 
     /** One open GuideME inline span: a formatting marker to repeat on close, or a command whose label is being read. */

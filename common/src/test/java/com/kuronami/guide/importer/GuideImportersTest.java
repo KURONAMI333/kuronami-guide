@@ -224,7 +224,7 @@ class GuideImportersTest {
 
         String page = out.pages.get("basics/welcome");
         assertNotNull(page);
-        assertTrue(page.contains("{item:minecraft:apple}"), page);
+        assertTrue(page.contains("{spotlight:minecraft:apple text=\"Spot\"}"), page);
         assertTrue(page.contains("{embed:minecraft:torch}"), page);
         assertTrue(page.contains("{embed:other:thing}"), page);
         assertTrue(page.contains("{image:a.png}"), page);
@@ -950,5 +950,82 @@ class GuideImportersTest {
         assertEquals(byMap.chapters, byPath.chapters);
         assertEquals(byMap.pages, byPath.pages);
         assertEquals(byMap.scenes, byPath.scenes);
+    }
+
+    @Test
+    void patchouliSpotlightEntityAndImageAlbumBecomeGuideTokens() {
+        Map<String, String> files = patchouliEntry("welcome",
+                "{\"name\":\"Welcome\",\"category\":\"basics\",\"pages\":["
+                        + "{\"type\":\"spotlight\",\"item\":{\"item\":\"minecraft:apple\"},\"item_title\":\"Fruit\","
+                        + "\"text\":\"Spot\",\"link_recipe\":false},"
+                        + "{\"type\":\"entity\",\"entity\":\"minecraft:pig\",\"scale\":1.5,\"offset\":2,"
+                        + "\"rotation\":30,\"name\":\"Pig\",\"text\":\"A pig\"},"
+                        + "{\"type\":\"image\",\"images\":[\"a.png\",\"b.png\"],\"caption\":\"Two pics\","
+                        + "\"border\":true,\"text\":\"Img\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+
+        String page = out.pages.get("basics/welcome");
+        assertNotNull(page);
+        assertTrue(page.contains("{spotlight:minecraft:apple title=\"Fruit\" text=\"Spot\" link_recipe=false}"), page);
+        assertTrue(page.contains("{entity_view:minecraft:pig scale=1.5 offset=2 rotation=30 name=\"Pig\"}"), page);
+        assertTrue(page.contains("{image:a.png,b.png caption=\"Two pics\" border=true}"), page);
+        assertTrue(out.unmapped.keySet().stream().noneMatch(k -> k.contains("entity")), out.unmapped.toString());
+    }
+
+    @Test
+    void modonomiconSpotlightEntityAndImageAlbumBecomeGuideTokens() {
+        Map<String, String> files = new LinkedHashMap<>(modonomiconPack());
+        files.put("data/kuronami_test/modonomicon/books/test/entries/basics/child.json",
+                "{\"name\":\"Child\",\"icon\":\"minecraft:book\",\"x\":1,\"y\":0,"
+                        + "\"condition\":{\"type\":\"modonomicon:entry_read\",\"entry\":\"basics/root\"},"
+                        + "\"pages\":["
+                        + "{\"type\":\"modonomicon:spotlight\",\"item\":{\"item\":\"minecraft:apple\"},\"text\":\"Spot\"},"
+                        + "{\"type\":\"modonomicon:entity\",\"entity\":\"minecraft:pig\",\"scale\":2,\"offset\":1,"
+                        + "\"rotation\":-30,\"name\":\"Pig\",\"text\":\"A pig\"},"
+                        + "{\"type\":\"modonomicon:image\",\"images\":[\"a.png\",\"b.png\"],\"caption\":\"Two pics\","
+                        + "\"border\":false,\"text\":\"Img\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        ModonomiconImporter.convert(files, out);
+
+        String body = bodyOf(out, "basics/child");
+        assertTrue(body.contains("{spotlight:minecraft:apple text=\"Spot\"}"), body);
+        assertTrue(body.contains("{entity_view:minecraft:pig scale=2 offset=1 rotation=-30 name=\"Pig\"}"), body);
+        assertTrue(body.contains("{image:a.png,b.png caption=\"Two pics\" border=false}"), body);
+        assertTrue(out.unmapped.keySet().stream().noneMatch(k -> k.contains("entity")), out.unmapped.toString());
+    }
+
+    @Test
+    void guideMeRowItemGridAndImageBecomeGuideTokens() {
+        Map<String, String> files = new LinkedHashMap<>(guideMePack());
+        files.put("assets/kuronami_fi/guide/basics/welcome.md", """
+                ---
+                navigation:
+                  title: "Welcome"
+                  icon: "minecraft:apple"
+                  parent: "basics/index"
+                ---
+                # Welcome
+
+                <Row weights="1:2">
+                <Column>Left side</Column>
+                <Column>Right side</Column>
+                </Row>
+
+                <ItemGrid><ItemIcon id="minecraft:apple" /><ItemImage id="minecraft:coal" /><ItemLink id="minecraft:stick" /></ItemGrid>
+
+                <Image src="minecraft:textures/pic.png" />
+                """);
+        ImportOutput out = new ImportOutput("kuronami_test");
+        GuideMeImporter.convert(files, out);
+
+        String page = out.pages.get("basics/welcome");
+        assertNotNull(page);
+        assertTrue(page.contains(":::row 1:2"), page);
+        assertTrue(page.contains(":::col"), page);
+        assertTrue(page.contains("Left side"), page);
+        assertTrue(page.contains("Right side"), page);
+        assertTrue(page.contains("{item_grid:minecraft:apple,minecraft:coal,minecraft:stick}"), page);
+        assertTrue(page.contains("{image:minecraft:textures/pic.png}"), page);
     }
 }

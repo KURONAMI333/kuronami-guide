@@ -17,12 +17,14 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +105,19 @@ public final class GuidePageScreen extends Screen {
     private final List<Click> headerClicks = new ArrayList<>();
     private final List<Click> clicks = new ArrayList<>();
     private final List<SceneHit> sceneHits = new ArrayList<>();
+    /** An entity preview's draggable frame on screen, registered while it draws like a scene's. */
+    private final List<EntityHit> entityHits = new ArrayList<>();
+    /** The picture an album block shows now, by the block's identity: a rebuild starts every album over. */
+    private final Map<GuidePageLayout.PlacedImage, Integer> imageIndices = new IdentityHashMap<>();
+    /** The yaw a dragged entity view was left at, by the block's value: a rebuild keeps the angle. */
+    private final Map<GuidePageLayout.PlacedEntityView, Float> entityAngles = new LinkedHashMap<>();
+    private GuidePageLayout.PlacedEntityView dragEntity;
+    private double entityDragLastX;
+    /** The enlarged picture over this page (the lightbox): its paths and the one showing; null when closed. */
+    private List<String> lightboxTargets;
+    private int lightboxIndex;
+    private GuidePageLayout.Rect lightboxPrev;
+    private GuidePageLayout.Rect lightboxNext;
     private final List<EmbedHit> embedHits = new ArrayList<>();
     private final List<PartHit> partHits = new ArrayList<>();
     private final Map<String, Optional<GuideScene>> scenes = new LinkedHashMap<>();
@@ -111,6 +126,10 @@ public final class GuidePageScreen extends Screen {
     }
 
     private record SceneHit(GuideScene scene, GuidePageLayout.Rect rect) {
+    }
+
+    /** An entity preview's frame on screen; {@code rect} is the drawn (clipped) box the drag starts from. */
+    private record EntityHit(GuidePageLayout.PlacedEntityView view, GuidePageLayout.Rect rect) {
     }
 
     /** An embedded recipe's clickable rect on screen; {@code originY} is its unclipped top, for the inverse transform. */
@@ -334,6 +353,7 @@ public final class GuidePageScreen extends Screen {
         headerClicks.clear();
         clicks.clear();
         sceneHits.clear();
+        entityHits.clear();
         embedHits.clear();
         partHits.clear();
         if (spreadMode && node != null && spreadAppearance != null) {
@@ -389,6 +409,7 @@ public final class GuidePageScreen extends Screen {
                     measurer, hasPonder, pageProblems, flavorText, flavorByText);
             layoutKey = key;
             layoutPage = current;
+            imageIndices.clear();
         }
         page = current;
         smoothScroll.setMax(current.maxScroll());
@@ -476,6 +497,7 @@ public final class GuidePageScreen extends Screen {
                 Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
             }
         }
+        drawLightbox(g, mouseX, mouseY);
         searchOverlay().render(g, width, height, mouseX, mouseY);
     }
 
@@ -534,6 +556,7 @@ public final class GuidePageScreen extends Screen {
                     flavorByText, List.copyOf(next), List.copyOf(requires), 1f);
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
+            imageIndices.clear();
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
         spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
@@ -567,6 +590,7 @@ public final class GuidePageScreen extends Screen {
                 Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
             }
         }
+        drawLightbox(g, mouseX, mouseY);
         searchOverlay().render(g, width, height, mouseX, mouseY);
     }
 
@@ -1035,6 +1059,13 @@ public final class GuidePageScreen extends Screen {
                     return true;
                 }
             }
+            for (EntityHit hit : entityHits) {
+                if (hit.rect().contains(mx, my)) {
+                    dragEntity = hit.view();
+                    entityDragLastX = mx;
+                    return true;
+                }
+            }
         }
         BookAppearance.Metrics mt = spreadMetrics();
         int bookW = mt == null ? spreadDoc.bookW() : mt.bookmarkX() + mt.bookmarks().w();
@@ -1241,7 +1272,17 @@ public final class GuidePageScreen extends Screen {
             case GuidePageLayout.PlacedToc t -> drawToc(g, t, off, mouseX, mouseY);
             case GuidePageLayout.PlacedSubPages s -> drawSubPages(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedScene s -> drawScene(g, s, off, mouseX, mouseY);
-            case GuidePageLayout.PlacedImage img -> drawImage(g, img, off);
+            case GuidePageLayout.PlacedImage img -> drawImage(g, img, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedSpotlight s -> drawSpotlight(g, s, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedEntityView e -> drawEntityView(g, e, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedItemGrid grid -> drawItemGrid(g, grid, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedRow row -> {
+                for (GuidePageLayout.RowColumn column : row.columns()) {
+                    for (GuidePageLayout.Placed block : column.blocks()) {
+                        drawBlock(g, block, off, mouseX, mouseY, glassSheet);
+                    }
+                }
+            }
             case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
             case GuidePageLayout.PlacedPart row -> drawPart(g, row, off, mouseX, mouseY);
         }
@@ -1510,14 +1551,285 @@ public final class GuidePageScreen extends Screen {
                 Component.translatable("screen.kuronami_guide.command.cancel")));
     }
 
-    private void drawImage(GuiGraphics g, GuidePageLayout.PlacedImage img, int off) {
-        ResourceLocation tex = ResourceLocation.tryParse(img.target());
-        if (tex == null || img.imageW() <= 0 || img.imageH() <= 0) {
+    /**
+     * One picture of an image block: the framed picture itself, the album row under it (the counter between its
+     * prev/next buttons) when several paths were written, and the caption under that. A zoomable picture opens
+     * the lightbox over this page.
+     */
+    private void drawImage(GuiGraphics g, GuidePageLayout.PlacedImage img, int off, int mouseX, int mouseY) {
+        int count = img.targets().size();
+        if (count == 0 || img.imageW() <= 0 || img.imageH() <= 0) {
             return;
         }
-        int w = img.imageW();
-        int h = img.imageH();
-        g.blit(tex, img.imageX(), img.imageY() + off, w, h, 0, 0, w, h, w, h);
+        int index = Math.max(0, Math.min(count - 1, imageIndices.getOrDefault(img, 0)));
+        ResourceLocation tex = ResourceLocation.tryParse(img.targets().get(index));
+        if (tex == null) {
+            return;
+        }
+        int iy = img.imageY() + off;
+        if (img.border()) {
+            Ui.outline(g, img.imageX() - 1, iy - 1, img.imageW() + 2, img.imageH() + 2, Ui.R2, Ui.HAIRLINE);
+        }
+        g.blit(tex, img.imageX(), iy, img.imageW(), img.imageH(), 0, 0, img.imageW(), img.imageH(),
+                img.imageW(), img.imageH());
+        if (img.zoomable()) {
+            int at = index;
+            bodyClick(img.imageX(), iy, img.imageW(), img.imageH(), () -> openLightbox(img.targets(), at));
+        }
+        GuidePageLayout.Rect prev = img.prevButton();
+        GuidePageLayout.Rect next = img.nextButton();
+        if (prev != null && next != null && count > 1) {
+            drawAlbumButton(g, prev, off, "<");
+            drawAlbumButton(g, next, off, ">");
+            String counter = (index + 1) + "/" + count;
+            int counterX = prev.x() + prev.w() + 4;
+            int counterW = Ui.textWidth(font, counter);
+            Ui.textCenter(g, font, counter, counterX + counterW / 2, prev.y() + off + 3, Ui.DIM);
+            bodyClick(prev.x(), prev.y() + off, prev.w(), prev.h(), () -> cycleImage(img, -1));
+            bodyClick(next.x(), next.y() + off, next.w(), next.h(), () -> cycleImage(img, 1));
+        }
+        if (!img.captionLines().isEmpty()) {
+            drawLines(g, img.captionLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+        }
+    }
+
+    /** One album step button: the little surface and its chevron glyph. */
+    private void drawAlbumButton(GuiGraphics g, GuidePageLayout.Rect button, int off, String glyph) {
+        int y = button.y() + off;
+        Ui.surface(g, button.x(), y, button.w(), button.h(), Ui.R2, Ui.PAGE_HEADER);
+        Ui.outline(g, button.x(), y, button.w(), button.h(), Ui.R2, Ui.HAIRLINE);
+        Ui.textCenter(g, font, glyph, button.x() + button.w() / 2, y + 3, Ui.TEXT);
+    }
+
+    /** Turns an album's shown picture by {@code step}, wrapping at both ends. */
+    private void cycleImage(GuidePageLayout.PlacedImage img, int step) {
+        int count = img.targets().size();
+        if (count <= 0) {
+            return;
+        }
+        int current = imageIndices.getOrDefault(img, 0);
+        imageIndices.put(img, Math.floorMod(current + step, count));
+    }
+
+    /** Opens the enlarged picture over this page at {@code index} of {@code targets}. */
+    private void openLightbox(List<String> targets, int index) {
+        if (targets == null || targets.isEmpty()) {
+            return;
+        }
+        lightboxTargets = List.copyOf(targets);
+        lightboxIndex = Math.max(0, Math.min(targets.size() - 1, index));
+    }
+
+    /** Closes only the enlarged picture; the page behind it stays exactly as it was. */
+    private void closeLightbox() {
+        lightboxTargets = null;
+        lightboxPrev = null;
+        lightboxNext = null;
+    }
+
+    /** Steps the enlarged picture, wrapping at both ends. */
+    private void cycleLightbox(int step) {
+        if (lightboxTargets == null || lightboxTargets.isEmpty()) {
+            return;
+        }
+        lightboxIndex = Math.floorMod(lightboxIndex + step, lightboxTargets.size());
+    }
+
+    /**
+     * The lightbox over the page: a dim over everything, the shown picture at its largest fit inside the screen
+     * (its own proportions kept), and its step buttons when the block wrote several pictures. Drawn in screen
+     * coordinates after the page itself, in both the column and the spread book.
+     */
+    private void drawLightbox(GuiGraphics g, int mouseX, int mouseY) {
+        lightboxPrev = null;
+        lightboxNext = null;
+        if (lightboxTargets == null || lightboxTargets.isEmpty()) {
+            return;
+        }
+        int dim = (Ui.PANEL & 0x00FFFFFF) | 0xC0000000;
+        g.fill(0, 0, width, height, dim);
+        if (lightboxIndex < 0 || lightboxIndex >= lightboxTargets.size()) {
+            lightboxIndex = 0;
+        }
+        String target = lightboxTargets.get(lightboxIndex);
+        ResourceLocation tex = ResourceLocation.tryParse(target);
+        int[] size = tex == null ? new int[]{0, 0} : Tiles.textureSize(tex);
+        int maxW = Math.max(1, (int) Math.round(width * 0.82));
+        int maxH = Math.max(1, (int) Math.round(height * 0.82));
+        int texW = Math.max(1, size[0]);
+        int texH = Math.max(1, size[1]);
+        float fit = Math.min(maxW / (float) texW, maxH / (float) texH);
+        int dw = Math.max(1, Math.round(texW * fit));
+        int dh = Math.max(1, Math.round(texH * fit));
+        int x = (width - dw) / 2;
+        int y = (height - dh) / 2;
+        if (tex != null && size[0] > 0 && size[1] > 0) {
+            g.blit(tex, x, y, dw, dh, 0, 0, texW, texH, texW, texH);
+        }
+        if (lightboxTargets.size() > 1) {
+            int btn = 28;
+            int cy = y + dh / 2;
+            int prevX = Math.max(4, x - btn - 8);
+            int nextX = Math.min(width - btn - 4, x + dw + 8);
+            lightboxPrev = new GuidePageLayout.Rect(prevX, cy - btn / 2, btn, btn);
+            lightboxNext = new GuidePageLayout.Rect(nextX, cy - btn / 2, btn, btn);
+            drawLightboxButton(g, lightboxPrev, "<", mouseX, mouseY);
+            drawLightboxButton(g, lightboxNext, ">", mouseX, mouseY);
+            String counter = (lightboxIndex + 1) + "/" + lightboxTargets.size();
+            Ui.textCenter(g, font, counter, width / 2, y + dh + 6, Ui.TEXT);
+        }
+    }
+
+    /** One lightbox step button, lit while the pointer is over it. */
+    private void drawLightboxButton(GuiGraphics g, GuidePageLayout.Rect button, String glyph, int mouseX, int mouseY) {
+        boolean over = button.contains(mouseX, mouseY);
+        Ui.surface(g, button.x(), button.y(), button.w(), button.h(), Ui.R2,
+                over ? Ui.PANEL : Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, button.x(), button.y(), button.w(), button.h(), Ui.R2, Ui.HAIRLINE);
+        Ui.textCenter(g, font, glyph, button.x() + button.w() / 2, button.y() + 10, Ui.TEXT);
+    }
+
+    /**
+     * A spotlight: the centred title, the framed enlarged item (several items, or a {@code #tag}, turn over once
+     * a second like the inline ones), and the caption under it. The item opens its recipes when the token links.
+     */
+    private void drawSpotlight(GuiGraphics g, GuidePageLayout.PlacedSpotlight spot, int off, int mouseX, int mouseY) {
+        if (!spot.titleLines().isEmpty()) {
+            drawLines(g, spot.titleLines(), off, 1f, Ui.PAGE_HEADING, mouseX, mouseY);
+        }
+        int by = spot.boxY() + off;
+        Ui.surface(g, spot.boxX(), by, spot.boxW(), spot.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, spot.boxX(), by, spot.boxW(), spot.boxH(), Ui.R2, Ui.HAIRLINE);
+        if (!spot.items().isEmpty()) {
+            int count = spot.items().size();
+            int index = count == 1 ? 0 : (int) ((System.currentTimeMillis() / 1000) % count);
+            String shown = spot.items().get(index);
+            ItemStack stack = shown.startsWith("#") ? resolveTag(shown) : itemStack(shown);
+            if (!stack.isEmpty()) {
+                int ix = spot.boxX() + Math.max(0, (spot.boxW() - 32) / 2);
+                int iy = by + Math.max(0, (spot.boxH() - 32) / 2);
+                drawItem(g, stack, ix, iy, 32);
+                if (hit(mouseX, mouseY, ix, iy, 32, 32) && inBody(iy, 32)) {
+                    if (shown.startsWith("#")) {
+                        hoverTip = List.of(stack.getHoverName(), Component.literal(shown));
+                    } else {
+                        hoverStack = stack;
+                    }
+                }
+                if (spot.linkRecipe()) {
+                    ItemStack at = stack;
+                    bodyClick(ix, iy, 32, 32, () -> {
+                        ProgressFeedback.click();
+                        showRecipes(at);
+                    });
+                }
+            }
+        }
+        if (!spot.captionLines().isEmpty()) {
+            drawLines(g, spot.captionLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+        }
+    }
+
+    /**
+     * An entity view: the framed box with the turning 3D entity inside (its spawn egg when the entity cannot be
+     * made), and the name label under it — the written name, or the entity's own. The frame takes the drags that
+     * turn it by hand.
+     */
+    private void drawEntityView(GuiGraphics g, GuidePageLayout.PlacedEntityView view, int off, int mouseX, int mouseY) {
+        int by = view.boxY() + off;
+        Ui.surface(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.HAIRLINE);
+        Entity entity = GuideEntityPreview.entityFor(view.entityId());
+        boolean drawn = false;
+        if (entity != null) {
+            int[] scissor = null;
+            if (spreadMode && spreadScale != 1f) {
+                scissor = SpreadPageLayout.scaledScissor(width, height, spreadScale, view.boxX(), by,
+                        view.boxX() + view.boxW(), by + view.boxH());
+            }
+            drawn = GuideEntityPreview.render(g, entity, view.entityId(), view.boxX(), by, view.boxW(),
+                    view.boxH(), view.scale(), entityRotation(view), scissor);
+        }
+        if (!drawn) {
+            ItemStack egg = entityIcon(view.entityId());
+            if (!egg.isEmpty()) {
+                drawItem(g, egg, view.boxX() + Math.max(0, (view.boxW() - 32) / 2),
+                        by + Math.max(0, (view.boxH() - 32) / 2), 32);
+            }
+        }
+        if (!view.nameLines().isEmpty()) {
+            drawLines(g, view.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+        } else if (entity != null) {
+            Component display = entity.getDisplayName();
+            if (display != null) {
+                Ui.textCenter(g, font, display.getString(), view.boxX() + view.boxW() / 2,
+                        by + view.boxH() + 3, Ui.DIM);
+            }
+        }
+        if (page != null) {
+            int top = Math.max(by, page.contentTop());
+            int bottom = Math.min(by + view.boxH(), page.contentBottom());
+            if (bottom > top) {
+                entityHits.add(new EntityHit(view, new GuidePageLayout.Rect(view.boxX(), top, view.boxW(),
+                        bottom - top)));
+            }
+        }
+    }
+
+    /**
+     * The yaw an entity view shows now: the angle a drag left it at, else its written start
+     * ({@code defaultRotation} plus {@code offset}) turning at about thirty degrees a second while it rotates.
+     */
+    private float entityRotation(GuidePageLayout.PlacedEntityView view) {
+        Float manual = entityAngles.get(view);
+        if (manual != null) {
+            return manual;
+        }
+        float rotation = view.defaultRotation() + view.offset();
+        if (view.rotate()) {
+            rotation += (System.currentTimeMillis() % 12000L) / 1000f * 30f;
+        }
+        return rotation;
+    }
+
+    /**
+     * An item grid: the 18px cells on their 20px pitch, each holding its item with the written count at its
+     * corner. Hover shows the item (a {@code #tag} cell names its tag too); a click opens its recipes.
+     */
+    private void drawItemGrid(GuiGraphics g, GuidePageLayout.PlacedItemGrid grid, int off, int mouseX, int mouseY) {
+        int cols = Math.max(1, grid.cols());
+        int cell = GuidePageLayout.ITEM_CELL;
+        int pitch = GuidePageLayout.ITEM_PITCH;
+        for (int i = 0; i < grid.items().size(); i++) {
+            PageDoc.ItemSlot slot = grid.items().get(i);
+            int cx = grid.x() + (i % cols) * pitch;
+            int cy = grid.y() + off + (i / cols) * pitch;
+            Ui.surface(g, cx, cy, cell, cell, Ui.R2, Ui.PANEL_TRANSLUCENT);
+            Ui.outline(g, cx, cy, cell, cell, Ui.R2, Ui.HAIRLINE);
+            String target = slot.target() == null ? "" : slot.target();
+            ItemStack stack = target.startsWith("#") ? resolveTag(target) : itemStack(target);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            drawItem(g, stack, cx + 1, cy + 1, 16);
+            if (slot.count() > 1) {
+                String count = String.valueOf(slot.count());
+                int tw = Ui.textWidth(font, count);
+                Ui.text(g, font, count, cx + cell - tw - 1, cy + cell - 9, Ui.TEXT);
+            }
+            if (hit(mouseX, mouseY, cx, cy, cell, cell) && inBody(cy, cell)) {
+                if (target.startsWith("#")) {
+                    hoverTip = List.of(stack.getHoverName(), Component.literal(target));
+                } else {
+                    hoverStack = stack;
+                }
+            }
+            ItemStack at = stack;
+            bodyClick(cx, cy, cell, cell, () -> {
+                ProgressFeedback.click();
+                showRecipes(at);
+            });
+        }
     }
 
     /**
@@ -2041,6 +2353,26 @@ public final class GuidePageScreen extends Screen {
             searchOverlay().mouseClicked(mouseX, mouseY, button);
             return true;
         }
+        if (lightboxTargets != null) {
+            // the enlarged picture is modal in screen coordinates: its steps turn it, any other press closes
+            // only it (the page behind it is untouched, in the column and the spread book alike)
+            int mx = (int) mouseX;
+            int my = (int) mouseY;
+            if (button == 0 && lightboxNext != null && lightboxNext.contains(mx, my)) {
+                ProgressFeedback.click();
+                cycleLightbox(1);
+                return true;
+            }
+            if (button == 0 && lightboxPrev != null && lightboxPrev.contains(mx, my)) {
+                ProgressFeedback.click();
+                cycleLightbox(-1);
+                return true;
+            }
+            if (button == 0) {
+                closeLightbox();
+            }
+            return true;
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -2101,6 +2433,13 @@ public final class GuidePageScreen extends Screen {
                     return true;
                 }
             }
+            for (EntityHit hit : entityHits) {
+                if (hit.rect().contains(mx, my)) {
+                    dragEntity = hit.view();
+                    entityDragLastX = mouseX;
+                    return true;
+                }
+            }
         }
         if (button == 0 && page != null && !page.sheet().contains(mx, my)) {
             // the header, the body, the scrollbar and the scenes above took their presses first; anything beside the
@@ -2116,8 +2455,21 @@ public final class GuidePageScreen extends Screen {
         if (searchOverlay().isOpen()) {
             return true;
         }
+        if (lightboxTargets != null) {
+            return true;
+        }
         if (draggingScroll && page != null) {
             dragScrollTo(mouseY, page);
+            return true;
+        }
+        if (dragEntity != null) {
+            // a horizontal drag turns the preview by hand; the angle it is left at is the one it keeps showing
+            double delta = mouseX - entityDragLastX;
+            entityDragLastX = mouseX;
+            float scale = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
+            float turn = (float) (delta / scale) * 0.5f;
+            Float manual = entityAngles.get(dragEntity);
+            entityAngles.put(dragEntity, (manual != null ? manual : entityRotation(dragEntity)) + turn);
             return true;
         }
         if (dragScene != null) {
@@ -2133,6 +2485,7 @@ public final class GuidePageScreen extends Screen {
         if (searchOverlay().isOpen()) {
             draggingScroll = false;
             dragScene = null;
+            dragEntity = null;
             return true;
         }
         if (spreadMode) {
@@ -2141,6 +2494,7 @@ public final class GuidePageScreen extends Screen {
             mouseY = spreadMouseY(mouseY);
         }
         draggingScroll = false;
+        dragEntity = null;
         GuideScene released = dragScene;
         dragScene = null;
         if (released != null && button == 0) {
@@ -2167,6 +2521,9 @@ public final class GuidePageScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
         if (searchOverlay().isOpen()) {
             searchOverlay().mouseScrolled(mouseX, mouseY, deltaY);
+            return true;
+        }
+        if (lightboxTargets != null) {
             return true;
         }
         if (spreadMode) {
@@ -2208,6 +2565,17 @@ public final class GuidePageScreen extends Screen {
         if (searchOverlay().isOpen()) {
             // the overlay is modal: every key is its field's (Escape and Enter are its own)
             searchOverlay().keyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
+        if (lightboxTargets != null) {
+            // the enlarged picture is modal too: arrows step it, Escape closes only it (never the page)
+            if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT) {
+                cycleLightbox(-1);
+            } else if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT) {
+                cycleLightbox(1);
+            } else if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+                closeLightbox();
+            }
             return true;
         }
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {

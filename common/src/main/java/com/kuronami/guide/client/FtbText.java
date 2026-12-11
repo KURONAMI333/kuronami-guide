@@ -39,7 +39,7 @@ final class FtbText {
     record Token(Kind kind, String text, String target, int width, int height, int count, Map<String, String> args) {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART,
-            KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES
+            KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID
         }
 
         Token {
@@ -52,6 +52,25 @@ final class FtbText {
 
         static Token image(String target, int width, int height) {
             return new Token(Kind.IMAGE, "", target, width, height, 1, Map.of());
+        }
+
+        static Token image(String target, int width, int height, Map<String, String> args) {
+            return new Token(Kind.IMAGE, "", target, width, height, 1, args);
+        }
+
+        /** A spotlight: {@code target} is the comma-joined item ids (a {@code #tag} keeps its {@code #}). */
+        static Token spotlight(String target, Map<String, String> args) {
+            return new Token(Kind.SPOTLIGHT, "", target, 0, 0, 1, args);
+        }
+
+        /** An entity view: {@code target} is the entity id and {@code args} its page arguments. */
+        static Token entityView(String target, Map<String, String> args) {
+            return new Token(Kind.ENTITY_VIEW, "", target, 0, 0, 1, args);
+        }
+
+        /** An item grid: {@code target} is the comma-joined {@code id[*count]} specs. */
+        static Token itemGrid(String target, Map<String, String> args) {
+            return new Token(Kind.ITEM_GRID, "", target, 0, 0, 1, args);
         }
 
         static Token link(Kind kind, String target, String label) {
@@ -116,7 +135,8 @@ final class FtbText {
                         || t.kind() == Token.Kind.SCENE || t.kind() == Token.Kind.PART
                         || t.kind() == Token.Kind.KEYBIND || t.kind() == Token.Kind.TOOLTIP
                         || t.kind() == Token.Kind.COMMAND || t.kind() == Token.Kind.TOC
-                        || t.kind() == Token.Kind.SUBPAGES
+                        || t.kind() == Token.Kind.SUBPAGES || t.kind() == Token.Kind.SPOTLIGHT
+                        || t.kind() == Token.Kind.ENTITY_VIEW || t.kind() == Token.Kind.ITEM_GRID
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -419,28 +439,17 @@ final class FtbText {
 
     /** A brace token, or null when the braces are prose. */
     private static Token token(String body) {
-        if (body.startsWith("image:")) {
-            String[] parts = body.substring("image:".length()).strip().split("\\s+");
-            if (parts.length == 0 || !IMAGE_TARGET.matcher(parts[0]).matches()) {
-                // a URL, a file path or a missing namespace would draw nothing; keep the braces as prose instead
-                return null;
-            }
-            int width = 0;
-            int height = 0;
-            for (int i = 1; i < parts.length; i++) {
-                int colon = parts[i].indexOf(':');
-                if (colon <= 0) {
-                    continue;
-                }
-                String key = parts[i].substring(0, colon).toLowerCase(Locale.ROOT);
-                int n = number(parts[i].substring(colon + 1));
-                if (key.equals("width")) {
-                    width = n;
-                } else if (key.equals("height")) {
-                    height = n;
-                }
-            }
-            return Token.image(parts[0], width, height);
+        if (body.startsWith("image:") || body.startsWith("gallery:")) {
+            return imageToken(body.substring(body.indexOf(':') + 1));
+        }
+        if (body.startsWith("spotlight:")) {
+            return spotlightToken(body.substring("spotlight:".length()));
+        }
+        if (body.startsWith("entity_view:")) {
+            return entityViewToken(body.substring("entity_view:".length()));
+        }
+        if (body.startsWith("item_grid:")) {
+            return itemGridToken(body.substring("item_grid:".length()));
         }
         if (body.equals("toc")) {
             return Token.toc();
@@ -524,6 +533,216 @@ final class FtbText {
             return part(body.substring("part:".length()));
         }
         return null;
+    }
+
+    /**
+     * Splits on whitespace without splitting inside a double-quoted run, keeping the quotes in the parts so
+     * {@link #unquote} can read them later. An unclosed quote runs to the end of the value.
+     */
+    private static List<String> splitQuoted(String value) {
+        List<String> out = new ArrayList<>();
+        int i = 0;
+        while (i < value.length()) {
+            while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+                i++;
+            }
+            if (i >= value.length()) {
+                break;
+            }
+            int start = i;
+            boolean quoted = false;
+            while (i < value.length()) {
+                char c = value.charAt(i);
+                if (quoted) {
+                    if (c == '\\' && i + 1 < value.length()) {
+                        i += 2;
+                    } else {
+                        if (c == '"') {
+                            quoted = false;
+                        }
+                        i++;
+                    }
+                } else if (c == '"') {
+                    quoted = true;
+                    i++;
+                } else if (Character.isWhitespace(c)) {
+                    break;
+                } else {
+                    i++;
+                }
+            }
+            out.add(value.substring(start, i));
+        }
+        return out;
+    }
+
+    /** The value with one pair of surrounding double quotes removed and its {@code \"}/{@code \\} escapes undone. */
+    private static String unquote(String value) {
+        if (value == null || value.length() < 2 || !value.startsWith("\"") || !value.endsWith("\"")) {
+            return value == null ? "" : value;
+        }
+        String inner = value.substring(1, value.length() - 1);
+        StringBuilder out = new StringBuilder(inner.length());
+        for (int i = 0; i < inner.length(); i++) {
+            char c = inner.charAt(i);
+            if (c == '\\' && i + 1 < inner.length() && (inner.charAt(i + 1) == '"' || inner.charAt(i + 1) == '\\')) {
+                out.append(inner.charAt(i + 1));
+                i++;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** Whether a part reads as a {@code key=value} or legacy {@code key:value} attribute rather than a list entry. */
+    private static boolean isAttrPart(String part) {
+        int eq = part.indexOf('=');
+        int colon = part.indexOf(':');
+        int cut = eq > 0 && (colon < 0 || eq < colon) ? eq : colon;
+        if (cut <= 0) {
+            return false;
+        }
+        String key = part.substring(0, cut).toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "width", "height", "caption", "title", "border", "zoom", "scale", "offset", "rotate",
+                    "rotation", "name", "cols", "link_recipe", "text" -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Joins a comma list written with spaces after its commas ({@code a.png, b.png}) back into its first part.
+     * Returns the joined first part and the index just past it, via {@code parts} being trimmed in place is not
+     * possible, so callers consume {@code parts} from {@code from} on and use {@link #joinCommaParts}.
+     */
+    private static int commaHeadEnd(List<String> parts) {
+        int end = 1;
+        while (end < parts.size() && parts.get(end - 1).endsWith(",") && !isAttrPart(parts.get(end))) {
+            end++;
+        }
+        return end;
+    }
+
+    private static String joinCommaParts(List<String> parts, int end) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < end; i++) {
+            out.append(parts.get(i));
+        }
+        return out.toString();
+    }
+
+    /** The {@code key=value} (or legacy {@code key:value}) attributes among {@code parts[from..]}, values unquoted. */
+    private static Map<String, String> parseAttrs(List<String> parts, int from) {
+        Map<String, String> args = new LinkedHashMap<>();
+        for (int i = from; i < parts.size(); i++) {
+            String part = parts.get(i);
+            int eq = part.indexOf('=');
+            int colon = part.indexOf(':');
+            int cut = eq > 0 && (colon < 0 || eq < colon) ? eq : colon;
+            if (cut <= 0) {
+                continue;
+            }
+            String key = part.substring(0, cut).toLowerCase(Locale.ROOT);
+            args.put(key, unquote(part.substring(cut + 1)));
+        }
+        return args;
+    }
+
+    private static List<String> csv(String value) {
+        List<String> out = new ArrayList<>();
+        for (String piece : value.split(",")) {
+            String trimmed = piece.strip();
+            if (!trimmed.isEmpty()) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * {@code {image:<path>[,<path>...] [width:W] [height:H] [caption="..."] [border=true] [zoom=false]}} and its
+     * {@code {gallery:...}} synonym. {@code title=} is a caption alias; {@code width=}/{@code height=} spellings are
+     * read too. A path the game could never load keeps the whole token as prose, as the single-image form always did.
+     */
+    private static Token imageToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty()) {
+            return null;
+        }
+        int headEnd = commaHeadEnd(parts);
+        List<String> targets = csv(joinCommaParts(parts, headEnd));
+        if (targets.isEmpty()) {
+            return null;
+        }
+        for (String target : targets) {
+            if (!IMAGE_TARGET.matcher(target).matches()) {
+                return null;
+            }
+        }
+        Map<String, String> args = parseAttrs(parts, headEnd);
+        int width = number(args.getOrDefault("width", "0"));
+        int height = number(args.getOrDefault("height", "0"));
+        args.remove("width");
+        args.remove("height");
+        if (!args.containsKey("caption") && args.containsKey("title")) {
+            args.put("caption", args.get("title"));
+        }
+        return Token.image(String.join(",", targets), width, height, args);
+    }
+
+    /** {@code {spotlight:<item>[,<item>...] [title="..."] [text="..."] [link_recipe=true]}}; {@code #tag} ids allowed. */
+    private static Token spotlightToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || isAttrPart(parts.get(0))) {
+            return null;
+        }
+        int headEnd = commaHeadEnd(parts);
+        List<String> items = csv(joinCommaParts(parts, headEnd));
+        if (items.isEmpty()) {
+            return null;
+        }
+        for (String item : items) {
+            if (!itemTargetOk(item)) {
+                return null;
+            }
+        }
+        Map<String, String> args = parseAttrs(parts, headEnd);
+        if (!args.containsKey("text") && args.containsKey("caption")) {
+            args.put("text", args.get("caption"));
+        }
+        return Token.spotlight(String.join(",", items), args);
+    }
+
+    /** {@code {entity_view:<entity> [scale=1.0] [offset=0] [rotate=true] [rotation=-45] [name="..."] [height=100]}}. */
+    private static Token entityViewToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || !ITEM_TARGET.matcher(parts.get(0)).matches()) {
+            return null;
+        }
+        return Token.entityView(parts.get(0), parseAttrs(parts, 1));
+    }
+
+    /** {@code {item_grid:<id>[*count][,<id>...] [cols=N]}}; {@code #tag} ids allowed, count defaults to 1. */
+    private static Token itemGridToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || isAttrPart(parts.get(0))) {
+            return null;
+        }
+        int headEnd = commaHeadEnd(parts);
+        List<String> specs = csv(joinCommaParts(parts, headEnd));
+        if (specs.isEmpty()) {
+            return null;
+        }
+        for (String spec : specs) {
+            int star = spec.lastIndexOf('*');
+            String id = star > 0 ? spec.substring(0, star) : spec;
+            String count = star > 0 ? spec.substring(star + 1) : "";
+            if (!itemTargetOk(id) || (!count.isEmpty() && !count.chars().allMatch(Character::isDigit))) {
+                return null;
+            }
+        }
+        return Token.itemGrid(String.join(",", specs), parseAttrs(parts, headEnd));
     }
 
     /**

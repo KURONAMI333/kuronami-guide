@@ -16,7 +16,7 @@ final class PageDoc {
 
     /** One block of the page, in source order. */
     sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
-            Table, Toc, SubPages {
+            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -46,8 +46,104 @@ final class PageDoc {
     record Scene(String target) implements Block {
     }
 
-    /** A standalone {@code {image:...}} token, with the size the description declared (0 when it declared none). */
-    record Image(String target, int width, int height) implements Block {
+    /**
+     * A standalone {@code {image:...}} / {@code {gallery:...}} token: one or more texture paths (an album shows one
+     * at a time), the size the description declared (0 when it declared none), an optional caption drawn under the
+     * picture, whether a frame is drawn around it and whether it opens the enlarged lightbox.
+     */
+    record Image(List<String> targets, int width, int height, String caption, boolean border, boolean zoomable)
+            implements Block {
+        Image {
+            targets = targets == null ? List.of() : List.copyOf(targets);
+            caption = caption == null ? "" : caption;
+        }
+
+        /** The single-picture form every description before albums wrote. */
+        Image(String target, int width, int height) {
+            this(target == null ? List.of() : List.of(target), width, height, "", false, true);
+        }
+
+        /** The first (or only) picture: the one a single-image description always showed. */
+        String target() {
+            return targets.isEmpty() ? "" : targets.get(0);
+        }
+    }
+
+    /**
+     * A standalone {@code {spotlight:...}} token: one centred frame holding an enlarged item (several items, or a
+     * {@code #tag}, turn over once a second), a title above it (blank: the shown item's name) and a caption below.
+     * Clicking the item opens its recipes when {@code linkRecipe} holds.
+     */
+    record Spotlight(List<String> items, String title, String caption, boolean linkRecipe) implements Block {
+        Spotlight {
+            items = items == null ? List.of() : List.copyOf(items);
+            title = title == null ? "" : title;
+            caption = caption == null ? "" : caption;
+        }
+    }
+
+    /**
+     * A standalone {@code {entity_view:...}} token: a 3D entity turning in a framed box. {@code scale} and
+     * {@code height} are clamped here so every construction (parsed or written by hand) lands in the same range.
+     */
+    record EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                      String name, int height) implements Block {
+        EntityView {
+            entityId = entityId == null ? "" : entityId;
+            if (Float.isNaN(scale) || scale <= 0f) {
+                scale = 1.0f;
+            }
+            scale = Math.max(0.1f, Math.min(4.0f, scale));
+            if (Float.isNaN(offset)) {
+                offset = 0.0f;
+            }
+            if (Float.isNaN(defaultRotation)) {
+                defaultRotation = -45.0f;
+            }
+            if (height <= 0) {
+                height = 100;
+            }
+            height = Math.max(60, Math.min(220, height));
+            name = name == null ? "" : name;
+        }
+    }
+
+    /** One cell of an item grid: an item id (a {@code #tag} keeps its {@code #}) and how many of it the cell shows. */
+    record ItemSlot(String target, int count) {
+    }
+
+    /**
+     * A standalone {@code {item_grid:...}} token: {@code cols} 18px slots on a 20px pitch. {@code cols} 0 (or more
+     * than fit) wraps by the room the layout has; the layout resolves the columns actually used.
+     */
+    record ItemGrid(List<ItemSlot> items, int cols) implements Block {
+        ItemGrid {
+            items = items == null ? List.of() : List.copyOf(items);
+            cols = Math.max(0, cols);
+        }
+    }
+
+    /**
+     * A fenced row ({@code :::row} … {@code :::col} … {@code :::}): blocks laid side by side, split by their
+     * {@code weights} (one per column, positive). When a column would come out narrower than the layout's minimum
+     * the layout stacks the columns instead; the block itself does not decide that.
+     */
+    record Row(List<List<Block>> columns, List<Integer> weights) implements Block {
+        Row {
+            List<List<Block>> copied = new ArrayList<>();
+            if (columns != null) {
+                for (List<Block> column : columns) {
+                    copied.add(column == null ? List.of() : List.copyOf(column));
+                }
+            }
+            columns = List.copyOf(copied);
+            List<Integer> sized = new ArrayList<>(columns.size());
+            for (int i = 0; i < columns.size(); i++) {
+                int weight = weights != null && i < weights.size() && weights.get(i) != null ? weights.get(i) : 1;
+                sized.add(Math.max(1, weight));
+            }
+            weights = List.copyOf(sized);
+        }
     }
 
     /** A standalone {@code {embed:...}} token, drawn by the installed recipe viewer's own layout when one is present. */
@@ -140,6 +236,13 @@ final class PageDoc {
     }
 
     static List<Block> parse(List<FtbText.Line> lines) {
+        return parseRange(lines, 0);
+    }
+
+    /** How deep {@code :::row} fences may nest; a fence opened deeper than this is flattened into its parent. */
+    private static final int MAX_ROW_DEPTH = 3;
+
+    private static List<Block> parseRange(List<FtbText.Line> lines, int depth) {
         List<Block> out = new ArrayList<>();
         boolean blankBefore = false;
         int i = 0;
@@ -149,6 +252,29 @@ final class PageDoc {
                 blankBefore = true;
                 i++;
                 continue;
+            }
+            String fence = plain(line);
+            if (fence != null) {
+                String trimmed = fence.strip();
+                if (isRowEnd(trimmed) || isRowCol(trimmed)) {
+                    // a column or closing fence with no row open here: not content, skip it
+                    i++;
+                    continue;
+                }
+                if (isRowStart(trimmed)) {
+                    if (depth >= MAX_ROW_DEPTH) {
+                        i++;
+                        continue;
+                    }
+                    RowScan scan = scanRow(lines, i);
+                    Block row = buildRow(scan, depth);
+                    if (row != null) {
+                        out.add(row);
+                    }
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
             }
             int flavorPrefix = flavorPrefix(line);
             if (flavorPrefix > 0) {
@@ -263,11 +389,119 @@ final class PageDoc {
     private static Block special(FtbText.Token token) {
         return switch (token.kind()) {
             case SCENE -> new Scene(token.target());
-            case IMAGE -> new Image(token.target(), token.width(), token.height());
+            case IMAGE -> imageBlock(token);
             case RECIPE_EMBED -> new RecipeRow(token.target());
             case PART -> new PartRow(token.target(), token.args());
+            case SPOTLIGHT -> spotlightBlock(token);
+            case ENTITY_VIEW -> entityViewBlock(token);
+            case ITEM_GRID -> itemGridBlock(token);
             default -> null;
         };
+    }
+
+    private static Image imageBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        String caption = args.get("caption");
+        if (caption == null) {
+            caption = args.getOrDefault("title", "");
+        }
+        List<String> targets = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String trimmed = piece.strip();
+            if (!trimmed.isEmpty()) {
+                targets.add(trimmed);
+            }
+        }
+        return new Image(targets, token.width(), token.height(), caption,
+                boolArg(args, "border", false), boolArg(args, "zoom", true));
+    }
+
+    private static Spotlight spotlightBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        String caption = args.get("text");
+        if (caption == null) {
+            caption = args.getOrDefault("caption", "");
+        }
+        List<String> items = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String trimmed = piece.strip();
+            if (!trimmed.isEmpty()) {
+                items.add(trimmed);
+            }
+        }
+        return new Spotlight(items, args.getOrDefault("title", ""), caption,
+                boolArg(args, "link_recipe", true));
+    }
+
+    private static EntityView entityViewBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        return new EntityView(token.target(),
+                floatArg(args, "scale", 1.0f), floatArg(args, "offset", 0.0f),
+                boolArg(args, "rotate", true), floatArg(args, "rotation", -45.0f),
+                args.getOrDefault("name", ""), intArg(args, "height", 100));
+    }
+
+    private static ItemGrid itemGridBlock(FtbText.Token token) {
+        List<ItemSlot> items = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String spec = piece.strip();
+            if (spec.isEmpty()) {
+                continue;
+            }
+            int star = spec.lastIndexOf('*');
+            String id = star > 0 ? spec.substring(0, star) : spec;
+            int count = 1;
+            if (star > 0) {
+                try {
+                    count = Math.max(1, Math.min(9999, Integer.parseInt(spec.substring(star + 1).strip())));
+                } catch (NumberFormatException notANumber) {
+                    count = 1;
+                }
+            }
+            items.add(new ItemSlot(id, count));
+            if (items.size() >= 64) {
+                break;
+            }
+        }
+        int cols = intArg(token.args(), "cols", 0);
+        return new ItemGrid(items, Math.max(0, Math.min(64, cols)));
+    }
+
+    /** A boolean page argument: {@code true/yes/1} and {@code false/no/0} speak plainly, anything else keeps the default. */
+    private static boolean boolArg(java.util.Map<String, String> args, String key, boolean dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        return switch (value.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "true", "yes", "1" -> true;
+            case "false", "no", "0" -> false;
+            default -> dflt;
+        };
+    }
+
+    private static int intArg(java.util.Map<String, String> args, String key, int dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        try {
+            return Integer.parseInt(value.strip());
+        } catch (NumberFormatException notANumber) {
+            return dflt;
+        }
+    }
+
+    private static float floatArg(java.util.Map<String, String> args, String key, float dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        try {
+            return Float.parseFloat(value.strip());
+        } catch (NumberFormatException notANumber) {
+            return dflt;
+        }
     }
 
     private static void addParagraph(List<Block> out, List<FtbText.Token> run, boolean paragraphBreak) {
@@ -506,6 +740,91 @@ final class PageDoc {
     }
 
     private record TableStart(Table block, int next) {
+    }
+
+    /** Whether a trimmed plain line opens a row fence ({@code :::row} optionally followed by {@code 1:2} weights). */
+    private static boolean isRowStart(String trimmed) {
+        return trimmed.equals(":::row") || trimmed.startsWith(":::row ") || trimmed.startsWith(":::row\t");
+    }
+
+    /** Whether a trimmed plain line starts the next column of the row being scanned ({@code :::col}). */
+    private static boolean isRowCol(String trimmed) {
+        return trimmed.equals(":::col");
+    }
+
+    /** Whether a trimmed plain line closes a row fence ({@code :::}). */
+    private static boolean isRowEnd(String trimmed) {
+        return trimmed.equals(":::");
+    }
+
+    /** The weights a row opening line declares ({@code :::row 1:2}); every piece that is not a positive int counts 1. */
+    private static List<Integer> rowWeights(String trimmed) {
+        String rest = trimmed.substring(":::row".length()).strip();
+        if (rest.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> out = new ArrayList<>();
+        for (String piece : rest.split(":")) {
+            int weight = 1;
+            try {
+                weight = Math.max(1, Integer.parseInt(piece.strip()));
+            } catch (NumberFormatException notANumber) {
+                weight = 1;
+            }
+            out.add(weight);
+        }
+        return out;
+    }
+
+    /** One scanned fence: its columns as raw source lines, its declared weights and where parsing resumes. */
+    private record RowScan(List<List<FtbText.Line>> columns, List<Integer> weights, int next) {
+    }
+
+    /**
+     * Collects the fence opening at {@code lines[start]}: lines split into columns on unnested {@code :::col}
+     * markers, nested fences kept whole inside their column. An unclosed fence runs to the end of the lines.
+     */
+    private static RowScan scanRow(List<FtbText.Line> lines, int start) {
+        List<Integer> weights = rowWeights(plain(lines.get(start)).strip());
+        List<List<FtbText.Line>> columns = new ArrayList<>();
+        columns.add(new ArrayList<>());
+        int nested = 0;
+        int j = start + 1;
+        while (j < lines.size()) {
+            String fence = plain(lines.get(j));
+            String trimmed = fence == null ? null : fence.strip();
+            if (trimmed != null && isRowStart(trimmed)) {
+                nested++;
+            } else if (trimmed != null && isRowEnd(trimmed)) {
+                if (nested == 0) {
+                    break;
+                }
+                nested--;
+            } else if (trimmed != null && isRowCol(trimmed) && nested == 0) {
+                columns.add(new ArrayList<>());
+                j++;
+                continue;
+            }
+            columns.get(columns.size() - 1).add(lines.get(j));
+            j++;
+        }
+        int next = j < lines.size() ? j + 1 : j;
+        return new RowScan(columns, weights, next);
+    }
+
+    /** The row block a scanned fence makes: each column parsed on its own, empty columns dropped with their weight. */
+    private static Block buildRow(RowScan scan, int depth) {
+        List<List<Block>> columns = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        for (int c = 0; c < scan.columns().size(); c++) {
+            List<Block> parsed = parseRange(scan.columns().get(c), depth + 1);
+            if (parsed.isEmpty()) {
+                continue;
+            }
+            columns.add(parsed);
+            weights.add(c < scan.weights().size() ? scan.weights().get(c) : 1);
+        }
+        return columns.isEmpty() ? null : new Row(columns, weights);
     }
 
     /**

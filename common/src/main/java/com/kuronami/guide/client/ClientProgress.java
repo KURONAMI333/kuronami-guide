@@ -579,6 +579,7 @@ public final class ClientProgress {
         Ui.invalidatePalette();
         Tiles.reload();
         TemplateFiles.clear();
+        GuideEntityPreview.clear();
         reloadOpenScreens();
     }
 

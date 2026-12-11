@@ -176,6 +176,10 @@ final class SpreadPageLayout {
                         PageDoc.tocEntries(blocks));
                 case PageDoc.SubPages s -> cur = placeSubPages(cur, pages, m, measurer, input, scale, bookX, bookY,
                         measurer.subPages(s.chapterId()));
+                case PageDoc.Spotlight s -> cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
+                case PageDoc.EntityView e -> cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
+                case PageDoc.ItemGrid g -> cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
+                case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r);
             }
         }
         if (input.flavorText() != null && !input.flavorText().isBlank()) {
@@ -541,7 +545,13 @@ final class SpreadPageLayout {
             }
             case PageDoc.Image img -> {
                 GuidePageLayout.Size size = measurer.imageSize(img.target(), img.width(), img.height(), contentW);
-                yield size.w() <= 0 || size.h() <= 0 ? 0 : SCENE_GAP + imageH(size, contentW);
+                if (size.w() <= 0 || size.h() <= 0) {
+                    yield 0;
+                }
+                if (img.targets().size() > 1 || !img.caption().isBlank()) {
+                    yield SCENE_GAP + GuidePageLayout.layoutImageAt(img, 0, 0, contentW, measurer, scale).h();
+                }
+                yield SCENE_GAP + imageH(size, contentW);
             }
             case PageDoc.RecipeRow r -> {
                 GuidePageLayout.Size natural = measurer.recipeSize(r.target());
@@ -556,6 +566,12 @@ final class SpreadPageLayout {
             case PageDoc.Table ignored -> 8 + measurer.lineHeight(scale) + 4;
             case PageDoc.Toc ignored -> 8 + measurer.lineHeight(scale);
             case PageDoc.SubPages ignored -> 8 + Math.max(14, measurer.lineHeight(scale) + 6);
+            case PageDoc.Spotlight s -> SCENE_GAP
+                    + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
+            case PageDoc.EntityView e -> SCENE_GAP
+                    + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+            case PageDoc.ItemGrid g -> g.items().isEmpty() ? 0 : SCENE_GAP + GuidePageLayout.ITEM_CELL;
+            case PageDoc.Row r -> 8 + GuidePageLayout.layoutRow(r, 0, 0, contentW, measurer, scale).h();
         };
     }
 
@@ -584,6 +600,10 @@ final class SpreadPageLayout {
             case PageDoc.Table t -> !t.headers().isEmpty();
             case PageDoc.Toc ignored -> true;
             case PageDoc.SubPages s -> !measurer.subPages(s.chapterId()).isEmpty();
+            case PageDoc.Spotlight s -> !s.items().isEmpty();
+            case PageDoc.EntityView e -> !e.entityId().isBlank();
+            case PageDoc.ItemGrid g -> !g.items().isEmpty();
+            case PageDoc.Row r -> r.columns().stream().anyMatch(column -> !column.isEmpty());
         };
     }
 
@@ -798,6 +818,36 @@ final class SpreadPageLayout {
         return new Landing(cur, startY, Math.max(1, Math.min(height, cur.emptyBodyH())));
     }
 
+    /**
+     * The landing of a block that neither splits nor shrinks (a spotlight, an entity view, a whole row, an album):
+     * this page when it fits, the next page when it does not, and the top of an empty page at its full height when
+     * it is taller than any page (the page's scissor clips what runs past the foot).
+     */
+    private static Landing landWhole(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                     GuidePageLayout.Measurer measurer, Input input, float scale,
+                                     int bookX, int bookY, int height, int gap) {
+        int startY = cur.cursor + gapBefore(cur, gap);
+        if (startY + height <= cur.contentBottom) {
+            return new Landing(cur, startY, height);
+        }
+        if (cur.hasContent) {
+            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            return new Landing(cur, cur.bodyTop, height);
+        }
+        return new Landing(cur, startY, height);
+    }
+
+    /** Places a block already laid out at the origin whole on the page {@link #landWhole} chooses, shifted there. */
+    private static PageB placeWhole(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, GuidePageLayout.Placed placed, int gap, int afterGap) {
+        Landing at = landWhole(cur, pages, m, measurer, input, scale, bookX, bookY, placed.h(), gap);
+        at.page().blocks.add(GuidePageLayout.shiftPlaced(placed, at.page().contentX, at.y()));
+        at.page().hasContent = true;
+        at.page().cursor = at.y() + placed.h() + afterGap;
+        return at.page();
+    }
+
     private static PageB placeRule(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                    GuidePageLayout.Measurer measurer, Input input, float scale,
                                    int bookX, int bookY) {
@@ -834,6 +884,14 @@ final class SpreadPageLayout {
     private static PageB placeImage(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                     GuidePageLayout.Measurer measurer, Input input, float scale,
                                     int bookX, int bookY, PageDoc.Image image) {
+        if (image.targets().size() > 1 || !image.caption().isBlank() || image.border()) {
+            // an album or a captioned picture travels whole: its caption and controls are part of its height
+            GuidePageLayout.PlacedImage rel = GuidePageLayout.layoutImageAt(image, 0, 0, cur.contentW, measurer, scale);
+            if (rel.h() <= 0) {
+                return cur;
+            }
+            return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+        }
         GuidePageLayout.Size size = measurer.imageSize(image.target(), image.width(), image.height(), cur.contentW);
         if (size.w() <= 0 || size.h() <= 0) {
             return cur;
@@ -891,6 +949,75 @@ final class SpreadPageLayout {
         at.page().hasContent = true;
         at.page().cursor = at.y() + at.height() + SCENE_GAP;
         return at.page();
+    }
+
+    private static PageB placeSpotlight(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                        GuidePageLayout.Measurer measurer, Input input, float scale,
+                                        int bookX, int bookY, PageDoc.Spotlight spot) {
+        GuidePageLayout.PlacedSpotlight rel =
+                GuidePageLayout.layoutSpotlightAt(spot, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeEntityView(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                         GuidePageLayout.Measurer measurer, Input input, float scale,
+                                         int bookX, int bookY, PageDoc.EntityView view) {
+        GuidePageLayout.PlacedEntityView rel =
+                GuidePageLayout.layoutEntityViewAt(view, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    /**
+     * An item grid across pages: whole rows at a time, as many as the page holds, the rest on the next page —
+     * a spread page may split a grid between rows but never through one.
+     */
+    private static PageB placeItemGrid(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                       GuidePageLayout.Measurer measurer, Input input, float scale,
+                                       int bookX, int bookY, PageDoc.ItemGrid grid) {
+        if (grid.items().isEmpty()) {
+            return cur;
+        }
+        GuidePageLayout.PlacedItemGrid rel = GuidePageLayout.layoutItemGridAt(grid, 0, 0, cur.contentW);
+        int cols = rel.cols();
+        int w = rel.w();
+        int from = 0;
+        boolean firstChunk = true;
+        while (from < grid.items().size()) {
+            int gap = firstChunk ? gapBefore(cur, SCENE_GAP) : 6;
+            int startY = cur.cursor + gap;
+            int rowsFit = (cur.contentBottom - startY + (GuidePageLayout.ITEM_PITCH - GuidePageLayout.ITEM_CELL))
+                    / GuidePageLayout.ITEM_PITCH;
+            if (rowsFit <= 0) {
+                if (cur.hasContent) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
+                rowsFit = 1;
+            }
+            int remaining = grid.items().size() - from;
+            int rowsLeft = (remaining + cols - 1) / cols;
+            int take = Math.min(remaining, Math.min(rowsFit, rowsLeft) * cols);
+            int chunkH = GuidePageLayout.itemGridHeight(take, cols);
+            int gx = cur.contentX + Math.max(0, (cur.contentW - w) / 2);
+            cur.blocks.add(new GuidePageLayout.PlacedItemGrid(
+                    List.copyOf(grid.items().subList(from, from + take)), cols, gx, startY, w, chunkH));
+            cur.hasContent = true;
+            cur.cursor = startY + chunkH + 6;
+            from += take;
+            firstChunk = false;
+            if (from < grid.items().size()) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+        }
+        return cur;
+    }
+
+    /** A fenced row on a spread: whole, on this page when it fits and on the next when it does not. */
+    private static PageB placeRow(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                  GuidePageLayout.Measurer measurer, Input input, float scale,
+                                  int bookX, int bookY, PageDoc.Row row) {
+        GuidePageLayout.PlacedRow rel = GuidePageLayout.layoutRow(row, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 8, 8);
     }
 
     /** A flavour block at the column's origin (x and y 0), its rules and lines already where they belong. */

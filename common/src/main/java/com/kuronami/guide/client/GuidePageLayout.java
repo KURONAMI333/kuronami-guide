@@ -39,6 +39,15 @@ final class GuidePageLayout {
     static final int PILL_CHEVRON = 7;
     static final int PILL_PAD = 4;
     static final int SCENE_GAP = 10;
+    /** An item grid cell is 18px on a 20px pitch. */
+    static final int ITEM_CELL = 18;
+    static final int ITEM_PITCH = 20;
+    /** The spotlight frame: a 36px box holding the item drawn at 32px. */
+    static final int SPOTLIGHT_BOX = 36;
+    /** The gap between the columns of a fenced row, and between stacked columns. */
+    static final int ROW_GAP = 8;
+    /** A row column narrower than this stacks the row instead of squeezing the text. */
+    static final int ROW_MIN_COL_W = 60;
     static final int STRIP_GAP = 25;
 
     private GuidePageLayout() {
@@ -146,7 +155,7 @@ final class GuidePageLayout {
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
-            PlacedSubPages {
+            PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow {
         int x();
 
         int y();
@@ -177,8 +186,94 @@ final class GuidePageLayout {
     record PlacedScene(String target, int x, int y, int w, int h) implements Placed {
     }
 
-    record PlacedImage(String target, int x, int y, int w, int h,
-                       int imageX, int imageY, int imageW, int imageH) implements Placed {
+    /**
+     * An image (or one picture of an album) in the column: the picture centred inside the block, an album row with
+     * its {@code prevButton}/{@code nextButton} under it when more than one path was written, and the caption lines
+     * under that. {@code target()} is the first path, as every single-image block before albums showed it.
+     */
+    record PlacedImage(List<String> targets, int x, int y, int w, int h,
+                       int imageX, int imageY, int imageW, int imageH,
+                       String caption, boolean border, boolean zoomable, List<Line> captionLines,
+                       Rect prevButton, Rect nextButton) implements Placed {
+        PlacedImage {
+            targets = targets == null ? List.of() : List.copyOf(targets);
+            caption = caption == null ? "" : caption;
+            captionLines = captionLines == null ? List.of() : List.copyOf(captionLines);
+        }
+
+        /** The single-picture form: one path, no caption, no frame, zoomable. */
+        PlacedImage(String target, int x, int y, int w, int h,
+                    int imageX, int imageY, int imageW, int imageH) {
+            this(target == null ? List.of() : List.of(target), x, y, w, h, imageX, imageY, imageW, imageH,
+                    "", false, true, List.of(), null, null);
+        }
+
+        /** The first (or only) picture path. */
+        String target() {
+            return targets.isEmpty() ? "" : targets.get(0);
+        }
+    }
+
+    /**
+     * A spotlight in the column: the centred title lines (already resolved — the shown item's name when the token
+     * named none), the 36px frame at {@code boxX}/{@code boxY} holding the enlarged item, and the caption lines
+     * under it. The block spans the room it was laid out in.
+     */
+    record PlacedSpotlight(List<String> items, String title, String caption, boolean linkRecipe,
+                           int x, int y, int w, int h, int boxX, int boxY, int boxW, int boxH,
+                           List<Line> titleLines, List<Line> captionLines) implements Placed {
+        PlacedSpotlight {
+            items = items == null ? List.of() : List.copyOf(items);
+            title = title == null ? "" : title;
+            caption = caption == null ? "" : caption;
+            titleLines = titleLines == null ? List.of() : List.copyOf(titleLines);
+            captionLines = captionLines == null ? List.of() : List.copyOf(captionLines);
+        }
+
+        PlacedSpotlight(List<String> items, String title, String caption, boolean linkRecipe,
+                        int x, int y, int w, int h, int boxX, int boxY, int boxW, int boxH) {
+            this(items, title, caption, linkRecipe, x, y, w, h, boxX, boxY, boxW, boxH, List.of(), List.of());
+        }
+    }
+
+    /**
+     * An entity view in the column: the framed box at {@code boxX}/{@code boxY} (its height is the token's clamped
+     * height) and the name label lines under it — empty when the token named none, in which case the screen shows
+     * the entity's own name in that row.
+     */
+    record PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                            String name, int declaredHeight, int x, int y, int w, int h,
+                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) implements Placed {
+        PlacedEntityView {
+            entityId = entityId == null ? "" : entityId;
+            name = name == null ? "" : name;
+            nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
+        }
+    }
+
+    /** An item grid in the column: {@code cols} is the columns actually used, cells on a 20px pitch from {@code x}/{@code y}. */
+    record PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h) implements Placed {
+        PlacedItemGrid {
+            items = items == null ? List.of() : List.copyOf(items);
+            cols = Math.max(1, cols);
+        }
+    }
+
+    /** One column of a placed row: its rectangle and the blocks flowed into it (absolute coordinates). */
+    record RowColumn(int x, int y, int w, int h, List<Placed> blocks) {
+        RowColumn {
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
+        }
+    }
+
+    /**
+     * A fenced row laid out: side-by-side columns split by weight, or {@code stacked} when a column would have come
+     * out under the minimum width and the columns were piled at full width instead.
+     */
+    record PlacedRow(List<RowColumn> columns, boolean stacked, int x, int y, int w, int h) implements Placed {
+        PlacedRow {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+        }
     }
 
     /**
@@ -613,12 +708,39 @@ final class GuidePageLayout {
                 }
                 case PageDoc.Image img -> {
                     y += first ? 0 : SCENE_GAP;
-                    Size size = measurer.imageSize(img.target(), img.width(), img.height(), contentW);
-                    int w = Math.max(1, Math.min(contentW, size.w()));
-                    int h = Math.max(1, size.h());
-                    int ix = contentX + (contentW - w) / 2;
-                    placed.add(new PlacedImage(img.target(), contentX, y, contentW, h, ix, y, w, h));
-                    y += h + SCENE_GAP;
+                    PlacedImage image = layoutImageAt(img, contentX, y, contentW, measurer, 1f);
+                    if (image.h() <= 0) {
+                        continue;
+                    }
+                    placed.add(image);
+                    y += image.h() + SCENE_GAP;
+                }
+                case PageDoc.Spotlight s -> {
+                    y += first ? 0 : SCENE_GAP;
+                    PlacedSpotlight spot = layoutSpotlightAt(s, contentX, y, contentW, measurer, 1f);
+                    placed.add(spot);
+                    y += spot.h() + SCENE_GAP;
+                }
+                case PageDoc.EntityView e -> {
+                    y += first ? 0 : SCENE_GAP;
+                    PlacedEntityView view = layoutEntityViewAt(e, contentX, y, contentW, measurer, 1f);
+                    placed.add(view);
+                    y += view.h() + SCENE_GAP;
+                }
+                case PageDoc.ItemGrid g -> {
+                    if (g.items().isEmpty()) {
+                        continue;
+                    }
+                    y += first ? 0 : SCENE_GAP;
+                    PlacedItemGrid grid = layoutItemGridAt(g, contentX, y, contentW);
+                    placed.add(grid);
+                    y += grid.h() + SCENE_GAP;
+                }
+                case PageDoc.Row r -> {
+                    y += first ? 0 : 8;
+                    PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f);
+                    placed.add(row);
+                    y += row.h() + 8;
                 }
                 case PageDoc.RecipeRow r -> {
                     Size natural = measurer.recipeSize(r.target());
@@ -1094,6 +1216,452 @@ final class GuidePageLayout {
             clean.append(out.charAt(i));
         }
         return !clean.toString().isBlank();
+    }
+
+    /**
+     * An image block at {@code x}/{@code y} in {@code availW} of room: the first picture's drawn size (shrunk with
+     * its width into the room), the album row under it when several paths were written, then the caption lines.
+     */
+    static PlacedImage layoutImageAt(PageDoc.Image image, int x, int y, int availW, Measurer measurer, float scale) {
+        Size size = measurer.imageSize(image.target(), image.width(), image.height(), availW);
+        if (size.w() <= 0 || size.h() <= 0) {
+            return new PlacedImage(image.targets(), x, y, availW, 0, x, y, 0, 0,
+                    image.caption(), image.border(), image.zoomable(), List.of(), null, null);
+        }
+        int w = Math.max(1, Math.min(availW, size.w()));
+        int h = size.w() > availW ? Math.max(1, Math.round(size.h() * (availW / (float) size.w()))) : size.h();
+        int ix = x + Math.max(0, (availW - w) / 2);
+        int cursor = y + h;
+        Rect prev = null;
+        Rect next = null;
+        if (image.targets().size() > 1) {
+            int btnW = 16;
+            int btnH = 14;
+            int counterW = measurer.width("1/" + image.targets().size(), scale);
+            int totalW = btnW + 4 + counterW + 4 + btnW;
+            int px = Math.max(x, ix + Math.max(0, (w - totalW) / 2));
+            prev = new Rect(px, cursor, btnW, btnH);
+            next = new Rect(px + btnW + 4 + counterW + 4, cursor, btnW, btnH);
+            cursor += btnH + 3;
+        }
+        List<Line> captionLines = List.of();
+        if (!image.caption().isBlank()) {
+            captionLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(image.caption())), x, availW, scale, cursor, 2, measurer),
+                    x, availW);
+            cursor += heightOf(captionLines, cursor);
+        }
+        return new PlacedImage(image.targets(), x, y, availW, cursor - y, ix, y, w, h,
+                image.caption(), image.border(), image.zoomable(), captionLines, prev, next);
+    }
+
+    /**
+     * A spotlight at {@code x}/{@code y}: centred title lines (the shown item's name when the token named none),
+     * the 36px frame centred under them, then the centred caption lines.
+     */
+    static PlacedSpotlight layoutSpotlightAt(PageDoc.Spotlight spot, int x, int y, int availW,
+                                             Measurer measurer, float scale) {
+        int cursor = y;
+        String title = spot.title();
+        if (title.isBlank() && !spot.items().isEmpty()) {
+            String shown = measurer.display(FtbText.Token.item(spot.items().get(0), 1));
+            title = shown == null ? "" : shown;
+        }
+        List<Line> titleLines = List.of();
+        if (!title.isBlank()) {
+            titleLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(title)), x, availW, scale, cursor, 2, measurer), x, availW);
+            cursor += heightOf(titleLines, cursor) + 3;
+        }
+        int boxX = x + Math.max(0, (availW - SPOTLIGHT_BOX) / 2);
+        int boxY = cursor;
+        cursor += SPOTLIGHT_BOX;
+        List<Line> captionLines = List.of();
+        if (!spot.caption().isBlank()) {
+            captionLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(spot.caption())), x, availW, scale, cursor + 3, 2, measurer),
+                    x, availW);
+            cursor = cursor + 3 + heightOf(captionLines, cursor + 3);
+        }
+        return new PlacedSpotlight(spot.items(), title, spot.caption(), spot.linkRecipe(),
+                x, y, availW, cursor - y, boxX, boxY, SPOTLIGHT_BOX, SPOTLIGHT_BOX, titleLines, captionLines);
+    }
+
+    /**
+     * An entity view at {@code x}/{@code y}: the frame centred in the room (its height the token's clamped height,
+     * its width growing with the entity scale but never past the room), the name label row under it always reserved
+     * so a name resolved at draw time still has its line.
+     */
+    static PlacedEntityView layoutEntityViewAt(PageDoc.EntityView view, int x, int y, int availW,
+                                               Measurer measurer, float scale) {
+        int boxH = Math.max(60, Math.min(220, view.height()));
+        int boxW = Math.max(1, Math.min(availW, Math.max(90, Math.round(150 * view.scale()))));
+        int boxX = x + Math.max(0, (availW - boxW) / 2);
+        int labelY = y + boxH + 3;
+        List<Line> nameLines = List.of();
+        if (!view.name().isBlank()) {
+            nameLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(view.name())), boxX, boxW, scale, labelY, 2, measurer),
+                    boxX, boxW);
+        }
+        int h = boxH + 3 + measurer.lineHeight(scale);
+        return new PlacedEntityView(view.entityId(), view.scale(), view.offset(), view.rotate(),
+                view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines);
+    }
+
+    /** The columns an item grid actually uses in {@code availW}: the written count, wrapped by the room and the items. */
+    static int itemGridCols(PageDoc.ItemGrid grid, int availW) {
+        int fit = Math.max(1, availW / ITEM_PITCH);
+        int cols = grid.cols() > 0 ? grid.cols() : fit;
+        cols = Math.min(cols, fit);
+        if (!grid.items().isEmpty()) {
+            cols = Math.min(cols, grid.items().size());
+        }
+        return Math.max(1, cols);
+    }
+
+    static int itemGridWidth(int cols) {
+        return cols * ITEM_PITCH - (ITEM_PITCH - ITEM_CELL);
+    }
+
+    static int itemGridHeight(int items, int cols) {
+        if (items <= 0 || cols <= 0) {
+            return 0;
+        }
+        int rows = (items + cols - 1) / cols;
+        return rows * ITEM_PITCH - (ITEM_PITCH - ITEM_CELL);
+    }
+
+    /** An item grid centred in {@code availW} at {@code x}/{@code y}. */
+    static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW) {
+        int cols = itemGridCols(grid, availW);
+        int w = itemGridWidth(cols);
+        int h = itemGridHeight(grid.items().size(), cols);
+        int gx = x + Math.max(0, (availW - w) / 2);
+        return new PlacedItemGrid(grid.items(), cols, gx, y, w, h);
+    }
+
+    /**
+     * A fenced row at {@code x}/{@code y}: columns split by weight across the room less the 8px gaps; when any
+     * column would come out under {@link #ROW_MIN_COL_W} the columns stack at full width instead. Each column's
+     * blocks flow by {@link #flowBlocks}; the row's height is the tallest column, or the pile when stacked.
+     */
+    static PlacedRow layoutRow(PageDoc.Row row, int x, int y, int availW, Measurer measurer, float scale) {
+        List<List<PageDoc.Block>> columns = row.columns();
+        int n = columns.size();
+        if (n == 0) {
+            return new PlacedRow(List.of(), false, x, y, availW, 0);
+        }
+        int usable = Math.max(0, availW - ROW_GAP * (n - 1));
+        int totalWeight = 0;
+        for (int weight : row.weights()) {
+            totalWeight += Math.max(1, weight);
+        }
+        int[] widths = new int[n];
+        int used = 0;
+        for (int i = 0; i < n - 1; i++) {
+            widths[i] = totalWeight > 0 ? (int) Math.floor(usable * (double) row.weights().get(i) / totalWeight) : usable / n;
+            used += widths[i];
+        }
+        widths[n - 1] = Math.max(0, usable - used);
+        boolean stacked = false;
+        for (int width : widths) {
+            if (width < ROW_MIN_COL_W) {
+                stacked = true;
+                break;
+            }
+        }
+        List<RowColumn> placed = new ArrayList<>(n);
+        if (stacked) {
+            int cursor = y;
+            for (List<PageDoc.Block> column : columns) {
+                List<Placed> blocks = flowBlocks(column, x, cursor, availW, measurer, scale);
+                int h = blocksBottom(blocks, cursor) - cursor;
+                placed.add(new RowColumn(x, cursor, availW, h, blocks));
+                cursor += h + ROW_GAP;
+            }
+            int h = placed.isEmpty() ? 0 : cursor - ROW_GAP - y;
+            return new PlacedRow(placed, true, x, y, availW, Math.max(0, h));
+        }
+        int cx = x;
+        int tallest = 0;
+        for (int i = 0; i < n; i++) {
+            List<Placed> blocks = flowBlocks(columns.get(i), cx, y, widths[i], measurer, scale);
+            int h = blocksBottom(blocks, y) - y;
+            placed.add(new RowColumn(cx, y, widths[i], h, blocks));
+            tallest = Math.max(tallest, h);
+            cx += widths[i] + ROW_GAP;
+        }
+        return new PlacedRow(placed, false, x, y, availW, tallest);
+    }
+
+    /** The lowest bottom among placed blocks (or {@code y} itself when there are none). */
+    private static int blocksBottom(List<Placed> blocks, int y) {
+        int bottom = y;
+        for (Placed block : blocks) {
+            bottom = Math.max(bottom, block.y() + block.h());
+        }
+        return bottom;
+    }
+
+    /**
+     * Flows blocks into one column at {@code x}/{@code y} — the column form of the page's own flow, used for the
+     * columns of a fenced row (and, through it, nested rows). Gaps open before each block but the first, by the
+     * same amounts the page uses.
+     */
+    static List<Placed> flowBlocks(List<PageDoc.Block> blocks, int x, int y, int availW,
+                                   Measurer measurer, float scale) {
+        List<Placed> out = new ArrayList<>();
+        int cursor = y;
+        boolean first = true;
+        for (PageDoc.Block block : blocks) {
+            switch (block) {
+                case PageDoc.Heading h -> {
+                    cursor += first ? 0 : 14;
+                    float hs = (h.level() >= 3 ? 1f : 1.25f) * scale;
+                    List<Line> lines = flow(h.tokens(), x, availW, hs, cursor, 2, measurer);
+                    int blockH = heightOf(lines, cursor);
+                    out.add(new PlacedHeading(h.level(), x, cursor, availW, blockH, lines));
+                    cursor += blockH + (h.level() <= 2 ? 9 : 6);
+                }
+                case PageDoc.Paragraph p -> {
+                    cursor += first ? 0 : (p.paragraphBreak() ? 10 : 4);
+                    List<Line> lines = flow(p.tokens(), x, availW, scale, cursor, 4, measurer);
+                    int blockH = heightOf(lines, cursor);
+                    out.add(new PlacedParagraph(x, cursor, availW, blockH, lines));
+                    cursor += blockH;
+                }
+                case PageDoc.Bullet b -> {
+                    cursor += first ? 0 : 4;
+                    int textX = x + 10;
+                    List<Line> lines = flow(b.tokens(), textX, Math.max(40, availW - 10), scale, cursor, 4, measurer);
+                    int blockH = heightOf(lines, cursor);
+                    int lineH = measurer.lineHeight(scale);
+                    int dotY = cursor + Math.max(0, lineH / 2 - 1);
+                    out.add(new PlacedBullet(textX, cursor, Math.max(0, availW - 10), blockH, x + 3, dotY, lines));
+                    cursor += blockH;
+                }
+                case PageDoc.Callout c -> {
+                    cursor += first ? 0 : 12;
+                    int leftInset = c.warning() ? 22 : 8;
+                    int textX = x + leftInset;
+                    int textW = Math.max(40, availW - leftInset - 8);
+                    int lineH = measurer.lineHeight(scale);
+                    int advance = lineH + 4;
+                    int inner = cursor + 8;
+                    List<Line> lines = new ArrayList<>();
+                    for (int i = 0; i < c.lines().size(); i++) {
+                        List<Line> one = flow(c.lines().get(i), textX, textW, scale, inner, 4, measurer);
+                        lines.addAll(one);
+                        if (i + 1 < c.lines().size()) {
+                            inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
+                        }
+                    }
+                    int blockH = Math.max(lineH, heightOf(lines, cursor + 8)) + 16;
+                    out.add(new PlacedCallout(c.warning(), x, cursor, availW, blockH, textX, x, lines));
+                    cursor += blockH + 2;
+                }
+                case PageDoc.Rule ignored -> {
+                    cursor += first ? 0 : 10;
+                    out.add(new PlacedRule(x, cursor, availW, 1));
+                    cursor += 1 + 10;
+                }
+                case PageDoc.Scene s -> {
+                    int h = measurer.sceneHeight(s.target(), availW);
+                    if (h > 0) {
+                        cursor += first ? 0 : SCENE_GAP;
+                        out.add(new PlacedScene(s.target(), x, cursor, availW, h));
+                        cursor += h + SCENE_GAP;
+                    }
+                }
+                case PageDoc.Image img -> {
+                    PlacedImage image = layoutImageAt(img, x, cursor + (first ? 0 : SCENE_GAP), availW, measurer, scale);
+                    if (image.h() > 0) {
+                        out.add(image);
+                        cursor = image.y() + image.h() + SCENE_GAP;
+                    }
+                }
+                case PageDoc.RecipeRow r -> {
+                    Size natural = measurer.recipeSize(r.target());
+                    if (natural.w() > 0 && natural.h() > 0) {
+                        float embed = embedScale(natural.w(), availW);
+                        int drawnW = Math.max(1, Math.round(natural.w() * embed));
+                        int drawnH = Math.max(1, Math.round(natural.h() * embed));
+                        cursor += first ? 0 : SCENE_GAP;
+                        out.add(new PlacedRecipeEmbed(r.target(), x, cursor, availW, drawnH,
+                                x + Math.max(0, (availW - drawnW) / 2), embed));
+                        cursor += drawnH + SCENE_GAP;
+                    }
+                }
+                case PageDoc.PartRow p -> {
+                    int h = measurer.partHeight(p.target(), p.args(), availW);
+                    if (h > 0) {
+                        cursor += first ? 0 : SCENE_GAP;
+                        out.add(new PlacedPart(p.target(), p.args(), x, cursor, availW, h));
+                        cursor += h + SCENE_GAP;
+                    }
+                }
+                case PageDoc.Flavor f -> {
+                    cursor += first ? 0 : 12;
+                    int lineH = measurer.lineHeight(scale);
+                    int advance = lineH + 4;
+                    int ruleW = Math.min(48, Math.max(20, availW / 3));
+                    int ruleX = x + (availW - ruleW) / 2;
+                    int inset = Math.min(10, availW / 12);
+                    int textX = x + inset;
+                    int textW = Math.max(40, availW - 2 * inset);
+                    int inner = cursor + 10;
+                    List<Line> flavorLines = new ArrayList<>();
+                    for (int i = 0; i < f.lines().size(); i++) {
+                        List<Line> one = flow(f.lines().get(i), textX, textW, scale, inner, 4, measurer);
+                        flavorLines.addAll(one);
+                        if (i + 1 < f.lines().size()) {
+                            inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
+                        }
+                    }
+                    if (flavorLines.size() <= 2) {
+                        flavorLines = centeredLines(flavorLines, textX, textW);
+                    }
+                    int textBottom = cursor + 10 + heightOf(flavorLines, cursor + 10);
+                    List<Line> attributionLines = List.of();
+                    int bottomRuleY;
+                    int blockBottom;
+                    if (f.attribution() != null) {
+                        int attrY = (flavorLines.isEmpty() ? inner : textBottom) + 5;
+                        attributionLines = rightAlignedLines(
+                                flow(signedAttribution(f.attribution()), textX, textW, scale, attrY, 4, measurer),
+                                textX, textW);
+                        int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
+                        bottomRuleY = attrBottom + 8;
+                        blockBottom = bottomRuleY + 1;
+                    } else {
+                        bottomRuleY = textBottom + 8;
+                        blockBottom = bottomRuleY + 1;
+                    }
+                    int blockH = blockBottom - cursor;
+                    out.add(new PlacedFlavor(x, cursor, availW, blockH, List.copyOf(flavorLines),
+                            List.copyOf(attributionLines), ruleX, ruleW, cursor, bottomRuleY));
+                    cursor += blockH + 2;
+                }
+                case PageDoc.Table t -> {
+                    cursor += first ? 0 : 8;
+                    PlacedTable table = layoutTable(t, x, cursor, availW, measurer, scale);
+                    out.add(table);
+                    cursor += table.h();
+                }
+                case PageDoc.Toc ignored -> {
+                    cursor += first ? 0 : 8;
+                    PlacedToc toc = layoutToc(PageDoc.tocEntries(blocks), x, cursor, availW, measurer, scale);
+                    out.add(toc);
+                    cursor += toc.h();
+                }
+                case PageDoc.SubPages s -> {
+                    cursor += first ? 0 : 8;
+                    PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
+                            x, cursor, availW, measurer, scale);
+                    out.add(subpages);
+                    cursor += subpages.h();
+                }
+                case PageDoc.Spotlight s -> {
+                    cursor += first ? 0 : SCENE_GAP;
+                    PlacedSpotlight spot = layoutSpotlightAt(s, x, cursor, availW, measurer, scale);
+                    out.add(spot);
+                    cursor += spot.h() + SCENE_GAP;
+                }
+                case PageDoc.EntityView e -> {
+                    cursor += first ? 0 : SCENE_GAP;
+                    PlacedEntityView view = layoutEntityViewAt(e, x, cursor, availW, measurer, scale);
+                    out.add(view);
+                    cursor += view.h() + SCENE_GAP;
+                }
+                case PageDoc.ItemGrid g -> {
+                    if (!g.items().isEmpty()) {
+                        cursor += first ? 0 : SCENE_GAP;
+                        PlacedItemGrid grid = layoutItemGridAt(g, x, cursor, availW);
+                        out.add(grid);
+                        cursor += grid.h() + SCENE_GAP;
+                    }
+                }
+                case PageDoc.Row r -> {
+                    cursor += first ? 0 : 8;
+                    PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale);
+                    out.add(row);
+                    cursor += row.h() + 8;
+                }
+            }
+            first = false;
+        }
+        return out;
+    }
+
+    /** Every line with its pieces moved by {@code (dx, dy)} — how a spread page carries a laid-out block. */
+    static List<Line> shiftLines(List<Line> lines, int dx, int dy) {
+        List<Line> out = new ArrayList<>(lines.size());
+        for (Line line : lines) {
+            List<Piece> pieces = new ArrayList<>(line.pieces().size());
+            for (Piece piece : line.pieces()) {
+                pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
+                        piece.w(), piece.h(), piece.icon()));
+            }
+            out.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
+        }
+        return List.copyOf(out);
+    }
+
+    private static Rect shiftRect(Rect rect, int dx, int dy) {
+        return rect == null ? null : new Rect(rect.x() + dx, rect.y() + dy, rect.w(), rect.h());
+    }
+
+    /** The placed block with every coordinate moved by {@code (dx, dy)} — how a spread page carries a whole block. */
+    static Placed shiftPlaced(Placed placed, int dx, int dy) {
+        if (dx == 0 && dy == 0) {
+            return placed;
+        }
+        return switch (placed) {
+            case PlacedHeading p -> new PlacedHeading(p.level(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy));
+            case PlacedParagraph p -> new PlacedParagraph(p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy));
+            case PlacedBullet p -> new PlacedBullet(p.x() + dx, p.y() + dy, p.w(), p.h(), p.dotX() + dx,
+                    p.dotY() + dy, shiftLines(p.lines(), dx, dy));
+            case PlacedCallout p -> new PlacedCallout(p.warning(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.textX() + dx, p.barX() + dx, shiftLines(p.lines(), dx, dy));
+            case PlacedRule p -> new PlacedRule(p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedScene p -> new PlacedScene(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedImage p -> new PlacedImage(p.targets(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.imageX() + dx, p.imageY() + dy, p.imageW(), p.imageH(), p.caption(), p.border(),
+                    p.zoomable(), shiftLines(p.captionLines(), dx, dy),
+                    shiftRect(p.prevButton(), dx, dy), shiftRect(p.nextButton(), dx, dy));
+            case PlacedRecipeEmbed p -> new PlacedRecipeEmbed(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.embedX() + dx, p.scale());
+            case PlacedPart p -> new PlacedPart(p.target(), p.args(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedFlavor p -> new PlacedFlavor(p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy), shiftLines(p.attributionLines(), dx, dy),
+                    p.ruleX() + dx, p.ruleW(), p.topRuleY() + dy, p.bottomRuleY() + dy);
+            case PlacedTable p -> p.shifted(dx, dy);
+            case PlacedToc p -> p.shifted(dx, dy);
+            case PlacedSubPages p -> p.shifted(dx, dy);
+            case PlacedSpotlight p -> new PlacedSpotlight(p.items(), p.title(), p.caption(), p.linkRecipe(),
+                    p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(),
+                    shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy));
+            case PlacedEntityView p -> new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(),
+                    p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
+            case PlacedItemGrid p -> new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedRow p -> shiftedRow(p, dx, dy);
+        };
+    }
+
+    private static PlacedRow shiftedRow(PlacedRow row, int dx, int dy) {
+        List<RowColumn> columns = new ArrayList<>(row.columns().size());
+        for (RowColumn column : row.columns()) {
+            List<Placed> blocks = new ArrayList<>(column.blocks().size());
+            for (Placed block : column.blocks()) {
+                blocks.add(shiftPlaced(block, dx, dy));
+            }
+            columns.add(new RowColumn(column.x() + dx, column.y() + dy, column.w(), column.h(), blocks));
+        }
+        return new PlacedRow(columns, row.stacked(), row.x() + dx, row.y() + dy, row.w(), row.h());
     }
 
     /** The block's height: its last line's bottom less where it started. */

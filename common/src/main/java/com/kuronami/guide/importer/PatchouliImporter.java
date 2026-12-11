@@ -297,11 +297,30 @@ public final class PatchouliImporter {
             switch (type) {
                 case "text" -> chunk.append(text(page, out));
                 case "spotlight" -> {
-                    String item = itemOf(page.get("item"));
-                    if (item != null) {
-                        chunk.append("{item:").append(item).append("}\n\n");
+                    List<String> items = itemIds(page.get("item"));
+                    for (String extra : itemIds(page.get("items"))) {
+                        if (!items.contains(extra)) {
+                            items.add(extra);
+                        }
                     }
-                    chunk.append(text(page, out));
+                    if (items.isEmpty()) {
+                        chunk.append(text(page, out));
+                    } else {
+                        chunk.append("{spotlight:").append(String.join(",", items));
+                        String spotTitle = firstStr(page, "item_title", "header");
+                        if (spotTitle != null && !spotTitle.isBlank()) {
+                            chunk.append(" title=\"").append(attr(spotTitle)).append('"');
+                        }
+                        String caption = str(page, "text");
+                        if (caption != null && !caption.isBlank()) {
+                            chunk.append(" text=\"").append(attr(patchouliText(oneLine(caption)))).append('"');
+                        }
+                        String linkRecipe = boolStr(page, "link_recipe");
+                        if (linkRecipe != null) {
+                            chunk.append(" link_recipe=").append(linkRecipe);
+                        }
+                        chunk.append("}\n\n");
+                    }
                 }
                 case "crafting", "smelting", "blasting", "smoking", "campfire", "campfire_cooking",
                         "stonecutting", "smithing" -> {
@@ -314,12 +333,29 @@ public final class PatchouliImporter {
                     chunk.append(text(page, out));
                 }
                 case "image" -> {
-                    for (String image : strings(page.get("images"))) {
-                        chunk.append("{image:").append(image).append("}\n\n");
-                    }
+                    List<String> images = new ArrayList<>(strings(page.get("images")));
                     String single = str(page, "image");
-                    if (single != null && !single.isBlank()) {
-                        chunk.append("{image:").append(single.strip()).append("}\n\n");
+                    if (single != null && !single.isBlank() && !images.contains(single.strip())) {
+                        images.add(single.strip());
+                    }
+                    if (!images.isEmpty()) {
+                        chunk.append("{image:").append(String.join(",", images));
+                        String caption = str(page, "caption");
+                        if (caption != null && !caption.isBlank()) {
+                            chunk.append(" caption=\"").append(attr(caption)).append('"');
+                        }
+                        String border = boolStr(page, "border", "imageBorder", "alsoAsBorder");
+                        if (border != null) {
+                            chunk.append(" border=").append(border);
+                        }
+                        chunk.append("}\n\n");
+                    }
+                    chunk.append(text(page, out));
+                }
+                case "entity" -> {
+                    String entity = entityIdOf(page);
+                    if (entity != null && !entity.isBlank()) {
+                        chunk.append(entityToken(page, entity));
                     }
                     chunk.append(text(page, out));
                 }
@@ -686,6 +722,107 @@ public final class PatchouliImporter {
             }
         }
         return null;
+    }
+
+    /** Every item id of a field that may be one id/object or an array of them, in order, without repeats. */
+    private static List<String> itemIds(JsonElement element) {
+        List<String> ids = new ArrayList<>();
+        if (element != null && element.isJsonArray()) {
+            for (JsonElement e : element.getAsJsonArray()) {
+                String id = itemOf(e);
+                if (id != null && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+        } else {
+            String id = itemOf(element);
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    /** The first non-blank string among {@code keys}, or null. */
+    private static String firstStr(JsonObject o, String... keys) {
+        for (String key : keys) {
+            String value = str(o, key);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /** A boolean field as {@code "true"}/{@code "false"} (written or primitive), or null when absent. */
+    private static String boolStr(JsonObject o, String... keys) {
+        for (String key : keys) {
+            JsonElement value = o == null ? null : o.get(key);
+            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) {
+                return value.getAsBoolean() ? "true" : "false";
+            }
+            String text = str(o, key);
+            if (text != null && (text.strip().equalsIgnoreCase("true") || text.strip().equalsIgnoreCase("false"))) {
+                return text.strip().toLowerCase(Locale.ROOT);
+            }
+        }
+        return null;
+    }
+
+    /** A numeric field as written, or null when absent or not a number. */
+    private static String numStr(JsonObject o, String key) {
+        JsonElement value = o == null ? null : o.get(key);
+        if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+            return value.getAsString().strip();
+        }
+        String text = str(o, key);
+        if (text != null && text.strip().matches("-?\\d+(\\.\\d+)?")) {
+            return text.strip();
+        }
+        return null;
+    }
+
+    /** A value safe to write inside a quoted token attribute: one line, no double quote of its own. */
+    private static String attr(String value) {
+        return oneLine(value).replace('"', '\'');
+    }
+
+    /** The entity an entity page turns: its {@code entity}/{@code entity_id} string, or the id inside it. */
+    private static String entityIdOf(JsonObject page) {
+        String direct = firstStr(page, "entity", "entity_id");
+        if (direct != null) {
+            return direct.strip();
+        }
+        return itemOf(page.get("entity"));
+    }
+
+    /** An {@code {entity_view:...}} token from an entity page's written scale/offset/rotation/name/rotate. */
+    private static String entityToken(JsonObject page, String entity) {
+        StringBuilder token = new StringBuilder("{entity_view:").append(entity.strip());
+        String scale = numStr(page, "scale");
+        if (scale != null) {
+            token.append(" scale=").append(scale);
+        }
+        String offset = numStr(page, "offset");
+        if (offset != null) {
+            token.append(" offset=").append(offset);
+        }
+        String rotate = boolStr(page, "rotate");
+        if (rotate != null) {
+            token.append(" rotate=").append(rotate);
+        }
+        String rotation = numStr(page, "rotation");
+        if (rotation == null) {
+            rotation = numStr(page, "rotation_degrees");
+        }
+        if (rotation != null) {
+            token.append(" rotation=").append(rotation);
+        }
+        String name = str(page, "name");
+        if (name != null && !name.isBlank()) {
+            token.append(" name=\"").append(attr(name)).append('"');
+        }
+        return token.append("}\n\n").toString();
     }
 
     /**
