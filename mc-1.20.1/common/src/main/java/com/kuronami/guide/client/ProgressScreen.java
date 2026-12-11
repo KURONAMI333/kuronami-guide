@@ -349,14 +349,20 @@ public class ProgressScreen extends Screen {
             return;
         }
         boolean visible = !target.chapter() && ClientProgress.visible(target.id());
-        // a spread or flat-list book opens on its index at this chapter, whichever the target named
+        // a spread or flat-list book opens on its index at this chapter; a node target whose details may be
+        // shown opens its page directly instead of stopping at the index
         String bookId = BookIndexLogic.effectiveBookId(chapter);
         boolean indexed = BookIndexLogic.indexLayoutOf(m, bookId) != null;
         switch (GiverOpen.mode(target, ClientProgress.chapterAlwaysHidden(chapter.id),
                 !ClientProgress.chapterLocked(chapter.id), visible)) {
             case NODE -> {
                 if (indexed) {
-                    BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                    ClientModel.Node n = m.nodesByKey.get(target.id());
+                    if (n != null && !refusesDetails(n)) {
+                        GuidePageScreen.open(null, target.id());
+                    } else {
+                        BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                    }
                 } else {
                     openAt(target.id());
                 }

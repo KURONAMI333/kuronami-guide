@@ -413,8 +413,8 @@ public final class GuidePageScreen extends Screen {
                 ProgressFeedback.click();
             }
             Minecraft.getInstance().setScreen(null);
-        } else if (spreadMode && bookId != null) {
-            // a spread book opened with no parent goes back to its index, which keeps the way in
+        } else if (bookId != null && (spreadMode || BookIndexLogic.indexLayoutOf(ClientProgress.model(), bookId) != null)) {
+            // an indexed book opened with no parent goes back to its index, which keeps the way in
             BookSpreadIndexScreen.open(null, bookId, chapterId);
         } else {
             PendingToasts.suspendOnce();

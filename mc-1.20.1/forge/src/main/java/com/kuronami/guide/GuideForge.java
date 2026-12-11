@@ -319,7 +319,8 @@ public class GuideForge {
         if (net.minecraftforge.fml.loading.FMLEnvironment.dist == net.minecraftforge.api.distmarker.Dist.CLIENT) {
             GuideForgeClient.register(modBus);
         }
-        MinecraftForge.EVENT_BUS.addListener(GuideForge::attachCapabilities);
+        MinecraftForge.EVENT_BUS.addGenericListener(
+                net.minecraft.world.level.block.entity.BlockEntity.class, GuideForge::attachCapabilities);
         MinecraftForge.EVENT_BUS.addListener(GuideForge::addReloadListener);
         MinecraftForge.EVENT_BUS.addListener((OnDatapackSyncEvent e) -> {
             if (e.getPlayer() != null) {
