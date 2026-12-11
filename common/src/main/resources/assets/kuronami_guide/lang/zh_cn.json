@@ -739,5 +739,16 @@
   "screen.kuronami_guide.band.more": "另 %s 项",
   "screen.kuronami_guide.band.tasks": "任务",
   "screen.kuronami_guide.band.rewards": "奖励",
-  "screen.kuronami_guide.band.stage": "阶段 %s/%s"
+  "screen.kuronami_guide.band.stage": "阶段 %s/%s",
+  "screen.kuronami_guide.book_index": "目录",
+  "screen.kuronami_guide.book_intro": "简介",
+  "screen.kuronami_guide.book_mark_all_read": "全部标为已读",
+  "screen.kuronami_guide.book_bookmark_add": "添加书签",
+  "screen.kuronami_guide.book_bookmark_remove": "移除书签",
+  "screen.kuronami_guide.book_resize": "放大",
+  "screen.kuronami_guide.book_progress": "进度",
+  "screen.kuronami_guide.book_chapters": "章节",
+  "screen.kuronami_guide.book_entries": "条目",
+  "screen.kuronami_guide.book_claim": "领取",
+  "screen.kuronami_guide.book_search": "搜索"
 }

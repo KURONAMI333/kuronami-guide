@@ -171,6 +171,8 @@ public final class ClientProgress {
         net.minecraft.client.gui.screens.Screen screen = Minecraft.getInstance().screen;
         if (screen instanceof GuidePageScreen page) {
             page.onHotReload();
+        } else if (screen instanceof BookSpreadIndexScreen index) {
+            index.onHotReload();
         } else if (screen instanceof ProgressScreen progress) {
             progress.onHotReload();
         }
@@ -515,6 +517,7 @@ public final class ClientProgress {
      */
     public static boolean onScreenKey(net.minecraft.client.gui.screens.Screen screen, int key, int scan) {
         if (screen instanceof ProgressScreen || screen instanceof GuidePageScreen
+                || screen instanceof BookSpreadIndexScreen
                 || !OPEN_KEY.matches(key, scan) || sync.model() == null) {
             return false;
         }
@@ -699,7 +702,8 @@ public final class ClientProgress {
         }
         ItemStack stack = ItemStack.EMPTY;
         if (mc.screen != null) {
-            if (mc.screen instanceof ProgressScreen || mc.screen instanceof GuidePageScreen) {
+            if (mc.screen instanceof ProgressScreen || mc.screen instanceof GuidePageScreen
+                    || mc.screen instanceof BookSpreadIndexScreen) {
                 return null;
             }
             if (mc.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox

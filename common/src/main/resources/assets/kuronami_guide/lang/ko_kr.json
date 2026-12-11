@@ -739,5 +739,16 @@
   "screen.kuronami_guide.band.more": "외 %s",
   "screen.kuronami_guide.band.tasks": "과제",
   "screen.kuronami_guide.band.rewards": "보상",
-  "screen.kuronami_guide.band.stage": "단계 %s/%s"
+  "screen.kuronami_guide.band.stage": "단계 %s/%s",
+  "screen.kuronami_guide.book_index": "목차",
+  "screen.kuronami_guide.book_intro": "소개",
+  "screen.kuronami_guide.book_mark_all_read": "모두 읽음으로 표시",
+  "screen.kuronami_guide.book_bookmark_add": "책갈피 추가",
+  "screen.kuronami_guide.book_bookmark_remove": "책갈피 제거",
+  "screen.kuronami_guide.book_resize": "확대",
+  "screen.kuronami_guide.book_progress": "진행도",
+  "screen.kuronami_guide.book_chapters": "장",
+  "screen.kuronami_guide.book_entries": "항목",
+  "screen.kuronami_guide.book_claim": "받기",
+  "screen.kuronami_guide.book_search": "검색"
 }

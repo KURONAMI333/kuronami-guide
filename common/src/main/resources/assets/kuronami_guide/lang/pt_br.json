@@ -739,5 +739,16 @@
   "screen.kuronami_guide.band.more": "+%s mais",
   "screen.kuronami_guide.band.tasks": "Tarefas",
   "screen.kuronami_guide.band.rewards": "Recompensas",
-  "screen.kuronami_guide.band.stage": "Fase %s/%s"
+  "screen.kuronami_guide.band.stage": "Fase %s/%s",
+  "screen.kuronami_guide.book_index": "Índice",
+  "screen.kuronami_guide.book_intro": "Introdução",
+  "screen.kuronami_guide.book_mark_all_read": "Marcar tudo como lido",
+  "screen.kuronami_guide.book_bookmark_add": "Adicionar marcador",
+  "screen.kuronami_guide.book_bookmark_remove": "Remover marcador",
+  "screen.kuronami_guide.book_resize": "Ampliar",
+  "screen.kuronami_guide.book_progress": "Progresso",
+  "screen.kuronami_guide.book_chapters": "Capítulos",
+  "screen.kuronami_guide.book_entries": "Itens",
+  "screen.kuronami_guide.book_claim": "Resgatar",
+  "screen.kuronami_guide.book_search": "Pesquisar"
 }

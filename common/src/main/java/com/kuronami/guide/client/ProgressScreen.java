@@ -177,6 +177,16 @@ public class ProgressScreen extends Screen {
             return;
         }
         query = "";
+        // a book whose index is a spread or a flat list opens on its index, at the chapter the player left open
+        ClientModel m = ClientProgress.model();
+        String last = currentChapterId();
+        ClientModel.Chapter chapter = last == null || m == null ? null
+                : m.chapters.stream().filter(c -> c.id.equals(last)).findFirst().orElse(null);
+        if (chapter != null && BookIndexLogic.indexLayoutOf(m,
+                BookIndexLogic.effectiveBookId(chapter)) != null) {
+            BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
+            return;
+        }
         ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(new ProgressScreen());
     }
@@ -229,11 +239,49 @@ public class ProgressScreen extends Screen {
         if (refused()) {
             return;
         }
+        // in a spread or flat-list book the chapter opens in its index, not on the tree
+        ClientModel m = ClientProgress.model();
+        ClientModel.Chapter chapter = m == null ? null
+                : m.chapters.stream().filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
+        if (chapter != null && BookIndexLogic.indexLayoutOf(m,
+                BookIndexLogic.effectiveBookId(chapter)) != null) {
+            BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
+            return;
+        }
         // only a hop that actually leaves suspends: the page we leave must not flush its queued toasts, and a
         // refusal above leaves none behind
         PendingToasts.suspendOnce();
         ProgressScreen screen = new ProgressScreen();
         screen.pendingChapter = chapterId;
+        query = "";
+        ProgressFeedback.click();
+        net.minecraft.client.Minecraft.getInstance().setScreen(screen);
+    }
+
+    /**
+     * Opens the tree on one book's chapter (the spread index's tree switch). The book's own index form never
+     * reroutes this: it is the explicit way out of the index onto the map.
+     */
+    public static void openTree(String bookId, String chapterId) {
+        if (refused()) {
+            return;
+        }
+        PendingToasts.suspendOnce();
+        ProgressScreen screen = new ProgressScreen();
+        screen.pendingChapter = chapterId;
+        query = "";
+        ProgressFeedback.click();
+        net.minecraft.client.Minecraft.getInstance().setScreen(screen);
+    }
+
+    /** Opens the tree on one quest (a spread page's tree switch); the explicit map route, never rerouted. */
+    public static void openTreeAt(String nodeKey) {
+        if (refused()) {
+            return;
+        }
+        PendingToasts.suspendOnce();
+        ProgressScreen screen = new ProgressScreen();
+        screen.pendingGoTo = nodeKey;
         query = "";
         ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
@@ -260,15 +308,28 @@ public class ProgressScreen extends Screen {
             return;
         }
         boolean visible = !target.chapter() && ClientProgress.visible(target.id());
+        // a spread or flat-list book opens on its index at this chapter, whichever the target named
+        String bookId = BookIndexLogic.effectiveBookId(chapter);
+        boolean indexed = BookIndexLogic.indexLayoutOf(m, bookId) != null;
         switch (GiverOpen.mode(target, ClientProgress.chapterAlwaysHidden(chapter.id),
                 !ClientProgress.chapterLocked(chapter.id), visible)) {
-            case NODE -> openAt(target.id());
+            case NODE -> {
+                if (indexed) {
+                    BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                } else {
+                    openAt(target.id());
+                }
+            }
             case CHAPTER -> {
-                ProgressScreen screen = new ProgressScreen();
-                screen.pendingChapter = chapter.id;
-                query = "";
-                ProgressFeedback.click();
-                net.minecraft.client.Minecraft.getInstance().setScreen(screen);
+                if (indexed) {
+                    BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                } else {
+                    ProgressScreen screen = new ProgressScreen();
+                    screen.pendingChapter = chapter.id;
+                    query = "";
+                    ProgressFeedback.click();
+                    net.minecraft.client.Minecraft.getInstance().setScreen(screen);
+                }
             }
             case RAIL -> openRail();
             case NONE -> ProgressFeedback.locked();
@@ -1411,7 +1472,12 @@ public class ProgressScreen extends Screen {
         // had moved into the chapter list, which now filters itself, so it comes back up to the title row)
         boolean field = searchBox != null && (searchBox.isFocused() || !query.isBlank());
         int searchBtn = field ? 0 : TITLE_BTN;
-        int maxTitleW = Math.max(0, limitRight - left - icon - Ui.S1 - Ui.S1 - editBtn - pin - searchBtn - claimW - skillW - Ui.S2);
+        // a spread or flat-list book keeps its way back to the index on this row, beside the pin
+        ClientModel headerModel = model();
+        boolean showIndex = headerModel != null && BookIndexLogic.indexLayoutOf(headerModel,
+                BookIndexLogic.effectiveBookId(ch)) != null;
+        int indexBtn = showIndex ? pin : 0;
+        int maxTitleW = Math.max(0, limitRight - left - icon - Ui.S1 - Ui.S1 - editBtn - pin - searchBtn - claimW - skillW - Ui.S2 - indexBtn);
         Component title = ch.title;
         int titleW = Ui.textWidth(font, title);
         int contentW;
@@ -1426,7 +1492,7 @@ public class ProgressScreen extends Screen {
             }
             contentW = titleW;
         }
-        int gw = icon + Ui.S1 + contentW + Ui.S1 + editBtn + pin + searchBtn + claimW + skillW;
+        int gw = icon + Ui.S1 + contentW + Ui.S1 + editBtn + pin + indexBtn + searchBtn + claimW + skillW;
         int x = left + (avail - gw) / 2;
         if (x + gw > limitRight) {
             x = limitRight - gw;
@@ -1435,9 +1501,11 @@ public class ProgressScreen extends Screen {
         int tx = x + icon + Ui.S1;
         int ex = tx + contentW + Ui.S1;
         int px = ex + editBtn;
-        // the magnifier sits directly right of the pin; the field already holds one at its left
-        int sx = px + pin;
-        int cx = (field ? px : sx) + pin;
+        int ix = px + pin;
+        // the magnifier sits directly right of the pin (and of the index button when there is one); the field
+        // already holds one at its left
+        int sx = ix + indexBtn;
+        int cx = (field ? ix + indexBtn : sx) + pin;
         int skillX = cx + claimW + Ui.S2;
         int py = Ui.S2;
         // the whole plate takes the clicks, up to where the details sheet covers it: a click on its padding or between
@@ -1526,6 +1594,20 @@ public class ProgressScreen extends Screen {
                 ClientConfig.toggleRailPin(ch.id);
                 ProgressFeedback.click();
             }));
+        }
+        if (showIndex) {
+            boolean iover = mouseX >= ix && mouseX < ix + pin && mouseY >= py && mouseY < py + pin && mouseX < open;
+            if (iover) {
+                Ui.surface(g, ix, py, pin, pin, Ui.CORNER, Ui.OVERLAY_1);
+                pendingTip = List.of(Component.translatable("screen.kuronami_guide.book_index"));
+            }
+            Tiles.icon(g, "book", ix + (pin - TITLE_GLYPH) / 2f, py + (pin - TITLE_GLYPH) / 2f, TITLE_GLYPH,
+                    iover ? Ui.TEXT : Ui.DIM);
+            if (ix + pin <= open) {
+                String indexBook = BookIndexLogic.effectiveBookId(ch);
+                buttons.add(new Button(ix, py, pin, pin,
+                        () -> BookSpreadIndexScreen.open(this, indexBook, ch.id)));
+            }
         }
         if (waiting > 0) {
             // this chapter's rewards only: the count and the claim are the chapter's

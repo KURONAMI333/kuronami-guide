@@ -27,7 +27,8 @@ final class PendingToasts {
             return false;
         }
         Screen screen = Minecraft.getInstance().screen;
-        return screen instanceof ProgressScreen || screen instanceof GuidePageScreen;
+        return screen instanceof ProgressScreen || screen instanceof GuidePageScreen
+                || screen instanceof BookSpreadIndexScreen;
     }
 
     /** The next {@code removed()} skips its flush (once). Call immediately before leaving for another book screen. */

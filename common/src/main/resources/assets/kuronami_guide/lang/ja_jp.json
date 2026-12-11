@@ -739,5 +739,16 @@
   "screen.kuronami_guide.band.more": "ほか %s",
   "screen.kuronami_guide.band.tasks": "タスク",
   "screen.kuronami_guide.band.rewards": "報酬",
-  "screen.kuronami_guide.band.stage": "段階 %s/%s"
+  "screen.kuronami_guide.band.stage": "段階 %s/%s",
+  "screen.kuronami_guide.book_index": "目次",
+  "screen.kuronami_guide.book_intro": "はじめに",
+  "screen.kuronami_guide.book_mark_all_read": "すべて既読",
+  "screen.kuronami_guide.book_bookmark_add": "栞を追加",
+  "screen.kuronami_guide.book_bookmark_remove": "栞を外す",
+  "screen.kuronami_guide.book_resize": "拡大",
+  "screen.kuronami_guide.book_progress": "進捗",
+  "screen.kuronami_guide.book_chapters": "章",
+  "screen.kuronami_guide.book_entries": "項目",
+  "screen.kuronami_guide.book_claim": "受取",
+  "screen.kuronami_guide.book_search": "検索"
 }

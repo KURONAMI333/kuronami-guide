@@ -739,5 +739,16 @@
   "screen.kuronami_guide.band.more": "ещё %s",
   "screen.kuronami_guide.band.tasks": "Задачи",
   "screen.kuronami_guide.band.rewards": "Награды",
-  "screen.kuronami_guide.band.stage": "Этап %s/%s"
+  "screen.kuronami_guide.band.stage": "Этап %s/%s",
+  "screen.kuronami_guide.book_index": "Оглавление",
+  "screen.kuronami_guide.book_intro": "Введение",
+  "screen.kuronami_guide.book_mark_all_read": "Отметить всё как прочитанное",
+  "screen.kuronami_guide.book_bookmark_add": "Добавить закладку",
+  "screen.kuronami_guide.book_bookmark_remove": "Убрать закладку",
+  "screen.kuronami_guide.book_resize": "Увеличить",
+  "screen.kuronami_guide.book_progress": "Прогресс",
+  "screen.kuronami_guide.book_chapters": "Главы",
+  "screen.kuronami_guide.book_entries": "Записи",
+  "screen.kuronami_guide.book_claim": "Забрать",
+  "screen.kuronami_guide.book_search": "Поиск"
 }
