@@ -23,6 +23,7 @@ tasks.named('javadoc', Javadoc) {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://maven.ftb.dev/releases' }
     exclusiveContent {
         forRepository {
             maven {
@@ -42,6 +43,11 @@ repositories {
 def pureExcludes = rootProject.file('pure-excludes.txt').readLines()
         .collect { it.trim() }.findAll { it }
 sourceSets.main.java.exclude(pureExcludes as String[])
+
+dependencies {
+    compileOnly "dev.ftb.mods:ftb-teams:26.1.2.5"
+    compileOnly "dev.ftb.mods:ftb-library:26.1.2.12"
+}
 
 sourcesJar {
     from(rootProject.file('LICENSE')) {

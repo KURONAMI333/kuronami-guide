@@ -27,9 +27,31 @@ def loaderPureExcludes = rootProject.file('pure-excludes.txt').readLines()
         .collect { it.trim() }.findAll { it }
 sourceSets.main.java.exclude(loaderPureExcludes as String[])
 
+// Wave X2: pick the same version-adapter variants :common compiled with
+// (triggers moved packages in 26.2; Player.drop gained Prediction in 26.3).
+def loaderMcSel = (rootProject.findProperty('mc') ?: '26.3').toString()
+def loaderAdapterDirs = []
+if (loaderMcSel == '26.1.2') {
+    loaderAdapterDirs << project(':common').file('src/mc2612/java')
+} else if (loaderMcSel == '26.2') {
+    loaderAdapterDirs << project(':common').file('src/mcMain/java')
+    loaderAdapterDirs << project(':common').file('src/mc262/java')
+} else {
+    loaderAdapterDirs << project(':common').file('src/mcMain/java')
+    loaderAdapterDirs << project(':common').file('src/mc263/java')
+}
+if (loaderMcSel in ['26.1.2', '26.2']) {
+    loaderAdapterDirs << project(':common').file('src/mcEarly/java')
+} else if (loaderMcSel == '26.3') {
+    // mcLate holds only the 26.3 ProgressLootCondition shape; the other 26.3+
+    // adapters live in mc263 (selected above for both 26.3 and 26.4).
+    loaderAdapterDirs << project(':common').file('src/mcLate/java')
+}
+loaderAdapterDirs << project(':common').file(loaderMcSel == '26.4' ? 'src/mc264/java' : 'src/mcPre264/java')
+
 tasks.named('compileJava', JavaCompile) {
     dependsOn(configurations.commonJava)
-    source(configurations.commonJava)
+    source(configurations.commonJava, loaderAdapterDirs)
     exclude(loaderPureExcludes as String[])
 }
 
@@ -40,13 +62,13 @@ processResources {
 
 tasks.named('javadoc', Javadoc).configure {
     dependsOn(configurations.commonJava)
-    source(configurations.commonJava)
+    source(configurations.commonJava, loaderAdapterDirs)
     exclude(loaderPureExcludes as String[])
 }
 
 tasks.named('sourcesJar', Jar) {
     dependsOn(configurations.commonJava)
-    from(configurations.commonJava)
+    from(configurations.commonJava, loaderAdapterDirs)
     dependsOn(configurations.commonResources)
     from(configurations.commonResources)
 }

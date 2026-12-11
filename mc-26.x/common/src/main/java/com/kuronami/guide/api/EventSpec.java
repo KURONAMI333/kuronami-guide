@@ -3,7 +3,7 @@ package com.kuronami.guide.api;
 /**
  * How one named event is counted and owned, declared beside its registration:
  * <pre>{@code
- * GuideApi.registerEvent(ResourceLocation.fromNamespaceAndPath("example", "ritual"),
+ * GuideApi.registerEvent(Identifier.fromNamespaceAndPath("example", "ritual"),
  *         new EventSpec(EventSpec.Mode.TOTAL, EventSpec.Owner.TEAM, false));
  * }</pre>
  * The spec is the event's default: an {@code kuronami_guide:event} task that omits its {@code mode} follows the spec,

@@ -1,0 +1,4 @@
+# Wave X2: Team Reborn Energy has no confirmed 26.x coordinates yet; these two classes compile again
+# once a 26.x artifact is pinned in fabric/build.gradle.
+com/kuronami/guide/FabricEnergyStorages.java
+com/kuronami/guide/platform/FabricItemEnergy.java

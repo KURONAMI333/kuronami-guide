@@ -2144,8 +2144,8 @@ public final class ProgressValidator {
 
     /**
      * Kinds whose id is compared to a full id as text ({@code entityMatches}, {@code blockMatches},
-     * {@code dimension().location().toString().equals(...)}), so a name with no namespace can never match one. The
-     * others (item, fluid, attribute) go through {@code ResourceLocation.tryParse}, which supplies "minecraft" when the
+     * {@code dimension().identifier().toString().equals(...)}), so a name with no namespace can never match one. The
+     * others (item, fluid, attribute) go through {@code Identifier.tryParse}, which supplies "minecraft" when the
      * namespace is left out, which is why they are not reported.
      */
     private static final Set<String> NAMESPACE_KINDS = Set.of("block", "entity", "dimension", "block_entity_type");
@@ -2159,7 +2159,7 @@ public final class ProgressValidator {
             return;
         }
         if (spec.startsWith("#")) {
-            // a tag: every tag reader parses the name with ResourceLocation.tryParse, so a missing namespace is
+            // a tag: every tag reader parses the name with Identifier.tryParse, so a missing namespace is
             // "minecraft". Whether the tag exists is only known after the tags are bound (GameRegistry attaches the
             // server for the post-start pass); until then the registry answers OK.
             String tag = spec.substring(1);
@@ -2621,7 +2621,7 @@ public final class ProgressValidator {
     }
 
     /**
-     * Whether {@code s} reads as a resource id the way {@code ResourceLocation.tryParse} reads it (a bare path
+     * Whether {@code s} reads as a resource id the way {@code Identifier.tryParse} reads it (a bare path
      * takes the {@code minecraft} namespace), without loading the game's classes: this check also runs where
      * the game is absent.
      */

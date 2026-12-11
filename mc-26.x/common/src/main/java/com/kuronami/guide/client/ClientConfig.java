@@ -164,7 +164,7 @@ public final class ClientConfig {
                 inventoryButton = bool(o, "inventory_button", inventoryButton);
                 guideFromViewer = bool(o, "guide_from_viewer", guideFromViewer);
                 if (o.has("text_scale") && o.get("text_scale").isJsonPrimitive() && o.get("text_scale").getAsJsonPrimitive().isNumber()) {
-                    textScale = net.minecraft.util.Mth.clamp(o.get("text_scale").getAsFloat(), 0.8f, 1.2f);
+                    textScale = Math.clamp(o.get("text_scale").getAsFloat(), 0.8f, 1.2f);
                 }
                 highContrast = bool(o, "high_contrast", highContrast);
                 if (o.has("theme") && o.get("theme").isJsonPrimitive()) {
@@ -209,13 +209,13 @@ public final class ClientConfig {
     static int offset(JsonObject o, String key, int fallback) {
         JsonElement e = o.get(key);
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()
-                ? net.minecraft.util.Mth.clamp(e.getAsInt(), -64, 64) : fallback;
+                ? Math.clamp(e.getAsInt(), -64, 64) : fallback;
     }
 
     private static float number(JsonObject o, String key, float fallback) {
         JsonElement e = o.get(key);
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()
-                ? net.minecraft.util.Mth.clamp(e.getAsFloat(), 0.5f, 2f) : fallback;
+                ? Math.clamp(e.getAsFloat(), 0.5f, 2f) : fallback;
     }
 
     /** The pinned chapters in pin order (loads the file first). */
@@ -283,7 +283,7 @@ public final class ClientConfig {
 
     public static float trackerScale() {
         ensureLoaded();
-        return net.minecraft.util.Mth.clamp(trackerScale, 0.5f, 2f);
+        return Math.clamp(trackerScale, 0.5f, 2f);
     }
 
     public static boolean keepRailOpen() {

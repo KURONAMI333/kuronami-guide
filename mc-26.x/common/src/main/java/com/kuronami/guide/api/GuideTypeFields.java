@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * It holds no Minecraft types on purpose. The editor schema and its round-trip tests run without the game, so the
  * registry a client draws from and the registry a test fills have to be the same plain object.
  * <p>
- * Ids are namespaced keys as {@code ResourceLocation#toString} writes them ({@code example:level}). Use the
- * {@code GuideApi} methods when an id is a bare {@code ResourceLocation} or a script's string.
+ * Ids are namespaced keys as {@code Identifier#toString} writes them ({@code example:level}). Use the
+ * {@code GuideApi} methods when an id is a bare {@code Identifier} or a script's string.
  */
 public final class GuideTypeFields {
 
