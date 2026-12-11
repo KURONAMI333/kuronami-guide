@@ -1,6 +1,7 @@
 package com.kuronami.guide.item;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -22,7 +23,11 @@ public final class ModDataComponents {
             return null;
         }
         CompoundTag tag = stack.getTag();
-        return tag != null && tag.contains(LOOT_CRATE_KEY) ? tag.getString(LOOT_CRATE_KEY) : null;
+        if (tag == null || !tag.contains(LOOT_CRATE_KEY, Tag.TAG_STRING)) {
+            return null;
+        }
+        String id = tag.getString(LOOT_CRATE_KEY);
+        return id == null || id.isEmpty() ? null : id;
     }
 
     /** Whether {@code stack} carries a loot table id. */
@@ -43,12 +48,6 @@ public final class ModDataComponents {
             return;
         }
         stack.getOrCreateTag().putString(LOOT_CRATE_KEY, tableId);
-    }
-
-    /** The stack's own tag as the custom-data compound packs write on 1.21.1 (an empty tag when it has none). */
-    public static CompoundTag customDataOf(ItemStack stack) {
-        CompoundTag tag = stack == null ? null : stack.getTag();
-        return tag == null ? new CompoundTag() : tag;
     }
 
     /** Replaces {@code stack}'s tag with {@code tag} (the 1.20.1 form of setting {@code CUSTOM_DATA}). */

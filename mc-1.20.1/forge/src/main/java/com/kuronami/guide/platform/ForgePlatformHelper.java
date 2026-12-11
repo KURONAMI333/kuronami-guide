@@ -61,6 +61,14 @@ public class ForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public String boundBookTitle(String bookId) {
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist != net.minecraftforge.api.distmarker.Dist.CLIENT) {
+            return bookId;
+        }
+        return ClientOnly.boundTitle(bookId);
+    }
+
+    @Override
     public Map<String, String> readClientAssets(String folder, String suffix) {
         if (net.minecraftforge.fml.loading.FMLEnvironment.dist != net.minecraftforge.api.distmarker.Dist.CLIENT) {
             return Map.of();
@@ -80,6 +88,12 @@ public class ForgePlatformHelper implements IPlatformHelper {
 
         static void openBook(String bookId) {
             com.kuronami.guide.client.ProgressScreen.openBook(bookId);
+        }
+
+        static String boundTitle(String bookId) {
+            com.kuronami.guide.client.ClientModel m = com.kuronami.guide.client.ClientProgress.model();
+            com.kuronami.guide.client.ClientModel.BookMeta meta = m == null ? null : m.bookMeta(bookId);
+            return meta != null && meta.title() != null && !meta.title().isBlank() ? meta.title() : bookId;
         }
 
         /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */

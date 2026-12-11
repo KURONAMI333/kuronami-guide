@@ -102,7 +102,7 @@ public class GuideBookItem extends Item {
         return InteractionResultHolder.success(stack);
     }
     private static String boundTitle(String bookId) {
-        return bookId;
+        return Services.PLATFORM.boundBookTitle(bookId);
     }
 
 }

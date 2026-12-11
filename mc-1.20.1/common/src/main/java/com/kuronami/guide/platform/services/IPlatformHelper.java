@@ -36,6 +36,11 @@ public interface IPlatformHelper {
         openProgressionScreen();
     }
 
+    /** The display title for a bound book id; the raw id on a dedicated server or when no client model exists. */
+    default String boundBookTitle(String bookId) {
+        return bookId;
+    }
+
     /**
      * Reads files of a client resource pack folder into memory, keyed by {@code assets/<namespace>/<path>}.
      * <p>
