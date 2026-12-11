@@ -1,0 +1,90 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.neoforged.moddev.legacyforge'
+    id 'idea'
+}
+
+// Wave 1 (1.20.1): no mixin classes yet (kuronami_guide.mixins.json starts empty), so no refmap is
+// registered; the annotation processor would emit none and LegacyForge reobfJar would miss its tsrg.
+// Wave 2 restores this block together with the first real mixins.
+
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+
+    validateAccessTransformers = false
+
+    def at = project(':common').file('src/main/resources/META-INF/accesstransformer.cfg')
+    if (at.exists()) {
+        accessTransformers = [at.absolutePath]
+    }
+    parchment {
+        minecraftVersion = parchment_minecraft
+        mappingsVersion = parchment_version
+    }
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+
+    // LegacyForge has no unitTest DSL: put Minecraft+Forge on the test
+    // classpath directly so :test can bootstrap registries.
+    addModdingDependenciesTo(sourceSets.test)
+}
+
+sourceSets.main.resources.srcDir 'src/generated/resources'
+
+configurations {
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+dependencies {
+    compileOnly project(":common")
+    runtimeOnly 'org.jetbrains:annotations:24.1.0'
+    annotationProcessor("org.spongepowered:mixin:0.8.5:processor")
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.jetbrains:annotations:24.1.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+}
+
+tasks.withType(GenerateModuleMetadata).configureEach {
+    enabled = false
+}
+
+jar {
+    finalizedBy('reobfJar')
+    archiveFileName.set("${mod_id}-${version}+forge-${minecraft_version}.jar")
+    manifest.attributes([
+            "MixinConfigs": "kuronami_guide.mixins.json"
+    ])
+}
+
+tasks.named('reobfJar') {
+    archiveFileName.set("${mod_id}-${version}+forge-${minecraft_version}.jar")
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}

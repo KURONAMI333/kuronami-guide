@@ -1,0 +1,1273 @@
+package com.kuronami.guide.client;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The blocks a guide page's description is made of (2026-12-05). The description reaches us as {@link FtbText.Line}s,
+ * the same lines the details sheet already draws; this turns them into the page's one column: headings, paragraphs,
+ * bullets, callouts, rules and the standalone scene, image and recipe rows.
+ * <p>
+ * Plain Java on purpose: the page's layout can be worked out and tested without the game, and the parser never decides
+ * where anything is drawn. Inline {@code **bold**} becomes {@code §l ... §r} in the TEXT tokens (an unclosed marker is
+ * left as written), so the drawing code keeps its existing markup path.
+ */
+final class PageDoc {
+
+    /** One block of the page, in source order. */
+    sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
+            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType {
+    }
+
+    /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
+    record Heading(int level, List<FtbText.Token> tokens) implements Block {
+    }
+
+    /** {@code - }, {@code * } or {@code ・} at the head of a line, with the marker removed. */
+    record Bullet(List<FtbText.Token> tokens) implements Block {
+    }
+
+    /** Consecutive {@code > } lines; {@code > ! } is a warning. Each entry is one stripped source line. */
+    record Callout(boolean warning, List<List<FtbText.Token>> lines) implements Block {
+    }
+
+    /** A line of {@code ---} or {@code ***}. */
+    record Rule() implements Block {
+    }
+
+    /**
+     * Card flavour: consecutive {@code > ~ } (or {@code >~ }) lines. When the last line opens with {@code -- } or
+     * {@code — }, that line is the attribution with its marker removed, and {@code null} when the block signs nothing.
+     */
+    record Flavor(List<List<FtbText.Token>> lines, List<FtbText.Token> attribution) implements Block {
+    }
+
+    /** A standalone {@code {scene:...}} token; surrounding text stays a paragraph. */
+    record Scene(String target) implements Block {
+    }
+
+    /**
+     * A standalone {@code {image:...}} / {@code {gallery:...}} token: one or more texture paths (an album shows one
+     * at a time), the size the description declared (0 when it declared none), an optional caption drawn under the
+     * picture, whether a frame is drawn around it and whether it opens the enlarged lightbox.
+     */
+    record Image(List<String> targets, int width, int height, String caption, boolean border, boolean zoomable)
+            implements Block {
+        Image {
+            targets = targets == null ? List.of() : List.copyOf(targets);
+            caption = caption == null ? "" : caption;
+        }
+
+        /** The single-picture form every description before albums wrote. */
+        Image(String target, int width, int height) {
+            this(target == null ? List.of() : List.of(target), width, height, "", false, true);
+        }
+
+        /** The first (or only) picture: the one a single-image description always showed. */
+        String target() {
+            return targets.isEmpty() ? "" : targets.get(0);
+        }
+    }
+
+    /**
+     * A standalone {@code {spotlight:...}} token: one centred frame holding an enlarged item (several items, or a
+     * {@code #tag}, turn over once a second), a title above it (blank: the shown item's name) and a caption below.
+     * Clicking the item opens its recipes when {@code linkRecipe} holds.
+     */
+    record Spotlight(List<String> items, String title, String caption, boolean linkRecipe) implements Block {
+        Spotlight {
+            items = items == null ? List.of() : List.copyOf(items);
+            title = title == null ? "" : title;
+            caption = caption == null ? "" : caption;
+        }
+    }
+
+    /**
+     * A standalone {@code {entity_view:...}} token: a 3D entity turning in a framed box. {@code scale} and
+     * {@code height} are clamped here so every construction (parsed or written by hand) lands in the same range.
+     */
+    record EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                      String name, int height) implements Block {
+        EntityView {
+            entityId = entityId == null ? "" : entityId;
+            if (Float.isNaN(scale) || scale <= 0f) {
+                scale = 1.0f;
+            }
+            scale = Math.max(0.1f, Math.min(4.0f, scale));
+            if (Float.isNaN(offset)) {
+                offset = 0.0f;
+            }
+            if (Float.isNaN(defaultRotation)) {
+                defaultRotation = -45.0f;
+            }
+            if (height <= 0) {
+                height = 100;
+            }
+            height = Math.max(60, Math.min(220, height));
+            name = name == null ? "" : name;
+        }
+    }
+
+    /** One cell of an item grid: an item id (a {@code #tag} keeps its {@code #}) and how many of it the cell shows. */
+    record ItemSlot(String target, int count) {
+    }
+
+    /**
+     * A standalone {@code {item_grid:...}} token: {@code cols} 18px slots on a 20px pitch. {@code cols} 0 (or more
+     * than fit) wraps by the room the layout has; the layout resolves the columns actually used.
+     */
+    record ItemGrid(List<ItemSlot> items, int cols) implements Block {
+        ItemGrid {
+            items = items == null ? List.of() : List.copyOf(items);
+            cols = Math.max(0, cols);
+        }
+    }
+
+    /**
+     * A fenced row ({@code :::row} … {@code :::col} … {@code :::}): blocks laid side by side, split by their
+     * {@code weights} (one per column, positive). When a column would come out narrower than the layout's minimum
+     * the layout stacks the columns instead; the block itself does not decide that.
+     */
+    record Row(List<List<Block>> columns, List<Integer> weights) implements Block {
+        Row {
+            List<List<Block>> copied = new ArrayList<>();
+            if (columns != null) {
+                for (List<Block> column : columns) {
+                    copied.add(column == null ? List.of() : List.copyOf(column));
+                }
+            }
+            columns = List.copyOf(copied);
+            List<Integer> sized = new ArrayList<>(columns.size());
+            for (int i = 0; i < columns.size(); i++) {
+                int weight = weights != null && i < weights.size() && weights.get(i) != null ? weights.get(i) : 1;
+                sized.add(Math.max(1, weight));
+            }
+            weights = List.copyOf(sized);
+        }
+    }
+
+    /** A standalone {@code {embed:...}} token, drawn by the installed recipe viewer's own layout when one is present. */
+    record RecipeRow(String target) implements Block {
+    }
+
+    /**
+     * A standalone {@code {part:<id> key=value}} token: a piece another mod draws in the page, with the arguments
+     * the line wrote. An id with no registered piece draws no row.
+     */
+    record PartRow(String target, java.util.Map<String, String> args) implements Block {
+        PartRow {
+            args = args == null ? java.util.Map.of() : java.util.Map.copyOf(args);
+        }
+    }
+
+    /**
+     * A normal line of text. {@code paragraphBreak} is true when a blank line came before it: the layout opens 10px
+     * there instead of the 4px a plain line break gets.
+     */
+    record Paragraph(List<FtbText.Token> tokens, boolean paragraphBreak) implements Block {
+    }
+
+    /** How a table column lines its cell text up; the separator row's colons say which. */
+    enum Align {
+        LEFT, CENTER, RIGHT
+    }
+
+    /**
+     * A markdown table: the header row's cells, then one cell list per data row (padded or trimmed to the header's
+     * column count). {@code aligns} holds one alignment per column.
+     */
+    record Table(List<List<FtbText.Token>> headers, List<List<List<FtbText.Token>>> rows, List<Align> aligns)
+            implements Block {
+        Table {
+            headers = headers == null ? List.of() : List.copyOf(headers);
+            rows = rows == null ? List.of() : List.copyOf(rows);
+            aligns = aligns == null ? List.of() : List.copyOf(aligns);
+        }
+    }
+
+    /** A {@code {toc}} token: the list of this page's own headings. */
+    record Toc() implements Block {
+    }
+
+    /** A {@code {subpages}} / {@code {category_index}} token: the pages of one chapter ({@code ""} = this page's). */
+    record SubPages(String chapterId) implements Block {
+    }
+
+    /**
+     * A standalone {@code {quest_card:<chapter/node> [title="..."]}} token: another quest's own band (state,
+     * tasks, rewards, claim) drawn in this page. {@code title} blank shows the quest's own title.
+     */
+    record QuestCard(String target, String title) implements Block {
+        QuestCard {
+            target = target == null ? "" : target;
+            title = title == null ? "" : title;
+        }
+    }
+
+    /**
+     * A standalone {@code {button:event=<ns:event_id> label="..." done_label="..." when="..."}} token: pressing
+     * it fires the named event. When {@code when} holds, {@code doneLabel} (or {@code label}) shows as done.
+     */
+    record ActionButton(String eventId, String label, String doneLabel, String when) implements Block {
+        ActionButton {
+            eventId = eventId == null ? "" : eventId;
+            label = label == null ? "" : label;
+            doneLabel = doneLabel == null ? "" : doneLabel;
+            when = when == null ? "" : when;
+        }
+    }
+
+    /**
+     * A fenced conditional ({@code :::if <expr>} … {@code :::else} … {@code :::}): the layout keeps
+     * {@code thenBlocks} when the condition holds and {@code elseBlocks} otherwise. An unclosed fence runs to
+     * the end of the page with no else part.
+     */
+    record Conditional(String condition, List<Block> thenBlocks, List<Block> elseBlocks) implements Block {
+        Conditional {
+            condition = condition == null ? "" : condition;
+            thenBlocks = thenBlocks == null ? List.of() : List.copyOf(thenBlocks);
+            elseBlocks = elseBlocks == null ? List.of() : List.copyOf(elseBlocks);
+        }
+    }
+
+    /**
+     * A {@code {page_type:<ns:id> key=value ...}} token at the head of a page: the whole page belongs to the
+     * renderer another mod registered under that id, with these arguments.
+     */
+    record PageType(String target, java.util.Map<String, String> args) implements Block {
+        PageType {
+            target = target == null ? "" : target;
+            args = args == null ? java.util.Map.of() : java.util.Map.copyOf(args);
+        }
+    }
+
+    /** One entry of a page's table of contents: heading level, its tokens and its plain title text. */
+    record TocEntry(int level, List<FtbText.Token> tokens, String title) {
+    }
+
+    /**
+     * Whether a heading's tokens list it in a {@code {toc}}: the one test the contents list and every jump to a
+     * heading share, so their numbering can never drift. A key name counts by its target (it draws its keycap
+     * label), a recipe counts by its label (or its target when it wrote none); an item or entity token alone
+     * counts as no words, since the token itself carries none.
+     */
+    static boolean headingListed(List<FtbText.Token> tokens) {
+        if (tokens == null) {
+            return false;
+        }
+        for (FtbText.Token token : tokens) {
+            if (token == null) {
+                continue;
+            }
+            switch (token.kind()) {
+                case KEYBIND -> {
+                    if (token.target() != null && !token.target().isBlank()) {
+                        return true;
+                    }
+                }
+                case ITEM, ENTITY -> {
+                    // an icon alone is no words of its own
+                }
+                case RECIPE -> {
+                    if (!plainText(List.of(token)).isBlank()
+                            || (token.target() != null && !token.target().isBlank())) {
+                        return true;
+                    }
+                }
+                default -> {
+                    if (!plainText(List.of(token)).isBlank()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The headings a {@code {toc}} would list, in page order, rows and conditionals included where they stand. */
+    static List<TocEntry> tocEntries(List<Block> blocks) {
+        List<TocEntry> out = new ArrayList<>();
+        collectTocEntries(blocks, out);
+        return List.copyOf(out);
+    }
+
+    private static void collectTocEntries(List<Block> blocks, List<TocEntry> out) {
+        if (blocks == null) {
+            return;
+        }
+        for (Block block : blocks) {
+            if (block instanceof Heading heading && headingListed(heading.tokens())) {
+                String title = plainText(heading.tokens());
+                if (title.isBlank()) {
+                    title = headingTitleFallback(heading.tokens());
+                }
+                out.add(new TocEntry(heading.level(), heading.tokens(), title));
+            } else if (block instanceof Row row) {
+                for (List<Block> column : row.columns()) {
+                    collectTocEntries(column, out);
+                }
+            } else if (block instanceof Conditional conditional) {
+                collectTocEntries(conditional.thenBlocks(), out);
+                collectTocEntries(conditional.elseBlocks(), out);
+            }
+        }
+    }
+
+    /**
+     * The listed-heading ordinal a {@code #section} anchor names, by the same numbering {@link #tocEntries} uses:
+     * exact match on the folded text or its slug first, then a heading the anchor prefixes, then any heading
+     * containing it. -1 when the anchor is blank or no heading answers to it.
+     */
+    static int matchHeadingIndex(List<Block> blocks, String section) {
+        if (blocks == null || section == null || section.isBlank()) {
+            return -1;
+        }
+        List<TocEntry> entries = tocEntries(blocks);
+        String wanted = GuideSearch.normalizeQuery(section);
+        String wantedSlug = headingSlug(section);
+        if (wanted.isEmpty() && wantedSlug.isEmpty()) {
+            return -1;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            String title = entries.get(i).title();
+            if (GuideSearch.normalizeQuery(title).equals(wanted)
+                    || (!wantedSlug.isEmpty() && headingSlug(title).equals(wantedSlug))) {
+                return i;
+            }
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            String title = entries.get(i).title();
+            if (!wanted.isEmpty() && GuideSearch.normalizeQuery(title).startsWith(wanted)) {
+                return i;
+            }
+            if (!wantedSlug.isEmpty() && headingSlug(title).startsWith(wantedSlug)) {
+                return i;
+            }
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            if (!wanted.isEmpty() && GuideSearch.normalizeQuery(entries.get(i).title()).contains(wanted)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** A heading as an anchor slug: folded, with every run of non-letter/digit text becoming one dash. */
+    static String headingSlug(String text) {
+        String folded = GuideSearch.normalizeQuery(text == null ? "" : text);
+        StringBuilder out = new StringBuilder(folded.length());
+        boolean dash = true;
+        for (int i = 0; i < folded.length(); i++) {
+            char c = folded.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                if (dash && !out.isEmpty()) {
+                    out.append('-');
+                }
+                dash = false;
+                out.append(c);
+            } else {
+                dash = true;
+            }
+        }
+        return out.toString();
+    }
+
+    /** A listed heading whose words are a key name or a bare recipe id: that target is its readable title. */
+    private static String headingTitleFallback(List<FtbText.Token> tokens) {
+        StringBuilder out = new StringBuilder();
+        for (FtbText.Token token : tokens) {
+            if (token != null && token.target() != null && !token.target().isBlank()
+                    && (token.kind() == FtbText.Token.Kind.KEYBIND || token.kind() == FtbText.Token.Kind.RECIPE)) {
+                if (!out.isEmpty()) {
+                    out.append(' ');
+                }
+                out.append(token.target().strip());
+            }
+        }
+        return out.toString().strip();
+    }
+
+    /** The words tokens carry, with formatting codes dropped and the ends trimmed. */
+    static String plainText(List<FtbText.Token> tokens) {
+        StringBuilder out = new StringBuilder();
+        for (FtbText.Token token : tokens) {
+            if (token.kind() == FtbText.Token.Kind.TEXT) {
+                out.append(token.text());
+            } else if (!token.text().isEmpty()) {
+                out.append(token.text());
+            }
+        }
+        StringBuilder clean = new StringBuilder(out.length());
+        for (int i = 0; i < out.length(); i++) {
+            if (out.charAt(i) == '\u00a7' && i + 1 < out.length()) {
+                i++;
+                continue;
+            }
+            clean.append(out.charAt(i));
+        }
+        return clean.toString().strip();
+    }
+
+    private PageDoc() {
+    }
+
+    static List<Block> parse(List<FtbText.Line> lines) {
+        return parseRange(lines, 0);
+    }
+
+    /** How deep {@code :::row} fences may nest; a fence opened deeper than this is flattened into its parent. */
+    private static final int MAX_ROW_DEPTH = 3;
+
+    /** How deep {@code :::if} fences may nest; a fence opened deeper than this is flattened into its parent. */
+    private static final int MAX_IF_DEPTH = 3;
+
+    private static List<Block> parseRange(List<FtbText.Line> lines, int depth) {
+        return parseRange(lines, depth, 0);
+    }
+
+    private static List<Block> parseRange(List<FtbText.Line> lines, int depth, int ifDepth) {
+        List<Block> out = new ArrayList<>();
+        boolean blankBefore = false;
+        int i = 0;
+        while (i < lines.size()) {
+            FtbText.Line line = lines.get(i);
+            if (line.blank()) {
+                blankBefore = true;
+                i++;
+                continue;
+            }
+            String fence = plain(line);
+            if (fence != null) {
+                String trimmed = fence.strip();
+                if (isIfStart(trimmed)) {
+                    if (ifDepth >= MAX_IF_DEPTH) {
+                        // flattened: the inner lines parse as this level's own content
+                        i++;
+                        continue;
+                    }
+                    IfScan scan = scanIf(lines, i);
+                    out.add(new Conditional(conditionOf(trimmed),
+                            parseRange(scan.thenLines(), depth, ifDepth + 1),
+                            scan.elseLines() == null ? List.of()
+                                    : parseRange(scan.elseLines(), depth, ifDepth + 1)));
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
+                if (isElse(trimmed)) {
+                    // an else with no if open here: not content, skip it
+                    i++;
+                    continue;
+                }
+                if (isRowEnd(trimmed) || isRowCol(trimmed)) {
+                    // a column or closing fence with no row open here: not content, skip it
+                    i++;
+                    continue;
+                }
+                if (isRowStart(trimmed)) {
+                    if (depth >= MAX_ROW_DEPTH) {
+                        i++;
+                        continue;
+                    }
+                    RowScan scan = scanRow(lines, i);
+                    Block row = buildRow(scan, depth);
+                    if (row != null) {
+                        out.add(row);
+                    }
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
+            }
+            int flavorPrefix = flavorPrefix(line);
+            if (flavorPrefix > 0) {
+                List<List<FtbText.Token>> content = new ArrayList<>();
+                content.add(decorate(strip(line, flavorPrefix)));
+                i++;
+                while (i < lines.size()) {
+                    int nextPrefix = flavorPrefix(lines.get(i));
+                    if (nextPrefix <= 0) {
+                        break;
+                    }
+                    content.add(decorate(strip(lines.get(i), nextPrefix)));
+                    i++;
+                }
+                List<FtbText.Token> attribution = null;
+                if (!content.isEmpty()) {
+                    int sign = attributionPrefix(content.get(content.size() - 1));
+                    if (sign > 0) {
+                        attribution = decorate(stripTokens(content.remove(content.size() - 1), sign));
+                    }
+                }
+                out.add(new Flavor(List.copyOf(content), attribution));
+                blankBefore = false;
+                continue;
+            }
+            CalloutLine callout = callout(line);
+            if (callout != null) {
+                List<List<FtbText.Token>> content = new ArrayList<>();
+                content.add(decorate(callout.tokens()));
+                i++;
+                while (i < lines.size()) {
+                    CalloutLine next = callout(lines.get(i));
+                    if (next == null || next.warning() != callout.warning()) {
+                        break;
+                    }
+                    content.add(decorate(next.tokens()));
+                    i++;
+                }
+                out.add(new Callout(callout.warning(), List.copyOf(content)));
+                blankBefore = false;
+                continue;
+            }
+            String plain = plain(line);
+            if (plain != null && (plain.strip().equals("---") || plain.strip().equals("***"))) {
+                out.add(new Rule());
+                i++;
+                blankBefore = false;
+                continue;
+            }
+            int level = headingLevel(line);
+            if (level > 0) {
+                out.add(new Heading(level, decorate(strip(line, level + 1))));
+                i++;
+                blankBefore = false;
+                continue;
+            }
+            int bullet = bulletPrefix(line);
+            if (bullet > 0) {
+                out.add(new Bullet(decorate(strip(line, bullet))));
+                i++;
+                blankBefore = false;
+                continue;
+            }
+            TableStart table = tableStart(lines, i);
+            if (table != null) {
+                out.add(table.block());
+                i = table.next();
+                blankBefore = false;
+                continue;
+            }
+            FtbText.Token toc = aloneToken(line, FtbText.Token.Kind.TOC);
+            if (toc != null) {
+                out.add(new Toc());
+                i++;
+                blankBefore = false;
+                continue;
+            }
+            FtbText.Token subpages = aloneToken(line, FtbText.Token.Kind.SUBPAGES);
+            if (subpages != null) {
+                out.add(new SubPages(subpages.target()));
+                i++;
+                blankBefore = false;
+                continue;
+            }
+            addLine(out, line, blankBefore);
+            blankBefore = false;
+            i++;
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * One normal line: a run of text, split around any standalone scene, image or recipe token. The text before the
+     * first such token is a paragraph; each later run is its own paragraph on the same source line.
+     */
+    private static void addLine(List<Block> out, FtbText.Line line, boolean blankBefore) {
+        List<FtbText.Token> run = new ArrayList<>();
+        boolean first = true;
+        for (FtbText.Token token : line.tokens()) {
+            Block special = special(token);
+            if (special == null) {
+                run.add(token);
+                continue;
+            }
+            addParagraph(out, run, first && blankBefore);
+            first = false;
+            out.add(special);
+        }
+        addParagraph(out, run, first && blankBefore);
+    }
+
+    private static Block special(FtbText.Token token) {
+        return switch (token.kind()) {
+            case SCENE -> new Scene(token.target());
+            case IMAGE -> imageBlock(token);
+            case RECIPE_EMBED -> new RecipeRow(token.target());
+            case PART -> new PartRow(token.target(), token.args());
+            case SPOTLIGHT -> spotlightBlock(token);
+            case ENTITY_VIEW -> entityViewBlock(token);
+            case ITEM_GRID -> itemGridBlock(token);
+            case QUEST_CARD -> new QuestCard(token.target(), token.args().getOrDefault("title", ""));
+            case ACTION_BUTTON -> new ActionButton(token.target(),
+                    token.args().getOrDefault("label", ""), token.args().getOrDefault("done_label", ""),
+                    token.args().getOrDefault("when", ""));
+            case PAGE_TYPE -> new PageType(token.target(), token.args());
+            default -> null;
+        };
+    }
+
+    private static Image imageBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        String caption = args.get("caption");
+        if (caption == null) {
+            caption = args.getOrDefault("title", "");
+        }
+        List<String> targets = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String trimmed = piece.strip();
+            if (!trimmed.isEmpty()) {
+                targets.add(trimmed);
+            }
+        }
+        return new Image(targets, token.width(), token.height(), caption,
+                boolArg(args, "border", false), boolArg(args, "zoom", true));
+    }
+
+    private static Spotlight spotlightBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        String caption = args.get("text");
+        if (caption == null) {
+            caption = args.getOrDefault("caption", "");
+        }
+        List<String> items = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String trimmed = piece.strip();
+            if (!trimmed.isEmpty()) {
+                items.add(trimmed);
+            }
+        }
+        return new Spotlight(items, args.getOrDefault("title", ""), caption,
+                boolArg(args, "link_recipe", true));
+    }
+
+    private static EntityView entityViewBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        return new EntityView(token.target(),
+                floatArg(args, "scale", 1.0f), floatArg(args, "offset", 0.0f),
+                boolArg(args, "rotate", true), floatArg(args, "rotation", -45.0f),
+                args.getOrDefault("name", ""), intArg(args, "height", 100));
+    }
+
+    private static ItemGrid itemGridBlock(FtbText.Token token) {
+        List<ItemSlot> items = new ArrayList<>();
+        for (String piece : token.target().split(",")) {
+            String spec = piece.strip();
+            if (spec.isEmpty()) {
+                continue;
+            }
+            int star = spec.lastIndexOf('*');
+            String id = star > 0 ? spec.substring(0, star) : spec;
+            int count = 1;
+            if (star > 0) {
+                try {
+                    count = Math.max(1, Math.min(9999, Integer.parseInt(spec.substring(star + 1).strip())));
+                } catch (NumberFormatException notANumber) {
+                    count = 1;
+                }
+            }
+            items.add(new ItemSlot(id, count));
+            if (items.size() >= 64) {
+                break;
+            }
+        }
+        int cols = intArg(token.args(), "cols", 0);
+        return new ItemGrid(items, Math.max(0, Math.min(64, cols)));
+    }
+
+    /** A boolean page argument: {@code true/yes/1} and {@code false/no/0} speak plainly, anything else keeps the default. */
+    private static boolean boolArg(java.util.Map<String, String> args, String key, boolean dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        return switch (value.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "true", "yes", "1" -> true;
+            case "false", "no", "0" -> false;
+            default -> dflt;
+        };
+    }
+
+    private static int intArg(java.util.Map<String, String> args, String key, int dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        try {
+            return Integer.parseInt(value.strip());
+        } catch (NumberFormatException notANumber) {
+            return dflt;
+        }
+    }
+
+    private static float floatArg(java.util.Map<String, String> args, String key, float dflt) {
+        String value = args.get(key);
+        if (value == null) {
+            return dflt;
+        }
+        try {
+            return Float.parseFloat(value.strip());
+        } catch (NumberFormatException notANumber) {
+            return dflt;
+        }
+    }
+
+    private static void addParagraph(List<Block> out, List<FtbText.Token> run, boolean paragraphBreak) {
+        if (run.isEmpty()) {
+            return;
+        }
+        boolean visible = false;
+        for (FtbText.Token token : run) {
+            if (token.kind() != FtbText.Token.Kind.TEXT || !token.text().isBlank()) {
+                visible = true;
+                break;
+            }
+        }
+        if (visible) {
+            out.add(new Paragraph(decorate(run), paragraphBreak));
+        }
+        run.clear();
+    }
+
+    private record CalloutLine(boolean warning, List<FtbText.Token> tokens) {
+    }
+
+    /** The flavour marker's length at the head of a line ({@code > ~ } or {@code >~ }), or 0 when there is none. */
+    private static int flavorPrefix(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return 0;
+        }
+        if (head.startsWith("> ~ ")) {
+            return 4;
+        }
+        return head.startsWith(">~ ") ? 3 : 0;
+    }
+
+    /** The signature marker's length at the head of a flavour line ({@code -- } or {@code — }), or 0. */
+    private static int attributionPrefix(List<FtbText.Token> tokens) {
+        if (tokens.isEmpty() || tokens.get(0).kind() != FtbText.Token.Kind.TEXT) {
+            return 0;
+        }
+        String head = tokens.get(0).text();
+        if (head.startsWith("-- ")) {
+            return 3;
+        }
+        return head.startsWith("— ") ? 2 : 0;
+    }
+
+    private static CalloutLine callout(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return null;
+        }
+        if (head.startsWith("> ! ")) {
+            return new CalloutLine(true, strip(line, 4));
+        }
+        if (head.startsWith(">! ")) {
+            return new CalloutLine(true, strip(line, 3));
+        }
+        if (head.startsWith("> ")) {
+            return new CalloutLine(false, strip(line, 2));
+        }
+        return null;
+    }
+
+    private static int headingLevel(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return 0;
+        }
+        if (head.startsWith("### ")) {
+            return 3;
+        }
+        if (head.startsWith("## ")) {
+            return 2;
+        }
+        if (head.startsWith("# ")) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static int bulletPrefix(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return 0;
+        }
+        if (head.startsWith("- ") || head.startsWith("* ")) {
+            return 2;
+        }
+        return head.startsWith("・") ? 1 : 0;
+    }
+
+    /** The text of the line's first token when it is TEXT; markers only count at the true head of a line. */
+    private static String headText(FtbText.Line line) {
+        if (line.tokens().isEmpty()) {
+            return null;
+        }
+        FtbText.Token first = line.tokens().get(0);
+        return first.kind() == FtbText.Token.Kind.TEXT ? first.text() : null;
+    }
+
+    /** The line's text with any non-text tokens removed, or null when the line holds a special token. */
+    private static String plain(FtbText.Line line) {
+        StringBuilder out = new StringBuilder();
+        for (FtbText.Token token : line.tokens()) {
+            if (token.kind() != FtbText.Token.Kind.TEXT) {
+                return null;
+            }
+            out.append(token.text());
+        }
+        return out.toString();
+    }
+
+    /** Removes {@code count} characters of the line's head, which always live in its first TEXT token. */
+    private static List<FtbText.Token> strip(FtbText.Line line, int count) {
+        return stripTokens(line.tokens(), count);
+    }
+
+    /** Removes {@code count} characters of the tokens' head, which always live in the first TEXT token. */
+    private static List<FtbText.Token> stripTokens(List<FtbText.Token> tokens, int count) {
+        List<FtbText.Token> out = new ArrayList<>(tokens.size());
+        int left = count;
+        for (FtbText.Token token : tokens) {
+            if (left > 0 && token.kind() == FtbText.Token.Kind.TEXT) {
+                String text = token.text();
+                if (text.length() <= left) {
+                    left -= text.length();
+                    continue;
+                }
+                out.add(withText(token, text.substring(left)));
+                left = 0;
+            } else {
+                out.add(token);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Turns paired inline markers in every TEXT token into legacy markup: {@code **bold**} {@code §l},
+     * {@code *italic*} and {@code _italic_} {@code §o}, {@code __underline__} {@code §n}, {@code ~~strike~~}
+     * {@code §m} and {@code `code`} {@code §7}. An unclosed marker stays as written, and a backslash before a
+     * marker character writes it literally. A single {@code _} only opens when the characters outside it are not
+     * letters or digits, so {@code minecraft:iron_ingot} keeps its underscores.
+     */
+    private static List<FtbText.Token> decorate(List<FtbText.Token> tokens) {
+        List<FtbText.Token> out = new ArrayList<>(tokens.size());
+        for (FtbText.Token token : tokens) {
+            if (token.kind() != FtbText.Token.Kind.TEXT) {
+                out.add(token);
+                continue;
+            }
+            String text = decorate(token.text());
+            if (!text.isEmpty()) {
+                out.add(withText(token, text));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static String decorate(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length() && "\\*_`~".indexOf(text.charAt(i + 1)) >= 0) {
+                out.append(text.charAt(i + 1));
+                i += 2;
+                continue;
+            }
+            String[] markers = {"**", "__", "~~", "`", "*", "_"};
+            boolean matched = false;
+            for (String marker : markers) {
+                if (!text.startsWith(marker, i)) {
+                    continue;
+                }
+                int close = closeOf(text, marker, i);
+                if (close < 0) {
+                    out.append(marker);
+                    i += marker.length();
+                } else {
+                    char code = switch (marker) {
+                        case "**" -> 'l';
+                        case "__" -> 'n';
+                        case "~~" -> 'm';
+                        case "`" -> '7';
+                        default -> 'o';
+                    };
+                    out.append('\u00a7').append(code)
+                            .append(text, i + marker.length(), close)
+                            .append("\u00a7r");
+                    i = close + marker.length();
+                }
+                matched = true;
+                break;
+            }
+            if (!matched) {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Where the marker opened at {@code open} closes, or -1 when it never does (the marker then stays literal).
+     * A single {@code _} also needs a non-alphanumeric neighbour outside both ends.
+     */
+    private static int closeOf(String text, String marker, int open) {
+        if ("_".equals(marker)) {
+            if (open > 0 && Character.isLetterOrDigit(text.charAt(open - 1))) {
+                return -1;
+            }
+            int from = open + 1;
+            while (true) {
+                int close = text.indexOf('_', from);
+                if (close < 0) {
+                    return -1;
+                }
+                int after = close + 1;
+                if (after >= text.length() || !Character.isLetterOrDigit(text.charAt(after))) {
+                    return close;
+                }
+                from = close + 1;
+            }
+        }
+        return text.indexOf(marker, open + marker.length());
+    }
+
+    /**
+     * The one token of {@code kind} when it stands alone on its line (every other token blank text), else null:
+     * {@code {toc}} and {@code {subpages}} are blocks only alone, never mid-sentence.
+     */
+    private static FtbText.Token aloneToken(FtbText.Line line, FtbText.Token.Kind kind) {
+        FtbText.Token found = null;
+        for (FtbText.Token token : line.tokens()) {
+            if (token.kind() == kind) {
+                if (found != null) {
+                    return null;
+                }
+                found = token;
+            } else if (token.kind() != FtbText.Token.Kind.TEXT || !token.text().isBlank()) {
+                return null;
+            }
+        }
+        return found;
+    }
+
+    private record TableStart(Table block, int next) {
+    }
+
+    /** Whether a trimmed plain line opens a conditional fence ({@code :::if <expr>}). */
+    private static boolean isIfStart(String trimmed) {
+        return trimmed.equals(":::if") || trimmed.startsWith(":::if ") || trimmed.startsWith(":::if\t");
+    }
+
+    /** The expression a conditional opening line carries, or empty when it wrote none. */
+    private static String conditionOf(String trimmed) {
+        return trimmed.length() > ":::if".length() ? trimmed.substring(":::if".length()).strip() : "";
+    }
+
+    /** Whether a trimmed plain line is a conditional's else fence ({@code :::else}). */
+    private static boolean isElse(String trimmed) {
+        return trimmed.equals(":::else");
+    }
+
+    /** The lines of one {@code :::if} fence: the then lines, the else lines (null when none), and where to resume. */
+    private record IfScan(List<FtbText.Line> thenLines, List<FtbText.Line> elseLines, int next) {
+    }
+
+    /**
+     * Finds the else and the closing fence of the {@code :::if} at {@code start}, counting nested ifs and
+     * letting row fences inside keep their own closing {@code :::}. An unclosed fence runs to the end of the
+     * lines, so the rest of the page still parses.
+     */
+    private static IfScan scanIf(List<FtbText.Line> lines, int start) {
+        // one fence stack for both kinds: a closing ::: ends the innermost fence, whatever kind opened it, so a
+        // row inside the if (or an if inside such a row) keeps its own ::: and cannot close this fence. An else
+        // belongs to this if only when it is the sole fence open.
+        List<Character> stack = new ArrayList<>();
+        stack.add('I');
+        int elseAt = -1;
+        int end = lines.size();
+        for (int j = start + 1; j < lines.size(); j++) {
+            String fence = plain(lines.get(j));
+            if (fence == null) {
+                continue;
+            }
+            String trimmed = fence.strip();
+            if (isIfStart(trimmed)) {
+                stack.add('I');
+            } else if (isRowStart(trimmed)) {
+                stack.add('R');
+            } else if (isElse(trimmed)) {
+                if (stack.size() == 1 && elseAt < 0) {
+                    elseAt = j;
+                }
+            } else if (isRowEnd(trimmed)) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
+                    end = j;
+                    break;
+                }
+            }
+        }
+        List<FtbText.Line> thenLines = List.copyOf(lines.subList(start + 1, elseAt >= 0 ? elseAt : end));
+        List<FtbText.Line> elseLines = elseAt >= 0
+                ? List.copyOf(lines.subList(elseAt + 1, end)) : null;
+        return new IfScan(thenLines, elseLines, end < lines.size() ? end + 1 : lines.size());
+    }
+
+    /** Whether a trimmed plain line opens a row fence ({@code :::row} optionally followed by {@code 1:2} weights). */
+    private static boolean isRowStart(String trimmed) {
+        return trimmed.equals(":::row") || trimmed.startsWith(":::row ") || trimmed.startsWith(":::row\t");
+    }
+
+    /** Whether a trimmed plain line starts the next column of the row being scanned ({@code :::col}). */
+    private static boolean isRowCol(String trimmed) {
+        return trimmed.equals(":::col");
+    }
+
+    /** Whether a trimmed plain line closes a row fence ({@code :::}). */
+    private static boolean isRowEnd(String trimmed) {
+        return trimmed.equals(":::");
+    }
+
+    /** The weights a row opening line declares ({@code :::row 1:2}); every piece that is not a positive int counts 1. */
+    private static List<Integer> rowWeights(String trimmed) {
+        String rest = trimmed.substring(":::row".length()).strip();
+        if (rest.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> out = new ArrayList<>();
+        for (String piece : rest.split(":")) {
+            int weight = 1;
+            try {
+                weight = Math.max(1, Integer.parseInt(piece.strip()));
+            } catch (NumberFormatException notANumber) {
+                weight = 1;
+            }
+            out.add(weight);
+        }
+        return out;
+    }
+
+    /** One scanned fence: its columns as raw source lines, its declared weights and where parsing resumes. */
+    private record RowScan(List<List<FtbText.Line>> columns, List<Integer> weights, int next) {
+    }
+
+    /**
+     * Collects the fence opening at {@code lines[start]}: lines split into columns on unnested {@code :::col}
+     * markers, nested fences kept whole inside their column. An unclosed fence runs to the end of the lines.
+     */
+    private static RowScan scanRow(List<FtbText.Line> lines, int start) {
+        List<Integer> weights = rowWeights(plain(lines.get(start)).strip());
+        List<List<FtbText.Line>> columns = new ArrayList<>();
+        columns.add(new ArrayList<>());
+        // one fence stack for both kinds: a :::col starts a column only when this row is the sole fence open, and
+        // a closing ::: ends the innermost fence, so a conditional inside a column keeps its own :::.
+        List<Character> stack = new ArrayList<>();
+        stack.add('R');
+        int j = start + 1;
+        while (j < lines.size()) {
+            String fence = plain(lines.get(j));
+            String trimmed = fence == null ? null : fence.strip();
+            if (trimmed != null && isRowStart(trimmed)) {
+                stack.add('R');
+            } else if (trimmed != null && isIfStart(trimmed)) {
+                stack.add('I');
+            } else if (trimmed != null && isRowCol(trimmed) && stack.size() == 1) {
+                columns.add(new ArrayList<>());
+                j++;
+                continue;
+            } else if (trimmed != null && isRowEnd(trimmed)) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
+                    break;
+                }
+            }
+            columns.get(columns.size() - 1).add(lines.get(j));
+            j++;
+        }
+        int next = j < lines.size() ? j + 1 : j;
+        return new RowScan(columns, weights, next);
+    }
+
+    /** The row block a scanned fence makes: each column parsed on its own, empty columns dropped with their weight. */
+    private static Block buildRow(RowScan scan, int depth) {
+        List<List<Block>> columns = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        for (int c = 0; c < scan.columns().size(); c++) {
+            List<Block> parsed = parseRange(scan.columns().get(c), depth + 1);
+            if (parsed.isEmpty()) {
+                continue;
+            }
+            columns.add(parsed);
+            weights.add(c < scan.weights().size() ? scan.weights().get(c) : 1);
+        }
+        return columns.isEmpty() ? null : new Row(columns, weights);
+    }
+
+    /**
+     * A markdown table opening at {@code lines[start]}: a header row of {@code |}-separated cells (special tokens
+     * stay in their cell), a separator row whose cells are dashes with optional colons, then the {@code |} rows
+     * that follow, padded or trimmed to the header's column count. Null when the two first lines are not that.
+     */
+    private static TableStart tableStart(List<FtbText.Line> lines, int start) {
+        if (start + 1 >= lines.size() || !containsPipe(lines.get(start))) {
+            return null;
+        }
+        List<List<FtbText.Token>> headers = splitCells(lines.get(start));
+        if (headers.isEmpty()) {
+            return null;
+        }
+        List<Align> aligns = separatorAligns(splitCells(lines.get(start + 1)), headers.size());
+        if (aligns == null) {
+            return null;
+        }
+        List<List<FtbText.Token>> headerCells = new ArrayList<>(headers.size());
+        for (List<FtbText.Token> cell : headers) {
+            headerCells.add(decorate(trimCell(cell)));
+        }
+        List<List<List<FtbText.Token>>> rows = new ArrayList<>();
+        int cols = headers.size();
+        int j = start + 2;
+        while (j < lines.size() && !lines.get(j).blank() && containsPipe(lines.get(j))) {
+            List<List<FtbText.Token>> cells = splitCells(lines.get(j));
+            List<List<FtbText.Token>> row = new ArrayList<>(cols);
+            for (int c = 0; c < cols; c++) {
+                row.add(decorate(trimCell(c < cells.size() ? cells.get(c) : List.of())));
+            }
+            rows.add(List.copyOf(row));
+            j++;
+        }
+        return new TableStart(new Table(List.copyOf(headerCells), List.copyOf(rows), aligns), j);
+    }
+
+    /** The alignments a separator row declares, or null when it is not one dash row of {@code cols} cells. */
+    private static List<Align> separatorAligns(List<List<FtbText.Token>> cells, int cols) {
+        if (cells.size() != cols) {
+            return null;
+        }
+        List<Align> out = new ArrayList<>(cols);
+        for (List<FtbText.Token> cell : cells) {
+            StringBuilder text = new StringBuilder();
+            for (FtbText.Token token : cell) {
+                if (token.kind() != FtbText.Token.Kind.TEXT) {
+                    return null;
+                }
+                text.append(token.text());
+            }
+            String cellText = text.toString().strip();
+            boolean left = cellText.startsWith(":");
+            boolean right = cellText.endsWith(":") && cellText.length() > 1;
+            String dashes = cellText;
+            if (left) {
+                dashes = dashes.substring(1);
+            }
+            if (right) {
+                dashes = dashes.substring(0, dashes.length() - 1);
+            }
+            if (dashes.length() < 2 || !dashes.chars().allMatch(c -> c == '-')) {
+                return null;
+            }
+            out.add(left && right ? Align.CENTER : right ? Align.RIGHT : Align.LEFT);
+        }
+        return List.copyOf(out);
+    }
+
+    /** Splits a line's TEXT tokens on {@code |}; every other token stays in the cell it fell into. */
+    private static List<List<FtbText.Token>> splitCells(FtbText.Line line) {
+        List<List<FtbText.Token>> cells = new ArrayList<>();
+        List<FtbText.Token> cell = new ArrayList<>();
+        cells.add(cell);
+        for (FtbText.Token token : line.tokens()) {
+            if (token.kind() != FtbText.Token.Kind.TEXT) {
+                cell.add(token);
+                continue;
+            }
+            String text = token.text();
+            int from = 0;
+            while (true) {
+                int bar = text.indexOf('|', from);
+                if (bar < 0) {
+                    if (from < text.length()) {
+                        cell.add(withText(token, text.substring(from)));
+                    }
+                    break;
+                }
+                if (bar > from) {
+                    cell.add(withText(token, text.substring(from, bar)));
+                }
+                cell = new ArrayList<>();
+                cells.add(cell);
+                from = bar + 1;
+            }
+        }
+        // a leading or trailing pipe leaves one empty edge cell; it is the pipe, not a column
+        if (cells.size() > 1 && blankCell(cells.get(0))) {
+            cells.remove(0);
+        }
+        if (cells.size() > 1 && blankCell(cells.get(cells.size() - 1))) {
+            cells.remove(cells.size() - 1);
+        }
+        return cells;
+    }
+
+    private static boolean blankCell(List<FtbText.Token> cell) {
+        for (FtbText.Token token : cell) {
+            if (token.kind() != FtbText.Token.Kind.TEXT || !token.text().isBlank()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsPipe(FtbText.Line line) {
+        for (FtbText.Token token : line.tokens()) {
+            if (token.kind() == FtbText.Token.Kind.TEXT && token.text().indexOf('|') >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The cell's words with the spaces at its two ends taken off (a special token at an end keeps them). */
+    private static List<FtbText.Token> trimCell(List<FtbText.Token> cell) {
+        List<FtbText.Token> out = new ArrayList<>(cell);
+        for (int k = 0; k < out.size(); k++) {
+            FtbText.Token token = out.get(k);
+            if (token.kind() != FtbText.Token.Kind.TEXT) {
+                break;
+            }
+            String text = token.text().stripLeading();
+            if (text.isEmpty()) {
+                out.remove(k);
+                k--;
+                continue;
+            }
+            out.set(k, withText(token, text));
+            break;
+        }
+        for (int k = out.size() - 1; k >= 0; k--) {
+            FtbText.Token token = out.get(k);
+            if (token.kind() != FtbText.Token.Kind.TEXT) {
+                break;
+            }
+            String text = token.text().stripTrailing();
+            if (text.isEmpty()) {
+                out.remove(k);
+                continue;
+            }
+            out.set(k, withText(token, text));
+            break;
+        }
+        return out;
+    }
+
+    private static FtbText.Token withText(FtbText.Token token, String text) {
+        return new FtbText.Token(token.kind(), text, token.target(), token.width(), token.height(), token.count(), token.args());
+    }
+}

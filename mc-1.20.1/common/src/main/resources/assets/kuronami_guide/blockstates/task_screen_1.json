@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "kuronami_guide:block/task_screen",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "kuronami_guide:block/task_screen",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "kuronami_guide:block/task_screen",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "kuronami_guide:block/task_screen",
+      "y": 270
+    }
+  }
+}

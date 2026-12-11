@@ -1,0 +1,31 @@
+{
+  "book": "kuronami_fi:main",
+  "icon": {"id": "minecraft:iron_ingot"},
+  "layout": "research",
+  "items": {
+    "press": {
+      "x": 0, "y": 0, "icon": {"id": "minecraft:iron_ingot"},
+      "stages": [
+        {
+          "opens": {"type": "item_stage", "item": "kuronami_fi:basics/first", "min": 1},
+          "tasks": [{"type": "item", "item": {"id": "minecraft:iron_ingot"}, "count": 1}],
+          "cost": [{"type": "value", "value": "insight", "amount": 1}],
+          "rewards": [{"type": "value", "value": "insight", "amount": 1}],
+          "page": "press_basics"
+        },
+        {
+          "opens": {"type": "item_stage", "item": "kuronami_fi:basics/second", "min": 1},
+          "tasks": [{"type": "checkmark"}],
+          "page": "press_tungsten",
+          "summary": "press_summary"
+        }
+      ]
+    },
+    "gated": {
+      "x": 2, "y": 0, "icon": {"id": "minecraft:emerald"},
+      "opens": {"type": "value", "value": "insight", "min": 5},
+      "tasks": [{"type": "checkmark"}],
+      "page": "gated"
+    }
+  }
+}

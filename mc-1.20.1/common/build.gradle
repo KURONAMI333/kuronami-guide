@@ -1,0 +1,50 @@
+plugins {
+    id 'multiloader-common'
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+legacyForge {
+    mcpVersion = minecraft_version
+    if (file("src/main/resources/META-INF/accesstransformer.cfg").exists()) {
+        accessTransformers = ["src/main/resources/META-INF/accesstransformer.cfg"]
+    }
+    parchment {
+        minecraftVersion = parchment_minecraft
+        mappingsVersion = parchment_version
+    }
+}
+
+dependencies {
+    compileOnly group: 'org.spongepowered', name: 'mixin', version: '0.8.5'
+    compileOnly group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
+    annotationProcessor group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
+    // The pure layer tests run without the game; Minecraft 1.20.1 ships Gson 2.10.1.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    filter {
+        // Wave 1 (1.20.1): both tests read the 1.21.1 screen sources (BookKeys/ProgressScreen, EditorScreen)
+        // that land with the loader port in Wave 2; the pure layer copied here has no screen code to scan.
+        // LangFilesTest.everyLocaleCoversEnglishWithTheSamePlaceholders still runs and covers the lang copies.
+        excludeTestsMatching 'com.kuronami.guide.client.BookKeysTest'
+        excludeTestsMatching 'com.kuronami.guide.client.LangFilesTest.everyKeyUsedInCodeIsInEnglish'
+    }
+}
+
+configurations {
+    commonJava {
+        canBeResolved = false
+        canBeConsumed = true
+    }
+    commonResources {
+        canBeResolved = false
+        canBeConsumed = true
+    }
+}
+
+artifacts {
+    commonJava sourceSets.main.java.sourceDirectories.singleFile
+    commonResources sourceSets.main.resources.sourceDirectories.singleFile
+}

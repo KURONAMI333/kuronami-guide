@@ -1,0 +1,52 @@
+plugins {
+    id 'multiloader-loader'
+    id 'fabric-loom'
+}
+
+base {
+    archivesName = mod_id
+}
+
+dependencies {
+    runtimeOnly 'org.jetbrains:annotations:24.1.0'
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.layered {
+        officialMojangMappings()
+        parchment("org.parchmentmc.data:parchment-${parchment_minecraft}:${parchment_version}@zip")
+    }
+    modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+    implementation project(":common")
+}
+
+loom {
+    mixin {
+        defaultRefmapName.set("kuronami_guide.refmap.json")
+    }
+    runs {
+        client {
+            client()
+            setConfigName('Fabric Client')
+            ideConfigGenerated(true)
+            runDir('runs/client')
+        }
+        server {
+            server()
+            setConfigName('Fabric Server')
+            ideConfigGenerated(true)
+            runDir('runs/server')
+        }
+    }
+}
+
+tasks.named('remapJar') {
+    archiveFileName.set("${mod_id}-${version}+fabric-${minecraft_version}.jar")
+}
+
+jar {
+    from(rootProject.file('LICENSE'))
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

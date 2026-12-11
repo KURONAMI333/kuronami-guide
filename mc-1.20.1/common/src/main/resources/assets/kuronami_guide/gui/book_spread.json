@@ -1,0 +1,56 @@
+{
+  "sheet_w": 512,
+  "sheet_h": 256,
+  "book_w": 376,
+  "book_h": 220,
+  "left_page": {
+    "x": 16,
+    "y": 14,
+    "w": 164,
+    "h": 188
+  },
+  "right_page": {
+    "x": 196,
+    "y": 14,
+    "w": 164,
+    "h": 188
+  },
+  "pad_top": 6,
+  "pad_bottom": 6,
+  "pad_outer": 8,
+  "pad_inner": 8,
+  "bookmark_x": 374,
+  "bookmark_y": 16,
+  "bookmark_gap": 4,
+  "arrow_left": {
+    "u": 384,
+    "v": 0,
+    "hover_u": 404,
+    "hover_v": 0,
+    "w": 18,
+    "h": 16
+  },
+  "arrow_right": {
+    "u": 384,
+    "v": 18,
+    "hover_u": 404,
+    "hover_v": 18,
+    "w": 18,
+    "h": 16
+  },
+  "bookmarks": {
+    "u": 384,
+    "hover_u": 406,
+    "v": 38,
+    "step_v": 18,
+    "w": 20,
+    "h": 16,
+    "add_index": 4
+  },
+  "separator": {
+    "u": 384,
+    "v": 130,
+    "w": 116,
+    "h": 8
+  }
+}

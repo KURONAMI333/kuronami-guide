@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "kuronami_guide:block/loot_crate_opener"
+    }
+  }
+}

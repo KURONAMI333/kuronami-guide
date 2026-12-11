@@ -1,0 +1,19 @@
+{
+  "icon": {"id": "minecraft:book"},
+  "chapters": ["basics", "machines"],
+  "values": {
+    "insight": {"owner": "team", "start": 0}
+  },
+  "features": {
+    "open_without_book": true,
+    "book_item": true,
+    "lookup_key": true,
+    "sign": true,
+    "hud": false,
+    "quest_with_text": true,
+    "reveal": "same_tier",
+    "auto_claim": true
+  },
+  "order": "free",
+  "settings": {}
+}
