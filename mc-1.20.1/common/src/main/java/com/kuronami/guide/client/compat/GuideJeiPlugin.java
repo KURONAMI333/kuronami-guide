@@ -1,9 +1,446 @@
 package com.kuronami.guide.client.compat;
 
-/** Not connected in the 1.20.1 cell: JEI there is the 15.x API, a different shape from the 1.21.1 one this
- *  plugin was written against, so nothing loads this class. The guide's own recipe viewer still works. */
-public final class GuideJeiPlugin {
+import com.kuronami.guide.Constants;
+import com.kuronami.guide.client.ClientProgress;
+import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.RecipeViewer;
+import com.kuronami.guide.client.viewer.QuestViewerData;
+import com.kuronami.guide.client.viewer.QuestViewerIndex;
+import com.kuronami.guide.client.viewer.QuestViewerIndex.Hit;
+import mezz.jei.api.IModPlugin;
+import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.inputs.IJeiUserInput;
+import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.recipe.IFocus;
+import mezz.jei.api.recipe.advanced.IRecipeManagerPlugin;
+import mezz.jei.api.recipe.RecipeIngredientRole;
+import mezz.jei.api.recipe.RecipeType;
+import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.registration.IAdvancedRegistration;
+import mezz.jei.api.registration.IRecipeCatalystRegistration;
+import mezz.jei.api.registration.IRecipeCategoryRegistration;
+import com.mojang.blaze3d.platform.InputConstants;
+import mezz.jei.api.runtime.IJeiKeyMapping;
+import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 
-    private GuideJeiPlugin() {
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * JEI's side of {@link RecipeViewer}. JEI finds this class itself (the annotation on NeoForge, the {@code jei_mod_plugin}
+ * entrypoint on Fabric), so it is only ever loaded when JEI is installed.
+ */
+@JeiPlugin
+public final class GuideJeiPlugin implements IModPlugin {
+
+    /** Embedded layouts by recipe id, rebuilt per runtime; cleared when the runtime goes away. */
+    private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
+
+    /** Every recipe id JEI knows, mapped to its category and recipe: built once per runtime on the first
+     *  embed (JEI has no by-id lookup, so the alternative is walking every category for every id, hit or miss);
+     *  null until built, and reset whenever the runtime is replaced or goes away (a JEI reload).
+     *  Package-visible for the index test. */
+    Map<ResourceLocation, RecipeRef> recipeIndex;
+
+    /** One indexed recipe: its category (raw, as JEI's lookup hands it out) and the recipe object for it.
+     *  Package-visible for the index test. */
+    @SuppressWarnings("rawtypes")
+    record RecipeRef(IRecipeCategory category, Object recipe) {
+    }
+
+    @Override
+    public ResourceLocation getPluginUid() {
+        return new ResourceLocation(Constants.MOD_ID, "jei");
+    }
+
+    @Override
+    public void registerCategories(IRecipeCategoryRegistration registration) {
+        registration.addRecipeCategories(new QuestViewerJeiCategory(registration.getJeiHelpers().getGuiHelper()),
+                new CrateViewerJeiCategory(registration.getJeiHelpers().getGuiHelper()));
+    }
+
+    /**
+     * Known JEI limitation, accepted: JEI computes the unfocused category list once and caches it
+     * ({@code recipeCategoriesVisibleCache}). If the player opens that list before the bundle has synced, this
+     * category stays out of it until JEI reloads. The focused lookups below are live, so nothing else is stale.
+     */
+    @Override
+    public void registerAdvanced(IAdvancedRegistration registration) {
+        registration.addRecipeManagerPlugin(new QuestViewerRecipeManager());
+    }
+
+    @Override
+    public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
+        registration.addRecipeCatalyst(QuestViewerRecipe.book(), QuestViewerJeiCategory.TYPE);
+    }
+
+    @Override
+    public void onRuntimeAvailable(IJeiRuntime runtime) {
+        embeds.clear();
+        recipeIndex = null;
+        try {
+            RecipeViewer.Holder.set("jei", new RecipeViewer() {
+            @Override
+            public void showRecipes(ItemStack stack) {
+                show(runtime, stack, RecipeIngredientRole.OUTPUT);
+            }
+
+            @Override
+            public void showUses(ItemStack stack) {
+                show(runtime, stack, RecipeIngredientRole.INPUT);
+            }
+
+            @Override
+            public void showQuestUses(ItemStack stack) {
+                if (stack.isEmpty()) {
+                    return;
+                }
+                var focus = runtime.getJeiHelpers().getFocusFactory()
+                        .createFocus(RecipeIngredientRole.INPUT, VanillaTypes.ITEM_STACK, stack.copyWithCount(1));
+                var manager = runtime.getRecipeManager();
+                var category = manager.getRecipeCategory(QuestViewerJeiCategory.TYPE);
+                List<QuestViewerRecipe> recipes = manager.createRecipeLookup(QuestViewerJeiCategory.TYPE)
+                        .limitFocus(List.of(focus)).get().toList();
+                runtime.getRecipesGui().showRecipes(category, recipes, List.of(focus));
+            }
+
+            @Override
+            public void showCrates() {
+                showCrates(null);
+            }
+
+            @Override
+            public void showCrates(String tableId) {
+                List<CrateViewerData.Recipe> recipes = CrateViewerData.all();
+                if (recipes.isEmpty()) {
+                    return;
+                }
+                // one table opens on its own card; without a table the category starts at its first one
+                CrateViewerData.Recipe target = tableId == null ? null
+                        : recipes.stream().filter(r -> r.tableId().equals(tableId)).findFirst().orElse(null);
+                List<IFocus<?>> focus = target == null ? List.of()
+                        : List.of(runtime.getJeiHelpers().getFocusFactory()
+                                .createFocus(RecipeIngredientRole.INPUT, VanillaTypes.ITEM_STACK, target.crate()));
+                runtime.getRecipesGui().showRecipes(
+                        runtime.getRecipeManager().getRecipeCategory(CrateViewerJeiCategory.TYPE), recipes, focus);
+            }
+
+            @Override
+            public boolean typing() {
+                return runtime.getIngredientListOverlay().hasKeyboardFocus();
+            }
+
+            @Override
+            public boolean isBookmarkKey(int key, int scan) {
+                return runtime.getKeyMappings().getBookmark()
+                        .isActiveAndMatches(InputConstants.Type.KEYSYM.getOrCreate(key));
+            }
+
+            @Override
+            public Boolean toggleBookmark(ItemStack stack) {
+                if (stack.isEmpty()) {
+                    return null;
+                }
+                return runtime.getIngredientManager()
+                        .createTypedIngredient(VanillaTypes.ITEM_STACK, stack.copyWithCount(1), true)
+                        .map(typed -> {
+                            var bookmarks = runtime.getBookmarkManager();
+                            if (bookmarks.contains(typed)) {
+                                return bookmarks.remove(typed) ? Boolean.FALSE : null;
+                            }
+                            return bookmarks.add(typed) ? Boolean.TRUE : null;
+                        }).orElse(null);
+            }
+
+            @Override
+            public ItemStack underMouse() {
+                ItemStack s = stackOf(runtime.getIngredientListOverlay().getIngredientUnderMouse());
+                if (s.isEmpty()) {
+                    s = stackOf(runtime.getBookmarkOverlay().getIngredientUnderMouse());
+                }
+                if (s.isEmpty()) {
+                    s = runtime.getRecipesGui().getIngredientUnderMouse(VanillaTypes.ITEM_STACK).orElse(ItemStack.EMPTY);
+                }
+                return s;
+            }
+
+            @Override
+            public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
+                return embeds.computeIfAbsent(recipeId, id -> embedOne(runtime, id));
+            }
+        });
+        } finally {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(ClientProgress::onViewerReloadEnd);
+            } else {
+                ClientProgress.onViewerReloadEnd();
+            }
+        }
+    }
+
+    @Override
+    public void onRuntimeUnavailable() {
+        embeds.clear();
+        recipeIndex = null;
+        RecipeViewer.Holder.set("jei", null);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.execute(ClientProgress::onViewerReloadStart);
+        } else {
+            ClientProgress.onViewerReloadStart();
+        }
+    }
+
+    private static void show(IJeiRuntime runtime, ItemStack stack, RecipeIngredientRole role) {
+        if (!stack.isEmpty()) {
+            runtime.getRecipesGui().show(runtime.getJeiHelpers().getFocusFactory().createFocus(role, VanillaTypes.ITEM_STACK, stack.copyWithCount(1)));
+        }
+    }
+
+    private static ItemStack stackOf(Optional<ITypedIngredient<?>> typed) {
+        return typed.flatMap(t -> t.getIngredient(VanillaTypes.ITEM_STACK)).orElse(ItemStack.EMPTY);
+    }
+
+    /**
+     * The embedded layout for one recipe id, from the per-runtime index (built on the first call). An id JEI does
+     * not know is absent from the index and answers empty at once, instead of walking every category again.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    Optional<EmbeddedRecipe> embedOne(IJeiRuntime runtime, ResourceLocation id) {
+        if (recipeIndex == null) {
+            recipeIndex = buildIndex(runtime);
+        }
+        RecipeRef ref = recipeIndex.get(id);
+        if (ref == null) {
+            return Optional.empty();
+        }
+        var manager = runtime.getRecipeManager();
+        var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
+        try {
+            Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(ref.category(), ref.recipe(),
+                    focusGroup);
+            return drawable.map(JeiEmbedded::new);
+        } catch (RuntimeException ex) {
+            Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The whole id-to-recipe index for this runtime: every category walked once, every recipe JEI names filed
+     * under that name (the first category naming an id keeps it). Built lazily by the first embed, so a session
+     * that never embeds a recipe never pays for it.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static Map<ResourceLocation, RecipeRef> buildIndex(IJeiRuntime runtime) {
+        var manager = runtime.getRecipeManager();
+        Map<ResourceLocation, RecipeRef> index = new HashMap<>();
+        for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+            try {
+                for (Object recipe : manager.createRecipeLookup(category.getRecipeType()).includeHidden().get()
+                        .toList()) {
+                    ResourceLocation name = category.getRegistryName(recipe);
+                    if (name != null) {
+                        index.putIfAbsent(name, new RecipeRef(category, recipe));
+                    }
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("JEI category {} could not be indexed", category.getRecipeType(), ex);
+            }
+        }
+        return index;
+    }
+
+    /** JEI's layout drawable as an {@link EmbeddedRecipe}; tooltips stay JEI's own, drawn by {@code drawOverlays}. */
+    private static final class JeiEmbedded implements EmbeddedRecipe {
+
+        private final IRecipeLayoutDrawable<?> drawable;
+        private final int width;
+        private final int height;
+
+        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable) {
+            this.drawable = drawable;
+            var withBorder = drawable.getRectWithBorder();
+            this.width = Math.max(1, withBorder.getWidth());
+            this.height = Math.max(1, withBorder.getHeight());
+        }
+
+        @Override
+        public int width() {
+            return width;
+        }
+
+        @Override
+        public int height() {
+            return height;
+        }
+
+        @Override
+        public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            var rect = drawable.getRect();
+            var withBorder = drawable.getRectWithBorder();
+            int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
+            int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
+            drawable.setPosition(x + offX, y + offY);
+            drawable.drawRecipe(g, mouseX, mouseY);
+            drawable.drawOverlays(g, mouseX, mouseY);
+        }
+
+        @Override
+        public boolean mouseClicked(int mouseX, int mouseY, int button) {
+            var input = new MouseInput(InputConstants.Type.MOUSE.getOrCreate(button));
+            return drawable.getInputHandler().handleInput(mouseX, mouseY, input);
+        }
+
+        @Override
+        public void tick() {
+            drawable.tick();
+        }
+    }
+
+    /** A mouse press as JEI's input handlers expect it; not simulated, so handlers act on it for real. */
+    private record MouseInput(InputConstants.Key key) implements IJeiUserInput {
+
+        @Override
+        public InputConstants.Key getKey() {
+            return key;
+        }
+
+        @Override
+        public int getModifiers() {
+            return 0;
+        }
+
+        @Override
+        public boolean isSimulate() {
+            return false;
+        }
+
+        @Override
+        public boolean is(KeyMapping mapping) {
+            return key.getType() == InputConstants.Type.MOUSE && mapping.matchesMouse(key.getValue());
+        }
+
+        @Override
+        public boolean is(IJeiKeyMapping mapping) {
+            return mapping.isActiveAndMatches(key);
+        }
+    }
+
+    /**
+     * Answers JEI's ingredient lookups from the live index, so a quest becomes visible as soon as its chapter arrives
+     * and its state text follows the player without rebuilding the display list.
+     */
+    private static final class QuestViewerRecipeManager implements IRecipeManagerPlugin {
+
+        /** The whole list is only rebuilt when the index is replaced; JEI asks for it on every category open. */
+        private static QuestViewerIndex.Index cachedIndex;
+        private static List<QuestViewerRecipe> cachedRecipes = List.of();
+
+        @Override
+        public <T, V> List<T> getRecipes(IRecipeCategory<T> category, IFocus<V> focus) {
+            Object ingredient = focus.getTypedValue().getIngredient();
+            if (!(ingredient instanceof ItemStack stack) || stack.isEmpty()) {
+                return List.of();
+            }
+            if (category instanceof CrateViewerJeiCategory) {
+                if (focus.getRole() == RecipeIngredientRole.CATALYST) {
+                    return stack.is(ViewerIcons.crate().getItem()) ? crateRecipes() : List.of();
+                }
+                return crateRecipes(stack);
+            }
+            if (!(category instanceof QuestViewerJeiCategory)) {
+                return List.of();
+            }
+            if (focus.getRole() == RecipeIngredientRole.CATALYST) {
+                return stack.is(QuestViewerRecipe.book().getItem()) ? all() : List.of();
+            }
+            var index = QuestViewerData.index();
+            var query = QuestViewerData.query(stack);
+            RecipeIngredientRole role = focus.getRole();
+            if (role != RecipeIngredientRole.INPUT && role != RecipeIngredientRole.OUTPUT) {
+                return List.of();
+            }
+            List<Hit> hits = role == RecipeIngredientRole.INPUT ? index.uses(query) : index.rewards(query);
+            return recipes(hits);
+        }
+
+        @Override
+        public <T> List<T> getRecipes(IRecipeCategory<T> category) {
+            if (category instanceof CrateViewerJeiCategory) {
+                return crateRecipes();
+            }
+            return category instanceof QuestViewerJeiCategory ? all() : List.of();
+        }
+
+        @Override
+        public <V> List<RecipeType<?>> getRecipeTypes(IFocus<V> focus) {
+            Object ingredient = focus.getTypedValue().getIngredient();
+            if (!(ingredient instanceof ItemStack stack) || stack.isEmpty()) {
+                return List.of();
+            }
+            if (focus.getRole() == RecipeIngredientRole.CATALYST) {
+                if (stack.is(QuestViewerRecipe.book().getItem())) {
+                    return List.of(QuestViewerJeiCategory.TYPE);
+                }
+                return stack.is(ViewerIcons.crate().getItem())
+                        ? List.of(CrateViewerJeiCategory.TYPE) : List.of();
+            }
+            var index = QuestViewerData.index();
+            var query = QuestViewerData.query(stack);
+            RecipeIngredientRole role = focus.getRole();
+            if (role != RecipeIngredientRole.INPUT && role != RecipeIngredientRole.OUTPUT) {
+                return List.of();
+            }
+            List<RecipeType<?>> types = new java.util.ArrayList<>(2);
+            // RENDER_ONLY and other roles are not a lookup in this category: only a real input/output focuses it
+            boolean has = role == RecipeIngredientRole.INPUT
+                    ? !index.uses(query).isEmpty() : !index.rewards(query).isEmpty();
+            if (has) {
+                types.add(QuestViewerJeiCategory.TYPE);
+            }
+            if (!CrateViewerData.matching(stack).isEmpty()) {
+                types.add(CrateViewerJeiCategory.TYPE);
+            }
+            return types;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> List<T> all() {
+            var index = QuestViewerData.index();
+            if (index != cachedIndex) {
+                cachedRecipes = recipes(index.hits());
+                cachedIndex = index;
+            }
+            return (List<T>) cachedRecipes;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> List<T> recipes(List<Hit> hits) {
+            return (List<T>) hits.stream()
+                    .map(QuestViewerRecipe::new)
+                    .filter(recipe -> !recipe.stacks().isEmpty())
+                    .toList();
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> List<T> crateRecipes() {
+            return (List<T>) CrateViewerData.all();
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> List<T> crateRecipes(ItemStack stack) {
+            return (List<T>) CrateViewerData.matching(stack);
+        }
     }
 }

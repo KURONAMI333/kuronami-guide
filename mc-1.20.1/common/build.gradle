@@ -15,6 +15,11 @@ legacyForge {
 }
 
 dependencies {
+    // Optional viewers and Jade: compile-only (the loader modules recompile the common sources,
+    // so they declare the same deps; the Forge builds are the SRG jars MDG remaps to named).
+    compileOnly "mezz.jei:jei-1.20.1-forge:${jei_version}"
+    compileOnly "maven.modrinth:emi:${emi_version}+forge"
+    compileOnly "maven.modrinth:jade:${jade_version}+forge"
     compileOnly group: 'org.spongepowered', name: 'mixin', version: '0.8.5'
     compileOnly group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
     annotationProcessor group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'

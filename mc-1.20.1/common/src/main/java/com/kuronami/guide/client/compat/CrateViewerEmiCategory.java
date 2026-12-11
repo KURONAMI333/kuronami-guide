@@ -1,7 +1,16 @@
 package com.kuronami.guide.client.compat;
 
-/** Not connected in the 1.20.1 cell: no build of this viewer is wired there, so nothing loads this class. */
+import com.kuronami.guide.Constants;
+import dev.emi.emi.api.recipe.EmiRecipeCategory;
+import dev.emi.emi.api.stack.EmiStack;
+import net.minecraft.resources.ResourceLocation;
+
+/** EMI's crate category. */
 public final class CrateViewerEmiCategory {
+
+    public static final EmiRecipeCategory CATEGORY = new EmiRecipeCategory(
+            new ResourceLocation(Constants.MOD_ID, "crate"),
+            EmiStack.of(ViewerIcons.crate()));
 
     private CrateViewerEmiCategory() {
     }

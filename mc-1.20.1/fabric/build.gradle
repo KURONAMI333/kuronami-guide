@@ -9,12 +9,77 @@ base {
 
 repositories {
     maven { url = 'https://maven.teamreborn.energy/releases' }
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+    }
+}
+
+// JEI 15.74's Fabric jar was built with Loom 1.17, and this cell's Loom 1.9 refuses to set
+// such a mod up as a dependency. Remap JEI's intermediary jar to named with tiny-remapper
+// (against the same layered mappings Loom generated for this project) and compile against
+// the result; the jar itself is compile-only either way.
+configurations {
+    jeiRemapInput {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+    tinyRemapper {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+}
+
+dependencies {
+    jeiRemapInput "mezz.jei:jei-1.20.1-fabric:${jei_version}"
+    tinyRemapper "net.fabricmc:tiny-remapper:0.10.4"
+}
+
+def jeiNamedJar = layout.buildDirectory.file('loom-remap/jei-1.20.1-fabric-named.jar')
+
+tasks.register('remapJeiFabric', JavaExec) {
+    classpath = configurations.tinyRemapper
+    mainClass = 'net.fabricmc.tinyremapper.Main'
+    inputs.files(configurations.jeiRemapInput)
+    outputs.file(jeiNamedJar)
+    doFirst {
+        // Loom keys its generated mappings by a hash of the mapping spec; this project's
+        // configuration refreshes its own file, so the newest layered mappings are ours.
+        def loomCache = file("${gradle.gradleUserHomeDir}/caches/fabric-loom/${minecraft_version}")
+        def mappingsPattern = "loom.mappings.${minecraft_version.replace('.', '_')}.layered+hash.*-v2/mappings.tiny"
+        def mappings = fileTree(loomCache) { include(mappingsPattern) }.files.max { it.lastModified() }
+        def outJar = jeiNamedJar.get().asFile
+        outJar.parentFile.mkdirs()
+        def minecraftJar = file("${loomCache}/minecraft-merged.jar")
+        def fabricApiJar = configurations.named('modImplementation').get().files
+                .find { it.name.startsWith("fabric-api-${fabric_version}") }
+        def jeiJar = configurations.jeiRemapInput.files
+                .find { it.name == "jei-1.20.1-fabric-${jei_version}.jar" }
+        args = [
+                jeiJar.absolutePath,
+                outJar.absolutePath,
+                mappings.absolutePath,
+                'intermediary', 'named',
+                minecraftJar.absolutePath,
+        ]
+        if (fabricApiJar != null) {
+            args.add(fabricApiJar.absolutePath)
+        }
+        args.add('--ignoreConflicts')
+    }
+}
+
+tasks.named('compileJava') {
+    dependsOn('remapJeiFabric')
 }
 
 dependencies {
     runtimeOnly 'org.jetbrains:annotations:24.1.0'
     // optional at runtime (loaded only when the mod is present); compile-only here
     modCompileOnly "teamreborn:energy:3.0.0"
+    modCompileOnly "maven.modrinth:emi:${emi_version}+fabric"
+    modCompileOnly "maven.modrinth:jade:${jade_version}+fabric"
+    compileOnly files(jeiNamedJar).builtBy(tasks.named('remapJeiFabric'))
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.layered {
         officialMojangMappings()

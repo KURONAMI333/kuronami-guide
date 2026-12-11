@@ -20,6 +20,15 @@
         ],
         "client": [
             "com.kuronami.guide.GuideClient"
+        ],
+        "jei_mod_plugin": [
+            "com.kuronami.guide.client.compat.GuideJeiPlugin"
+        ],
+        "emi": [
+            "com.kuronami.guide.client.compat.GuideEmiPlugin"
+        ],
+        "jade": [
+            "com.kuronami.guide.client.compat.GuideJadePlugin"
         ]
     },
     "mixins": [
@@ -31,5 +40,10 @@
         "fabric-api": "*",
         "minecraft": "${minecraft_version}",
         "java": ">=${java_version}"
+    },
+    "suggests": {
+        "emi": "*",
+        "jei": "*",
+        "jade": "*"
     }
 }
