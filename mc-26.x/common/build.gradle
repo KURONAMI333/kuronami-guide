@@ -65,6 +65,20 @@ sourceSets.main.java {
     } else {
         srcDir 'src/mcPre264/java'
     }
+    // Wave X3A GuiCompat shapes: 26.1.2/26.2 poll keys through the Window and name the
+    // super keys KSUPER; 26.3 polls by code alone and names them LGUI; 26.4 also moves
+    // the gui pipeline type. GuideScreen (above) only differs at 26.4, hence the split.
+    // Screen/toast access differs inside that range (26.1.2 keeps them on Minecraft
+    // itself), so 26.1.2 gets its own GuiCompat copy.
+    if (mcSel == '26.1.2') {
+        srcDir 'src/gui2612/java'
+    } else if (mcSel == '26.2') {
+        srcDir 'src/guiOld/java'
+    } else if (mcSel == '26.3') {
+        srcDir 'src/guiMid/java'
+    } else {
+        srcDir 'src/guiNew/java'
+    }
 }
 
 configurations {

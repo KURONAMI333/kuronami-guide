@@ -1,0 +1,123 @@
+package com.kuronami.guide.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix3x2fStack;
+import org.joml.Matrix4f;
+
+/**
+ * Wave X3A drawing/input bridge for 26.4: the 1.21.1 {@code GuiGraphics} calls the screens were written
+ * against, on top of {@link GuiGraphicsExtractor} and its {@code GuiPipeline} {@code blit}.
+ */
+public final class GuiCompat {
+
+    private GuiCompat() {
+    }
+
+    /** The 11-argument 1.21.1 {@code blit}: destination size in the texture is explicit. */
+    public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, float u, float v,
+                            int width, int height, int srcWidth, int srcHeight, int texWidth, int texHeight) {
+        g.blit(GuiPipeline.TEXTURED, texture, x, y, u, v, width, height, srcWidth, srcHeight, texWidth, texHeight);
+    }
+
+    /** The 9-argument 1.21.1 {@code blit}: the texture is the usual 256x256 sheet. */
+    public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, int width, int height,
+                            float u, float v, int srcWidth, int srcHeight) {
+        g.blit(GuiPipeline.TEXTURED, texture, x, y, u, v, width, height, srcWidth, srcHeight, 256, 256);
+    }
+
+    /** A widget drawn by hand (an edit box the screen paints itself), as {@code render} did in 1.21.1. */
+    public static void renderWidget(GuiGraphicsExtractor g, AbstractWidget widget, int mouseX, int mouseY, float partialTick) {
+        widget.extractRenderState(g);
+    }
+
+    /** The current 2D pose as a 4x4 matrix, for the vertex writers that still take one (z is flattened to 1). */
+    public static Matrix4f matrix(GuiGraphicsExtractor g) {
+        Matrix3x2fStack s = g.pose();
+        Matrix4f m = new Matrix4f();
+        m.m00(s.m00());
+        m.m01(s.m01());
+        m.m10(s.m10());
+        m.m11(s.m11());
+        m.m20(s.m20());
+        m.m21(s.m21());
+        return m;
+    }
+
+    public static boolean keyDown(int code) {
+        return InputConstants.isKeyDown(code);
+    }
+
+    public static boolean controlDown() {
+        return InputConstants.isKeyDown(InputConstants.KEY_LCONTROL) || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL);
+    }
+
+    public static boolean shiftDown() {
+        return InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
+    }
+
+    public static boolean altDown() {
+        return InputConstants.isKeyDown(InputConstants.KEY_LALT) || InputConstants.isKeyDown(InputConstants.KEY_RALT);
+    }
+
+    public static boolean metaDown() {
+        return InputConstants.isKeyDown(InputConstants.KEY_LGUI) || InputConstants.isKeyDown(InputConstants.KEY_RGUI);
+    }
+
+    /** The keyboard key type: 26.1.2/26.2 name it KEYSYM, 26.3+ KEYBOARD. */
+    public static final InputConstants.Type KEYBOARD_TYPE = InputConstants.Type.KEYBOARD;
+
+    /** The open screen: a Minecraft field on 26.1.2, a Gui accessor from 26.2 on. */
+    public static net.minecraft.client.gui.screens.Screen screen(net.minecraft.client.Minecraft mc) {
+        return mc.gui.screen();
+    }
+
+    public static void setScreen(net.minecraft.client.Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+        mc.gui.setScreen(screen);
+    }
+
+    public static net.minecraft.client.gui.components.toasts.ToastManager toastManager(net.minecraft.client.Minecraft mc) {
+        return mc.gui.toastManager();
+    }
+
+    /** The second KeyEvent component: scancode on 26.1.2/26.2, keycode on 26.3+. */
+    public static int scanCode(net.minecraft.client.input.KeyEvent event) {
+        return event.keycode();
+    }
+
+    public static net.minecraft.advancements.AdvancementTree advancementTree(net.minecraft.client.multiplayer.ClientAdvancements advancements) {
+        return advancements.tree();
+    }
+
+    public static net.minecraft.network.chat.Component displayTitle(net.minecraft.advancements.DisplayInfo display) {
+        return display.title();
+    }
+
+    public static net.minecraft.world.item.ItemStackTemplate displayIcon(net.minecraft.advancements.DisplayInfo display) {
+        return display.icon();
+    }
+
+    public static net.minecraft.client.input.KeyEvent keyEvent(int key, int scanCode, int modifiers) {
+        return new net.minecraft.client.input.KeyEvent(key, scanCode, modifiers, false);
+    }
+
+    public static net.minecraft.client.resources.sounds.SimpleSoundInstance uiSound(net.minecraft.sounds.SoundEvent event, float volume, float pitch) {
+        return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event), volume, pitch);
+    }
+
+    public static net.minecraft.client.resources.sounds.SimpleSoundInstance uiSound(net.minecraft.sounds.SoundEvent event, float volume) {
+        return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event), volume, 1.0f);
+    }
+
+    public static net.minecraft.client.resources.sounds.SimpleSoundInstance uiSound(net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> event, float volume) {
+        return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(event, volume, 1.0f);
+    }
+
+    /** Registers a derived texture built from pixels. 26.4 textures are provider/handle based and have no equivalent yet, so there this is a no-op and the caller falls back. */
+    public static boolean registerDerivedTexture(Identifier id, com.mojang.blaze3d.platform.NativeImage image) {
+        return false;
+    }
+}

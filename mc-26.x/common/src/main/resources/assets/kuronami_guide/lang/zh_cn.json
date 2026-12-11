@@ -1,6 +1,7 @@
 {
   "key.kuronami_guide.open": "打开进度",
   "key.categories.kuronami_guide": "Kuronami's Guide",
+  "key.category.kuronami_guide.guide": "Kuronami's Guide",
   "screen.kuronami_guide.title": "进度",
   "screen.kuronami_guide.empty": "此世界中还没有任务或技能",
   "screen.kuronami_guide.now": "当前",

@@ -50,7 +50,7 @@ public final class EditorChangelog {
     public static void on(EditorChangePayload p) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         Runnable task = () -> add(p.op(), p.chapterId(), p.node(), p.count(), p.undoOp(), p.redoOp(),
-                net.minecraft.Util.getMillis());
+                net.minecraft.util.Util.getMillis());
         if (mc == null) {
             task.run();
         } else {

@@ -1,11 +1,2 @@
-com/kuronami/guide/client/BookIndexLogic.java
-com/kuronami/guide/client/ClientBarrier.java
-com/kuronami/guide/client/EditorChangelog.java
-com/kuronami/guide/client/GuideIndex.java
-com/kuronami/guide/client/GuideItems.java
-com/kuronami/guide/client/GuidePageLayout.java
-com/kuronami/guide/client/PageDoc.java
-com/kuronami/guide/client/SpreadPageLayout.java
 com/kuronami/guide/client/compat/CrateViewerReiDisplay.java
-com/kuronami/guide/scene/GuideScene.java
 com/kuronami/guide/scene/VirtualSceneLevel.java

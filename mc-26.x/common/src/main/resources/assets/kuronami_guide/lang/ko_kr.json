@@ -1,6 +1,7 @@
 {
   "key.kuronami_guide.open": "진행도 열기",
   "key.categories.kuronami_guide": "Kuronami's Guide",
+  "key.category.kuronami_guide.guide": "Kuronami's Guide",
   "screen.kuronami_guide.title": "진행도",
   "screen.kuronami_guide.empty": "이 월드에는 아직 퀘스트나 스킬이 없습니다",
   "screen.kuronami_guide.now": "진행 중",

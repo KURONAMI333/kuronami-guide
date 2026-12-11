@@ -1,14 +1,4 @@
 com/kuronami/guide/client/BookKeysTest.java
-com/kuronami/guide/client/LangFilesTest.java
-com/kuronami/guide/client/BookAppearanceTest.java
-com/kuronami/guide/client/BookSpreadIndexTest.java
-com/kuronami/guide/client/EditorChangelogTest.java
-com/kuronami/guide/client/GuideIndexTest.java
-com/kuronami/guide/client/GuideItemsTest.java
-com/kuronami/guide/client/GuidePageLayoutTest.java
 com/kuronami/guide/client/GuideWave2BTest.java
 com/kuronami/guide/client/GuideWave2Test.java
 com/kuronami/guide/client/GuideWave3Test.java
-com/kuronami/guide/client/PageDocTest.java
-com/kuronami/guide/client/PinsKeysTest.java
-com/kuronami/guide/client/SpreadPageLayoutTest.java

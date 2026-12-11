@@ -1,6 +1,7 @@
 {
   "key.kuronami_guide.open": "進行画面を開く",
   "key.categories.kuronami_guide": "Kuronami's Guide",
+  "key.category.kuronami_guide.guide": "Kuronami's Guide",
   "screen.kuronami_guide.title": "進行",
   "screen.kuronami_guide.empty": "このワールドにはまだクエストもスキルもありません",
   "screen.kuronami_guide.now": "いま",

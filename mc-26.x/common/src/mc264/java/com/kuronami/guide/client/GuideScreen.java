@@ -1,0 +1,103 @@
+package com.kuronami.guide.client;
+
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.network.chat.Component;
+
+/**
+ * Wave X3A bridge for 26.4: screens write the 1.21.1 shape ({@code renderScreen} plus the legacy
+ * mouse/key/char hooks) and this class adapts the one-argument {@code extractRenderState} (mouse and
+ * partial tick read back from the extractor) and the event records to it.
+ */
+public abstract class GuideScreen extends Screen {
+
+    protected GuideScreen(Component title) {
+        super(title);
+    }
+
+    @Override
+    public final void extractRenderState(GuiGraphicsExtractor g) {
+        this.hostGraphics = g;
+        renderScreen(g, g.mouseX(), g.mouseY(), g.partialTicks());
+    }
+
+    /** The extractor of the frame being drawn; the legacy blurred-background helper draws into it. */
+    protected GuiGraphicsExtractor hostGraphics;
+
+    /** The 1.21.1 {@code renderBlurredBackground(partialTick)} screens call by hand. */
+    protected void renderBlurredBackground(float partialTick) {
+        if (hostGraphics != null) {
+            extractBlurredBackground(hostGraphics);
+        }
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g) {
+        super.extractBackground(g);
+    }
+
+    /** The 1.21.1 {@code renderBackground} call screens make by hand. */
+    protected void renderBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        extractBackground(g);
+    }
+
+    protected abstract void renderScreen(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick);
+
+    protected boolean mouseClicked(double mouseX, double mouseY, int button) {
+        return super.mouseClicked(new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)), false);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        return mouseClicked(event.x(), event.y(), event.button());
+    }
+
+    protected boolean mouseReleased(double mouseX, double mouseY, int button) {
+        return super.mouseReleased(new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)));
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        return mouseReleased(event.x(), event.y(), event.button());
+    }
+
+    protected boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        return super.mouseDragged(new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)), dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        return mouseDragged(event.x(), event.y(), event.button(), dragX, dragY);
+    }
+
+    protected boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        return super.keyPressed(GuiCompat.keyEvent(keyCode, scanCode, modifiers));
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        return keyPressed(event.key(), GuiCompat.scanCode(event), event.modifiers());
+    }
+
+    protected boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        return super.keyReleased(GuiCompat.keyEvent(keyCode, scanCode, modifiers));
+    }
+
+    @Override
+    public boolean keyReleased(KeyEvent event) {
+        return keyReleased(event.key(), GuiCompat.scanCode(event), event.modifiers());
+    }
+
+    protected boolean charTyped(char codePoint, int modifiers) {
+        return super.charTyped(new CharacterEvent(codePoint));
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        return charTyped((char) event.codepoint(), 0);
+    }
+}
