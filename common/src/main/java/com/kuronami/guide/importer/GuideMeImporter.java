@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.kuronami.guide.data.FrontmatterParser;
 
@@ -459,6 +461,7 @@ public final class GuideMeImporter {
      * its content, and every other tag is counted in the report before its markup is removed.
      */
     private static String tags(String text, String namespace, ImportOutput out) {
+        text = scenes(text, namespace, out);
         StringBuilder result = new StringBuilder();
         List<GuideSpan> open = new ArrayList<>();
         List<List<String>> gridItems = new ArrayList<>();
@@ -604,6 +607,267 @@ public final class GuideMeImporter {
             emitItemGrid(result, gridItems, gridCols);
         }
         return result.toString();
+    }
+
+    private static final Pattern SCENE_TAG = Pattern.compile(
+            "(?is)<(GameScene|MultiblockShape|ImportStructure)(\\s[^>]*)?/>"
+                    + "|<(GameScene|MultiblockShape|ImportStructure)(\\s[^>]*)?>(.*?)</\\3\\s*>");
+
+    /**
+     * Lifts every scene element out of a page before the tag walk sees it ({@code <GameScene>} and
+     * {@code <MultiblockShape>} holding {@code <Block>}, camera and annotation children, and
+     * {@code <ImportStructure>} naming a structure template): each becomes the scene JSON in the output and a
+     * {@code {scene:<ns>:<id>}} token in the body. A scene with no blocks (and no structure) is reported and
+     * leaves no token.
+     */
+    private static String scenes(String text, String namespace, ImportOutput out) {
+        Matcher matcher = SCENE_TAG.matcher(text);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String name = (matcher.group(1) != null ? matcher.group(1) : matcher.group(3))
+                    .toLowerCase(Locale.ROOT);
+            String attrsText = matcher.group(1) != null ? matcher.group(2) : matcher.group(4);
+            String inner = matcher.group(1) != null ? "" : matcher.group(5);
+            String token = sceneToken(name, attributes(attrsText == null ? "" : attrsText),
+                    inner == null ? "" : inner, namespace, out);
+            matcher.appendReplacement(result, Matcher.quoteReplacement(token));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    /** Builds one scene from its element and children, stores it in the output, and returns its page token. */
+    private static String sceneToken(String name, Map<String, String> attrs, String inner, String namespace,
+                                     ImportOutput out) {
+        JsonArray blocks = new JsonArray();
+        JsonArray annotations = new JsonArray();
+        String projection = null;
+        String structure = null;
+        if (name.equals("importstructure")) {
+            structure = qualify(firstAttr(attrs, "structure", "src", "template", "id"), namespace);
+        }
+        int i = 0;
+        while (true) {
+            int start = inner.indexOf('<', i);
+            if (start < 0) {
+                break;
+            }
+            int end = tagEnd(inner, start + 1);
+            if (end < 0) {
+                break;
+            }
+            String content = inner.substring(start + 1, end).strip();
+            i = end + 1;
+            if (content.isEmpty() || content.startsWith("/") || content.startsWith("!")
+                    || content.startsWith("?")) {
+                continue;
+            }
+            if (content.endsWith("/")) {
+                content = content.substring(0, content.length() - 1).strip();
+            }
+            String tag = name(content).toLowerCase(Locale.ROOT);
+            Map<String, String> child = attributes(content.substring(name(content).length()));
+            switch (tag) {
+                case "block" -> {
+                    JsonObject block = blockJson(child, namespace);
+                    if (block != null) {
+                        blocks.add(block);
+                    }
+                }
+                case "isometriccamera" -> projection = "isometric";
+                case "perspectivecamera" -> projection = "perspective";
+                case "boxannotation" -> {
+                    JsonObject ann = spanJson(child);
+                    if (ann != null) {
+                        ann.addProperty("type", "box");
+                        annotations.add(ann);
+                    }
+                }
+                case "lineannotation" -> {
+                    JsonObject ann = spanJson(child);
+                    if (ann != null) {
+                        ann.addProperty("type", "line");
+                        annotations.add(ann);
+                    }
+                }
+                case "diamondannotation" -> {
+                    JsonObject ann = diamondJson(child);
+                    if (ann != null) {
+                        ann.addProperty("type", "diamond");
+                        annotations.add(ann);
+                    }
+                }
+                default -> {
+                    // wrappers and unknown children inside a scene are not page tags
+                }
+            }
+        }
+        if (structure == null && blocks.size() == 0) {
+            out.unknown("guideme_scene", name);
+            return "";
+        }
+        String idAttr = attrs.get("id");
+        String base = idAttr == null || idAttr.isBlank() ? "scene"
+                : ImportOutput.slug(idAttr.contains(":") ? idAttr.substring(idAttr.indexOf(':') + 1) : idAttr);
+        String key = base;
+        int suffix = 1;
+        while (out.scenes.containsKey(key)) {
+            key = base + "_" + (++suffix);
+        }
+        String title = firstAttr(attrs, "title", "name");
+        JsonObject scene = new JsonObject();
+        scene.addProperty("title", title == null || title.isBlank() ? key.replace('_', ' ') : title.strip());
+        if (structure != null) {
+            scene.addProperty("structure", structure);
+        }
+        scene.add("blocks", blocks);
+        if (annotations.size() > 0) {
+            scene.add("annotations", annotations);
+        }
+        if (projection != null) {
+            scene.addProperty("projection", projection);
+        }
+        scene.addProperty("static", true);
+        out.scenes.put(key, scene);
+        out.count("scenes", 1);
+        return "{scene:" + out.namespace + ":" + key + "}";
+    }
+
+    /** One {@code <Block>} child as a scene block: its state (or qualified id) at x/y/z, or a {@code pos} triple. */
+    private static JsonObject blockJson(Map<String, String> attrs, String namespace) {
+        String state = attrs.get("state");
+        if (state == null || state.isBlank()) {
+            state = qualify(attrs.get("id"), namespace);
+        }
+        if (state == null || state.isBlank()) {
+            return null;
+        }
+        double[] triple = triple(attrs.get("pos"));
+        JsonArray pos = new JsonArray();
+        pos.add(attrs.containsKey("x") ? intAttr(attrs, "x") : triple == null ? 0 : (int) Math.round(triple[0]));
+        pos.add(attrs.containsKey("y") ? intAttr(attrs, "y") : triple == null ? 0 : (int) Math.round(triple[1]));
+        pos.add(attrs.containsKey("z") ? intAttr(attrs, "z") : triple == null ? 0 : (int) Math.round(triple[2]));
+        JsonObject block = new JsonObject();
+        block.add("pos", pos);
+        block.addProperty("state", state.strip());
+        return block;
+    }
+
+    /** A box or line annotation: {@code from}/{@code to} triples, or the {@code x1..z2} attributes. */
+    private static JsonObject spanJson(Map<String, String> attrs) {
+        double[] from = endpoint(attrs, "from", "x1", "y1", "z1");
+        double[] to = endpoint(attrs, "to", "x2", "y2", "z2");
+        if (from == null || to == null) {
+            return null;
+        }
+        JsonObject ann = new JsonObject();
+        ann.add("from", point(from));
+        ann.add("to", point(to));
+        annotationWords(ann, attrs);
+        return ann;
+    }
+
+    /** A diamond annotation at its {@code pos} triple, or its x/y/z attributes. */
+    private static JsonObject diamondJson(Map<String, String> attrs) {
+        double[] at = endpoint(attrs, "pos", "x", "y", "z");
+        if (at == null) {
+            at = endpoint(attrs, "at", "x", "y", "z");
+        }
+        if (at == null) {
+            return null;
+        }
+        JsonObject ann = new JsonObject();
+        ann.add("pos", point(at));
+        annotationWords(ann, attrs);
+        return ann;
+    }
+
+    /** The optional colour and hover words of an annotation, only when the element wrote them. */
+    private static void annotationWords(JsonObject ann, Map<String, String> attrs) {
+        String color = attrs.get("color");
+        if (color != null && !color.isBlank()) {
+            ann.addProperty("color", color.strip());
+        }
+        String tooltip = attrs.get("tooltip");
+        if (tooltip != null && !tooltip.isBlank()) {
+            ann.addProperty("tooltip", tooltip.strip());
+        }
+        String text = firstAttr(attrs, "text", "label");
+        if (text != null && !text.isBlank()) {
+            ann.addProperty("text", text.strip());
+        }
+    }
+
+    /** One endpoint: the named {@code "x,y,z"} triple when written, else the three axis attributes. */
+    private static double[] endpoint(Map<String, String> attrs, String single, String xKey, String yKey,
+                                     String zKey) {
+        double[] parsed = triple(attrs.get(single));
+        if (parsed != null) {
+            return parsed;
+        }
+        String x = attrs.get(xKey);
+        String y = attrs.get(yKey);
+        String z = attrs.get(zKey);
+        if (x == null || y == null || z == null) {
+            return null;
+        }
+        try {
+            return new double[]{Double.parseDouble(x.strip()), Double.parseDouble(y.strip()),
+                    Double.parseDouble(z.strip())};
+        } catch (RuntimeException notNumber) {
+            return null;
+        }
+    }
+
+    /** A {@code "x,y,z"} (or space separated) triple as doubles, or null when it is not three numbers. */
+    private static double[] triple(String value) {
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.strip().split("[,\\s]+");
+        if (parts.length != 3) {
+            return null;
+        }
+        try {
+            return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1]),
+                    Double.parseDouble(parts[2])};
+        } catch (RuntimeException notNumber) {
+            return null;
+        }
+    }
+
+    private static JsonArray point(double[] xyz) {
+        JsonArray point = new JsonArray();
+        point.add(xyz[0]);
+        point.add(xyz[1]);
+        point.add(xyz[2]);
+        return point;
+    }
+
+    private static int intAttr(Map<String, String> attrs, String key) {
+        String value = attrs.get(key);
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(value.strip());
+        } catch (RuntimeException notInt) {
+            try {
+                return (int) Math.round(Double.parseDouble(value.strip()));
+            } catch (RuntimeException notNumber) {
+                return 0;
+            }
+        }
+    }
+
+    private static String firstAttr(Map<String, String> attrs, String... keys) {
+        for (String key : keys) {
+            String value = attrs.get(key);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** Writes one collected {@code <ItemGrid>} as an {@code {item_grid:...}} token and drops its capture. */

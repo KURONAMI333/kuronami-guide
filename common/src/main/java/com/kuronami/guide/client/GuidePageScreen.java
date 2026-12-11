@@ -3,6 +3,7 @@ package com.kuronami.guide.client;
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.api.client.PartContext;
+import com.kuronami.guide.api.client.PageRenderContext;
 import com.kuronami.guide.scene.GuideScene;
 import com.kuronami.guide.client.compat.PonderBridge;
 import com.kuronami.guide.progress.ProgressRules.State;
@@ -11,6 +12,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
@@ -121,6 +123,41 @@ public final class GuidePageScreen extends Screen {
     private final List<EmbedHit> embedHits = new ArrayList<>();
     private final List<PartHit> partHits = new ArrayList<>();
     private final Map<String, Optional<GuideScene>> scenes = new LinkedHashMap<>();
+    /** The registered whole-page renderer this page routes to, or null when it draws its ordinary body. */
+    private ResourceLocation customPageType;
+    private Map<String, String> customPageArgs = Map.of();
+    /** The context of the last custom frame, for pointer and key dispatch; null until the renderer first draws. */
+    private PageRenderContext customContext;
+    private boolean customDrawnThisFrame;
+    /** What this screen knows about one node, for {@code :::if} fences and button done states. */
+    private final PageConditions.State screenState = new PageConditions.State() {
+        @Override
+        public boolean done(String key) {
+            State state = ClientProgress.state(key);
+            return state == State.DONE || state == State.CLAIM;
+        }
+
+        @Override
+        public boolean claimed(String key) {
+            return ClientProgress.state(key) == State.DONE;
+        }
+
+        @Override
+        public boolean unlocked(String key) {
+            State state = ClientProgress.state(key);
+            return ClientProgress.visible(key) && state != State.LOCKED && state != State.EXCLUDED;
+        }
+
+        @Override
+        public boolean read(String key) {
+            return BookReadState.get().isRead(key);
+        }
+
+        @Override
+        public int stage(String key) {
+            return ClientProgress.view().stageIndex(key);
+        }
+    };
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
     }
@@ -149,7 +186,7 @@ public final class GuidePageScreen extends Screen {
                              int stripH, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, boolean hasPonder,
                              List<GuideClientView.Problem> pageProblems, String flavorText, String flavorByText,
-                             float textScale, long partGeneration, int viewerId, int fontId) {
+                             float textScale, long partGeneration, int progressId, int viewerId, int fontId) {
     }
 
     /** Everything {@link SpreadPageLayout#layout} reads for this page, as one comparable key: the column key's
@@ -159,7 +196,7 @@ public final class GuidePageScreen extends Screen {
                              String chapterTitle, String title, String subtitle, int stripH,
                              List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, String flavorText, String flavorByText,
-                             float textScale, long partGeneration, int viewerId, int fontId) {
+                             float textScale, long partGeneration, int progressId, int viewerId, int fontId) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -265,6 +302,7 @@ public final class GuidePageScreen extends Screen {
         layoutPage = null;
         spreadDoc = null;
         spreadKey = null;
+        customContext = null;
         partMemo.clear();
         ClientModel m = ClientProgress.model();
         node = m == null ? null : m.nodesByKey.get(nodeKey);
@@ -283,6 +321,7 @@ public final class GuidePageScreen extends Screen {
             chapterId = chapter == null ? "" : chapter.id;
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
+            resolveCustomPage();
             // opening the page asks once for every piece on it; until the answer lands each piece reads empty data
             PartClient.requestPage(nodeKey, blocks.stream()
                     .filter(b -> b instanceof PageDoc.PartRow)
@@ -298,6 +337,9 @@ public final class GuidePageScreen extends Screen {
             chapterId = "";
             nodeId = "";
             blocks = List.of();
+            customPageType = null;
+            customPageArgs = Map.of();
+            customContext = null;
         }
     }
 
@@ -356,6 +398,7 @@ public final class GuidePageScreen extends Screen {
         entityHits.clear();
         embedHits.clear();
         partHits.clear();
+        customDrawnThisFrame = false;
         if (spreadMode && node != null && spreadAppearance != null) {
             renderSpread(g, mouseX, mouseY, partialTick);
             return;
@@ -399,6 +442,7 @@ public final class GuidePageScreen extends Screen {
                 blocks, stripH, List.copyOf(next), List.copyOf(requires), hasPonder, List.copyOf(pageProblems),
                 flavorText, flavorByText,
                 ClientConfig.textScale(), PartClient.dataGeneration(),
+                System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font));
         GuidePageLayout.Page current;
         if (key.equals(layoutKey)) {
@@ -461,11 +505,23 @@ public final class GuidePageScreen extends Screen {
             band.renderStrip(g, bandHost, m, node, strip.x(), by, strip.w(), mouseX, mouseY,
                     current.contentTop(), current.contentBottom());
         }
-        for (GuidePageLayout.Placed placed : current.blocks()) {
-            drawBlock(g, placed, off, mouseX, mouseY, glassSheet);
+        boolean customDrawn = false;
+        if (customPageType != null) {
+            int stripBottom = current.questStrip() != null
+                    ? Math.max(current.contentTop(), current.questStrip().y() + off + current.questStrip().h())
+                    : current.contentTop();
+            int cy = Math.min(current.contentBottom(), Math.max(current.contentTop(), stripBottom));
+            PageRenderContext ctx = buildCustomContext(current.contentX(), cy, current.contentW(),
+                    Math.max(0, current.contentBottom() - cy), current.contentX(), current.contentW());
+            customDrawn = GuideClientApi.renderPageRenderer(ctx, g, mouseX, mouseY, partialTick);
         }
-        if (current.flavor() != null) {
-            drawFlavorSection(g, current.flavor(), off);
+        if (!customDrawn) {
+            for (GuidePageLayout.Placed placed : current.blocks()) {
+                drawBlock(g, placed, off, mouseX, mouseY, glassSheet);
+            }
+            if (current.flavor() != null) {
+                drawFlavorSection(g, current.flavor(), off);
+            }
         }
         g.disableScissor();
 
@@ -511,6 +567,7 @@ public final class GuidePageScreen extends Screen {
      * press converts back through {@link #spreadScale}.
      */
     private void renderSpread(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        customDrawnThisFrame = false;
         ClientModel m = ClientProgress.model();
         BookAppearance.Metrics baseMt = spreadAppearance.metrics();
         BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
@@ -549,6 +606,7 @@ public final class GuidePageScreen extends Screen {
         SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
                 hasQuest, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next), List.copyOf(requires),
                 flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
+                System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font));
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
@@ -632,11 +690,28 @@ public final class GuidePageScreen extends Screen {
         if (side.miniBand() != null) {
             drawSpreadMiniBand(g, side.miniBand(), mouseX, mouseY);
         }
-        for (GuidePageLayout.Placed placed : side.blocks()) {
-            drawBlock(g, placed, 0, mouseX, mouseY, false);
+        boolean customDrawn = false;
+        if (customPageType != null && !customDrawnThisFrame) {
+            int rightX = c.x();
+            if (!spreadDoc.spreads().isEmpty()) {
+                SpreadPageLayout.PageSide right = spreadDoc.spreads().get(spreadIndex).right();
+                if (right != null && right.contentRect() != null) {
+                    rightX = right.contentRect().x();
+                }
+            }
+            PageRenderContext ctx = buildCustomContext(c.x(), c.y(), c.w(), c.h(), rightX, c.w());
+            customDrawn = GuideClientApi.renderPageRenderer(ctx, g, mouseX, mouseY, partialTick);
+            if (customDrawn) {
+                customDrawnThisFrame = true;
+            }
         }
-        if (side.related() != null) {
-            drawSpreadRelated(g, side.related(), m, mouseX, mouseY);
+        if (!customDrawn && !customDrawnThisFrame) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                drawBlock(g, placed, 0, mouseX, mouseY, false);
+            }
+            if (side.related() != null) {
+                drawSpreadRelated(g, side.related(), m, mouseX, mouseY);
+            }
         }
         g.disableScissor();
         if (!left && side.blocks().isEmpty() && side.related() == null) {
@@ -1013,6 +1088,11 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
+        if (customContext != null && customContext.x() <= mx && mx < customContext.x() + customContext.width()
+                && customContext.y() <= my && my < customContext.y() + customContext.height()
+                && GuideClientApi.clickPageRenderer(customContext, mx, my, button)) {
+            return true;
+        }
         int top = page == null ? 0 : page.contentTop();
         int bottom = page == null ? 0 : page.contentBottom();
         if (my >= top && my < bottom) {
@@ -1285,6 +1365,57 @@ public final class GuidePageScreen extends Screen {
             }
             case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
             case GuidePageLayout.PlacedPart row -> drawPart(g, row, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedQuestCard q -> drawQuestCard(g, q, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedActionButton b -> drawActionButton(g, b, off, mouseX, mouseY);
+        }
+    }
+
+    /** A {@code {quest_card:...}} block: the other quest's own strip (state, tasks, rewards, claim) under a title
+     *  row that opens that quest's page. The strip's own clicks (check, claim) stay live in the card. */
+    private void drawQuestCard(GuiGraphics g, GuidePageLayout.PlacedQuestCard card, int off, int mouseX,
+                               int mouseY) {
+        ClientModel m = ClientProgress.model();
+        if (m == null) {
+            return;
+        }
+        String resolved = GuideLinks.resolveQuestTarget(card.target(), chapterId);
+        ClientModel.Node target = m.nodesByKey.get(resolved);
+        if (target == null) {
+            return;
+        }
+        int y = card.y() + off;
+        String shown = card.title() != null && !card.title().isBlank() ? translatedOrLiteral(card.title())
+                : target.title == null ? target.id : target.title.getString();
+        int titleH = lineHeight(1f);
+        boolean over = hit(mouseX, mouseY, card.x(), y, card.w(), titleH) && inBody(y, titleH);
+        Ui.text(g, font, shown, card.x(), y, over ? Ui.BRIGHT : Ui.PAGE_HEADING);
+        bodyClick(card.x(), y, card.w(), titleH, () -> open(GuidePageScreen.this, resolved));
+        int clipTop = page == null ? y : page.contentTop();
+        int clipBottom = page == null ? y + card.h() : page.contentBottom();
+        band.renderStrip(g, bandHost, m, target, card.x(), y + titleH + 4, card.w(), mouseX, mouseY,
+                clipTop, clipBottom);
+    }
+
+    /** A {@code {button:...}} block: pressing it fires the named event; once its {@code when} holds it shows the
+     *  done words in the quiet style and takes no press. */
+    private void drawActionButton(GuiGraphics g, GuidePageLayout.PlacedActionButton b, int off, int mouseX,
+                                  int mouseY) {
+        int y = b.y() + off;
+        String shown = translatedOrLiteral(b.shownLabel());
+        boolean over = !b.done() && hit(mouseX, mouseY, b.x(), y, b.w(), b.h()) && inBody(y, b.h());
+        Ui.surface(g, b.x(), y, b.w(), b.h(), Ui.R2, b.done() ? Ui.PANEL_TRANSLUCENT : Ui.ACCENT);
+        Ui.outline(g, b.x(), y, b.w(), b.h(), Ui.R2, Ui.HAIRLINE);
+        Ui.textCenter(g, font, shown, b.x() + b.w() / 2, y + (b.h() - 8) / 2,
+                b.done() ? Ui.DIM : Ui.BADGE_TEXT);
+        if (!b.done()) {
+            bodyClick(b.x(), y, b.w(), b.h(), () -> {
+                ResourceLocation id = ResourceLocation.tryParse(b.eventId());
+                if (id != null) {
+                    GuideClientApi.sendEvent(id);
+                }
+                ProgressFeedback.click();
+                invalidateLayouts();
+            });
         }
     }
 
@@ -1748,7 +1879,7 @@ public final class GuidePageScreen extends Screen {
                         view.boxX() + view.boxW(), by + view.boxH());
             }
             drawn = GuideEntityPreview.render(g, entity, view.entityId(), view.boxX(), by, view.boxW(),
-                    view.boxH(), view.scale(), entityRotation(view), scissor);
+                    view.boxH(), view.scale(), entityRotation(view), view.offset(), scissor);
         }
         if (!drawn) {
             ItemStack egg = entityIcon(view.entityId());
@@ -1778,14 +1909,15 @@ public final class GuidePageScreen extends Screen {
 
     /**
      * The yaw an entity view shows now: the angle a drag left it at, else its written start
-     * ({@code defaultRotation} plus {@code offset}) turning at about thirty degrees a second while it rotates.
+     * ({@code defaultRotation}; {@code offset} lifts the preview vertically instead) turning at about
+     * thirty degrees a second while it rotates.
      */
     private float entityRotation(GuidePageLayout.PlacedEntityView view) {
         Float manual = entityAngles.get(view);
         if (manual != null) {
             return manual;
         }
-        float rotation = view.defaultRotation() + view.offset();
+        float rotation = view.defaultRotation();
         if (view.rotate()) {
             rotation += (System.currentTimeMillis() % 12000L) / 1000f * 30f;
         }
@@ -1917,6 +2049,71 @@ public final class GuidePageScreen extends Screen {
                 : new PartContext(nodeKey, id, args, PartClient.dataFor(nodeKey, target, args), effectiveOrigin());
         partMemo.put(memoKey, context);
         return context;
+    }
+
+    /** Routes the page to a registered whole-page renderer: the node's {@code page_type} wins, else a
+     *  {@code {page_type:...}} head token. An unregistered id leaves the ordinary body in place. */
+    private void resolveCustomPage() {
+        customPageType = null;
+        customPageArgs = Map.of();
+        customContext = null;
+        if (node == null) {
+            return;
+        }
+        ResourceLocation id = node.pageType == null || node.pageType.isBlank() ? null
+                : ResourceLocation.tryParse(node.pageType);
+        if (id != null) {
+            if (GuideClientApi.hasPageRenderer(id.toString())) {
+                customPageType = id;
+                customPageArgs = argsFromData(node.pageData);
+            }
+            return;
+        }
+        if (!blocks.isEmpty() && blocks.get(0) instanceof PageDoc.PageType head) {
+            ResourceLocation headId = ResourceLocation.tryParse(head.target());
+            if (headId != null && GuideClientApi.hasPageRenderer(headId.toString())) {
+                customPageType = headId;
+                customPageArgs = head.args();
+            }
+        }
+    }
+
+    /** The node's {@code page_data} scalars as page arguments, so a renderer can read them either way. */
+    private static Map<String, String> argsFromData(CompoundTag data) {
+        if (data == null) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String key : data.getAllKeys()) {
+            var tag = data.get(key);
+            if (tag != null) {
+                out.put(key, tag.getAsString());
+            }
+        }
+        return out;
+    }
+
+    /** Builds (and remembers, for pointer dispatch) the context of one custom frame at the given rectangle. */
+    private PageRenderContext buildCustomContext(int x, int y, int w, int h, int rightX, int pageWidth) {
+        ResourceLocation pageId = ResourceLocation.tryParse(nodeKey);
+        if (pageId == null) {
+            pageId = ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "page");
+        }
+        PageRenderContext ctx = new PageRenderContext(pageId, customPageType, customPageArgs, spreadMode,
+                x, y, w, h, rightX, pageWidth, effectiveOrigin(), node == null ? null : node.pageData);
+        customContext = ctx;
+        return ctx;
+    }
+
+    /** A translation key when the pack wrote one, else the words as written (a missing key reads as itself). */
+    private static String translatedOrLiteral(String text) {
+        return text == null || text.isBlank() ? "" : Component.translatable(text).getString();
+    }
+
+    /** Drops both cached layouts, so conditions and button states are re-judged on the next frame. */
+    private void invalidateLayouts() {
+        layoutKey = null;
+        spreadKey = null;
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
@@ -2213,6 +2410,39 @@ public final class GuidePageScreen extends Screen {
             }
             return new GuidePageLayout.Size(w, h);
         }
+
+        @Override
+        public int questCardHeight(String target, String title, int width) {
+            ClientModel m = ClientProgress.model();
+            if (m == null || target == null || target.isBlank()) {
+                return 0;
+            }
+            String resolved = GuideLinks.resolveQuestTarget(target, GuidePageScreen.this.chapterId);
+            ClientModel.Node found = m.nodesByKey.get(resolved);
+            if (found == null) {
+                return 0;
+            }
+            ClientModel.Chapter ch = m.chapterOf.get(resolved);
+            if (ch != null && ClientProgress.chapterAlwaysHidden(ch.id)) {
+                return 0;
+            }
+            if (!ClientProgress.visible(resolved)) {
+                return 0;
+            }
+            int strip = QuestBand.measureStrip(m, found, width);
+            return strip <= 0 ? 0 : strip + lineHeight(1f) + 4;
+        }
+
+        @Override
+        public boolean buttonDone(String eventId, String when) {
+            return when != null && !when.isBlank()
+                    && PageConditions.eval(when, GuidePageScreen.this.chapterId, nodeKey, screenState);
+        }
+
+        @Override
+        public boolean conditionTrue(String condition) {
+            return PageConditions.eval(condition, GuidePageScreen.this.chapterId, nodeKey, screenState);
+        }
     }
 
     private int lineHeight(float scale) {
@@ -2381,6 +2611,11 @@ public final class GuidePageScreen extends Screen {
         }
         int mx = (int) mouseX;
         int my = (int) mouseY;
+        if (customContext != null && customContext.x() <= mx && mx < customContext.x() + customContext.width()
+                && customContext.y() <= my && my < customContext.y() + customContext.height()
+                && GuideClientApi.clickPageRenderer(customContext, mouseX, mouseY, button)) {
+            return true;
+        }
         if (page != null && my >= page.contentTop() && my < page.contentBottom()) {
             // an embedded recipe takes any button: left and right mean recipes and uses in the viewer's own handling
             for (EmbedHit region : embedHits) {
@@ -2458,6 +2693,15 @@ public final class GuidePageScreen extends Screen {
         if (lightboxTargets != null) {
             return true;
         }
+        if (customContext != null) {
+            double cx = spreadMode ? spreadMouseX(mouseX) : mouseX;
+            double cy = spreadMode ? spreadMouseY(mouseY) : mouseY;
+            double stretch = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
+            if (GuideClientApi.dragPageRenderer(customContext, cx, cy, button,
+                    dragX / stretch, dragY / stretch)) {
+                return true;
+            }
+        }
         if (draggingScroll && page != null) {
             dragScrollTo(mouseY, page);
             return true;
@@ -2493,6 +2737,13 @@ public final class GuidePageScreen extends Screen {
             mouseX = spreadMouseX(mouseX);
             mouseY = spreadMouseY(mouseY);
         }
+        if (customContext != null
+                && GuideClientApi.releasePageRenderer(customContext, mouseX, mouseY, button)) {
+            draggingScroll = false;
+            dragScene = null;
+            dragEntity = null;
+            return true;
+        }
         draggingScroll = false;
         dragEntity = null;
         GuideScene released = dragScene;
@@ -2526,6 +2777,15 @@ public final class GuidePageScreen extends Screen {
         if (lightboxTargets != null) {
             return true;
         }
+        if (spreadMode && customContext != null) {
+            int mx = spreadMouseX(mouseX);
+            int my = spreadMouseY(mouseY);
+            if (customContext.x() <= mx && mx < customContext.x() + customContext.width()
+                    && customContext.y() <= my && my < customContext.y() + customContext.height()
+                    && GuideClientApi.scrollPageRenderer(customContext, mx, my, deltaX, deltaY)) {
+                return true;
+            }
+        }
         if (spreadMode) {
             // a wheel turn is a page turn: down goes on, up goes back
             if (deltaY < 0) {
@@ -2533,6 +2793,12 @@ public final class GuidePageScreen extends Screen {
             } else if (deltaY > 0) {
                 turnSpread(-1);
             }
+            return true;
+        }
+        if (customContext != null
+                && customContext.x() <= mouseX && mouseX < customContext.x() + customContext.width()
+                && customContext.y() <= mouseY && mouseY < customContext.y() + customContext.height()
+                && GuideClientApi.scrollPageRenderer(customContext, mouseX, mouseY, deltaX, deltaY)) {
             return true;
         }
         int max = page == null ? 0 : page.maxScroll();
@@ -2580,6 +2846,10 @@ public final class GuidePageScreen extends Screen {
         }
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             back();
+            return true;
+        }
+        if (customContext != null
+                && GuideClientApi.keyPageRenderer(customContext, keyCode, scanCode, modifiers)) {
             return true;
         }
         if (spreadMode) {

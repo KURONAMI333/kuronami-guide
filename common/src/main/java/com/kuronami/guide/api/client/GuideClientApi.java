@@ -352,6 +352,158 @@ public final class GuideClientApi {
         }
     }
 
+    // ------------------------------------------------------------------ whole pages
+
+    private static final Map<String, GuidePageRenderer> PAGE_RENDERERS = new ConcurrentHashMap<>();
+    static final Set<String> PAGE_RENDERER_FAILURES_LOGGED = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Registers one whole-page renderer: a node whose {@code page_type} (or a page head's
+     * {@code {page_type:<id>}} line) names this id draws through it instead of the book's body text. Registering
+     * an id again replaces the renderer (and lets a renderer whose failure was already logged be logged afresh).
+     * Client only, like the rest of this class.
+     */
+    public static void registerPageRenderer(ResourceLocation id, GuidePageRenderer renderer) {
+        String key = id == null ? null : id.toString();
+        if (key == null || renderer == null) {
+            Constants.LOG.warn("Page renderer registration needs an id and a renderer (id {}, renderer {})",
+                    id, renderer);
+            return;
+        }
+        PAGE_RENDERERS.put(key, renderer);
+        PAGE_RENDERER_FAILURES_LOGGED.remove(key);
+    }
+
+    /** Removes a whole-page renderer, for a reload: pages naming it draw their ordinary body text again. */
+    public static boolean unregisterPageRenderer(String id) {
+        String key = key(id);
+        if (key == null) {
+            return false;
+        }
+        PAGE_RENDERER_FAILURES_LOGGED.remove(key);
+        return PAGE_RENDERERS.remove(key) != null;
+    }
+
+    /** Whether a renderer is registered under this id, so the page screen hands the page over to it. */
+    public static boolean hasPageRenderer(String id) {
+        String key = key(id);
+        return key != null && PAGE_RENDERERS.containsKey(key);
+    }
+
+    /** Whether a renderer is registered under this id. */
+    public static boolean hasPageRenderer(ResourceLocation id) {
+        return id != null && PAGE_RENDERERS.containsKey(id.toString());
+    }
+
+    private static GuidePageRenderer pageRendererOf(PageRenderContext context) {
+        return context == null ? null : PAGE_RENDERERS.get(context.pageType().toString());
+    }
+
+    /**
+     * Draws one whole page through its renderer; false when none is registered under the page's type or it
+     * threw (the screen then draws the ordinary body). A throwing {@code render} fails only this frame: it is
+     * logged once per renderer type and the renderer is asked again next frame. Called by the page screen.
+     */
+    public static boolean renderPageRenderer(PageRenderContext context, GuiGraphics graphics, int mouseX,
+                                             int mouseY, float partialTick) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            renderer.render(graphics, context, mouseX, mouseY, partialTick);
+            return true;
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    /** The same dispatch as {@link #renderPageRenderer}. */
+    public static boolean renderPage(PageRenderContext context, GuiGraphics graphics, int mouseX, int mouseY,
+                                     float partialTick) {
+        return renderPageRenderer(context, graphics, mouseX, mouseY, partialTick);
+    }
+
+    /** Offers one press to the page's renderer; whether it took the press. A throwing renderer fails only this press. */
+    public static boolean clickPageRenderer(PageRenderContext context, double x, double y, int button) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            return renderer.mouseClicked(context, x, y, button);
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    /** Offers one drag to the page's renderer; whether it took the drag. */
+    public static boolean dragPageRenderer(PageRenderContext context, double mouseX, double mouseY, int button,
+                                           double dragX, double dragY) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            return renderer.mouseDragged(context, mouseX, mouseY, button, dragX, dragY);
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    /** Offers one release to the page's renderer; whether it took the release. */
+    public static boolean releasePageRenderer(PageRenderContext context, double mouseX, double mouseY, int button) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            return renderer.mouseReleased(context, mouseX, mouseY, button);
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    /** Offers one wheel turn to the page's renderer; whether it took the turn. */
+    public static boolean scrollPageRenderer(PageRenderContext context, double mouseX, double mouseY,
+                                             double deltaX, double deltaY) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            return renderer.mouseScrolled(context, mouseX, mouseY, deltaX, deltaY);
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    /** Offers one key press to the page's renderer; whether it took the press. */
+    public static boolean keyPageRenderer(PageRenderContext context, int keyCode, int scanCode, int modifiers) {
+        GuidePageRenderer renderer = pageRendererOf(context);
+        if (renderer == null) {
+            return false;
+        }
+        try {
+            return renderer.keyPressed(context, keyCode, scanCode, modifiers);
+        } catch (RuntimeException | LinkageError ex) {
+            failPageRenderer(context.pageType().toString(), ex);
+            return false;
+        }
+    }
+
+    private static void failPageRenderer(String key, Throwable ex) {
+        if (PAGE_RENDERER_FAILURES_LOGGED.add(key)) {
+            Constants.LOG.warn("Page renderer '{}' failed; the page draws its ordinary body this frame and the "
+                    + "renderer is asked again: {}", key, ex.toString());
+        }
+    }
+
     private static void failPart(String key, Throwable ex) {
         if (PART_FAILURES_LOGGED.add(key)) {
             Constants.LOG.warn("Page part '{}' failed; its row draws as an empty frame this frame and the piece is asked again: {}",

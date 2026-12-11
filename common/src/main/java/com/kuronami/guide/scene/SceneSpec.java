@@ -32,12 +32,39 @@ import java.util.Set;
  * A scene may consist of the structure alone; {@code blocks} (and {@code set_block} steps) are laid over it.
  */
 public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
-                        boolean staticView, float yaw, float pitch, String structure) {
+                        boolean staticView, float yaw, float pitch, String structure, String projection,
+                        List<Annotation> annotations) {
+
+    public SceneSpec {
+        projection = projection == null || projection.isBlank() ? "default" : projection;
+        annotations = annotations == null ? List.of() : List.copyOf(annotations);
+    }
 
     /** A scene without a {@code structure} key, as every scene written before that key existed. */
     public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
                      boolean staticView, float yaw, float pitch) {
-        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, "");
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, "", "default", List.of());
+    }
+
+    /** A scene without a {@code projection} or {@code annotations} key, as every scene before they existed. */
+    public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
+                     boolean staticView, float yaw, float pitch, String structure) {
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, structure, "default", List.of());
+    }
+
+    /** Whether this scene asks for the isometric opening view (yaw -45, pitch -35.264 before the written offsets). */
+    public boolean isIsometric() {
+        return "isometric".equals(projection);
+    }
+
+    /** The opening yaw: the projection's base angle plus the scene's written {@code yaw} offset. */
+    public float initialYaw() {
+        return isIsometric() ? -45f + yaw : -35f + yaw;
+    }
+
+    /** The opening pitch: the projection's base angle plus the scene's written {@code pitch} offset. */
+    public float initialPitch() {
+        return isIsometric() ? -35.264f + pitch : -30f + pitch;
     }
 
     /** Whether a {@code structure} names the {@code .nbt} this scene starts from. */
@@ -53,6 +80,10 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
     public static final int MAX_BLOCKS = 8192;
     /** Cap on parsed steps, so a careless scene file cannot make the page walk an unbounded list. */
     public static final int MAX_STEPS = 512;
+    /** Cap on parsed annotations, so a careless scene file cannot make the page draw an unbounded list. */
+    public static final int MAX_ANNOTATIONS = 64;
+    /** The colour a box annotation takes when the scene names none. */
+    public static final String DEFAULT_ANNOTATION_COLOR = "#5ec4ff";
 
     /** Frame height on the page when the scene does not give one. */
     public static final int DEFAULT_HEIGHT = 170;
@@ -128,6 +159,59 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
 
     /** Redstone power of the blocks in {@code area} flips (levers, lamps, pistons' sources and the like). */
     public record Redstone(Area area) implements Step {
+    }
+
+    /** One annotation drawn over the finished scene, in scene coordinates (doubles, block units). */
+    public sealed interface Annotation permits BoxAnnotation, LineAnnotation, DiamondAnnotation {
+    }
+
+    /** A point in scene coordinates, in block units. */
+    public record Pt(double x, double y, double z) {
+    }
+
+    /**
+     * A coloured frame around the box from {@code from} to {@code to}. {@code color} is {@code #RRGGBB} (default
+     * {@link #DEFAULT_ANNOTATION_COLOR}); {@code tooltip} (preferred) or {@code text} shows on hover.
+     */
+    public record BoxAnnotation(Pt from, Pt to, String color, String tooltip, String text) implements Annotation {
+        public BoxAnnotation {
+            color = color == null || color.isBlank() ? DEFAULT_ANNOTATION_COLOR : color;
+            tooltip = tooltip == null ? "" : tooltip;
+            text = text == null ? "" : text;
+        }
+
+        /** The hover words: the tooltip when written, else the text, else nothing. */
+        public String hoverText() {
+            return !tooltip.isEmpty() ? tooltip : text;
+        }
+    }
+
+    /** A coloured line between {@code from} and {@code to}, with an optional hover tip. */
+    public record LineAnnotation(Pt from, Pt to, String color, String tooltip, String text) implements Annotation {
+        public LineAnnotation {
+            color = color == null || color.isBlank() ? DEFAULT_ANNOTATION_COLOR : color;
+            tooltip = tooltip == null ? "" : tooltip;
+            text = text == null ? "" : text;
+        }
+
+        /** The hover words: the tooltip when written, else the text, else nothing. */
+        public String hoverText() {
+            return !tooltip.isEmpty() ? tooltip : text;
+        }
+    }
+
+    /** A diamond marker at {@code pos}, with an optional hover tip. */
+    public record DiamondAnnotation(Pt pos, String color, String tooltip, String text) implements Annotation {
+        public DiamondAnnotation {
+            color = color == null || color.isBlank() ? DEFAULT_ANNOTATION_COLOR : color;
+            tooltip = tooltip == null ? "" : tooltip;
+            text = text == null ? "" : text;
+        }
+
+        /** The hover words: the tooltip when written, else the text, else nothing. */
+        public String hoverText() {
+            return !tooltip.isEmpty() ? tooltip : text;
+        }
     }
 
     static final Set<String> SIDES = Set.of("down", "up", "north", "south", "west", "east");
@@ -237,8 +321,30 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
         boolean staticView = o.has("static") && o.get("static").isJsonPrimitive() && o.get("static").getAsBoolean();
         float yaw = (float) Math.max(-360, Math.min(360, number(o, "yaw", 0)));
         float pitch = (float) Math.max(-89, Math.min(89, number(o, "pitch", 0)));
+        String projection = string(o, "projection", "default").strip().toLowerCase(Locale.ROOT);
+        if (!projection.equals("default") && !projection.equals("isometric") && !projection.equals("perspective")) {
+            errors.add("projection: unknown projection '" + projection + "' (default, isometric or perspective)");
+            projection = "default";
+        }
+        List<Annotation> annotations = new ArrayList<>();
+        JsonArray ann = array(o, "annotations");
+        for (int i = 0; i < ann.size(); i++) {
+            String where = "annotations[" + i + "]";
+            if (annotations.size() >= MAX_ANNOTATIONS) {
+                errors.add(where + ": the scene has more than " + MAX_ANNOTATIONS + " annotations; the rest are left out");
+                break;
+            }
+            if (!ann.get(i).isJsonObject()) {
+                errors.add(where + ": not an object");
+                continue;
+            }
+            Annotation parsed = annotation(ann.get(i).getAsJsonObject(), where, errors);
+            if (parsed != null) {
+                annotations.add(parsed);
+            }
+        }
         return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps),
-                staticView, yaw, pitch, structure), errors);
+                staticView, yaw, pitch, structure, projection, annotations), errors);
     }
 
     /**
@@ -324,6 +430,76 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
             default:
                 errors.add(where + ": unknown type '" + type + "'");
                 return null;
+        }
+    }
+
+    private static Annotation annotation(JsonObject a, String where, List<String> errors) {
+        String type = string(a, "type", "").toLowerCase(Locale.ROOT);
+        String color = string(a, "color", DEFAULT_ANNOTATION_COLOR);
+        if (!validColor(color)) {
+            errors.add(where + ": color must be #RRGGBB or #AARRGGBB");
+            return null;
+        }
+        String tooltip = string(a, "tooltip", "");
+        String text = string(a, "text", "");
+        switch (type) {
+            case "box": {
+                Pt from = pt(a.get("from"), where + ".from", errors);
+                Pt to = pt(a.get("to"), where + ".to", errors);
+                return from == null || to == null ? null : new BoxAnnotation(from, to, color, tooltip, text);
+            }
+            case "line": {
+                Pt from = pt(a.get("from"), where + ".from", errors);
+                Pt to = pt(a.get("to"), where + ".to", errors);
+                return from == null || to == null ? null : new LineAnnotation(from, to, color, tooltip, text);
+            }
+            case "diamond": {
+                Pt at = pt(a.has("pos") ? a.get("pos") : a.get("at"), where + ".pos", errors);
+                return at == null ? null : new DiamondAnnotation(at, color, tooltip, text);
+            }
+            default:
+                errors.add(where + ": unknown annotation type '" + type + "'");
+                return null;
+        }
+    }
+
+    private static boolean validColor(String color) {
+        if (color == null || !color.startsWith("#")) {
+            return false;
+        }
+        String hex = color.substring(1);
+        if (hex.length() != 6 && hex.length() != 8) {
+            return false;
+        }
+        for (int i = 0; i < hex.length(); i++) {
+            char c = hex.charAt(i);
+            boolean ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Pt pt(JsonElement e, String where, List<String> errors) {
+        if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() != 3) {
+            errors.add(where + ": must be [x, y, z]");
+            return null;
+        }
+        JsonArray a = e.getAsJsonArray();
+        try {
+            double x = a.get(0).getAsDouble();
+            double y = a.get(1).getAsDouble();
+            double z = a.get(2).getAsDouble();
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                    || Math.abs(x) > 512 || Math.abs(z) > 512 || y < -64 || y > 512) {
+                errors.add(where + ": outside the stage");
+                return null;
+            }
+            return new Pt(x, y, z);
+        } catch (NumberFormatException | UnsupportedOperationException | IllegalStateException notNumber) {
+            errors.add(where + ": must be numbers");
+            return null;
         }
     }
 

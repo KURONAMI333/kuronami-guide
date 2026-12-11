@@ -16,7 +16,7 @@ final class PageDoc {
 
     /** One block of the page, in source order. */
     sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
-            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row {
+            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -193,6 +193,54 @@ final class PageDoc {
     record SubPages(String chapterId) implements Block {
     }
 
+    /**
+     * A standalone {@code {quest_card:<chapter/node> [title="..."]}} token: another quest's own band (state,
+     * tasks, rewards, claim) drawn in this page. {@code title} blank shows the quest's own title.
+     */
+    record QuestCard(String target, String title) implements Block {
+        QuestCard {
+            target = target == null ? "" : target;
+            title = title == null ? "" : title;
+        }
+    }
+
+    /**
+     * A standalone {@code {button:event=<ns:event_id> label="..." done_label="..." when="..."}} token: pressing
+     * it fires the named event. When {@code when} holds, {@code doneLabel} (or {@code label}) shows as done.
+     */
+    record ActionButton(String eventId, String label, String doneLabel, String when) implements Block {
+        ActionButton {
+            eventId = eventId == null ? "" : eventId;
+            label = label == null ? "" : label;
+            doneLabel = doneLabel == null ? "" : doneLabel;
+            when = when == null ? "" : when;
+        }
+    }
+
+    /**
+     * A fenced conditional ({@code :::if <expr>} … {@code :::else} … {@code :::}): the layout keeps
+     * {@code thenBlocks} when the condition holds and {@code elseBlocks} otherwise. An unclosed fence runs to
+     * the end of the page with no else part.
+     */
+    record Conditional(String condition, List<Block> thenBlocks, List<Block> elseBlocks) implements Block {
+        Conditional {
+            condition = condition == null ? "" : condition;
+            thenBlocks = thenBlocks == null ? List.of() : List.copyOf(thenBlocks);
+            elseBlocks = elseBlocks == null ? List.of() : List.copyOf(elseBlocks);
+        }
+    }
+
+    /**
+     * A {@code {page_type:<ns:id> key=value ...}} token at the head of a page: the whole page belongs to the
+     * renderer another mod registered under that id, with these arguments.
+     */
+    record PageType(String target, java.util.Map<String, String> args) implements Block {
+        PageType {
+            target = target == null ? "" : target;
+            args = args == null ? java.util.Map.of() : java.util.Map.copyOf(args);
+        }
+    }
+
     /** One entry of a page's table of contents: heading level, its tokens and its plain title text. */
     record TocEntry(int level, List<FtbText.Token> tokens, String title) {
     }
@@ -242,7 +290,14 @@ final class PageDoc {
     /** How deep {@code :::row} fences may nest; a fence opened deeper than this is flattened into its parent. */
     private static final int MAX_ROW_DEPTH = 3;
 
+    /** How deep {@code :::if} fences may nest; a fence opened deeper than this is flattened into its parent. */
+    private static final int MAX_IF_DEPTH = 3;
+
     private static List<Block> parseRange(List<FtbText.Line> lines, int depth) {
+        return parseRange(lines, depth, 0);
+    }
+
+    private static List<Block> parseRange(List<FtbText.Line> lines, int depth, int ifDepth) {
         List<Block> out = new ArrayList<>();
         boolean blankBefore = false;
         int i = 0;
@@ -256,6 +311,26 @@ final class PageDoc {
             String fence = plain(line);
             if (fence != null) {
                 String trimmed = fence.strip();
+                if (isIfStart(trimmed)) {
+                    if (ifDepth >= MAX_IF_DEPTH) {
+                        // flattened: the inner lines parse as this level's own content
+                        i++;
+                        continue;
+                    }
+                    IfScan scan = scanIf(lines, i);
+                    out.add(new Conditional(conditionOf(trimmed),
+                            parseRange(scan.thenLines(), depth, ifDepth + 1),
+                            scan.elseLines() == null ? List.of()
+                                    : parseRange(scan.elseLines(), depth, ifDepth + 1)));
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
+                if (isElse(trimmed)) {
+                    // an else with no if open here: not content, skip it
+                    i++;
+                    continue;
+                }
                 if (isRowEnd(trimmed) || isRowCol(trimmed)) {
                     // a column or closing fence with no row open here: not content, skip it
                     i++;
@@ -395,6 +470,11 @@ final class PageDoc {
             case SPOTLIGHT -> spotlightBlock(token);
             case ENTITY_VIEW -> entityViewBlock(token);
             case ITEM_GRID -> itemGridBlock(token);
+            case QUEST_CARD -> new QuestCard(token.target(), token.args().getOrDefault("title", ""));
+            case ACTION_BUTTON -> new ActionButton(token.target(),
+                    token.args().getOrDefault("label", ""), token.args().getOrDefault("done_label", ""),
+                    token.args().getOrDefault("when", ""));
+            case PAGE_TYPE -> new PageType(token.target(), token.args());
             default -> null;
         };
     }
@@ -740,6 +820,71 @@ final class PageDoc {
     }
 
     private record TableStart(Table block, int next) {
+    }
+
+    /** Whether a trimmed plain line opens a conditional fence ({@code :::if <expr>}). */
+    private static boolean isIfStart(String trimmed) {
+        return trimmed.equals(":::if") || trimmed.startsWith(":::if ") || trimmed.startsWith(":::if\t");
+    }
+
+    /** The expression a conditional opening line carries, or empty when it wrote none. */
+    private static String conditionOf(String trimmed) {
+        return trimmed.length() > ":::if".length() ? trimmed.substring(":::if".length()).strip() : "";
+    }
+
+    /** Whether a trimmed plain line is a conditional's else fence ({@code :::else}). */
+    private static boolean isElse(String trimmed) {
+        return trimmed.equals(":::else");
+    }
+
+    /** The lines of one {@code :::if} fence: the then lines, the else lines (null when none), and where to resume. */
+    private record IfScan(List<FtbText.Line> thenLines, List<FtbText.Line> elseLines, int next) {
+    }
+
+    /**
+     * Finds the else and the closing fence of the {@code :::if} at {@code start}, counting nested ifs and
+     * letting row fences inside keep their own closing {@code :::}. An unclosed fence runs to the end of the
+     * lines, so the rest of the page still parses.
+     */
+    private static IfScan scanIf(List<FtbText.Line> lines, int start) {
+        int depth = 1;
+        int rowDepth = 0;
+        int elseAt = -1;
+        int end = lines.size();
+        for (int j = start + 1; j < lines.size(); j++) {
+            String fence = plain(lines.get(j));
+            if (fence == null) {
+                continue;
+            }
+            String trimmed = fence.strip();
+            if (isRowStart(trimmed)) {
+                rowDepth++;
+                continue;
+            }
+            if (rowDepth > 0) {
+                if (isRowEnd(trimmed)) {
+                    rowDepth--;
+                }
+                continue;
+            }
+            if (isIfStart(trimmed)) {
+                depth++;
+            } else if (isElse(trimmed)) {
+                if (depth == 1 && elseAt < 0) {
+                    elseAt = j;
+                }
+            } else if (isRowEnd(trimmed)) {
+                depth--;
+                if (depth == 0) {
+                    end = j;
+                    break;
+                }
+            }
+        }
+        List<FtbText.Line> thenLines = List.copyOf(lines.subList(start + 1, elseAt >= 0 ? elseAt : end));
+        List<FtbText.Line> elseLines = elseAt >= 0
+                ? List.copyOf(lines.subList(elseAt + 1, end)) : null;
+        return new IfScan(thenLines, elseLines, end < lines.size() ? end + 1 : lines.size());
     }
 
     /** Whether a trimmed plain line opens a row fence ({@code :::row} optionally followed by {@code 1:2} weights). */

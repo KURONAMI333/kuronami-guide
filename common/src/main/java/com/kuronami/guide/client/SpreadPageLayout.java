@@ -148,7 +148,8 @@ final class SpreadPageLayout {
         float scale = input.textScale() > 0 ? input.textScale() : 1f;
         int bookX = (screenW - m.bookW()) / 2;
         int bookY = (screenH - m.bookH()) / 2;
-        List<PageDoc.Block> blocks = input.blocks() != null ? input.blocks() : List.of();
+        List<PageDoc.Block> blocks = GuidePageLayout.expandConditionals(
+                input.blocks() != null ? input.blocks() : List.of(), measurer);
         List<GuidePageLayout.Related> next = input.next() != null ? input.next() : List.of();
         List<GuidePageLayout.Related> requires = input.requires() != null ? input.requires() : List.of();
 
@@ -180,6 +181,14 @@ final class SpreadPageLayout {
                 case PageDoc.EntityView e -> cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
                 case PageDoc.ItemGrid g -> cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
                 case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r);
+                case PageDoc.QuestCard q -> cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
+                case PageDoc.ActionButton b -> cur = placeActionButton(cur, pages, m, measurer, input, scale, bookX, bookY, b);
+                case PageDoc.Conditional ignored -> {
+                    // resolved at the entry by expandConditionals; nothing lands here
+                }
+                case PageDoc.PageType ignored -> {
+                    // the whole-page declaration: it takes no row in the body
+                }
             }
         }
         if (input.flavorText() != null && !input.flavorText().isBlank()) {
@@ -571,6 +580,13 @@ final class SpreadPageLayout {
             case PageDoc.EntityView e -> SCENE_GAP
                     + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
             case PageDoc.ItemGrid g -> g.items().isEmpty() ? 0 : SCENE_GAP + GuidePageLayout.ITEM_CELL;
+            case PageDoc.QuestCard q -> {
+                int h = measurer.questCardHeight(q.target(), q.title(), contentW);
+                yield h <= 0 ? 0 : SCENE_GAP + h;
+            }
+            case PageDoc.ActionButton ignored -> SCENE_GAP + GuidePageLayout.BUTTON_H;
+            case PageDoc.Conditional ignored -> 0;
+            case PageDoc.PageType ignored -> 0;
             case PageDoc.Row r -> 8 + GuidePageLayout.layoutRow(r, 0, 0, contentW, measurer, scale).h();
         };
     }
@@ -603,6 +619,10 @@ final class SpreadPageLayout {
             case PageDoc.Spotlight s -> !s.items().isEmpty();
             case PageDoc.EntityView e -> !e.entityId().isBlank();
             case PageDoc.ItemGrid g -> !g.items().isEmpty();
+            case PageDoc.QuestCard q -> measurer.questCardHeight(q.target(), q.title(), contentW) > 0;
+            case PageDoc.ActionButton ignored -> true;
+            case PageDoc.Conditional ignored -> false;
+            case PageDoc.PageType ignored -> false;
             case PageDoc.Row r -> r.columns().stream().anyMatch(column -> !column.isEmpty());
         };
     }
@@ -948,6 +968,36 @@ final class SpreadPageLayout {
                 at.y(), at.page().contentW, at.height()));
         at.page().hasContent = true;
         at.page().cursor = at.y() + at.height() + SCENE_GAP;
+        return at.page();
+    }
+
+    private static PageB placeQuestCard(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                        GuidePageLayout.Measurer measurer, Input input, float scale,
+                                        int bookX, int bookY, PageDoc.QuestCard card) {
+        int h = measurer.questCardHeight(card.target(), card.title(), cur.contentW);
+        if (h <= 0) {
+            return cur;
+        }
+        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, h, SCENE_GAP);
+        at.page().blocks.add(new GuidePageLayout.PlacedQuestCard(card.target(), card.title(),
+                at.page().contentX, at.y(), at.page().contentW, at.height()));
+        at.page().hasContent = true;
+        at.page().cursor = at.y() + at.height() + SCENE_GAP;
+        return at.page();
+    }
+
+    private static PageB placeActionButton(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                           GuidePageLayout.Measurer measurer, Input input, float scale,
+                                           int bookX, int bookY, PageDoc.ActionButton button) {
+        boolean done = measurer.buttonDone(button.eventId(), button.when());
+        String shown = done && !button.doneLabel().isEmpty() ? button.doneLabel() : button.label();
+        int bw = GuidePageLayout.buttonWidth(shown, cur.contentW, measurer);
+        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, GuidePageLayout.BUTTON_H, SCENE_GAP);
+        at.page().blocks.add(new GuidePageLayout.PlacedActionButton(button.eventId(), button.label(),
+                button.doneLabel(), button.when(), done, at.page().contentX, at.y(), bw,
+                GuidePageLayout.BUTTON_H));
+        at.page().hasContent = true;
+        at.page().cursor = at.y() + GuidePageLayout.BUTTON_H + 6;
         return at.page();
     }
 

@@ -10,6 +10,14 @@ import com.kuronami.guide.progress.PackNumbers;
 import com.kuronami.guide.progress.ProgressRules;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.ByteTag;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -613,6 +621,10 @@ public final class ClientModel {
         public final Boolean hideFromRecipeViewer;
         /** {@code guide_page}: the page a guide mod opens for this quest, "" when unset. */
         public final String guidePage;
+        /** {@code page_type}: the whole-page renderer id ({@code <ns>:<id>}) this node routes to, "" when unset. */
+        public final String pageType;
+        /** {@code page_data}: the arguments handed to that renderer, or an empty tag when the node carries none. */
+        public final CompoundTag pageData;
         /** {@code preset}: this node's visual preset name, "" when it follows the chapter. */
         public final String preset;
         /** A drawn icon ({@code icon.type = "texture"}), or null when the node shows an item. */
@@ -761,10 +773,87 @@ public final class ClientModel {
                     ? truth(recipe) : null;
             this.guidePage = o.has("guide_page") && o.get("guide_page").isJsonPrimitive()
                     ? o.get("guide_page").getAsString() : "";
+            this.pageType = o.has("page_type") && o.get("page_type").isJsonPrimitive()
+                    ? o.get("page_type").getAsString() : "";
+            JsonElement pageDataJson = o.get("page_data");
+            this.pageData = pageDataJson != null && pageDataJson.isJsonObject()
+                    ? (CompoundTag) tagOf(pageDataJson) : new CompoundTag();
             this.preset = o.has("preset") && o.get("preset").isJsonPrimitive()
                     ? o.get("preset").getAsString() : "";
             this.iconTexture = custom.texture;
             this.iconEntity = custom.entity;
+        }
+
+        /** JSON to NBT for {@code page_data}: objects nest as compounds, arrays as one typed list, scalars as their
+         *  own tag kinds (numbers keep int/long/double by width). Anything else becomes an empty string tag, so a
+         *  malformed field never breaks the node. */
+        private static Tag tagOf(JsonElement element) {
+            if (element == null || element.isJsonNull()) {
+                return StringTag.valueOf("");
+            }
+            if (element.isJsonObject()) {
+                CompoundTag compound = new CompoundTag();
+                for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                    compound.put(entry.getKey(), tagOf(entry.getValue()));
+                }
+                return compound;
+            }
+            if (element.isJsonArray()) {
+                JsonArray array = element.getAsJsonArray();
+                ListTag list = new ListTag();
+                boolean numbers = !array.isEmpty();
+                boolean wide = false;
+                boolean fractional = false;
+                for (JsonElement child : array) {
+                    if (!child.isJsonPrimitive() || !child.getAsJsonPrimitive().isNumber()) {
+                        numbers = false;
+                        break;
+                    }
+                    String raw = child.getAsString();
+                    if (raw.indexOf('.') >= 0 || raw.indexOf('e') >= 0 || raw.indexOf('E') >= 0) {
+                        fractional = true;
+                    } else {
+                        try {
+                            long value = child.getAsLong();
+                            if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+                                wide = true;
+                            }
+                        } catch (RuntimeException ignored) {
+                            fractional = true;
+                        }
+                    }
+                }
+                for (JsonElement child : array) {
+                    if (numbers) {
+                        list.add(fractional ? DoubleTag.valueOf(child.getAsDouble())
+                                : wide ? LongTag.valueOf(child.getAsLong())
+                                : IntTag.valueOf(child.getAsInt()));
+                    } else if (child.isJsonPrimitive() && child.getAsJsonPrimitive().isNumber()) {
+                        list.add(StringTag.valueOf(child.getAsString()));
+                    } else {
+                        list.add(tagOf(child));
+                    }
+                }
+                return list;
+            }
+            var primitive = element.getAsJsonPrimitive();
+            if (primitive.isBoolean()) {
+                return ByteTag.valueOf(primitive.getAsBoolean() ? (byte) 1 : (byte) 0);
+            }
+            if (primitive.isNumber()) {
+                String raw = primitive.getAsString();
+                if (raw.indexOf('.') >= 0 || raw.indexOf('e') >= 0 || raw.indexOf('E') >= 0) {
+                    return DoubleTag.valueOf(primitive.getAsDouble());
+                }
+                try {
+                    long value = primitive.getAsLong();
+                    return value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE
+                            ? IntTag.valueOf((int) value) : LongTag.valueOf(value);
+                } catch (RuntimeException ignored) {
+                    return DoubleTag.valueOf(primitive.getAsDouble());
+                }
+            }
+            return StringTag.valueOf(primitive.getAsString());
         }
 
         /**

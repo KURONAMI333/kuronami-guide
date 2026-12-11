@@ -39,7 +39,8 @@ final class FtbText {
     record Token(Kind kind, String text, String target, int width, int height, int count, Map<String, String> args) {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART,
-            KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID
+            KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
+            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE
         }
 
         Token {
@@ -124,6 +125,21 @@ final class FtbText {
         static Token subpages(String chapterId) {
             return new Token(Kind.SUBPAGES, "", chapterId == null ? "" : chapterId, 0, 0, 1, Map.of());
         }
+
+        /** A quest card: {@code target} is the quest key as written, {@code args} its page arguments (title). */
+        static Token questCard(String target, Map<String, String> args) {
+            return new Token(Kind.QUEST_CARD, "", target, 0, 0, 1, args);
+        }
+
+        /** An action button: {@code target} is the event id, {@code args} carries label/done_label/when. */
+        static Token actionButton(String target, Map<String, String> args) {
+            return new Token(Kind.ACTION_BUTTON, "", target, 0, 0, 1, args);
+        }
+
+        /** A whole-page type declaration: {@code target} is the page-type id, {@code args} its page arguments. */
+        static Token pageType(String target, Map<String, String> args) {
+            return new Token(Kind.PAGE_TYPE, "", target, 0, 0, 1, args);
+        }
     }
 
     /** One source line. A blank line is a paragraph break, not an empty drawing line. */
@@ -137,6 +153,8 @@ final class FtbText {
                         || t.kind() == Token.Kind.COMMAND || t.kind() == Token.Kind.TOC
                         || t.kind() == Token.Kind.SUBPAGES || t.kind() == Token.Kind.SPOTLIGHT
                         || t.kind() == Token.Kind.ENTITY_VIEW || t.kind() == Token.Kind.ITEM_GRID
+                        || t.kind() == Token.Kind.QUEST_CARD || t.kind() == Token.Kind.ACTION_BUTTON
+                        || t.kind() == Token.Kind.PAGE_TYPE
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -515,6 +533,15 @@ final class FtbText {
         if (body.startsWith("open_url:")) {
             return link(Token.Kind.OPEN_URL, "open_url:", body.substring("open_url:".length()));
         }
+        if (body.startsWith("quest_card:")) {
+            return questCardToken(body.substring("quest_card:".length()));
+        }
+        if (body.startsWith("button:")) {
+            return buttonToken(body.substring("button:".length()));
+        }
+        if (body.startsWith("page_type:")) {
+            return pageTypeToken(body.substring("page_type:".length()));
+        }
         if (body.startsWith("quest:")) {
             return link(Token.Kind.QUEST, "quest:", body.substring("quest:".length()));
         }
@@ -606,7 +633,7 @@ final class FtbText {
         String key = part.substring(0, cut).toLowerCase(Locale.ROOT);
         return switch (key) {
             case "width", "height", "caption", "title", "border", "zoom", "scale", "offset", "rotate",
-                    "rotation", "name", "cols", "link_recipe", "text" -> true;
+                    "rotation", "name", "cols", "link_recipe", "text", "event", "label", "done_label", "when" -> true;
             default -> false;
         };
     }
@@ -743,6 +770,38 @@ final class FtbText {
             }
         }
         return Token.itemGrid(String.join(",", specs), parseAttrs(parts, headEnd));
+    }
+
+    /** {@code {quest_card:<chapter/node> [title="..."]}}; a bare node belongs to the current chapter. */
+    private static Token questCardToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || isAttrPart(parts.get(0))) {
+            return null;
+        }
+        return Token.questCard(parts.get(0), parseAttrs(parts, 1));
+    }
+
+    /**
+     * {@code {button:event=<ns:event_id> label="..." done_label="..." when="..."}}; a button with no event
+     * can do nothing, so the braces stay prose.
+     */
+    private static Token buttonToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty()) {
+            return null;
+        }
+        Map<String, String> args = parseAttrs(parts, 0);
+        String event = args.getOrDefault("event", "");
+        return event.isEmpty() ? null : Token.actionButton(event, args);
+    }
+
+    /** {@code {page_type:<ns:id> key=value ...}} at the head of a page: the whole page is another mod's. */
+    private static Token pageTypeToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || isAttrPart(parts.get(0))) {
+            return null;
+        }
+        return Token.pageType(parts.get(0), parseAttrs(parts, 1));
     }
 
     /**

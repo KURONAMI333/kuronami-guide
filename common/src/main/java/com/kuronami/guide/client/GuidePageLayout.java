@@ -39,6 +39,8 @@ final class GuidePageLayout {
     static final int PILL_CHEVRON = 7;
     static final int PILL_PAD = 4;
     static final int SCENE_GAP = 10;
+    /** An action button's height; its width follows its label. */
+    static final int BUTTON_H = 20;
     /** An item grid cell is 18px on a 20px pitch. */
     static final int ITEM_CELL = 18;
     static final int ITEM_PITCH = 20;
@@ -108,6 +110,63 @@ final class GuidePageLayout {
         default List<Related> subPages(String chapterId) {
             return List.of();
         }
+
+        /**
+         * The height of a quest card ({@code {quest_card:<target>}}) at {@code width}, or 0 when the quest
+         * cannot be shown here (unknown, hidden, or nothing to draw): a 0 takes no row, gap included.
+         */
+        default int questCardHeight(String target, String title, int width) {
+            return 0;
+        }
+
+        /**
+         * Whether an action button ({@code {button:...}}) shows its done words now: its {@code when}
+         * condition holds. The screen judges it against the player's progress.
+         */
+        default boolean buttonDone(String eventId, String when) {
+            return false;
+        }
+
+        /** Whether a {@code :::if} condition holds right now; the screen judges it against the player's progress. */
+        default boolean conditionTrue(String condition) {
+            return false;
+        }
+    }
+
+    /**
+     * The blocks with every {@code :::if} fence resolved against the measurer: the chosen branch in its place,
+     * recursively (rows carry their columns' conditionals too). What a layout flows never sees a fence.
+     */
+    static List<PageDoc.Block> expandConditionals(List<PageDoc.Block> blocks, Measurer measurer) {
+        if (blocks == null || blocks.isEmpty()) {
+            return List.of();
+        }
+        List<PageDoc.Block> out = new ArrayList<>();
+        for (PageDoc.Block block : blocks) {
+            if (block instanceof PageDoc.Conditional conditional) {
+                List<PageDoc.Block> branch = measurer != null && measurer.conditionTrue(conditional.condition())
+                        ? conditional.thenBlocks() : conditional.elseBlocks();
+                out.addAll(expandConditionals(branch, measurer));
+            } else if (block instanceof PageDoc.Row row) {
+                boolean changed = false;
+                List<List<PageDoc.Block>> columns = new ArrayList<>(row.columns().size());
+                for (List<PageDoc.Block> column : row.columns()) {
+                    List<PageDoc.Block> expanded = expandConditionals(column, measurer);
+                    changed |= expanded != column;
+                    columns.add(expanded);
+                }
+                out.add(changed ? new PageDoc.Row(columns, row.weights()) : row);
+            } else {
+                out.add(block);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** The width an action button takes for {@code label} inside {@code availW}: its words plus padding. */
+    static int buttonWidth(String label, int availW, Measurer measurer) {
+        int words = measurer == null ? 0 : measurer.width(label == null ? "" : label, 1f);
+        return Math.max(40, Math.min(Math.max(40, availW), words + 16));
     }
 
     record Size(int w, int h) {
@@ -155,7 +214,8 @@ final class GuidePageLayout {
     /** A block with its place on the page. {@code y} is where the block starts with the body at its top. */
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
-            PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow {
+            PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow, PlacedQuestCard,
+            PlacedActionButton {
         int x();
 
         int y();
@@ -403,6 +463,19 @@ final class GuidePageLayout {
     record SubRow(String key, String title, int y, int h) {
     }
 
+    /** A {@code {quest_card:...}} block: another quest's band, {@code title} blank for the quest's own words. */
+    record PlacedQuestCard(String target, String title, int x, int y, int w, int h) implements Placed {
+    }
+
+    /** A {@code {button:...}} block: a pressable button; {@code done} shows {@code doneLabel} in the done style. */
+    record PlacedActionButton(String eventId, String label, String doneLabel, String when, boolean done,
+                              int x, int y, int w, int h) implements Placed {
+        /** The words the button shows now: the done words when done and written, else the label. */
+        String shownLabel() {
+            return done && doneLabel != null && !doneLabel.isEmpty() ? doneLabel : label;
+        }
+    }
+
     /** A {@code {subpages}} block: one clickable row per page of the chapter. */
     record PlacedSubPages(int x, int y, int w, int h, List<SubRow> rows) implements Placed {
         PlacedSubPages shifted(int dx, int dy) {
@@ -639,6 +712,7 @@ final class GuidePageLayout {
             // pure reading pages keep breathing room between the header band and the first paragraph
             y += DIVIDER_GAP;
         }
+        blocks = expandConditionals(blocks, measurer);
         List<Placed> placed = new ArrayList<>(blocks.size());
         List<PageDoc.TocEntry> tocEntries = PageDoc.tocEntries(blocks);
         boolean first = true;
@@ -826,6 +900,30 @@ final class GuidePageLayout {
                             contentX, y, contentW, measurer, 1f);
                     placed.add(subpages);
                     y += subpages.h();
+                }
+                case PageDoc.QuestCard q -> {
+                    int h = measurer.questCardHeight(q.target(), q.title(), contentW);
+                    if (h <= 0) {
+                        continue;
+                    }
+                    y += first ? 0 : SCENE_GAP;
+                    placed.add(new PlacedQuestCard(q.target(), q.title(), contentX, y, contentW, h));
+                    y += h + SCENE_GAP;
+                }
+                case PageDoc.ActionButton b -> {
+                    boolean done = measurer.buttonDone(b.eventId(), b.when());
+                    String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
+                    int bw = buttonWidth(shown, contentW, measurer);
+                    y += first ? 0 : 6;
+                    placed.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
+                            contentX, y, bw, BUTTON_H));
+                    y += BUTTON_H + 6;
+                }
+                case PageDoc.Conditional ignored -> {
+                    // resolved at the entry by expandConditionals; nothing lands here
+                }
+                case PageDoc.PageType ignored -> {
+                    // the whole-page declaration: it takes no row in the body
                 }
             }
             first = false;
@@ -1411,6 +1509,7 @@ final class GuidePageLayout {
      */
     static List<Placed> flowBlocks(List<PageDoc.Block> blocks, int x, int y, int availW,
                                    Measurer measurer, float scale) {
+        blocks = expandConditionals(blocks, measurer);
         List<Placed> out = new ArrayList<>();
         int cursor = y;
         boolean first = true;
@@ -1588,6 +1687,29 @@ final class GuidePageLayout {
                     out.add(row);
                     cursor += row.h() + 8;
                 }
+                case PageDoc.QuestCard q -> {
+                    int h = measurer.questCardHeight(q.target(), q.title(), availW);
+                    if (h > 0) {
+                        cursor += first ? 0 : SCENE_GAP;
+                        out.add(new PlacedQuestCard(q.target(), q.title(), x, cursor, availW, h));
+                        cursor += h + SCENE_GAP;
+                    }
+                }
+                case PageDoc.ActionButton b -> {
+                    boolean done = measurer.buttonDone(b.eventId(), b.when());
+                    String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
+                    int bw = buttonWidth(shown, availW, measurer);
+                    cursor += first ? 0 : 6;
+                    out.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
+                            x, cursor, bw, BUTTON_H));
+                    cursor += BUTTON_H + 6;
+                }
+                case PageDoc.Conditional ignored -> {
+                    // resolved at the entry by expandConditionals; nothing lands here
+                }
+                case PageDoc.PageType ignored -> {
+                    // the whole-page declaration: it takes no row in the body
+                }
             }
             first = false;
         }
@@ -1648,6 +1770,9 @@ final class GuidePageLayout {
                     p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
             case PlacedItemGrid p -> new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedQuestCard p -> new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            case PlacedActionButton p -> new PlacedActionButton(p.eventId(), p.label(), p.doneLabel(), p.when(),
+                    p.done(), p.x() + dx, p.y() + dy, p.w(), p.h());
             case PlacedRow p -> shiftedRow(p, dx, dy);
         };
     }

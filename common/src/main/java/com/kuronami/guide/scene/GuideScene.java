@@ -64,6 +64,7 @@ public final class GuideScene {
     }
 
     private final String id;
+    private final SceneSpec spec;
     private final VirtualSceneLevel level;
     private final List<Entry> entries;
     private final int requestedHeight;
@@ -94,8 +95,9 @@ public final class GuideScene {
     private double lastScale = 1;
 
     private GuideScene(String id, VirtualSceneLevel level, int requestedHeight, float specScale,
-                       float yaw, float pitch) {
+                       float yaw, float pitch, SceneSpec spec) {
         this.id = id;
+        this.spec = spec;
         this.level = level;
         this.requestedHeight = requestedHeight;
         this.specScale = specScale;
@@ -305,9 +307,9 @@ public final class GuideScene {
             LOG.warn("Guide scene {}: nothing was placed", target);
             return Optional.empty();
         }
-        float yaw = -35 + spec.yaw();
-        float pitch = -30 + spec.pitch();
-        return Optional.of(new GuideScene(target, level, spec.height(), spec.scale(), yaw, pitch));
+        float yaw = spec.initialYaw();
+        float pitch = spec.initialPitch();
+        return Optional.of(new GuideScene(target, level, spec.height(), spec.scale(), yaw, pitch, spec));
     }
 
     // ------------------------------------------------------------------ view
@@ -406,6 +408,7 @@ public final class GuideScene {
             // scene away. Start the frame on a clean depth buffer, and hand one back to the page when done.
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             drawScene(g, x, y, w, h, lastScale);
+            drawAnnotations(g, x, y, w, h, lastScale);
         } finally {
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             g.disableScissor();
@@ -446,18 +449,223 @@ public final class GuideScene {
 
     /** The draw rotation (flip Y, then yaw, then pitch) applied to a scene-space vector. */
     static double[] forwardRotate(double x, double y, double z, float yawDegrees, float pitchDegrees) {
-        double flippedY = -y;
-        double yaw = Math.toRadians(yawDegrees);
-        double cosY = Math.cos(yaw);
-        double sinY = Math.sin(yaw);
-        double x2 = cosY * x + sinY * z;
-        double z2 = -sinY * x + cosY * z;
-        double pitch = Math.toRadians(pitchDegrees);
-        double cosP = Math.cos(pitch);
-        double sinP = Math.sin(pitch);
-        double y3 = cosP * flippedY - sinP * z2;
-        double z3 = sinP * flippedY + cosP * z2;
-        return new double[]{x2, y3, z3};
+        return ScenePicker.forwardRotate(x, y, z, yawDegrees, pitchDegrees);
+    }
+
+    /** The scene this was built from: its annotations and its {@code outline} steps ride along for the drawing. */
+    public SceneSpec spec() {
+        return spec;
+    }
+
+    private ScenePicker.View pickerView(int x, int y, int w, int h, double scale) {
+        return new ScenePicker.View(centerX, centerY, centerZ, yaw, pitch, scale, x, y, w, h);
+    }
+
+    private double[] project(ScenePicker.View view, SceneSpec.Pt point) {
+        return ScenePicker.forwardProject(point.x(), point.y(), point.z(), view);
+    }
+
+    /** Every box to frame: the written box annotations, plus each {@code outline} step drawn the same way. */
+    private List<SceneSpec.BoxAnnotation> boxes() {
+        List<SceneSpec.BoxAnnotation> out = new ArrayList<>();
+        for (SceneSpec.Annotation annotation : spec.annotations()) {
+            if (annotation instanceof SceneSpec.BoxAnnotation box) {
+                out.add(box);
+            }
+        }
+        for (SceneSpec.Step step : spec.steps()) {
+            if (step instanceof SceneSpec.Outline outline) {
+                SceneSpec.Pos from = outline.area().min();
+                SceneSpec.Pos to = outline.area().max();
+                out.add(new SceneSpec.BoxAnnotation(
+                        new SceneSpec.Pt(from.x(), from.y(), from.z()),
+                        new SceneSpec.Pt(to.x() + 1, to.y() + 1, to.z() + 1),
+                        outlineColor(outline.color()), "", ""));
+            }
+        }
+        return out;
+    }
+
+    /** The hover words over the last draw at a screen point, or empty: diamonds within 8px, boxes by ray hit. */
+    public String hoverAnnotation(int mouseX, int mouseY) {
+        if (lastW <= 0 || lastH <= 0 || lastScale <= 0) {
+            return "";
+        }
+        ScenePicker.View view = pickerView(lastX, lastY, lastW, lastH, lastScale);
+        for (SceneSpec.Annotation annotation : spec.annotations()) {
+            if (annotation instanceof SceneSpec.DiamondAnnotation diamond) {
+                double[] at = project(view, diamond.pos());
+                if (Math.hypot(mouseX - at[0], mouseY - at[1]) <= 8 && !diamond.hoverText().isEmpty()) {
+                    return resolveTip(diamond.hoverText());
+                }
+            }
+        }
+        for (SceneSpec.BoxAnnotation box : boxes()) {
+            if (box.hoverText().isEmpty()) {
+                continue;
+            }
+            SceneSpec.Pt a = box.from();
+            SceneSpec.Pt b = box.to();
+            if (ScenePicker.boxHit(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.min(a.z(), b.z()),
+                    Math.max(a.x(), b.x()), Math.max(a.y(), b.y()), Math.max(a.z(), b.z()),
+                    mouseX, mouseY, view)) {
+                return resolveTip(box.hoverText());
+            }
+        }
+        for (SceneSpec.Annotation annotation : spec.annotations()) {
+            if (annotation instanceof SceneSpec.LineAnnotation line && !line.hoverText().isEmpty()) {
+                double[] a = project(view, line.from());
+                double[] b = project(view, line.to());
+                if (distanceToSegment(mouseX, mouseY, a[0], a[1], b[0], b[1]) <= 4) {
+                    return resolveTip(line.hoverText());
+                }
+            }
+        }
+        return "";
+    }
+
+    private static double distanceToSegment(double px, double py, double x1, double y1, double x2, double y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 <= 1e-9) {
+            return Math.hypot(px - x1, py - y1);
+        }
+        double t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    /** A hover tip as written, translated when it is a translation key the language knows. */
+    private static String resolveTip(String tip) {
+        if (tip == null || tip.isEmpty()) {
+            return "";
+        }
+        try {
+            if (net.minecraft.locale.Language.getInstance().has(tip)) {
+                return net.minecraft.network.chat.Component.translatable(tip).getString();
+            }
+        } catch (RuntimeException ignored) {
+            // no language loaded (tests): the words as written stand
+        }
+        return tip;
+    }
+
+    /** {@code #RRGGBB} / {@code #AARRGGBB}, a named outline colour, or the annotation default. */
+    static int colorOf(String color) {
+        if (color == null || color.isBlank()) {
+            return 0xFF5EC4FF;
+        }
+        String value = color.strip();
+        if (value.startsWith("#")) {
+            try {
+                int rgb = Integer.parseInt(value.substring(1), 16);
+                return value.length() == 7 ? 0xFF000000 | rgb : rgb;
+            } catch (NumberFormatException notHex) {
+                return 0xFF5EC4FF;
+            }
+        }
+        return switch (value.toLowerCase(java.util.Locale.ROOT)) {
+            case "black" -> 0xFF000000;
+            case "white" -> 0xFFFFFFFF;
+            case "red" -> 0xFFFF5555;
+            case "green" -> 0xFF55FF55;
+            case "yellow" -> 0xFFFFFF55;
+            case "blue" -> 0xFF5555FF;
+            case "orange" -> 0xFFFFAA00;
+            case "purple", "magenta" -> 0xFFFF55FF;
+            case "cyan", "aqua" -> 0xFF55FFFF;
+            default -> 0xFF5EC4FF;
+        };
+    }
+
+    private static String outlineColor(String color) {
+        if (color == null || color.strip().startsWith("#")) {
+            return color == null || color.isBlank() ? SceneSpec.DEFAULT_ANNOTATION_COLOR : color.strip();
+        }
+        return String.format(java.util.Locale.ROOT, "#%06X", colorOf(color) & 0xFFFFFF);
+    }
+
+    /** The annotations and outline frames over the blocks, in screen space, after the 3D draw. */
+    private void drawAnnotations(GuiGraphics g, int x, int y, int w, int h, double scale) {
+        if (annotationsEmpty()) {
+            return;
+        }
+        ScenePicker.View view = pickerView(x, y, w, h, scale);
+        for (SceneSpec.BoxAnnotation box : boxes()) {
+            drawBox(g, view, box);
+        }
+        for (SceneSpec.Annotation annotation : spec.annotations()) {
+            if (annotation instanceof SceneSpec.LineAnnotation line) {
+                double[] a = project(view, line.from());
+                double[] b = project(view, line.to());
+                drawScreenLine(g, a[0], a[1], b[0], b[1], colorOf(line.color()));
+            } else if (annotation instanceof SceneSpec.DiamondAnnotation diamond) {
+                double[] at = project(view, diamond.pos());
+                drawDiamond(g, at[0], at[1], colorOf(diamond.color()));
+            }
+        }
+    }
+
+    private boolean annotationsEmpty() {
+        if (!spec.annotations().isEmpty()) {
+            return false;
+        }
+        for (SceneSpec.Step step : spec.steps()) {
+            if (step instanceof SceneSpec.Outline) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void drawBox(GuiGraphics g, ScenePicker.View view, SceneSpec.BoxAnnotation box) {
+        SceneSpec.Pt a = box.from();
+        SceneSpec.Pt b = box.to();
+        double minX = Math.min(a.x(), b.x());
+        double maxX = Math.max(a.x(), b.x());
+        double minY = Math.min(a.y(), b.y());
+        double maxY = Math.max(a.y(), b.y());
+        double minZ = Math.min(a.z(), b.z());
+        double maxZ = Math.max(a.z(), b.z());
+        double[][] corner = new double[8][];
+        for (int i = 0; i < 8; i++) {
+            double cx = (i & 1) == 0 ? minX : maxX;
+            double cy = (i & 2) == 0 ? minY : maxY;
+            double cz = (i & 4) == 0 ? minZ : maxZ;
+            corner[i] = ScenePicker.forwardProject(cx, cy, cz, view);
+        }
+        int color = colorOf(box.color());
+        int[][] edges = {{0, 1}, {0, 2}, {0, 4}, {1, 3}, {1, 5}, {2, 3}, {2, 6}, {3, 7}, {4, 5}, {4, 6}, {5, 7}, {6, 7}};
+        for (int[] edge : edges) {
+            drawScreenLine(g, corner[edge[0]][0], corner[edge[0]][1], corner[edge[1]][0], corner[edge[1]][1], color);
+        }
+    }
+
+    /** A 1px line stepped between two screen points, drawn as 2x2 fills so it survives the GUI scale. */
+    private static void drawScreenLine(GuiGraphics g, double x1, double y1, double x2, double y2, int color) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double length = Math.hypot(dx, dy);
+        int steps = Math.max(1, (int) Math.ceil(length));
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            int px = (int) Math.round(x1 + dx * t);
+            int py = (int) Math.round(y1 + dy * t);
+            g.fill(px, py, px + 2, py + 2, color);
+        }
+    }
+
+    /** A 7x7 diamond of {@code color} with a black edge one pixel wider around it. */
+    private static void drawDiamond(GuiGraphics g, double cx, double cy, int color) {
+        drawDiamondAt(g, (int) Math.round(cx), (int) Math.round(cy), 4, 0xFF000000);
+        drawDiamondAt(g, (int) Math.round(cx), (int) Math.round(cy), 3, color);
+    }
+
+    private static void drawDiamondAt(GuiGraphics g, int cx, int cy, int radius, int color) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            int half = radius - Math.abs(dy);
+            g.fill(cx - half, cy + dy, cx + half + 1, cy + dy + 1, color);
+        }
     }
 
     private void drawScene(GuiGraphics g, int x, int y, int w, int h, double scale) {

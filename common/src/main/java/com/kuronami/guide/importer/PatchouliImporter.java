@@ -389,6 +389,17 @@ public final class PatchouliImporter {
                     }
                     chunk.append(text(page, out));
                 }
+                case "quest" -> {
+                    String trigger = str(page, "trigger");
+                    if (trigger != null && !trigger.isBlank()) {
+                        chunk.append("{quest_card:").append(trigger.strip());
+                        if (title != null && !title.isBlank()) {
+                            chunk.append(" title=\"").append(attr(title.strip())).append('"');
+                        }
+                        chunk.append("}\n\n");
+                    }
+                    chunk.append(text(page, out));
+                }
                 default -> {
                     out.unknown("patchouli_page", type);
                     chunk.append(text(page, out));
