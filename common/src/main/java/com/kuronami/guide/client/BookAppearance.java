@@ -24,9 +24,16 @@ final class BookAppearance {
     private BookAppearance() {
     }
 
-    /** One turn arrow: where it sits in the sheet ({@code x}/{@code y} of its {@code w}×{@code h} source) and the
-     * size it is drawn at ({@code drawW}×{@code drawH}). */
-    record Arrow(int x, int y, int w, int h, int drawW, int drawH) {
+    /** One turn arrow: normal UV ({@code u}/{@code v}), hovered UV ({@code hoverU}/{@code hoverV}), and size ({@code w}×{@code h}). */
+    record Arrow(int u, int v, int hoverU, int hoverV, int w, int h) {
+    }
+
+    /** Bookmark ribbon strip on the sheet: normal/hovered U, first row V, vertical step, size, and add-tab row index. */
+    record BookmarkStrip(int u, int hoverU, int v, int stepV, int w, int h, int addIndex) {
+    }
+
+    /** Decorative horizontal rule on the sheet. */
+    record Separator(int u, int v, int w, int h) {
     }
 
     /** The safe area of one spread sheet. Page rectangles are sheet-relative; padding is inside them. */
@@ -34,52 +41,73 @@ final class BookAppearance {
                    GuidePageLayout.Rect leftPage, GuidePageLayout.Rect rightPage,
                    int padTop, int padBottom, int padOuter, int padInner,
                    int bookmarkX, int bookmarkY, int bookmarkGap,
-                   Arrow arrowLeft, Arrow arrowRight) {
+                   Arrow arrowLeft, Arrow arrowRight,
+                   BookmarkStrip bookmarks, Separator separator) {
+
+        static final BookmarkStrip DEFAULT_BOOKMARKS = new BookmarkStrip(384, 406, 38, 18, 20, 16, 4);
+        static final Separator DEFAULT_SEPARATOR = new Separator(384, 130, 116, 8);
 
         /** The wide guidebook sheet (512×256) the spread screens were drawn for. */
         static final Metrics DEFAULT = new Metrics(512, 256, 376, 220,
                 new GuidePageLayout.Rect(16, 14, 164, 188), new GuidePageLayout.Rect(196, 14, 164, 188),
                 6, 6, 8, 8, 374, 16, 4,
-                new Arrow(384, 0, 20, 18, 18, 16), new Arrow(384, 18, 20, 18, 18, 16));
+                new Arrow(384, 0, 404, 0, 18, 16), new Arrow(384, 18, 404, 18, 18, 16),
+                DEFAULT_BOOKMARKS, DEFAULT_SEPARATOR);
 
-        /** A Patchouli leaf (272×180): its two pages, with padding left where its art already keeps the text. */
-        static final Metrics PATCHOULI_COMPAT = new Metrics(272, 180, 272, 180,
+        /** A Patchouli leaf (272×180 inside a 512×256 or 272×180 sheet). */
+        static final Metrics PATCHOULI_COMPAT = new Metrics(512, 256, 272, 180,
                 new GuidePageLayout.Rect(15, 12, 116, 156), new GuidePageLayout.Rect(141, 12, 116, 156),
                 6, 6, 8, 8, 270, 16, 4,
-                new Arrow(252, 0, 20, 18, 18, 16), new Arrow(252, 18, 20, 18, 18, 16));
+                new Arrow(3, 194, 23, 194, 18, 10), new Arrow(3, 207, 23, 207, 18, 10),
+                DEFAULT_BOOKMARKS, DEFAULT_SEPARATOR);
 
         /**
-         * Reads metrics from a {@code book_spread.json} object. Keys are snake_case ({@code sheet_w}, {@code book_w},
-         * {@code left_page} as {@code {x,y,w,h}} or {@code [x,y,w,h]}, {@code pad_top} ... {@code arrow_left} as
-         * {@code {x,y,w,h,draw_w,draw_h}} or an array); a key the file leaves out keeps the default's value, field by
-         * field, so a pack may restate only what it moved.
+         * Reads metrics from a {@code book_spread.json} object. Missing fields fall back to {@link #DEFAULT}
+         * field by field so a pack may restate only what it moved.
          */
         static Metrics fromJson(JsonObject json) {
             if (json == null) {
                 return DEFAULT;
             }
             Metrics d = DEFAULT;
+            JsonObject pad = json.has("page_padding") && json.get("page_padding").isJsonObject()
+                    ? json.getAsJsonObject("page_padding") : null;
             return new Metrics(
-                    intOr(json, "sheet_w", d.sheetW),
-                    intOr(json, "sheet_h", d.sheetH),
-                    intOr(json, "book_w", d.bookW),
-                    intOr(json, "book_h", d.bookH),
+                    intOrAny(json, "sheet_w", "sheet_width", d.sheetW),
+                    intOrAny(json, "sheet_h", "sheet_height", d.sheetH),
+                    intOrAny(json, "book_w", "book_width", d.bookW),
+                    intOrAny(json, "book_h", "book_height", d.bookH),
                     rect(json, "left_page", d.leftPage),
                     rect(json, "right_page", d.rightPage),
-                    intOr(json, "pad_top", d.padTop),
-                    intOr(json, "pad_bottom", d.padBottom),
-                    intOr(json, "pad_outer", d.padOuter),
-                    intOr(json, "pad_inner", d.padInner),
+                    pad != null ? intOr(pad, "top", d.padTop) : intOr(json, "pad_top", d.padTop),
+                    pad != null ? intOr(pad, "bottom", d.padBottom) : intOr(json, "pad_bottom", d.padBottom),
+                    pad != null ? intOr(pad, "outer", d.padOuter) : intOr(json, "pad_outer", d.padOuter),
+                    pad != null ? intOr(pad, "inner", d.padInner) : intOr(json, "pad_inner", d.padInner),
                     intOr(json, "bookmark_x", d.bookmarkX),
                     intOr(json, "bookmark_y", d.bookmarkY),
                     intOr(json, "bookmark_gap", d.bookmarkGap),
                     arrow(json, "arrow_left", d.arrowLeft),
-                    arrow(json, "arrow_right", d.arrowRight));
+                    arrow(json, "arrow_right", d.arrowRight),
+                    bookmarkStrip(json, "bookmarks", d.bookmarks),
+                    separator(json, "separator", d.separator));
         }
 
         /** The metrics a sheet of this pixel size gets without a sidecar: Patchouli's leaf, else the wide sheet. */
         static Metrics forSize(int w, int h) {
-            return w == 272 && h == 180 ? PATCHOULI_COMPAT : DEFAULT;
+            if (w == 272 && h == 180) {
+                return new Metrics(272, 180, 272, 180,
+                        PATCHOULI_COMPAT.leftPage, PATCHOULI_COMPAT.rightPage,
+                        PATCHOULI_COMPAT.padTop, PATCHOULI_COMPAT.padBottom,
+                        PATCHOULI_COMPAT.padOuter, PATCHOULI_COMPAT.padInner,
+                        PATCHOULI_COMPAT.bookmarkX, PATCHOULI_COMPAT.bookmarkY, PATCHOULI_COMPAT.bookmarkGap,
+                        PATCHOULI_COMPAT.arrowLeft, PATCHOULI_COMPAT.arrowRight,
+                        PATCHOULI_COMPAT.bookmarks, PATCHOULI_COMPAT.separator);
+            }
+            return DEFAULT;
+        }
+
+        private static int intOrAny(JsonObject json, String first, String second, int fallback) {
+            return json.has(first) ? intOr(json, first, fallback) : intOr(json, second, fallback);
         }
 
         private static int intOr(JsonObject json, String key, int fallback) {
@@ -99,24 +127,52 @@ final class BookAppearance {
             JsonElement e = json.get(key);
             if (e != null && e.isJsonObject()) {
                 JsonObject o = e.getAsJsonObject();
-                return new Arrow(intOr(o, "x", fallback.x), intOr(o, "y", fallback.y),
-                        intOr(o, "w", fallback.w), intOr(o, "h", fallback.h),
-                        intOr(o, "draw_w", fallback.drawW), intOr(o, "draw_h", fallback.drawH));
+                int u = intOrAny(o, "u", "x", fallback.u);
+                int v = intOrAny(o, "v", "y", fallback.v);
+                int hu = intOr(o, "hover_u", u);
+                int hv = intOr(o, "hover_v", v);
+                int w = intOrAny(o, "w", "draw_w", fallback.w);
+                int h = intOrAny(o, "h", "draw_h", fallback.h);
+                return new Arrow(u, v, hu, hv, w, h);
             }
             int[] values = numbers(e);
             if (values == null || values.length < 4) {
                 return fallback;
             }
-            if (values.length >= 6 && values[2] > values[0] && values[3] >= values[1]
-                    && values[3] - values[1] <= values[5] + 2) {
-                // corner form [x, y, right, top, drawW, drawH]: the height is what the corners leave, else the draw's
-                int h = values[3] - values[1];
-                return new Arrow(values[0], values[1], values[2] - values[0], h > 0 ? h : values[5] + 2,
-                        values[4], values[5]);
+            if (values.length >= 6) {
+                return new Arrow(values[0], values[1], values[2], values[3], values[4], values[5]);
             }
-            int drawW = values.length >= 5 ? values[4] : values[2];
-            int drawH = values.length >= 6 ? values[5] : values[3];
-            return new Arrow(values[0], values[1], values[2], values[3], drawW, drawH);
+            return new Arrow(values[0], values[1], values[0], values[1], values[2], values[3]);
+        }
+
+        private static BookmarkStrip bookmarkStrip(JsonObject json, String key, BookmarkStrip fallback) {
+            JsonElement e = json.get(key);
+            if (e == null || !e.isJsonObject()) {
+                return fallback;
+            }
+            JsonObject o = e.getAsJsonObject();
+            int u = intOr(o, "u", fallback.u);
+            return new BookmarkStrip(
+                    u,
+                    intOr(o, "hover_u", fallback.hoverU),
+                    intOr(o, "v", fallback.v),
+                    intOr(o, "step_v", fallback.stepV),
+                    intOr(o, "w", fallback.w),
+                    intOr(o, "h", fallback.h),
+                    intOr(o, "add_index", fallback.addIndex));
+        }
+
+        private static Separator separator(JsonObject json, String key, Separator fallback) {
+            JsonElement e = json.get(key);
+            if (e == null || !e.isJsonObject()) {
+                return fallback;
+            }
+            JsonObject o = e.getAsJsonObject();
+            return new Separator(
+                    intOr(o, "u", fallback.u),
+                    intOr(o, "v", fallback.v),
+                    intOr(o, "w", fallback.w),
+                    intOr(o, "h", fallback.h));
         }
 
         /** Four numbers of a {@code {x,y,w,h}} object or a {@code [x,y,w,h]} array, or null when it is neither. */

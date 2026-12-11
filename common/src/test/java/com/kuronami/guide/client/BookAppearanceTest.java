@@ -17,8 +17,10 @@ class BookAppearanceTest {
                  "right_page": [210, 16, 170, 190],
                  "pad_top": 7, "pad_bottom": 5, "pad_outer": 9, "pad_inner": 11,
                  "bookmark_x": 390, "bookmark_y": 18, "bookmark_gap": 5,
-                 "arrow_left": {"x": 400, "y": 2, "w": 22, "h": 19, "draw_w": 19, "draw_h": 17},
-                 "arrow_right": [400, 21, 22, 19, 19, 17]}
+                 "arrow_left": {"u": 400, "v": 2, "hover_u": 420, "hover_v": 2, "w": 19, "h": 17},
+                 "arrow_right": [400, 21, 420, 21, 19, 17],
+                 "bookmarks": {"u": 390, "hover_u": 412, "v": 40, "step_v": 18, "w": 20, "h": 16, "add_index": 4},
+                 "separator": {"u": 390, "v": 132, "w": 110, "h": 8}}
                 """).getAsJsonObject();
 
         BookAppearance.Metrics m = BookAppearance.Metrics.fromJson(json);
@@ -35,8 +37,10 @@ class BookAppearanceTest {
         assertEquals(390, m.bookmarkX());
         assertEquals(18, m.bookmarkY());
         assertEquals(5, m.bookmarkGap());
-        assertEquals(new BookAppearance.Arrow(400, 2, 22, 19, 19, 17), m.arrowLeft());
-        assertEquals(new BookAppearance.Arrow(400, 21, 22, 19, 19, 17), m.arrowRight());
+        assertEquals(new BookAppearance.Arrow(400, 2, 420, 2, 19, 17), m.arrowLeft());
+        assertEquals(new BookAppearance.Arrow(400, 21, 420, 21, 19, 17), m.arrowRight());
+        assertEquals(new BookAppearance.BookmarkStrip(390, 412, 40, 18, 20, 16, 4), m.bookmarks());
+        assertEquals(new BookAppearance.Separator(390, 132, 110, 8), m.separator());
     }
 
     @Test
