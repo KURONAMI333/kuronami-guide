@@ -116,4 +116,40 @@ class BookSpreadIndexTest {
         assertFalse(BookIndexLogic.routesToIndex(""));
         assertFalse(BookIndexLogic.routesToIndex(null));
     }
+
+    @Test
+    void alwaysHiddenChaptersDropOutOfEveryList() {
+        // the chapter list is filtered once, before any page is cut, so the hidden one reaches no list at all
+        List<String> chapters = List.of("first", "secret", "second", "third");
+        assertEquals(List.of("first", "second", "third"),
+                BookIndexLogic.withoutAlwaysHidden(chapters, id -> id, id -> id.equals("secret")));
+        assertEquals(chapters, BookIndexLogic.withoutAlwaysHidden(chapters, id -> id, id -> false));
+        assertEquals(List.of(), BookIndexLogic.withoutAlwaysHidden(chapters, id -> id, id -> true));
+    }
+
+    @Test
+    void rowCapacityCountsRowsAboveTheFooter() {
+        assertEquals(5, BookIndexLogic.rowCapacity(100, 200, 16, 2));
+        assertEquals(1, BookIndexLogic.rowCapacity(200, 200, 16, 2));
+        assertEquals(1, BookIndexLogic.rowCapacity(220, 200, 16, 2));
+        // a full page's last row ends at or above the footer, and one row more would cross it
+        int footer = 128;
+        int leftCap = BookIndexLogic.rowCapacity(51, footer, 16, 2);
+        assertTrue(51 + leftCap * 16 + (leftCap - 1) * 2 <= footer);
+        assertTrue(51 + (leftCap + 1) * 16 + leftCap * 2 > footer);
+    }
+
+    @Test
+    void patchouliRowsFitTheirPages() {
+        BookAppearance.Metrics m = BookAppearance.Metrics.forSize(272, 180);
+        int contentH = m.leftPage().h() - m.padTop() - m.padBottom();
+        int footer = contentH - 16;
+        // the left page's rows start under header, progress and heading; the right's under search and heading
+        int leftCap = BookIndexLogic.rowCapacity(18 + 22 + 11, footer, 16, 2);
+        int rightCap = BookIndexLogic.rowCapacity(18 + 11, footer, 16, 2);
+        assertEquals(4, leftCap);
+        assertEquals(5, rightCap);
+        assertEquals(4, BookIndexLogic.pageCount(16, leftCap));
+        assertEquals(4, BookIndexLogic.pageCount(20, rightCap));
+    }
 }

@@ -6,7 +6,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 
 /**
  * The spread index's pure half: which book a chapter belongs to, which chapters a book holds, how its pages
@@ -51,6 +53,15 @@ final class BookIndexLogic {
 
     /** The chapters of one book, in book order; a missing book id falls back to the first chapter's book. */
     static List<ClientModel.Chapter> chaptersOf(ClientModel m, @Nullable String bookId, @Nullable String chapterId) {
+        return chaptersOf(m, bookId, chapterId, ClientProgress::chapterAlwaysHidden);
+    }
+
+    /**
+     * The same list with the pack's {@code always_hidden} chapters left out, as the rail leaves them out: a hidden
+     * chapter never reaches the spread index (its rows, its entries, the flat flow and the book's progress alike).
+     */
+    static List<ClientModel.Chapter> chaptersOf(ClientModel m, @Nullable String bookId, @Nullable String chapterId,
+                                                Predicate<String> alwaysHidden) {
         String wanted = bookId;
         if (wanted == null && chapterId != null) {
             ClientModel.Chapter named = m.chapters.stream().filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
@@ -67,7 +78,31 @@ final class BookIndexLogic {
                 out.add(chapter);
             }
         }
-        return out;
+        return withoutAlwaysHidden(out, chapter -> chapter.id, alwaysHidden);
+    }
+
+    /** The items whose id the predicate does not hide, in order. */
+    static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
+                                           @Nullable Predicate<String> alwaysHidden) {
+        if (alwaysHidden == null) {
+            return List.copyOf(items);
+        }
+        List<T> out = new ArrayList<>(items.size());
+        for (T item : items) {
+            if (!alwaysHidden.test(idOf.apply(item))) {
+                out.add(item);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * How many rows of {@code rowH} at {@code rowGap} pitch fit from the first row's top {@code startY} down to the
+     * footer's top {@code footerY}: the last row's bottom ends at or above the footer, never underneath it.
+     */
+    static int rowCapacity(int startY, int footerY, int rowH, int rowGap) {
+        int step = Math.max(1, rowH + rowGap);
+        return Math.max(1, (footerY - startY + rowGap) / step);
     }
 
     // ------------------------------------------------------------------ pure helpers

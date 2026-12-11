@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -286,5 +287,53 @@ class SpreadPageLayoutTest {
         assertNotNull(all.get(1).related());
         assertEquals(1, all.get(1).related().next().size());
         assertEquals("test:next", all.get(1).related().next().get(0).key());
+    }
+
+    @Test
+    void manyRelatedItemsFlowOntoFurtherSpreads() {
+        List<GuidePageLayout.Related> next = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            next.add(new GuidePageLayout.Related("test:n" + i, "Item " + i));
+        }
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6)), false, 0, 0, next));
+
+        List<String> keys = new ArrayList<>();
+        for (SpreadPageLayout.PageSide page : pages(doc)) {
+            if (page.related() == null) {
+                continue;
+            }
+            for (GuidePageLayout.Pill pill : page.related().next()) {
+                keys.add(pill.key());
+                assertTrue(pill.y() + pill.h() <= page.footerRect().y(),
+                        "pill " + pill.key() + " reaches into its footer");
+            }
+        }
+        assertEquals(25, keys.size());
+        for (int i = 0; i < 25; i++) {
+            assertEquals("test:n" + i, keys.get(i));
+        }
+        assertTrue(doc.spreads().size() >= 2, "25 pills should not fit one spread");
+    }
+
+    @Test
+    void headerButtonsSitOnATightPitch() {
+        SpreadPageLayout.Input input = new SpreadPageLayout.Input("Chapter", "Title", null,
+                false, false, false, true, true, false, 0, 0, List.of(), null, null,
+                List.of(), List.of(), 1f);
+        SpreadPageLayout.Header header = layout(MEASURER, input).spreads().get(0).left().header();
+
+        assertNotNull(header.tree());
+        assertNotNull(header.index());
+        assertEquals(16, header.tree().w());
+        assertEquals(16, header.index().w());
+        assertEquals(2, header.index().x() - (header.tree().x() + header.tree().w()));
+    }
+
+    @Test
+    void theEnlargedScissorGrowsAroundTheCentre() {
+        assertArrayEquals(new int[] {300, 200, 500, 400},
+                SpreadPageLayout.scaledScissor(800, 600, 1f, 300, 200, 500, 400));
+        assertArrayEquals(new int[] {275, 175, 525, 425},
+                SpreadPageLayout.scaledScissor(800, 600, 1.25f, 300, 200, 500, 400));
     }
 }

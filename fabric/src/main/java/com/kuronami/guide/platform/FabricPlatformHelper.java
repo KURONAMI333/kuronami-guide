@@ -66,7 +66,7 @@ public class FabricPlatformHelper implements IPlatformHelper {
     private static final class ClientOnly {
         static void open(String node) {
             if (node == null || node.isEmpty()) {
-                net.minecraft.client.Minecraft.getInstance().setScreen(new com.kuronami.guide.client.ProgressScreen());
+                com.kuronami.guide.client.ProgressScreen.open();
             } else {
                 com.kuronami.guide.client.ProgressScreen.openAt(node);
             }

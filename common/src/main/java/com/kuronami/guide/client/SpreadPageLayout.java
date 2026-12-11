@@ -19,7 +19,24 @@ import java.util.Map;
 final class SpreadPageLayout {
 
     private static final int UTIL_H = 18;
-    private static final int BTN = 18;
+    /** A header button's width; on an 18px pitch with its neighbour, so the breadcrumb keeps as much room as it can. */
+    private static final int BTN = 16;
+    private static final int BTN_GAP = 2;
+
+    /** The scissor rect for a page drawn blown up {@code scale}x around the screen centre: the rect pushed out
+     *  through the same centre transform, rounded outward so no content pixel escapes the clip. */
+    public static int[] scaledScissor(int screenW, int screenH, float scale, int x1, int y1, int x2, int y2) {
+        if (scale == 1f) {
+            return new int[] {x1, y1, x2, y2};
+        }
+        float cx = screenW / 2f;
+        float cy = screenH / 2f;
+        int loX = (int) Math.floor(cx + (x1 - cx) * scale);
+        int loY = (int) Math.floor(cy + (y1 - cy) * scale);
+        int hiX = (int) Math.ceil(cx + (x2 - cx) * scale);
+        int hiY = (int) Math.ceil(cy + (y2 - cy) * scale);
+        return new int[] {loX, loY, hiX, hiY};
+    }
     private static final int HERO_ICON = 24;
     private static final int HERO_GAP = 10;
     private static final int DIVIDER_GAP = 10;
@@ -240,13 +257,13 @@ final class SpreadPageLayout {
         for (boolean p : present) {
             count += p ? 1 : 0;
         }
-        int buttonsW = count * BTN + Math.max(0, count - 1) * 4;
+        int buttonsW = count * BTN + Math.max(0, count - 1) * BTN_GAP;
         int buttonsStart = right - buttonsW;
         int bx = buttonsStart;
         for (int i = 0; i < slots.length; i++) {
             if (present[i]) {
                 rects[i] = new GuidePageLayout.Rect(bx, contentTop, BTN, UTIL_H);
-                bx += BTN + 4;
+                bx += BTN + BTN_GAP;
             }
         }
         int crumbRoom = Math.max(0, buttonsStart - 8 - contentX - 8);
@@ -752,37 +769,88 @@ final class SpreadPageLayout {
 
     // ------------------------------------------------------------------------------------------------ related items
 
+    /**
+     * The related items at the foot of the text, flowing on: pills fill the page they start on row by row, and a
+     * section that does not fit there continues at the top of the next page (divider, label and rows included), so
+     * no pill is ever cut off or left unreachable, however many there are.
+     */
     private static PageB placeRelated(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                       GuidePageLayout.Measurer measurer, Input input, float scale,
                                       int bookX, int bookY, List<GuidePageLayout.Related> next,
                                       List<GuidePageLayout.Related> requires) {
-        int total = relatedHeight(next, measurer, scale, cur.contentW)
-                + relatedHeight(requires, measurer, scale, cur.contentW)
-                + 19 + (!next.isEmpty() ? 20 : 0) + (!requires.isEmpty() ? 22 : 0);
-        if (cur.cursor + total > cur.contentBottom && cur.hasContent) {
-            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+        List<List<GuidePageLayout.Related>> sections = List.of(next, requires);
+        PageB page = cur;
+        int segStart = page.cursor;
+        int segY = segStart;
+        int lastBottom = segStart;
+        boolean segStarted = false;
+        List<GuidePageLayout.Pill> nextPills = new ArrayList<>();
+        List<GuidePageLayout.Pill> requiresPills = new ArrayList<>();
+        for (int s = 0; s < sections.size(); s++) {
+            List<GuidePageLayout.Related> items = sections.get(s);
+            int i = 0;
+            while (i < items.size()) {
+                if (!segStarted) {
+                    int pillY = segStart + (s == 0 ? 39 : 41);
+                    if (pillY + PILL_H > page.contentBottom && page.hasContent) {
+                        page = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                        segStart = page.cursor;
+                        segY = segStart;
+                        lastBottom = segStart;
+                        continue;
+                    }
+                    segY = pillY;
+                } else if (segY + PILL_H > page.contentBottom) {
+                    finishRelated(page, segStart, lastBottom, nextPills, requiresPills);
+                    nextPills.clear();
+                    requiresPills.clear();
+                    page = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    segStart = page.cursor;
+                    segY = segStart;
+                    lastBottom = segStart;
+                    segStarted = false;
+                    continue;
+                }
+                int cx = page.contentX;
+                boolean placed = false;
+                while (i < items.size()) {
+                    GuidePageLayout.Related item = items.get(i);
+                    int w = pillWidth(item, measurer, scale, page.contentW);
+                    if (cx > page.contentX && cx + w > page.contentX + page.contentW) {
+                        break;
+                    }
+                    GuidePageLayout.Pill pill = new GuidePageLayout.Pill(item.key(), item.title(), cx, segY, w, PILL_H);
+                    (s == 0 ? nextPills : requiresPills).add(pill);
+                    cx += w + 4;
+                    i++;
+                    placed = true;
+                }
+                if (!placed) {
+                    break;
+                }
+                lastBottom = segY + PILL_H;
+                segStarted = true;
+                segY = lastBottom + 4;
+            }
+            if (s == 0 && !requires.isEmpty() && segStarted) {
+                segY = lastBottom + 22;
+            }
         }
-        int startY = cur.cursor;
-        int y = startY + 18 + 1;
-        List<GuidePageLayout.Pill> nextPills = List.of();
-        List<GuidePageLayout.Pill> requiresPills = List.of();
-        if (!next.isEmpty()) {
-            y += 8 + 12;
-            PillResult result = pills(next, cur.contentX, cur.contentW, y, measurer, scale);
-            nextPills = result.pills();
-            y = result.bottom();
+        if (segStarted) {
+            finishRelated(page, segStart, lastBottom, nextPills, requiresPills);
         }
-        if (!requires.isEmpty()) {
-            y += 10 + 12;
-            PillResult result = pills(requires, cur.contentX, cur.contentW, y, measurer, scale);
-            requiresPills = result.pills();
-            y = result.bottom();
-        }
-        int rectH = Math.max(0, Math.min(total, cur.contentBottom - startY));
-        cur.related = new RelatedBlock(new GuidePageLayout.Rect(cur.contentX, startY, cur.contentW, rectH),
-                nextPills, requiresPills);
-        cur.cursor = y;
-        return cur;
+        return page;
+    }
+
+    /** Seals one page's share of the related items: its rect runs from the divider to its last pill row. */
+    private static void finishRelated(PageB page, int segStart, int lastBottom,
+                                      List<GuidePageLayout.Pill> nextPills,
+                                      List<GuidePageLayout.Pill> requiresPills) {
+        int h = Math.max(0, Math.min(lastBottom, page.contentBottom) - segStart);
+        page.related = new RelatedBlock(new GuidePageLayout.Rect(page.contentX, segStart, page.contentW, h),
+                List.copyOf(nextPills), List.copyOf(requiresPills));
+        page.cursor = lastBottom;
+        page.hasContent = true;
     }
 
     private static int pillWidth(GuidePageLayout.Related item, GuidePageLayout.Measurer measurer, float scale, int width) {

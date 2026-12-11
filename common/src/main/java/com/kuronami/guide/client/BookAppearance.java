@@ -92,18 +92,70 @@ final class BookAppearance {
                     separator(json, "separator", d.separator));
         }
 
-        /** The metrics a sheet of this pixel size gets without a sidecar: Patchouli's leaf, else the wide sheet. */
+        /**
+         * The metrics a sheet of this pixel size gets without a sidecar: Patchouli's leaf, else the wide sheet.
+         * A 272x180 leaf carries none of the wide sheet's drawn parts (its arrows, ribbon strip and rule sit
+         * outside the picture), so those UVs are blanked to -1 and the screens draw their own marks instead.
+         */
         static Metrics forSize(int w, int h) {
             if (w == 272 && h == 180) {
+                Arrow left = PATCHOULI_COMPAT.arrowLeft;
+                Arrow right = PATCHOULI_COMPAT.arrowRight;
+                BookmarkStrip strip = PATCHOULI_COMPAT.bookmarks;
+                Separator sep = PATCHOULI_COMPAT.separator;
                 return new Metrics(272, 180, 272, 180,
                         PATCHOULI_COMPAT.leftPage, PATCHOULI_COMPAT.rightPage,
                         PATCHOULI_COMPAT.padTop, PATCHOULI_COMPAT.padBottom,
                         PATCHOULI_COMPAT.padOuter, PATCHOULI_COMPAT.padInner,
                         PATCHOULI_COMPAT.bookmarkX, PATCHOULI_COMPAT.bookmarkY, PATCHOULI_COMPAT.bookmarkGap,
-                        PATCHOULI_COMPAT.arrowLeft, PATCHOULI_COMPAT.arrowRight,
-                        PATCHOULI_COMPAT.bookmarks, PATCHOULI_COMPAT.separator);
+                        new Arrow(-1, -1, -1, -1, left.w(), left.h()),
+                        new Arrow(-1, -1, -1, -1, right.w(), right.h()),
+                        new BookmarkStrip(-1, -1, -1, strip.stepV(), strip.w(), strip.h(), strip.addIndex()),
+                        new Separator(-1, -1, sep.w(), sep.h()));
             }
             return DEFAULT;
+        }
+
+        /** Whether an arrow's normal and hovered pictures both lie inside this sheet. */
+        boolean arrowInSheet(Arrow arrow) {
+            return arrow != null && arrow.u() >= 0 && arrow.v() >= 0
+                    && arrow.u() + arrow.w() <= sheetW && arrow.v() + arrow.h() <= sheetH
+                    && arrow.hoverU() >= 0 && arrow.hoverV() >= 0
+                    && arrow.hoverU() + arrow.w() <= sheetW && arrow.hoverV() + arrow.h() <= sheetH;
+        }
+
+        /** Whether every ribbon row the strip can show (the colours and the add tab) lies inside this sheet. */
+        boolean bookmarksInSheet() {
+            BookmarkStrip strip = bookmarks;
+            if (strip == null || strip.u() < 0 || strip.v() < 0 || strip.hoverU() < 0) {
+                return false;
+            }
+            int rows = Math.max(3, strip.addIndex()) + 1;
+            return strip.u() + strip.w() <= sheetW && strip.hoverU() + strip.w() <= sheetW
+                    && strip.v() + rows * Math.max(0, strip.stepV()) + strip.h() <= sheetH
+                    && strip.v() + strip.h() <= sheetH;
+        }
+
+        /** Whether the decorative rule lies inside this sheet. */
+        boolean separatorInSheet() {
+            return separator != null && separator.u() >= 0 && separator.v() >= 0
+                    && separator.u() + separator.w() <= sheetW && separator.v() + separator.h() <= sheetH;
+        }
+
+        /**
+         * The gap between bookmark tabs when {@code slots} of them stand from {@code bookmarkY} down the fore-edge:
+         * the configured gap tightened as far as needed (never below 0) so the last tab's bottom stays inside the book.
+         */
+        int bookmarkGapFor(int slots) {
+            if (bookmarks == null || slots <= 1) {
+                return bookmarkGap;
+            }
+            int avail = bookH - bookmarkY - bookmarks.h();
+            if (avail <= 0) {
+                return 0;
+            }
+            int fit = avail / (slots - 1) - bookmarks.h();
+            return Math.max(0, Math.min(bookmarkGap, fit));
         }
 
         private static int intOrAny(JsonObject json, String first, String second, int fallback) {

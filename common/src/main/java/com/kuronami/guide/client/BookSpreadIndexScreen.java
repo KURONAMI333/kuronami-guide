@@ -55,7 +55,9 @@ public final class BookSpreadIndexScreen extends Screen {
     private int lastTabRight;
     private GuidePageLayout.Rect lastLeft;
     private GuidePageLayout.Rect lastRight;
-    private int lastPerPage = 1;
+    /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
+    private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
+    private final List<String> bookmarkHitKeys = new ArrayList<>();
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -105,8 +107,22 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         meta = metaOf(m, bookId);
         indexMode = meta != null && "index".equals(meta.indexLayout());
-        selectedChapterId = pickChapter(m);
-        introMode = meta != null && meta.landingText() != null && !meta.landingText().isBlank() && pureReading(m);
+        // a resize or a hot reload re-runs init on this same screen: keep the chapter and the page the player
+        // was on, when they are still here and openable
+        String previousSelected = selectedChapterId;
+        boolean previousIntro = introMode;
+        boolean previousKept = false;
+        if (previousSelected != null && !ClientProgress.chapterAlwaysHidden(previousSelected)) {
+            for (ClientModel.Chapter chapter : bookChapters) {
+                if (chapter.id.equals(previousSelected)) {
+                    previousKept = true;
+                    break;
+                }
+            }
+        }
+        selectedChapterId = previousKept ? previousSelected : pickChapter(m);
+        boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
+        introMode = previousSelected == null ? hasLanding && pureReading(m) : previousIntro && hasLanding;
         resolved = m == null ? null
                 : BookAppearance.resolve(meta == null ? null : meta.bookTexture(), effectiveTheme(meta));
         if (field == null) {
@@ -131,7 +147,7 @@ public final class BookSpreadIndexScreen extends Screen {
 
     /** A live bundle change: re-read the book; close when its chapters are gone. */
     void onHotReload() {
-        init();
+        rebuildWidgets();
         if (bookChapters.isEmpty() && ClientProgress.model() != null) {
             Minecraft.getInstance().setScreen(parent);
         }
@@ -143,12 +159,13 @@ public final class BookSpreadIndexScreen extends Screen {
             return null;
         }
         for (ClientModel.Chapter chapter : bookChapters) {
-            if (chapter.id.equals(chapterIdParam)) {
+            if (chapter.id.equals(chapterIdParam) && !ClientProgress.chapterAlwaysHidden(chapter.id)) {
                 return chapter.id;
             }
         }
         for (ClientModel.Chapter chapter : bookChapters) {
-            if (!ClientProgress.chapterHidden(chapter.id) && !ClientProgress.chapterLocked(chapter.id)) {
+            if (!ClientProgress.chapterAlwaysHidden(chapter.id)
+                    && !ClientProgress.chapterHidden(chapter.id) && !ClientProgress.chapterLocked(chapter.id)) {
                 return chapter.id;
             }
         }
@@ -206,8 +223,6 @@ public final class BookSpreadIndexScreen extends Screen {
                 lastBookY + mt.rightPage().y(), mt.rightPage().w(), mt.rightPage().h());
         lastLeft = contentOf(leftPage, mt, true);
         lastRight = contentOf(rightPage, mt, false);
-        int bodyBottom = lastLeft.y() + lastLeft.h() - FOOTER_H;
-        lastPerPage = Math.max(1, (bodyBottom - lastLeft.y() + ROW_GAP) / (ROW_H + ROW_GAP));
 
         if (indexMode) {
             drawFlat(g, m, mt, mouseX, mouseY);
@@ -248,14 +263,15 @@ public final class BookSpreadIndexScreen extends Screen {
         y += 22;
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.MUTED);
         y += 11;
-        chapterPage = clampPage(chapterPage, bookChapters.size(), lastPerPage);
-        for (ClientModel.Chapter chapter : pageSlice(bookChapters, chapterPage, lastPerPage)) {
+        int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+        chapterPage = clampPage(chapterPage, bookChapters.size(), cap);
+        for (ClientModel.Chapter chapter : pageSlice(bookChapters, chapterPage, cap)) {
             drawChapterRow(g, m, chapter, c.x(), y, c.w(), mouseX, mouseY);
             y += ROW_H + ROW_GAP;
         }
-        drawPager(g, c.x(), footerY + 1, c.w(), chapterPage, pageCount(bookChapters.size(), lastPerPage),
-                () -> chapterPage = clampPage(chapterPage - 1, bookChapters.size(), lastPerPage), mouseX, mouseY,
-                () -> chapterPage = clampPage(chapterPage + 1, bookChapters.size(), lastPerPage));
+        drawPager(g, mt, c.x(), footerY + 1, c.w(), chapterPage, pageCount(bookChapters.size(), cap),
+                () -> chapterPage = clampPage(chapterPage - 1, bookChapters.size(), cap), mouseX, mouseY,
+                () -> chapterPage = clampPage(chapterPage + 1, bookChapters.size(), cap));
     }
 
     private void drawIntro(GuiGraphics g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int y, int footerY) {
@@ -266,8 +282,12 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         BookAppearance.Separator sep = mt.separator();
         int sepW = Math.min(sep.w(), c.w());
-        g.blit(resolved.texture(), c.x() + (c.w() - sepW) / 2, y, sep.u(), sep.v(), sepW, sep.h(),
-                mt.sheetW(), mt.sheetH());
+        if (mt.separatorInSheet()) {
+            g.blit(resolved.texture(), c.x() + (c.w() - sepW) / 2, y, sep.u(), sep.v(), sepW, sep.h(),
+                    mt.sheetW(), mt.sheetH());
+        } else {
+            Ui.divider(g, c.x() + (c.w() - sepW) / 2, y + Math.max(0, sep.h() / 2), sepW);
+        }
         y += sep.h() + 8;
         int limit = footerY - 30;
         for (String line : GuidePageLayout.wrapLines(meta == null || meta.landingText() == null ? "" : meta.landingText(),
@@ -288,8 +308,9 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), c.x(), y, Ui.MUTED);
         y += 11;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
-        entryPage = clampPage(entryPage, entries.size(), lastPerPage);
-        for (ClientModel.Node node : pageSlice(entries, entryPage, lastPerPage)) {
+        int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+        entryPage = clampPage(entryPage, entries.size(), cap);
+        for (ClientModel.Node node : pageSlice(entries, entryPage, cap)) {
             drawEntryRow(g, m, node, c.x(), y, c.w(), mouseX, mouseY);
             y += ROW_H + ROW_GAP;
         }
@@ -297,9 +318,9 @@ public final class BookSpreadIndexScreen extends Screen {
         for (ClientModel.Node node : entriesOf(selectedChapter())) {
             keys.add(node.key);
         }
-        drawPager(g, c.x() + 20, footerY + 1, c.w() - 20, entryPage, pageCount(entries.size(), lastPerPage),
-                () -> entryPage = clampPage(entryPage - 1, entries.size(), lastPerPage), mouseX, mouseY,
-                () -> entryPage = clampPage(entryPage + 1, entries.size(), lastPerPage));
+        drawPager(g, mt, c.x() + 20, footerY + 1, c.w() - 20, entryPage, pageCount(entries.size(), cap),
+                () -> entryPage = clampPage(entryPage - 1, entries.size(), cap), mouseX, mouseY,
+                () -> entryPage = clampPage(entryPage + 1, entries.size(), cap));
         iconButton(g, "tick", tilesColor(), c.x(), footerY + 1, 14, 10,
                 List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
                 () -> {
@@ -313,7 +334,7 @@ public final class BookSpreadIndexScreen extends Screen {
         GuidePageLayout.Rect left = lastLeft;
         GuidePageLayout.Rect right = lastRight;
         int footerY = left.y() + left.h() - FOOTER_H;
-        int y = drawBookHeader(g, mt, left, mouseX, mouseY, false);
+        int y = drawBookHeader(g, mt, left, mouseX, mouseY, true);
         drawBookProgress(g, m, left.x(), y, left.w());
         y += 22;
         Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), left.x(), y, Ui.MUTED);
@@ -323,23 +344,28 @@ public final class BookSpreadIndexScreen extends Screen {
             all.addAll(entriesOf(chapter));
         }
         List<ClientModel.Node> filtered = filterEntries(all);
-        int perSpread = Math.max(1, lastPerPage * 2);
+        int leftCap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+        int perSpread = leftCap + rowCapacity(right.y() + 29, footerY, ROW_H, ROW_GAP);
         flatPage = clampPage(flatPage, filtered.size(), perSpread);
         int from = flatPage * perSpread;
         int rowY = y;
-        for (int i = from; i < Math.min(filtered.size(), from + lastPerPage); i++) {
+        for (int i = from; i < Math.min(filtered.size(), from + leftCap); i++) {
             drawEntryRow(g, m, filtered.get(i), left.x(), rowY, left.w(), mouseX, mouseY);
             rowY += ROW_H + ROW_GAP;
         }
         drawSearchField(g, right, mouseX, mouseY);
         int rightY = right.y() + 18;
-        Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), right.x(), rightY, Ui.MUTED);
-        rightY += 11;
-        for (int i = from + lastPerPage; i < Math.min(filtered.size(), from + perSpread); i++) {
+        boolean rightHas = from + leftCap < filtered.size();
+        if (rightHas) {
+            Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), right.x(), rightY,
+                    Ui.MUTED);
+            rightY += 11;
+        }
+        for (int i = from + leftCap; i < Math.min(filtered.size(), from + perSpread); i++) {
             drawEntryRow(g, m, filtered.get(i), right.x(), rightY, right.w(), mouseX, mouseY);
             rightY += ROW_H + ROW_GAP;
         }
-        drawPager(g, left.x(), footerY + 1, left.w(), flatPage, pageCount(filtered.size(), perSpread),
+        drawPager(g, mt, left.x(), footerY + 1, left.w(), flatPage, pageCount(filtered.size(), perSpread),
                 () -> flatPage = clampPage(flatPage - 1, filtered.size(), perSpread), mouseX, mouseY,
                 () -> flatPage = clampPage(flatPage + 1, filtered.size(), perSpread));
         List<String> keys = new ArrayList<>();
@@ -385,7 +411,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
                 hoverTip = List.of(Component.translatable("screen.kuronami_guide.page_tree"));
             }
-            Tiles.icon(g, "fold", bx + 3, y + 3, 11, over ? Ui.BRIGHT : Ui.MUTED);
+            Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
         }
         int titleX = c.x() + 22;
@@ -449,6 +475,7 @@ public final class BookSpreadIndexScreen extends Screen {
             selectedChapterId = chapter.id;
             entryPage = 0;
             introMode = false;
+            Ui.applyBookLook(m.bookTheme(chapter), m.bookAccent(chapter));
             ProgressFeedback.click();
         }));
     }
@@ -543,28 +570,40 @@ public final class BookSpreadIndexScreen extends Screen {
         field.render(g, mouseX, mouseY, 0);
     }
 
-    /** The page-turn row: a chevron button each side and the count between them. */
-    private void drawPager(GuiGraphics g, int x, int y, int w, int page, int pages, Runnable prev, int mouseX,
-                           int mouseY, Runnable next) {
+    /** The page-turn row: the sheet's own turn arrows each side (where there is a page to turn to) and the
+     *  count between them. */
+    private void drawPager(GuiGraphics g, BookAppearance.Metrics mt, int x, int y, int w, int page, int pages,
+                           Runnable prev, int mouseX, int mouseY, Runnable next) {
         int count = Math.max(1, pages);
         boolean canPrev = page > 0;
         boolean canNext = page + 1 < count;
-        pagerButton(g, x, y, "<", canPrev, mouseX, mouseY, prev);
-        pagerButton(g, x + w - 14, y, ">", canNext, mouseX, mouseY, next);
-        String label = (pages == 0 ? 0 : page + 1) + " / " + count;
-        Ui.textCenter(g, font, label, x + w / 2, y + 3, Ui.MUTED);
+        if (canPrev) {
+            pagerArrow(g, mt, mt.arrowLeft(), x, y, mouseX, mouseY, prev);
+        }
+        if (canNext) {
+            pagerArrow(g, mt, mt.arrowRight(), x + w - 14, y, mouseX, mouseY, next);
+        }
+        int shown = Math.min(Math.max(1, page + 1), count);
+        Ui.textCenter(g, font, shown + " / " + count, x + w / 2, y + 3, Ui.MUTED);
     }
 
-    private void pagerButton(GuiGraphics g, int x, int y, String glyph, boolean enabled, int mouseX, int mouseY,
-                             Runnable action) {
-        boolean over = enabled && mouseX >= x && mouseX < x + 14 && mouseY >= y && mouseY < y + 14;
+    /** One pager arrow: the sheet's picture where the sheet carries it, else the painted chevron. */
+    private void pagerArrow(GuiGraphics g, BookAppearance.Metrics mt, BookAppearance.Arrow arrow, int x, int y,
+                            int mouseX, int mouseY, Runnable action) {
+        boolean over = mouseX >= x && mouseX < x + 14 && mouseY >= y && mouseY < y + 14;
         if (over) {
             Ui.surface(g, x, y, 14, 14, Ui.R2, Ui.OVERLAY_1);
         }
-        Ui.textCenter(g, font, glyph, x + 7, y + 3, enabled ? over ? Ui.BRIGHT : Ui.TEXT : Ui.DIM);
-        if (enabled) {
-            clicks.add(new Click(x, y, 14, 14, action));
+        if (mt.arrowInSheet(arrow)) {
+            int u = over ? arrow.hoverU() : arrow.u();
+            int v = over ? arrow.hoverV() : arrow.v();
+            g.blit(resolved.texture(), x + (14 - arrow.w()) / 2, y + (14 - arrow.h()) / 2, u, v, arrow.w(),
+                    arrow.h(), mt.sheetW(), mt.sheetH());
+        } else {
+            String icon = arrow == mt.arrowLeft() ? "back" : "chevron_right";
+            Tiles.icon(g, icon, x + (14 - 11) / 2f, y + (14 - 11) / 2f, 11f, over ? Ui.BRIGHT : Ui.MUTED);
         }
+        clicks.add(new Click(x, y, 14, 14, action));
     }
 
     /** A small icon button with a tooltip; the action plays its own sound where it has one. */
@@ -586,6 +625,9 @@ public final class BookSpreadIndexScreen extends Screen {
     private void drawBookmarks(GuiGraphics g, ClientModel m, BookAppearance.Metrics mt, int mouseX, int mouseY) {
         List<String> marks = BookBookmarks.get().list(bookId);
         BookAppearance.BookmarkStrip strip = mt.bookmarks();
+        int gap = mt.bookmarkGapFor(BookBookmarks.MAX_BOOKMARKS);
+        bookmarkHits.clear();
+        bookmarkHitKeys.clear();
         int slot = 0;
         for (String key : marks) {
             ClientModel.Node node = m.nodesByKey.get(key);
@@ -593,11 +635,19 @@ public final class BookSpreadIndexScreen extends Screen {
                 continue;
             }
             int x = lastBookX + mt.bookmarkX();
-            int y = lastBookY + mt.bookmarkY() + slot * (strip.h() + mt.bookmarkGap());
+            int y = lastBookY + mt.bookmarkY() + slot * (strip.h() + gap);
+            bookmarkHits.add(new GuidePageLayout.Rect(x, y, strip.w(), strip.h()));
+            bookmarkHitKeys.add(key);
             boolean over = mouseX >= x && mouseX < x + strip.w() && mouseY >= y && mouseY < y + strip.h();
-            int u = over ? strip.hoverU() : strip.u();
-            int v = strip.v() + BookBookmarks.colorIndex(slot) * strip.stepV();
-            g.blit(resolved.texture(), x, y, u, v, strip.w(), strip.h(), mt.sheetW(), mt.sheetH());
+            if (mt.bookmarksInSheet()) {
+                int u = over ? strip.hoverU() : strip.u();
+                int v = strip.v() + BookBookmarks.colorIndex(slot) * strip.stepV();
+                g.blit(resolved.texture(), x, y, u, v, strip.w(), strip.h(), mt.sheetW(), mt.sheetH());
+            } else {
+                int[] flat = {0xFFB0483E, 0xFF3E7CB0, 0xFFB08A3E, 0xFF5AA05A};
+                Ui.surface(g, x, y, strip.w(), strip.h(), 0,
+                        over ? Ui.OVERLAY_1 : flat[BookBookmarks.colorIndex(slot) % flat.length]);
+            }
             if (node.iconTexture != null) {
                 Tiles.textureIcon(g, node.iconTexture, x + (strip.w() - 12) / 2f, y + (strip.h() - 12) / 2f, 12);
             } else if (!node.icon.isEmpty()) {
@@ -695,6 +745,19 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
+        }
+        if (button == 1) {
+            int mx = (int) mouseX;
+            int my = (int) mouseY;
+            for (int i = 0; i < bookmarkHits.size(); i++) {
+                GuidePageLayout.Rect hit = bookmarkHits.get(i);
+                if (mx >= hit.x() && mx < hit.x() + hit.w() && my >= hit.y() && my < hit.y() + hit.h()) {
+                    BookBookmarks.get().remove(bookId, bookmarkHitKeys.get(i));
+                    ProgressFeedback.click();
+                    return true;
+                }
+            }
+            return false;
         }
         if (button != 0) {
             return false;

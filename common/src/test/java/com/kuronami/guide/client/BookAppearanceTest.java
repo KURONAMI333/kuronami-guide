@@ -3,8 +3,12 @@ package com.kuronami.guide.client;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The sheet metrics: a full sidecar, one that restates a little, and Patchouli's leaf by its size alone. */
 class BookAppearanceTest {
@@ -69,5 +73,40 @@ class BookAppearanceTest {
         assertEquals(new GuidePageLayout.Rect(141, 12, 116, 156), m.rightPage());
         assertEquals(BookAppearance.Metrics.DEFAULT, BookAppearance.Metrics.forSize(512, 256));
         assertSame(BookAppearance.Metrics.DEFAULT, BookAppearance.Metrics.fromJson(null));
+    }
+
+    @Test
+    void the272LeafCarriesNoWideSheetPictures() {
+        BookAppearance.Metrics m = BookAppearance.Metrics.forSize(272, 180);
+
+        assertFalse(m.arrowInSheet(m.arrowLeft()));
+        assertFalse(m.arrowInSheet(m.arrowRight()));
+        assertFalse(m.bookmarksInSheet());
+        assertFalse(m.separatorInSheet());
+        // the 512x256 sheets the same numbers were read from do carry them
+        assertTrue(BookAppearance.Metrics.DEFAULT.arrowInSheet(BookAppearance.Metrics.DEFAULT.arrowLeft()));
+        assertTrue(BookAppearance.Metrics.DEFAULT.arrowInSheet(BookAppearance.Metrics.DEFAULT.arrowRight()));
+        assertTrue(BookAppearance.Metrics.DEFAULT.bookmarksInSheet());
+        assertTrue(BookAppearance.Metrics.DEFAULT.separatorInSheet());
+        assertTrue(BookAppearance.Metrics.PATCHOULI_COMPAT.arrowInSheet(
+                BookAppearance.Metrics.PATCHOULI_COMPAT.arrowLeft()));
+        assertTrue(BookAppearance.Metrics.PATCHOULI_COMPAT.bookmarksInSheet());
+        assertTrue(BookAppearance.Metrics.PATCHOULI_COMPAT.separatorInSheet());
+    }
+
+    @Test
+    void tenBookmarkTabsStayInsideTheBook() {
+        for (BookAppearance.Metrics m : List.of(BookAppearance.Metrics.forSize(272, 180),
+                BookAppearance.Metrics.DEFAULT)) {
+            int gap = m.bookmarkGapFor(10);
+            assertTrue(gap <= m.bookmarkGap());
+            for (int slot = 0; slot < 10; slot++) {
+                int bottom = m.bookmarkY() + slot * (m.bookmarks().h() + gap) + m.bookmarks().h();
+                assertTrue(bottom <= m.bookH(), "tab " + slot + " ends at " + bottom + " of " + m.bookH());
+            }
+        }
+        // the wide sheet keeps its configured gap; the short leaf tightens to stack
+        assertEquals(4, BookAppearance.Metrics.DEFAULT.bookmarkGapFor(10));
+        assertEquals(0, BookAppearance.Metrics.forSize(272, 180).bookmarkGapFor(10));
     }
 }

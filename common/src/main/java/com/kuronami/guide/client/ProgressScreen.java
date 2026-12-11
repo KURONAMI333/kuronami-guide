@@ -236,6 +236,11 @@ public class ProgressScreen extends Screen {
 
     /** Opens the screen on one chapter's map (a guide page's breadcrumb). */
     public static void openChapterAt(String chapterId) {
+        openChapterAt(null, chapterId);
+    }
+
+    /** Opens the screen on one chapter's map, keeping the page the breadcrumb was pressed on behind it. */
+    public static void openChapterAt(Screen parent, String chapterId) {
         if (refused()) {
             return;
         }
@@ -245,7 +250,7 @@ public class ProgressScreen extends Screen {
                 : m.chapters.stream().filter(c -> c.id.equals(chapterId)).findFirst().orElse(null);
         if (chapter != null && BookIndexLogic.indexLayoutOf(m,
                 BookIndexLogic.effectiveBookId(chapter)) != null) {
-            BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
+            BookSpreadIndexScreen.open(parent, BookIndexLogic.effectiveBookId(chapter), chapter.id);
             return;
         }
         // only a hop that actually leaves suspends: the page we leave must not flush its queued toasts, and a
@@ -1505,7 +1510,7 @@ public class ProgressScreen extends Screen {
         // the magnifier sits directly right of the pin (and of the index button when there is one); the field
         // already holds one at its left
         int sx = ix + indexBtn;
-        int cx = (field ? ix + indexBtn : sx) + pin;
+        int cx = sx + searchBtn;
         int skillX = cx + claimW + Ui.S2;
         int py = Ui.S2;
         // the whole plate takes the clicks, up to where the details sheet covers it: a click on its padding or between

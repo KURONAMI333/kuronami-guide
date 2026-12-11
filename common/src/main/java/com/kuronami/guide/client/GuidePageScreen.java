@@ -86,6 +86,9 @@ public final class GuidePageScreen extends Screen {
     private boolean spreadMode;
     private int spreadIndex;
     private boolean spreadEnlarge;
+    /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
+    private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
+    private final List<String> bookmarkHitKeys = new ArrayList<>();
     /** The scale the last spread frame was drawn at (1, or 1.25 while enlarged): presses convert back through it. */
     private float spreadScale = 1f;
     private SpreadPageLayout.Document spreadDoc;
@@ -519,7 +522,7 @@ public final class GuidePageScreen extends Screen {
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
                     hasViewer, hasPonder, true, true, hasQuest, stripH, hasQuest ? 18 : 0, blocks, flavorText,
-                    flavorByText, List.copyOf(next), List.copyOf(requires), ClientConfig.textScale());
+                    flavorByText, List.copyOf(next), List.copyOf(requires), 1f);
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
         }
@@ -571,7 +574,9 @@ public final class GuidePageScreen extends Screen {
                 spreadDoc.bookW(), spreadDoc.bookH());
         page = new GuidePageLayout.Page(book, 0, c.y() - spreadDoc.bookY(), c.x(), c.w(), c.y(),
                 c.y() + c.h(), 0, null, null, List.of(), null, null, 0, 0, null);
-        g.enableScissor(c.x(), c.y(), c.x() + c.w(), c.y() + c.h());
+        int[] sc = SpreadPageLayout.scaledScissor(width, height, spreadScale, c.x(), c.y(), c.x() + c.w(),
+                c.y() + c.h());
+        g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
         if (side.header() != null) {
             drawSpreadHeader(g, side.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
         }
@@ -612,7 +617,7 @@ public final class GuidePageScreen extends Screen {
             Ui.text(g, font, QuestBand.trim(font, chapterTitle, crumb.w()), crumb.x(),
                     crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
-                    () -> ProgressScreen.openChapterAt(chapterId), ItemStack.EMPTY));
+                    () -> ProgressScreen.openChapterAt(this, chapterId), ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
@@ -630,7 +635,7 @@ public final class GuidePageScreen extends Screen {
                     () -> PonderBridge.open(node.icon));
         }
         if (h.tree() != null) {
-            spreadIconButton(g, "fold", h.tree(),
+            spreadIconButton(g, "tree", h.tree(),
                     Component.translatable("screen.kuronami_guide.page_tree"), mouseX, mouseY,
                     () -> ProgressScreen.openTreeAt(nodeKey));
         }
@@ -649,6 +654,11 @@ public final class GuidePageScreen extends Screen {
                 9, overBack ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(backRect.x(), backRect.y(), backRect.w(), backRect.h(), this::back,
                 ItemStack.EMPTY));
+        int dividerLeft = crumb != null ? crumb.x() : backRect.x();
+        int dividerW = (backRect.x() + backRect.w()) - dividerLeft;
+        if (dividerW > 0) {
+            Ui.divider(g, dividerLeft, h.dividerY(), dividerW);
+        }
         if (hasIcon && h.heroIcon() != null) {
             GuidePageLayout.Rect hero = h.heroIcon();
             drawItem(g, node.icon, hero.x(), hero.y(), 24);
@@ -676,7 +686,8 @@ public final class GuidePageScreen extends Screen {
             Ui.surface(g, rect.x(), rect.y(), rect.w(), rect.h(), Ui.R2, Ui.OVERLAY_1);
             hoverTip = List.of(tip);
         }
-        Tiles.icon(g, icon, rect.x() + 3, rect.y() + 3, 11, over ? Ui.BRIGHT : Ui.MUTED);
+        Tiles.icon(g, icon, rect.x() + (rect.w() - 11) / 2f, rect.y() + (rect.h() - 11) / 2f, 11,
+                over ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(rect.x(), rect.y(), rect.w(), rect.h(), action, ItemStack.EMPTY));
     }
 
@@ -688,9 +699,31 @@ public final class GuidePageScreen extends Screen {
         }
         State state = ClientProgress.state(nodeKey);
         boolean claim = state == State.CLAIM;
+        int stripBg = state == State.CLAIM ? Ui.PAGE_STRIP_CLAIM
+                : state == State.DONE ? Ui.PAGE_STRIP_DONE : Ui.PAGE_STRIP;
+        Ui.surface(g, r.x(), r.y(), r.w(), r.h(), 0, stripBg);
         String claimLabel = claim ? Component.translatable("screen.kuronami_guide.book_claim").getString() : null;
         int claimW = claim ? Ui.textWidth(font, claimLabel) + 10 : 0;
-        int markW = state == State.DONE || state == State.LOCKED ? 12 : claim ? 0 : 9;
+        String countLabel = null;
+        if (state == State.OPEN && node != null) {
+            int done = 0;
+            int total = 0;
+            for (int i = 0; i < node.tasks.size(); i++) {
+                ClientModel.Task t = node.tasks.get(i);
+                if (t.skipped) {
+                    continue;
+                }
+                total++;
+                if (ClientProgress.progress().task(nodeKey, i) >= t.count) {
+                    done++;
+                }
+            }
+            if (total > 0) {
+                countLabel = done + "/" + total;
+            }
+        }
+        int markW = state == State.DONE || state == State.LOCKED ? 12 : claim ? 0
+                : countLabel != null ? Ui.textWidth(font, countLabel) + 2 : 9;
         String title = QuestBand.trim(font, band.title(), Math.max(12, r.w() - claimW - markW - 6));
         Ui.text(g, font, title, r.x(), r.y() + (r.h() - 8) / 2, Ui.TEXT);
         int rightX = r.x() + r.w();
@@ -709,6 +742,8 @@ public final class GuidePageScreen extends Screen {
             Tiles.icon(g, "tick", rightX - 10, r.y() + (r.h() - 10) / 2f, 10, Tiles.GREEN_TEXT);
         } else if (state == State.LOCKED) {
             Tiles.icon(g, "lock", rightX - 10, r.y() + (r.h() - 10) / 2f, 10, Ui.DIM);
+        } else if (countLabel != null) {
+            Ui.textRight(g, font, countLabel, rightX, r.y() + (r.h() - 8) / 2, Ui.MUTED);
         } else if (!BookReadState.get().isRead(nodeKey)) {
             BookSpreadIndexScreen.diamond(g, rightX - 5, r.y() + r.h() / 2, 7, UNREAD_BLUE);
         }
@@ -738,11 +773,15 @@ public final class GuidePageScreen extends Screen {
         String number = side.pageNumber() + " / " + spreadDoc.totalPages();
         int textY = f.y() + (f.h() - 8) / 2;
         if (left) {
-            drawTurnArrow(g, mt.arrowLeft(), f.x(), f.y(), spreadIndex > 0, -1, mouseX, mouseY);
+            if (spreadIndex > 0) {
+                drawTurnArrow(g, mt.arrowLeft(), f.x(), f.y(), true, -1, mouseX, mouseY);
+            }
             Ui.text(g, font, number, f.x() + mt.arrowLeft().w() + 6, textY, Ui.MUTED);
         } else {
-            drawTurnArrow(g, mt.arrowRight(), f.x() + f.w() - mt.arrowRight().w(), f.y(),
-                    spreadIndex + 1 < spreadDoc.spreads().size(), 1, mouseX, mouseY);
+            if (spreadIndex + 1 < spreadDoc.spreads().size()) {
+                drawTurnArrow(g, mt.arrowRight(), f.x() + f.w() - mt.arrowRight().w(), f.y(), true, 1,
+                        mouseX, mouseY);
+            }
             Ui.textRight(g, font, number, f.x() + f.w() - mt.arrowRight().w() - 6, textY, Ui.MUTED);
         }
     }
@@ -751,10 +790,16 @@ public final class GuidePageScreen extends Screen {
     private void drawTurnArrow(GuiGraphics g, BookAppearance.Arrow arrow, int x, int y, boolean enabled, int dir,
                                int mouseX, int mouseY) {
         boolean over = enabled && mouseX >= x && mouseX < x + arrow.w() && mouseY >= y && mouseY < y + arrow.h();
-        int u = over ? arrow.hoverU() : arrow.u();
-        int v = over ? arrow.hoverV() : arrow.v();
-        g.blit(spreadAppearance.texture(), x, y, u, v, arrow.w(), arrow.h(),
-                spreadAppearance.metrics().sheetW(), spreadAppearance.metrics().sheetH());
+        if (!spreadAppearance.metrics().arrowInSheet(arrow)) {
+            String icon = arrow == spreadAppearance.metrics().arrowLeft() ? "back" : "chevron_right";
+            Tiles.icon(g, icon, x + (arrow.w() - 11) / 2f, y + (arrow.h() - 11) / 2f, 11f,
+                    over ? Ui.BRIGHT : Ui.MUTED);
+        } else {
+            int u = over ? arrow.hoverU() : arrow.u();
+            int v = over ? arrow.hoverV() : arrow.v();
+            g.blit(spreadAppearance.texture(), x, y, u, v, arrow.w(), arrow.h(),
+                    spreadAppearance.metrics().sheetW(), spreadAppearance.metrics().sheetH());
+        }
         if (enabled) {
             headerClicks.add(new Click(x, y, arrow.w(), arrow.h(), () -> turnSpread(dir), ItemStack.EMPTY));
         }
@@ -781,7 +826,10 @@ public final class GuidePageScreen extends Screen {
         }
         BookAppearance.Metrics mt = spreadAppearance.metrics();
         BookAppearance.BookmarkStrip strip = mt.bookmarks();
+        int gap = mt.bookmarkGapFor(BookBookmarks.MAX_BOOKMARKS);
         List<String> marks = BookBookmarks.get().list(bookId);
+        bookmarkHits.clear();
+        bookmarkHitKeys.clear();
         int slot = 0;
         for (String key : marks) {
             ClientModel.Node marked = m.nodesByKey.get(key);
@@ -789,18 +837,24 @@ public final class GuidePageScreen extends Screen {
                 continue;
             }
             int x = spreadDoc.bookX() + mt.bookmarkX();
-            int y = spreadDoc.bookY() + mt.bookmarkY() + slot * (strip.h() + mt.bookmarkGap());
+            int y = spreadDoc.bookY() + mt.bookmarkY() + slot * (strip.h() + gap);
+            bookmarkHits.add(new GuidePageLayout.Rect(x, y, strip.w(), strip.h()));
+            bookmarkHitKeys.add(key);
             drawBookmarkTab(g, strip, slot, x, y, marked, mouseX, mouseY, () -> open(this, key));
             slot++;
         }
         boolean markedHere = marks.contains(nodeKey);
         if (node != null && (slot < BookBookmarks.MAX_BOOKMARKS || markedHere)) {
             int x = spreadDoc.bookX() + mt.bookmarkX();
-            int y = spreadDoc.bookY() + mt.bookmarkY() + slot * (strip.h() + mt.bookmarkGap());
+            int y = spreadDoc.bookY() + mt.bookmarkY() + slot * (strip.h() + gap);
             boolean over = mouseX >= x && mouseX < x + strip.w() && mouseY >= y && mouseY < y + strip.h();
-            int u = over ? strip.hoverU() : strip.u();
-            int v = strip.v() + strip.addIndex() * strip.stepV();
-            g.blit(spreadAppearance.texture(), x, y, u, v, strip.w(), strip.h(), mt.sheetW(), mt.sheetH());
+            if (mt.bookmarksInSheet()) {
+                int u = over ? strip.hoverU() : strip.u();
+                int v = strip.v() + strip.addIndex() * strip.stepV();
+                g.blit(spreadAppearance.texture(), x, y, u, v, strip.w(), strip.h(), mt.sheetW(), mt.sheetH());
+            } else {
+                Ui.surface(g, x, y, strip.w(), strip.h(), 0, over ? Ui.OVERLAY_1 : Ui.BADGE);
+            }
             Ui.textCenter(g, font, "+", x + strip.w() / 2, y + (strip.h() - 8) / 2, Ui.TEXT);
             if (over) {
                 hoverTip = List.of(Component.translatable(markedHere
@@ -822,10 +876,17 @@ public final class GuidePageScreen extends Screen {
     private void drawBookmarkTab(GuiGraphics g, BookAppearance.BookmarkStrip strip, int slot, int x, int y,
                                  ClientModel.Node marked, int mouseX, int mouseY, Runnable action) {
         boolean over = mouseX >= x && mouseX < x + strip.w() && mouseY >= y && mouseY < y + strip.h();
-        int u = over ? strip.hoverU() : strip.u();
-        int v = strip.v() + BookBookmarks.colorIndex(slot) * strip.stepV();
-        g.blit(spreadAppearance.texture(), x, y, u, v, strip.w(), strip.h(),
-                spreadAppearance.metrics().sheetW(), spreadAppearance.metrics().sheetH());
+        BookAppearance.Metrics tm = spreadAppearance.metrics();
+        if (tm.bookmarksInSheet()) {
+            int u = over ? strip.hoverU() : strip.u();
+            int v = strip.v() + BookBookmarks.colorIndex(slot) * strip.stepV();
+            g.blit(spreadAppearance.texture(), x, y, u, v, strip.w(), strip.h(),
+                    tm.sheetW(), tm.sheetH());
+        } else {
+            int[] flat = {0xFFB0483E, 0xFF3E7CB0, 0xFFB08A3E, 0xFF5AA05A};
+            Ui.surface(g, x, y, strip.w(), strip.h(), 0,
+                    over ? Ui.OVERLAY_1 : flat[BookBookmarks.colorIndex(slot) % flat.length]);
+        }
         if (marked.iconTexture != null) {
             Tiles.textureIcon(g, marked.iconTexture, x + (strip.w() - 12) / 2f, y + (strip.h() - 12) / 2f, 12);
         } else if (marked.iconEntity != null) {
@@ -839,17 +900,19 @@ public final class GuidePageScreen extends Screen {
         headerClicks.add(new Click(x, y, strip.w(), strip.h(), action, ItemStack.EMPTY));
     }
 
-    /** The enlarge switch at the foot of the spine: plus while the book is natural size, minus while blown up. */
+    /** The enlarge switch above the book's top-right corner, clear of the book's own frame: plus while the book
+     *  is natural size, minus while blown up. */
     private void drawEnlargeToggle(GuiGraphics g, int mouseX, int mouseY) {
-        int size = 12;
-        int x = spreadDoc.bookX() + spreadDoc.bookW() / 2 - size / 2;
-        int y = spreadDoc.bookY() + spreadDoc.bookH() - 15;
+        int size = 16;
+        int x = spreadDoc.bookX() + spreadDoc.bookW() - size;
+        int y = Math.max(0, spreadDoc.bookY() - size - 2);
         boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
+        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.BADGE);
         if (over) {
-            Ui.surface(g, x, y, size, size, Ui.R2, Ui.OVERLAY_1);
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
-        Tiles.icon(g, spreadEnlarge ? "minus" : "plus", x + 1, y + 1, 10, over ? Ui.BRIGHT : Ui.MUTED);
+        Tiles.icon(g, spreadEnlarge ? "minus" : "plus", x + (size - 10) / 2f, y + (size - 10) / 2f, 10,
+                over ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(x, y, size, size, () -> {
             spreadEnlarge = !spreadEnlarge;
             ProgressFeedback.click();
@@ -896,6 +959,15 @@ public final class GuidePageScreen extends Screen {
     /** A press on the spread book, in the book's own (unscaled) coordinates: embeds and pieces first like the
      *  column, then the header row and the body, a scene drag to start, and the world outside for the way back. */
     private boolean mouseClickedSpread(int mx, int my, int button) {
+        if (button == 1) {
+            for (int i = 0; i < bookmarkHits.size(); i++) {
+                if (bookmarkHits.get(i).contains(mx, my)) {
+                    BookBookmarks.get().remove(bookId, bookmarkHitKeys.get(i));
+                    ProgressFeedback.click();
+                    return true;
+                }
+            }
+        }
         int top = page == null ? 0 : page.contentTop();
         int bottom = page == null ? 0 : page.contentBottom();
         if (my >= top && my < bottom) {
@@ -943,8 +1015,9 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
+        BookAppearance.Metrics mt = spreadAppearance.metrics();
         GuidePageLayout.Rect book = new GuidePageLayout.Rect(spreadDoc.bookX(), spreadDoc.bookY(),
-                spreadDoc.bookW(), spreadDoc.bookH());
+                mt.bookmarkX() + mt.bookmarks().w(), spreadDoc.bookH());
         if (!book.contains(mx, my)) {
             back();
         }
@@ -1002,7 +1075,7 @@ public final class GuidePageScreen extends Screen {
             Ui.text(g, font, chapterTitle, crumb.x(), crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
                     // openChapterAt suspends the toasts itself once the book is known not to refuse the hop
-                    () -> ProgressScreen.openChapterAt(chapterId), ItemStack.EMPTY));
+                    () -> ProgressScreen.openChapterAt(this, chapterId), ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
@@ -1056,7 +1129,8 @@ public final class GuidePageScreen extends Screen {
         if (over) {
             Ui.surface(g, rect.x(), rect.y(), rect.w(), rect.h(), Ui.R2, Ui.OVERLAY_1);
         }
-        Tiles.icon(g, icon, rect.x() + 3, rect.y() + 3, 11, over ? Ui.BRIGHT : Ui.MUTED);
+        Tiles.icon(g, icon, rect.x() + (rect.w() - 11) / 2f, rect.y() + (rect.h() - 11) / 2f, 11,
+                over ? Ui.BRIGHT : Ui.MUTED);
         if (over) {
             hoverTip = List.of(tip);
         }
