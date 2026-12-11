@@ -923,7 +923,8 @@ public final class GuideMeImporter {
             } else if (span.command() != null) {
                 String label = result.substring(span.start());
                 result.setLength(span.start());
-                result.append("{command:").append(span.command()).append('|').append(label).append('}');
+                result.append("{command:").append(span.command().replace('{', '(').replace('}', ')'))
+                        .append('|').append(label.replace('{', '(').replace('}', ')')).append('}');
             }
         }
     }

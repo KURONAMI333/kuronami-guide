@@ -221,6 +221,47 @@ class GuideWave3Test {
     }
 
     @Test
+    void ifInsideASecondIfInsideARowKeepsEveryFenceMatched() {
+        // :::if > :::row > :::if: each ::: closes only the innermost fence; the outer else stays the outer if's.
+        List<PageDoc.Block> blocks = parse(":::if done:a/x\n:::row\n:::if read:a/y\nDeep\n:::else\nOther\n:::\n:::\n:::\nAfter\n");
+        assertEquals(2, blocks.size(), blocks::toString);
+        PageDoc.Conditional outer = assertInstanceOf(PageDoc.Conditional.class, blocks.get(0));
+        assertEquals(1, outer.thenBlocks().size(), outer.thenBlocks()::toString);
+        PageDoc.Row row = assertInstanceOf(PageDoc.Row.class, outer.thenBlocks().get(0));
+        assertEquals(1, row.columns().size());
+        PageDoc.Conditional inner = assertInstanceOf(PageDoc.Conditional.class, row.columns().get(0).get(0));
+        assertEquals("read:a/y", inner.condition());
+        assertEquals("Deep", blockText(inner.thenBlocks().get(0)));
+        assertEquals("Other", blockText(inner.elseBlocks().get(0)));
+        assertEquals("After", blockText(blocks.get(1)));
+    }
+
+    @Test
+    void ifInsideARowKeepsItsOwnClosingFence() {
+        // the conditional's ::: must not close the row early, and :::col still splits the row after it.
+        List<PageDoc.Block> blocks = parse(":::row\n:::if done:a/x\nDeep\n:::\n:::col\nside\n:::\n");
+        assertEquals(1, blocks.size(), blocks::toString);
+        PageDoc.Row row = assertInstanceOf(PageDoc.Row.class, blocks.get(0));
+        assertEquals(2, row.columns().size(), row.columns()::toString);
+        PageDoc.Conditional fence = assertInstanceOf(PageDoc.Conditional.class, row.columns().get(0).get(0));
+        assertEquals("Deep", blockText(fence.thenBlocks().get(0)));
+        assertEquals("side", blockText(row.columns().get(1).get(0)));
+    }
+
+    @Test
+    void rowInsideAnIfKeepsItsOwnClosingFence() {
+        List<PageDoc.Block> blocks = parse(":::if done:a/x\n:::row\nleft\n:::col\nright\n:::\ninside\n:::\n");
+        assertEquals(1, blocks.size(), blocks::toString);
+        PageDoc.Conditional outer = assertInstanceOf(PageDoc.Conditional.class, blocks.get(0));
+        assertEquals(2, outer.thenBlocks().size(), outer.thenBlocks()::toString);
+        PageDoc.Row row = assertInstanceOf(PageDoc.Row.class, outer.thenBlocks().get(0));
+        assertEquals(2, row.columns().size());
+        assertEquals("left", blockText(row.columns().get(0).get(0)));
+        assertEquals("right", blockText(row.columns().get(1).get(0)));
+        assertEquals("inside", blockText(outer.thenBlocks().get(1)));
+    }
+
+    @Test
     void anUnclosedFenceRunsToTheEndOfThePage() {
         List<PageDoc.Block> blocks = parse(":::if done:a/x\nAlpha\n");
         PageDoc.Conditional fence = assertInstanceOf(PageDoc.Conditional.class, blocks.get(0));
@@ -306,6 +347,20 @@ class GuideWave3Test {
         assertFalse(PageConditions.eval("done:", "ch", "ch/a", state));
         assertFalse(PageConditions.eval("", "ch", "ch/a", state));
         assertFalse(PageConditions.eval("done:a", "ch", "ch/a", null), "no state judges nothing true");
+    }
+
+    @Test
+    void emptyOperandsJudgeFalseOverall() {
+        PageConditions.State state = new FakeState();
+        assertFalse(PageConditions.eval("not:", "ch", "ch/a", state),
+                "not: with nothing after it must not invert into true");
+        assertFalse(PageConditions.eval("|| done:a", "ch", "ch/a", state),
+                "a leading empty term poisons the whole expression");
+        assertFalse(PageConditions.eval("done:a &&", "ch", "ch/a", state),
+                "a trailing empty term poisons the whole expression");
+        assertFalse(PageConditions.eval("done:a ||", "ch", "ch/a", state));
+        assertFalse(PageConditions.eval("not:|| done:a", "ch", "ch/a", state));
+        assertTrue(PageConditions.eval("done:a", "ch", "ch/a", state), "a well-formed expression still reads");
     }
 
     // ------------------------------------------------------------------ layouts

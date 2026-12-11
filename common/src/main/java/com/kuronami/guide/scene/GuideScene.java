@@ -391,6 +391,13 @@ public final class GuideScene {
      * {@code shown} says whether any of the scene is inside the page's visible area.
      */
     public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown) {
+        renderView(g, font, x, y, w, partialTicks, shown, null);
+    }
+
+    /** The same draw with an explicit scissor rect {@code {x1, y1, x2, y2}} in screen coordinates (a blown-up
+     *  spread book pushes its clip out through the fit scale); null frames the scene itself. */
+    public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown,
+                           @org.jetbrains.annotations.Nullable int[] scissor) {
         int h = shownHeight;
         lastX = x;
         lastY = y;
@@ -402,7 +409,11 @@ public final class GuideScene {
         }
         // anything queued by the page belongs to the page's projection; flush it before the frame's own begins
         g.flush();
-        g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        if (scissor != null && scissor.length == 4) {
+            g.enableScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+        } else {
+            g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        }
         try {
             // the page draws flat panels at the GUI plane; whatever depth they wrote would cut the near half of the
             // scene away. Start the frame on a clean depth buffer, and hand one back to the page when done.

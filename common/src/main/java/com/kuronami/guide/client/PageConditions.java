@@ -38,7 +38,8 @@ final class PageConditions {
             return false;
         }
         Cursor cursor = new Cursor(trimmed, currentChapter, currentKey, state);
-        return cursor.or();
+        boolean value = cursor.or();
+        return cursor.malformed ? false : value;
     }
 
     /** One pass over the expression: {@code ||} loosest, then {@code &&}, then {@code not:}, then an atom. */
@@ -48,6 +49,7 @@ final class PageConditions {
         private final String key;
         private final State state;
         private int at;
+        private boolean malformed;
 
         Cursor(String text, String chapter, String key, State state) {
             this.text = text;
@@ -97,7 +99,11 @@ final class PageConditions {
                 }
             }
             String word = text.substring(start, at).strip().replace(" ", "").replace("\t", "");
-            return word.isEmpty() ? false : judge(word);
+            if (word.isEmpty()) {
+                malformed = true;
+                return false;
+            }
+            return judge(word);
         }
 
         private boolean judge(String word) {

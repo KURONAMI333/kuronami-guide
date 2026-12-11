@@ -150,6 +150,7 @@ final class SpreadPageLayout {
         int bookY = (screenH - m.bookH()) / 2;
         List<PageDoc.Block> blocks = GuidePageLayout.expandConditionals(
                 input.blocks() != null ? input.blocks() : List.of(), measurer);
+        List<PageDoc.TocEntry> tocEntries = PageDoc.tocEntries(blocks);
         List<GuidePageLayout.Related> next = input.next() != null ? input.next() : List.of();
         List<GuidePageLayout.Related> requires = input.requires() != null ? input.requires() : List.of();
 
@@ -174,13 +175,13 @@ final class SpreadPageLayout {
                         f.lines(), f.attribution(), 12, 0);
                 case PageDoc.Table t -> cur = placeTable(cur, pages, m, measurer, input, scale, bookX, bookY, t);
                 case PageDoc.Toc ignored -> cur = placeToc(cur, pages, m, measurer, input, scale, bookX, bookY,
-                        PageDoc.tocEntries(blocks));
+                        tocEntries);
                 case PageDoc.SubPages s -> cur = placeSubPages(cur, pages, m, measurer, input, scale, bookX, bookY,
                         measurer.subPages(s.chapterId()));
                 case PageDoc.Spotlight s -> cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
                 case PageDoc.EntityView e -> cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
                 case PageDoc.ItemGrid g -> cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
-                case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r);
+                case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
                 case PageDoc.QuestCard q -> cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
                 case PageDoc.ActionButton b -> cur = placeActionButton(cur, pages, m, measurer, input, scale, bookX, bookY, b);
                 case PageDoc.Conditional ignored -> {
@@ -795,21 +796,35 @@ final class SpreadPageLayout {
         if (doc == null || ordinal < 0) {
             return -1;
         }
-        int seen = -1;
+        int[] seen = {-1};
         for (Spread spread : doc.spreads()) {
             for (PageSide side : List.of(spread.left(), spread.right())) {
-                for (GuidePageLayout.Placed placed : side.blocks()) {
-                    if (placed instanceof GuidePageLayout.PlacedHeading heading
-                            && GuidePageLayout.headingHasWords(heading)) {
-                        seen++;
-                        if (seen == ordinal) {
-                            return spread.spreadIndex();
-                        }
-                    }
+                if (headingSpreadIn(side.blocks(), ordinal, seen)) {
+                    return spread.spreadIndex();
                 }
             }
         }
         return -1;
+    }
+
+    /** Whether the {@code ordinal}-th listed heading stands in these blocks (rows searched in their columns). */
+    private static boolean headingSpreadIn(List<GuidePageLayout.Placed> blocks, int ordinal, int[] seen) {
+        for (GuidePageLayout.Placed placed : blocks) {
+            if (placed instanceof GuidePageLayout.PlacedHeading heading
+                    && GuidePageLayout.headingHasWords(heading)) {
+                seen[0]++;
+                if (seen[0] == ordinal) {
+                    return true;
+                }
+            } else if (placed instanceof GuidePageLayout.PlacedRow row) {
+                for (GuidePageLayout.RowColumn column : row.columns()) {
+                    if (headingSpreadIn(column.blocks(), ordinal, seen)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** Where a dwelling block lands: its page and top, or the empty page it must shrink into. */
@@ -1065,8 +1080,9 @@ final class SpreadPageLayout {
     /** A fenced row on a spread: whole, on this page when it fits and on the next when it does not. */
     private static PageB placeRow(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                   GuidePageLayout.Measurer measurer, Input input, float scale,
-                                  int bookX, int bookY, PageDoc.Row row) {
-        GuidePageLayout.PlacedRow rel = GuidePageLayout.layoutRow(row, 0, 0, cur.contentW, measurer, scale);
+                                  int bookX, int bookY, PageDoc.Row row, List<PageDoc.TocEntry> tocEntries) {
+        GuidePageLayout.PlacedRow rel = GuidePageLayout.layoutRow(row, 0, 0, cur.contentW, measurer, scale,
+                tocEntries);
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 8, 8);
     }
 

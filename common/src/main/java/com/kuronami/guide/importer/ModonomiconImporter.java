@@ -597,7 +597,8 @@ public final class ModonomiconImporter {
 
     /** A value safe to write inside a quoted token attribute: one line, no double quote of its own. */
     private static String attr(String value) {
-        return value.replace('\n', ' ').replace('\r', ' ').strip().replace('"', '\'');
+        return value.replace('\n', ' ').replace('\r', ' ').strip().replace('"', '\'')
+                .replace('{', '(').replace('}', ')');
     }
 
     /** The entity an entity page turns: its {@code entity}/{@code entity_id} string, or the id inside it. */

@@ -136,7 +136,8 @@ final class GuideEntityPreview {
             }
             entity.setYRot(0f);
             entity.setXRot(0f);
-            Quaternionf quat = new Quaternionf().rotateY(Mth.DEG_TO_RAD * rotationDeg);
+            Quaternionf quat = new Quaternionf().rotateZ((float) Math.PI)
+                    .rotateY(Mth.DEG_TO_RAD * rotationDeg);
             pose.pushPose();
             pushed = true;
             pose.translate(cx, anchorY, 50.0);

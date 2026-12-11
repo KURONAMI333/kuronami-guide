@@ -788,13 +788,20 @@ public final class ClientModel {
          *  own tag kinds (numbers keep int/long/double by width). Anything else becomes an empty string tag, so a
          *  malformed field never breaks the node. */
         private static Tag tagOf(JsonElement element) {
+            return tagOf(element, 0);
+        }
+
+        private static Tag tagOf(JsonElement element, int depth) {
+            if (element != null && !element.isJsonNull() && depth > 32) {
+                return StringTag.valueOf("");
+            }
             if (element == null || element.isJsonNull()) {
                 return StringTag.valueOf("");
             }
             if (element.isJsonObject()) {
                 CompoundTag compound = new CompoundTag();
                 for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
-                    compound.put(entry.getKey(), tagOf(entry.getValue()));
+                    compound.put(entry.getKey(), tagOf(entry.getValue(), depth + 1));
                 }
                 return compound;
             }
@@ -831,7 +838,7 @@ public final class ClientModel {
                     } else if (child.isJsonPrimitive() && child.getAsJsonPrimitive().isNumber()) {
                         list.add(StringTag.valueOf(child.getAsString()));
                     } else {
-                        list.add(tagOf(child));
+                        list.add(tagOf(child, depth + 1));
                     }
                 }
                 return list;

@@ -245,18 +245,87 @@ final class PageDoc {
     record TocEntry(int level, List<FtbText.Token> tokens, String title) {
     }
 
-    /** The headings a {@code {toc}} would list, in page order; a heading with no words of its own lists nothing. */
-    static List<TocEntry> tocEntries(List<Block> blocks) {
-        List<TocEntry> out = new ArrayList<>();
-        for (Block block : blocks) {
-            if (block instanceof Heading heading) {
-                String title = plainText(heading.tokens());
-                if (!title.isBlank()) {
-                    out.add(new TocEntry(heading.level(), heading.tokens(), title));
+    /**
+     * Whether a heading's tokens list it in a {@code {toc}}: the one test the contents list and every jump to a
+     * heading share, so their numbering can never drift. A key name counts by its target (it draws its keycap
+     * label), a recipe counts by its label (or its target when it wrote none); an item or entity token alone
+     * counts as no words, since the token itself carries none.
+     */
+    static boolean headingListed(List<FtbText.Token> tokens) {
+        if (tokens == null) {
+            return false;
+        }
+        for (FtbText.Token token : tokens) {
+            if (token == null) {
+                continue;
+            }
+            switch (token.kind()) {
+                case KEYBIND -> {
+                    if (token.target() != null && !token.target().isBlank()) {
+                        return true;
+                    }
+                }
+                case ITEM, ENTITY -> {
+                    // an icon alone is no words of its own
+                }
+                case RECIPE -> {
+                    if (!plainText(List.of(token)).isBlank()
+                            || (token.target() != null && !token.target().isBlank())) {
+                        return true;
+                    }
+                }
+                default -> {
+                    if (!plainText(List.of(token)).isBlank()) {
+                        return true;
+                    }
                 }
             }
         }
+        return false;
+    }
+
+    /** The headings a {@code {toc}} would list, in page order, rows and conditionals included where they stand. */
+    static List<TocEntry> tocEntries(List<Block> blocks) {
+        List<TocEntry> out = new ArrayList<>();
+        collectTocEntries(blocks, out);
         return List.copyOf(out);
+    }
+
+    private static void collectTocEntries(List<Block> blocks, List<TocEntry> out) {
+        if (blocks == null) {
+            return;
+        }
+        for (Block block : blocks) {
+            if (block instanceof Heading heading && headingListed(heading.tokens())) {
+                String title = plainText(heading.tokens());
+                if (title.isBlank()) {
+                    title = headingTitleFallback(heading.tokens());
+                }
+                out.add(new TocEntry(heading.level(), heading.tokens(), title));
+            } else if (block instanceof Row row) {
+                for (List<Block> column : row.columns()) {
+                    collectTocEntries(column, out);
+                }
+            } else if (block instanceof Conditional conditional) {
+                collectTocEntries(conditional.thenBlocks(), out);
+                collectTocEntries(conditional.elseBlocks(), out);
+            }
+        }
+    }
+
+    /** A listed heading whose words are a key name or a bare recipe id: that target is its readable title. */
+    private static String headingTitleFallback(List<FtbText.Token> tokens) {
+        StringBuilder out = new StringBuilder();
+        for (FtbText.Token token : tokens) {
+            if (token != null && token.target() != null && !token.target().isBlank()
+                    && (token.kind() == FtbText.Token.Kind.KEYBIND || token.kind() == FtbText.Token.Kind.RECIPE)) {
+                if (!out.isEmpty()) {
+                    out.append(' ');
+                }
+                out.append(token.target().strip());
+            }
+        }
+        return out.toString().strip();
     }
 
     /** The words tokens carry, with formatting codes dropped and the ends trimmed. */
@@ -413,24 +482,24 @@ final class PageDoc {
                 blankBefore = false;
                 continue;
             }
-            FtbText.Token toc = specialToken(line, FtbText.Token.Kind.TOC);
+            TableStart table = tableStart(lines, i);
+            if (table != null) {
+                out.add(table.block());
+                i = table.next();
+                blankBefore = false;
+                continue;
+            }
+            FtbText.Token toc = aloneToken(line, FtbText.Token.Kind.TOC);
             if (toc != null) {
                 out.add(new Toc());
                 i++;
                 blankBefore = false;
                 continue;
             }
-            FtbText.Token subpages = specialToken(line, FtbText.Token.Kind.SUBPAGES);
+            FtbText.Token subpages = aloneToken(line, FtbText.Token.Kind.SUBPAGES);
             if (subpages != null) {
                 out.add(new SubPages(subpages.target()));
                 i++;
-                blankBefore = false;
-                continue;
-            }
-            TableStart table = tableStart(lines, i);
-            if (table != null) {
-                out.add(table.block());
-                i = table.next();
                 blankBefore = false;
                 continue;
             }
@@ -810,13 +879,23 @@ final class PageDoc {
         return text.indexOf(marker, open + marker.length());
     }
 
-    private static FtbText.Token specialToken(FtbText.Line line, FtbText.Token.Kind kind) {
+    /**
+     * The one token of {@code kind} when it stands alone on its line (every other token blank text), else null:
+     * {@code {toc}} and {@code {subpages}} are blocks only alone, never mid-sentence.
+     */
+    private static FtbText.Token aloneToken(FtbText.Line line, FtbText.Token.Kind kind) {
+        FtbText.Token found = null;
         for (FtbText.Token token : line.tokens()) {
             if (token.kind() == kind) {
-                return token;
+                if (found != null) {
+                    return null;
+                }
+                found = token;
+            } else if (token.kind() != FtbText.Token.Kind.TEXT || !token.text().isBlank()) {
+                return null;
             }
         }
-        return null;
+        return found;
     }
 
     private record TableStart(Table block, int next) {
@@ -847,8 +926,11 @@ final class PageDoc {
      * lines, so the rest of the page still parses.
      */
     private static IfScan scanIf(List<FtbText.Line> lines, int start) {
-        int depth = 1;
-        int rowDepth = 0;
+        // one fence stack for both kinds: a closing ::: ends the innermost fence, whatever kind opened it, so a
+        // row inside the if (or an if inside such a row) keeps its own ::: and cannot close this fence. An else
+        // belongs to this if only when it is the sole fence open.
+        List<Character> stack = new ArrayList<>();
+        stack.add('I');
         int elseAt = -1;
         int end = lines.size();
         for (int j = start + 1; j < lines.size(); j++) {
@@ -857,25 +939,17 @@ final class PageDoc {
                 continue;
             }
             String trimmed = fence.strip();
-            if (isRowStart(trimmed)) {
-                rowDepth++;
-                continue;
-            }
-            if (rowDepth > 0) {
-                if (isRowEnd(trimmed)) {
-                    rowDepth--;
-                }
-                continue;
-            }
             if (isIfStart(trimmed)) {
-                depth++;
+                stack.add('I');
+            } else if (isRowStart(trimmed)) {
+                stack.add('R');
             } else if (isElse(trimmed)) {
-                if (depth == 1 && elseAt < 0) {
+                if (stack.size() == 1 && elseAt < 0) {
                     elseAt = j;
                 }
             } else if (isRowEnd(trimmed)) {
-                depth--;
-                if (depth == 0) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
                     end = j;
                     break;
                 }
@@ -933,22 +1007,27 @@ final class PageDoc {
         List<Integer> weights = rowWeights(plain(lines.get(start)).strip());
         List<List<FtbText.Line>> columns = new ArrayList<>();
         columns.add(new ArrayList<>());
-        int nested = 0;
+        // one fence stack for both kinds: a :::col starts a column only when this row is the sole fence open, and
+        // a closing ::: ends the innermost fence, so a conditional inside a column keeps its own :::.
+        List<Character> stack = new ArrayList<>();
+        stack.add('R');
         int j = start + 1;
         while (j < lines.size()) {
             String fence = plain(lines.get(j));
             String trimmed = fence == null ? null : fence.strip();
             if (trimmed != null && isRowStart(trimmed)) {
-                nested++;
-            } else if (trimmed != null && isRowEnd(trimmed)) {
-                if (nested == 0) {
-                    break;
-                }
-                nested--;
-            } else if (trimmed != null && isRowCol(trimmed) && nested == 0) {
+                stack.add('R');
+            } else if (trimmed != null && isIfStart(trimmed)) {
+                stack.add('I');
+            } else if (trimmed != null && isRowCol(trimmed) && stack.size() == 1) {
                 columns.add(new ArrayList<>());
                 j++;
                 continue;
+            } else if (trimmed != null && isRowEnd(trimmed)) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
+                    break;
+                }
             }
             columns.get(columns.size() - 1).add(lines.get(j));
             j++;

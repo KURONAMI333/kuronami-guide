@@ -60,6 +60,87 @@ class GuideWave2ImportTest {
     }
 
     @Test
+    void patchouliSpotlightBracesInAttributesDoNotCutTheToken() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("data/kuronami_test/patchouli_books/guide/book.json",
+                "{\"name\":\"Test Guide\",\"icon\":\"minecraft:apple\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/categories/basics.json",
+                "{\"name\":\"Basics\",\"icon\":\"minecraft:book\"}");
+        files.put("data/kuronami_test/patchouli_books/guide/en_us/entries/basics/welcome.json",
+                "{\"name\":\"Welcome\",\"icon\":\"minecraft:apple\",\"category\":\"basics\","
+                        + "\"pages\":[{\"type\":\"spotlight\",\"item\":\"minecraft:apple\","
+                        + "\"item_title\":\"Use {item} now\",\"text\":\"Caption {toc} here\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        PatchouliImporter.convert(files, out);
+
+        String page = out.pages.get("basics/welcome");
+        assertTrue(page.contains("title=\"Use (item) now\""), page);
+        assertTrue(page.contains("text=\"Caption (toc) here\""), page);
+        assertFalse(page.contains("{item}"), page);
+        assertFalse(page.contains("{toc}"), page);
+    }
+
+    @Test
+    void modonomiconSpotlightBracesInAttributesDoNotCutTheToken() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("data/kuronami_test/modonomicon/books/test/book.json",
+                "{\"name\":\"Test Book\",\"icon\":{\"item\":\"minecraft:book\"}}");
+        files.put("data/kuronami_test/modonomicon/books/test/categories/basics.json",
+                "{\"name\":\"Basics\",\"icon\":{\"item\":\"minecraft:apple\"},\"sort_number\":1}");
+        files.put("data/kuronami_test/modonomicon/books/test/entries/basics/root.json",
+                "{\"name\":\"Root\",\"icon\":{\"item\":\"minecraft:apple\"},\"x\":0,\"y\":0,"
+                        + "\"pages\":[{\"type\":\"modonomicon:spotlight\",\"item_id\":\"minecraft:apple\","
+                        + "\"item_title\":\"Use {item} now\",\"text\":\"Caption {toc} here\"}]}");
+        ImportOutput out = new ImportOutput("kuronami_test");
+        ModonomiconImporter.convert(files, out);
+
+        String page = out.pages.get("basics/root");
+        assertTrue(page.contains("title=\"Use (item) now\""), page);
+        assertTrue(page.contains("text=\"Caption (toc) here\""), page);
+        assertFalse(page.contains("{item}"), page);
+        assertFalse(page.contains("{toc}"), page);
+    }
+
+    @Test
+    void guideMeCommandBracesDoNotCutTheToken() {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("assets/kuronami_fi/guide/index.md", """
+                ---
+                navigation:
+                  title: "Test Guide"
+                  icon: "minecraft:apple"
+                ---
+                Welcome
+                """);
+        files.put("assets/kuronami_fi/guide/basics/index.md", """
+                ---
+                navigation:
+                  title: "Basics"
+                  icon: "minecraft:book"
+                  position: 1
+                ---
+                # Basics
+                """);
+        files.put("assets/kuronami_fi/guide/basics/welcome.md", """
+                ---
+                navigation:
+                  title: "Welcome"
+                  icon: "minecraft:apple"
+                  parent: "basics/index"
+                ---
+                # Welcome
+
+                <CommandLink command="say {hi}">Say {x}</CommandLink>
+                """);
+        ImportOutput out = new ImportOutput("kuronami_test");
+        GuideMeImporter.convert(files, out);
+
+        String page = out.pages.get("basics/welcome");
+        assertTrue(page.contains("{command:say (hi)|Say (x)}"), page);
+        assertFalse(page.contains("{command:say {hi}"), page);
+    }
+
+    @Test
     void guideMeInlineTagsBecomeGuideMarkupAndTokens() {
         Map<String, String> files = new LinkedHashMap<>();
         files.put("assets/kuronami_fi/guide/index.md", """

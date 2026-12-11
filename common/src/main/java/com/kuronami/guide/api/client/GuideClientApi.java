@@ -413,7 +413,9 @@ public final class GuideClientApi {
         try {
             renderer.render(graphics, context, mouseX, mouseY, partialTick);
             return true;
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }
@@ -433,7 +435,9 @@ public final class GuideClientApi {
         }
         try {
             return renderer.mouseClicked(context, x, y, button);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }
@@ -448,7 +452,9 @@ public final class GuideClientApi {
         }
         try {
             return renderer.mouseDragged(context, mouseX, mouseY, button, dragX, dragY);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }
@@ -462,7 +468,9 @@ public final class GuideClientApi {
         }
         try {
             return renderer.mouseReleased(context, mouseX, mouseY, button);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }
@@ -477,7 +485,9 @@ public final class GuideClientApi {
         }
         try {
             return renderer.mouseScrolled(context, mouseX, mouseY, deltaX, deltaY);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }
@@ -491,7 +501,9 @@ public final class GuideClientApi {
         }
         try {
             return renderer.keyPressed(context, keyCode, scanCode, modifiers);
-        } catch (RuntimeException | LinkageError ex) {
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
             failPageRenderer(context.pageType().toString(), ex);
             return false;
         }

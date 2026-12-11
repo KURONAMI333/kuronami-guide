@@ -795,7 +795,7 @@ public final class PatchouliImporter {
 
     /** A value safe to write inside a quoted token attribute: one line, no double quote of its own. */
     private static String attr(String value) {
-        return oneLine(value).replace('"', '\'');
+        return oneLine(value).replace('"', '\'').replace('{', '(').replace('}', ')');
     }
 
     /** The entity an entity page turns: its {@code entity}/{@code entity_id} string, or the id inside it. */

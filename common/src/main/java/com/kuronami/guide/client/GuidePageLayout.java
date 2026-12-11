@@ -281,7 +281,8 @@ final class GuidePageLayout {
      */
     record PlacedSpotlight(List<String> items, String title, String caption, boolean linkRecipe,
                            int x, int y, int w, int h, int boxX, int boxY, int boxW, int boxH,
-                           List<Line> titleLines, List<Line> captionLines) implements Placed {
+                           List<Line> titleLines, List<Line> captionLines, boolean titleRotates)
+            implements Placed {
         PlacedSpotlight {
             items = items == null ? List.of() : List.copyOf(items);
             title = title == null ? "" : title;
@@ -292,7 +293,8 @@ final class GuidePageLayout {
 
         PlacedSpotlight(List<String> items, String title, String caption, boolean linkRecipe,
                         int x, int y, int w, int h, int boxX, int boxY, int boxW, int boxH) {
-            this(items, title, caption, linkRecipe, x, y, w, h, boxX, boxY, boxW, boxH, List.of(), List.of());
+            this(items, title, caption, linkRecipe, x, y, w, h, boxX, boxY, boxW, boxH, List.of(), List.of(),
+                    false);
         }
     }
 
@@ -812,7 +814,7 @@ final class GuidePageLayout {
                 }
                 case PageDoc.Row r -> {
                     y += first ? 0 : 8;
-                    PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f);
+                    PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f, tocEntries);
                     placed.add(row);
                     y += row.h() + 8;
                 }
@@ -1299,21 +1301,18 @@ final class GuidePageLayout {
 
     /** Whether a laid-out heading carries any words (the same test a {@code {toc}} lists by). */
     static boolean headingHasWords(PlacedHeading heading) {
-        StringBuilder out = new StringBuilder();
+        List<FtbText.Token> tokens = new ArrayList<>();
         for (Line line : heading.lines()) {
             for (Piece piece : line.pieces()) {
-                out.append(piece.text());
+                if (piece.token() != null) {
+                    tokens.add(piece.token());
+                } else if (!PageDoc.plainText(List.of(FtbText.Token.text(
+                        piece.text() == null ? "" : piece.text()))).isBlank()) {
+                    return true;
+                }
             }
         }
-        StringBuilder clean = new StringBuilder(out.length());
-        for (int i = 0; i < out.length(); i++) {
-            if (out.charAt(i) == '\u00a7' && i + 1 < out.length()) {
-                i++;
-                continue;
-            }
-            clean.append(out.charAt(i));
-        }
-        return !clean.toString().isBlank();
+        return PageDoc.headingListed(tokens);
     }
 
     /**
@@ -1381,8 +1380,11 @@ final class GuidePageLayout {
                     x, availW);
             cursor = cursor + 3 + heightOf(captionLines, cursor + 3);
         }
+        boolean titleRotates = spot.title().isBlank()
+                && (spot.items().size() > 1 || spot.items().stream().anyMatch(item -> item.startsWith("#")));
         return new PlacedSpotlight(spot.items(), title, spot.caption(), spot.linkRecipe(),
-                x, y, availW, cursor - y, boxX, boxY, SPOTLIGHT_BOX, SPOTLIGHT_BOX, titleLines, captionLines);
+                x, y, availW, cursor - y, boxX, boxY, SPOTLIGHT_BOX, SPOTLIGHT_BOX, titleLines, captionLines,
+                titleRotates);
     }
 
     /**
@@ -1445,6 +1447,11 @@ final class GuidePageLayout {
      * blocks flow by {@link #flowBlocks}; the row's height is the tallest column, or the pile when stacked.
      */
     static PlacedRow layoutRow(PageDoc.Row row, int x, int y, int availW, Measurer measurer, float scale) {
+        return layoutRow(row, x, y, availW, measurer, scale, PageDoc.tocEntries(List.of(row)));
+    }
+
+    static PlacedRow layoutRow(PageDoc.Row row, int x, int y, int availW, Measurer measurer, float scale,
+                               List<PageDoc.TocEntry> tocEntries) {
         List<List<PageDoc.Block>> columns = row.columns();
         int n = columns.size();
         if (n == 0) {
@@ -1473,7 +1480,7 @@ final class GuidePageLayout {
         if (stacked) {
             int cursor = y;
             for (List<PageDoc.Block> column : columns) {
-                List<Placed> blocks = flowBlocks(column, x, cursor, availW, measurer, scale);
+                List<Placed> blocks = flowBlocks(column, x, cursor, availW, measurer, scale, tocEntries);
                 int h = blocksBottom(blocks, cursor) - cursor;
                 placed.add(new RowColumn(x, cursor, availW, h, blocks));
                 cursor += h + ROW_GAP;
@@ -1484,7 +1491,7 @@ final class GuidePageLayout {
         int cx = x;
         int tallest = 0;
         for (int i = 0; i < n; i++) {
-            List<Placed> blocks = flowBlocks(columns.get(i), cx, y, widths[i], measurer, scale);
+            List<Placed> blocks = flowBlocks(columns.get(i), cx, y, widths[i], measurer, scale, tocEntries);
             int h = blocksBottom(blocks, y) - y;
             placed.add(new RowColumn(cx, y, widths[i], h, blocks));
             tallest = Math.max(tallest, h);
@@ -1509,7 +1516,15 @@ final class GuidePageLayout {
      */
     static List<Placed> flowBlocks(List<PageDoc.Block> blocks, int x, int y, int availW,
                                    Measurer measurer, float scale) {
+        return flowBlocks(blocks, x, y, availW, measurer, scale, PageDoc.tocEntries(blocks));
+    }
+
+    static List<Placed> flowBlocks(List<PageDoc.Block> blocks, int x, int y, int availW,
+                                   Measurer measurer, float scale, List<PageDoc.TocEntry> tocEntries) {
         blocks = expandConditionals(blocks, measurer);
+        if (tocEntries == null) {
+            tocEntries = PageDoc.tocEntries(blocks);
+        }
         List<Placed> out = new ArrayList<>();
         int cursor = y;
         boolean first = true;
@@ -1650,7 +1665,7 @@ final class GuidePageLayout {
                 }
                 case PageDoc.Toc ignored -> {
                     cursor += first ? 0 : 8;
-                    PlacedToc toc = layoutToc(PageDoc.tocEntries(blocks), x, cursor, availW, measurer, scale);
+                    PlacedToc toc = layoutToc(tocEntries, x, cursor, availW, measurer, scale);
                     out.add(toc);
                     cursor += toc.h();
                 }
@@ -1683,7 +1698,7 @@ final class GuidePageLayout {
                 }
                 case PageDoc.Row r -> {
                     cursor += first ? 0 : 8;
-                    PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale);
+                    PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale, tocEntries);
                     out.add(row);
                     cursor += row.h() + 8;
                 }
@@ -1765,7 +1780,7 @@ final class GuidePageLayout {
             case PlacedSubPages p -> p.shifted(dx, dy);
             case PlacedSpotlight p -> new PlacedSpotlight(p.items(), p.title(), p.caption(), p.linkRecipe(),
                     p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(),
-                    shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy));
+                    shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
             case PlacedEntityView p -> new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(),
                     p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));

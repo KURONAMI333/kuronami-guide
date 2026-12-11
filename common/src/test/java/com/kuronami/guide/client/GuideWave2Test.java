@@ -356,6 +356,74 @@ class GuideWave2Test {
         assertEquals("elsewhere", other.lastChapter);
     }
 
+    @Test
+    void tocInlineInAParagraphStaysAParagraph() {
+        List<PageDoc.Block> inline = parse("see {toc} here");
+        assertTrue(inline.stream().noneMatch(b -> b instanceof PageDoc.Toc), inline::toString);
+        assertTrue(inline.get(0) instanceof PageDoc.Paragraph, inline::toString);
+
+        List<PageDoc.Block> trailing = parse("{toc} and more words");
+        assertTrue(trailing.stream().noneMatch(b -> b instanceof PageDoc.Toc), trailing::toString);
+
+        List<PageDoc.Block> sub = parse("pages {subpages} below");
+        assertTrue(sub.stream().noneMatch(b -> b instanceof PageDoc.SubPages), sub::toString);
+    }
+
+    @Test
+    void tocInATableHeaderDoesNotBreakTheTable() {
+        List<PageDoc.Block> blocks = parse("| {toc} | B |\n|---|---|\n| 1 | 2 |");
+        assertEquals(1, blocks.size(), blocks::toString);
+        PageDoc.Table table = assertEqualsTable(blocks.get(0));
+        assertEquals(1, table.rows().size());
+        assertEquals(2, table.headers().size());
+    }
+
+    private static PageDoc.Table assertEqualsTable(PageDoc.Block block) {
+        assertTrue(block instanceof PageDoc.Table, () -> "expected a table, got " + block);
+        return (PageDoc.Table) block;
+    }
+
+    @Test
+    void keyOnlyAndRecipeOnlyHeadingsKeepTocAndJumpOrdinalsAligned() {
+        List<PageDoc.TocEntry> entries = PageDoc.tocEntries(parse("# {key:key.jump}\ntext\n## Beta"));
+        assertEquals(2, entries.size(), entries::toString);
+        assertEquals("key.jump", entries.get(0).title());
+        assertEquals("Beta", entries.get(1).title());
+
+        GuidePageLayout.Page page = columnLayout(parse("# {key:key.jump}\ntext\n## Beta"), new Fake());
+        int listed = 0;
+        for (GuidePageLayout.Placed placed : page.blocks()) {
+            if (placed instanceof GuidePageLayout.PlacedHeading heading
+                    && GuidePageLayout.headingHasWords(heading)) {
+                listed++;
+            }
+        }
+        assertEquals(entries.size(), listed, "the jump numbering must match the toc numbering");
+
+        List<PageDoc.TocEntry> recipeEntries = PageDoc.tocEntries(
+                parse("# {recipe:minecraft:apple}\n## Beta"));
+        assertEquals(2, recipeEntries.size(), recipeEntries::toString);
+    }
+
+    @Test
+    void tocInsideARowListsTheWholePagesHeadings() {
+        List<PageDoc.Block> blocks = parse("# Alpha\n:::row\n{toc}\n:::col\n# Beta\n:::\n");
+        assertEquals(List.of("Alpha", "Beta"),
+                PageDoc.tocEntries(blocks).stream().map(PageDoc.TocEntry::title).toList());
+
+        GuidePageLayout.Page page = columnLayout(blocks, new Fake());
+        GuidePageLayout.PlacedRow row = page.blocks().stream()
+                .filter(b -> b instanceof GuidePageLayout.PlacedRow)
+                .map(b -> (GuidePageLayout.PlacedRow) b).findFirst().orElseThrow();
+        GuidePageLayout.PlacedToc toc = row.columns().stream()
+                .flatMap(c -> c.blocks().stream())
+                .filter(b -> b instanceof GuidePageLayout.PlacedToc)
+                .map(b -> (GuidePageLayout.PlacedToc) b).findFirst().orElseThrow();
+        assertEquals(2, toc.rows().size());
+        assertEquals(0, toc.rows().get(0).headingOrdinal());
+        assertEquals(1, toc.rows().get(1).headingOrdinal());
+    }
+
     // ------------------------------------------------------------------ tables
 
     @Test
