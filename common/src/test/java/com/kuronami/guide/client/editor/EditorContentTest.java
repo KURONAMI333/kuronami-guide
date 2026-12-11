@@ -66,6 +66,14 @@ class EditorContentTest {
     }
 
     @Test
+    void observationOffersBlockEntityKinds() {
+        FieldSpec observe = ContentSchema.field("observe_type", ContentSchema.taskFields("observation"));
+        assertNotNull(observe);
+        assertEquals(List.of("", "block", "block_tag", "block_state", "block_entity", "block_entity_type",
+                "entity_type", "entity_type_tag"), observe.options());
+    }
+
+    @Test
     void choosingChoiceWritesATableAndLeavingRemovesItsMode() {
         JsonObject reward = new JsonObject();
         ContentSchema.setRewardType(reward, "choice");

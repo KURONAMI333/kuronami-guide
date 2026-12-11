@@ -182,6 +182,14 @@ public final class ClientModel {
         return book.get(key).getAsString();
     }
 
+    /** The stack a book's own {@code icon} names ({@code book_settings.<id>.icon}), or empty when it names none. */
+    public ItemStack bookIcon(String bookId) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return ItemStack.EMPTY;
+        }
+        return stack(bookSettings.getAsJsonObject(bookId).get("icon"));
+    }
+
     /** Whether this book pays a finished stage without a claim click ({@code default_autoclaim_rewards}). */
     public boolean bookAutoClaim(String bookId) {
         return "enabled".equals(bookSetting(bookId, "default_autoclaim_rewards"));

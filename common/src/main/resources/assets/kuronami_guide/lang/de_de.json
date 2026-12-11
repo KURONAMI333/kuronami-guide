@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "Block",
   "screen.kuronami_guide.editor.option.block_tag": "Block-Tag",
   "screen.kuronami_guide.editor.option.block_state": "Blockzustand",
+  "screen.kuronami_guide.editor.option.block_entity": "Blockentity",
+  "screen.kuronami_guide.editor.option.block_entity_type": "Blockentity-Typ",
   "screen.kuronami_guide.editor.option.entity_type": "Kreatur",
   "screen.kuronami_guide.editor.option.entity_type_tag": "Kreatur-Tag",
   "screen.kuronami_guide.editor.option.random": "Zufällig",

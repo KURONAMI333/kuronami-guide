@@ -90,6 +90,9 @@ public final class GuideBundleMapper {
                 settingsCopied = true;
             }
             JsonObject perBook = book.settings().deepCopy();
+            if (book.icon() != null && !book.icon().isEmpty()) {
+                perBook.add("icon", book.icon().deepCopy());
+            }
             String bookTheme = nonBlankString(book.raw().get("theme"));
             if (bookTheme != null) {
                 perBook.addProperty("theme", bookTheme);

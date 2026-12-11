@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "ブロック",
   "screen.kuronami_guide.editor.option.block_tag": "ブロックタグ",
   "screen.kuronami_guide.editor.option.block_state": "ブロック状態",
+  "screen.kuronami_guide.editor.option.block_entity": "ブロックエンティティ",
+  "screen.kuronami_guide.editor.option.block_entity_type": "ブロックエンティティ種",
   "screen.kuronami_guide.editor.option.entity_type": "エンティティ",
   "screen.kuronami_guide.editor.option.entity_type_tag": "エンティティタグ",
   "screen.kuronami_guide.editor.option.random": "ランダム",

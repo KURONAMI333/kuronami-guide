@@ -61,10 +61,11 @@ only changes tile colours.
 ## Themes: `assets/kuronami_guide/themes/<id>/`
 
 A theme is a whole look selected in the mod's settings screen (Settings, then the Theme row; it cycles and is saved to
-`config/kuronami_guide-client.json`). The ids are `default` and `paper`. `default` reads no theme files at all and
+`config/kuronami_guide-client.json`). The ids are `default`, `paper`, `arcane`, `forge` and `verdant`. `default` reads no theme files at all and
 draws exactly what the mod always drew. `paper` ships a light paper palette (`ground #DCCDB0`, `panel #F2E9D2`, dark
 text, corner radius 1) plus a 64-pixel paper ground and a 32-pixel tile face, so the map, panels and tiles read as
-paper; it is the example of a theme that replaces both colours and pictures.
+paper; it is the example of a theme that replaces both colours and pictures. Each of the other themes also ships its
+own book sheet (`textures/gui/book_spread.png`, next section).
 
 A theme puts the same files under its own folder, in the mod's namespace:
 
@@ -113,6 +114,18 @@ Both are read when the book arrives and every time the screen opens, like the pa
 screen. Like the shapes, they are pictures, not colours: high contrast still ignores the palette and theme overrides,
 not these files.
 
+## The book sheet: `assets/kuronami_guide/textures/gui/book_spread.png`
+
+The wide guidebook view (spread layout) draws on one 512×256 sheet. Where text may go on it — the two page
+rectangles, the padding inside them, the bookmark tabs, the page-turn arrows and the separator — is a sidecar JSON,
+`assets/kuronami_guide/gui/book_spread.json`, listing `sheet_w`/`sheet_h`, `book_w`/`book_h`, `left_page` /
+`right_page` (`x`/`y`/`w`/`h`), `pad_top`/`pad_bottom`/`pad_outer`/`pad_inner`, `bookmark_x`/`y`/`gap`, and UV
+rectangles for `arrow_left`, `arrow_right`, `bookmarks` and `separator`. A book may name its own sheet with
+`book_texture` in its book JSON (see DATA_MODEL.md); its metrics then come from a `gui/book_spread.json` beside that
+picture, in the picture's namespace. A theme carries its own copy at `themes/<id>/textures/gui/book_spread.png`. A book's
+`book_model` value (a positive integer in its book JSON) is put on the bound book item as CustomModelData, so a pack
+can give each book its own item model.
+
 ## Shapes and icons: `assets/kuronami_guide/textures/gui/`
 
 - `shape/<name>.png` and `shape/<name>_ring.png`: white masks for tiles (`square`, `rsquare`, `circle`, `diamond`,
@@ -135,7 +148,12 @@ not these files.
   `{"icon": {"type": "texture", "texture": "mypack:gui/chapter"}}`。名前空間を省くとパックの名前空間。
   テクスチャはファイルの大きさにかかわらず 16×16 の枠いっぱいに縮小して描く（16×16 でなくても切れない）。
 - `icon/<name>.png`: small white glyphs (`fold` the group fold mark in the chapter list, drawn pointing right and turned down while the group is open;
-  `dot` the badge, `search` the search at the top of the chapter list, `pin`, `lock`, `tick`, `cross`, `link`, `plus`, `minus`, `center`).
+  `dot` the badge, `search` the search at the top of the chapter list, `pin`, `lock`, `tick`, `cross`, `link`, `plus`, `minus`, `center`, `tree` the tree-layout mark in a book's chapter index).
+
+## Page templates
+
+Text files a page includes with `{template:}` (see DESCRIPTION_TEXT.md) live in the resource pack at
+`assets/<namespace>/kuronami_guide/templates/<path>.md` (a `.txt` file is read when no `.md` has that path).
 
 ## Sounds
 

@@ -8,6 +8,9 @@ A quest description goes in the node JSON's `description` or in the language fil
 - `{@pagebreak}` is a paragraph break, with space before and after.
 - `&0` to `&f` set the colour; `&l` `&o` `&n` `&m` `&k` `&r` set formatting. Write `\&` for a literal `&`.
 - Colour and formatting carry over to wrapped lines. A word longer than the width is broken mid-word.
+- Markdown decoration also works: `**bold**` and `__bold__`, `*italic*` and `_italic_`, `~~struck~~`, and `` `monospace` `` (drawn grey).
+- A line starting with `# `, `## ` or `### ` is a heading. Headings are the targets of `{toc}` (below) and of `{quest:...#heading}` links.
+- A header row of `|`-separated cells, a separator row of dashes (with `:---`, `:---:` or `---:` for alignment), then `|` rows, draw a table.
 
 ```json
 "description": "&6The journey begins\n&7Before leaving the village, bring an &eiron sword&7."
@@ -21,6 +24,7 @@ The form is `{kind:target display text}`. Without display text, the target is sh
 |---|---|
 | `{open_url:https://example.com Download page}` | Shows a confirmation, then opens the browser (`http` / `https` only) |
 | `{quest:two/iron The Iron Age}` | Opens that quest. A bare node name is looked up in the same chapter |
+| `{quest:two/iron#Materials Materials}` | Opens that quest scrolled to the heading `Materials` (`#` plus the heading text; a near match still lands) |
 | `{recipe:minecraft:iron_ingot Iron ingot}` | Opens that item's recipes in the recipe viewer (only when JEI / REI / EMI is installed) |
 
 The target cannot contain spaces; the display text can.
@@ -50,6 +54,7 @@ Writing a chapter from one manuscript for both the game and the web is described
 - The id may leave out `minecraft:`; an id this pack does not have is shown as written, so a typo stays visible.
 - A second word is the stack size (`4` or `x4`); it is shown as `x4` beside the icon and is only a label.
 - The icon is 10px and wraps with the line; a line holding only an item is not a paragraph break.
+- An id starting with `#` shows an item from that tag, turning over once a second (`{item:#minecraft:planks}`). `{tag:<id>}` is the same thing written another way.
 
 ## Inline entities
 
@@ -62,6 +67,16 @@ Writing a chapter from one manuscript for both the game and the web is described
 - The id may leave out `minecraft:`; an id this pack does not have is shown as written, so a typo stays visible.
 - The icon is the same 10px as an inline item, so a sentence may mix both.
 
+## Keys, tips and commands
+
+- `{key:<key name>}` draws a keybind chip for that key, resolved against the player's current key settings. Hovering it shows the key name.
+- `{tip:<label>|<hover text>}` draws the label underlined, with the hover text in its tooltip.
+- `{command:<command>|<label>}` draws the label (or, without `|`, the command as written); clicking asks for confirmation, then runs the command as the player.
+
+```json
+"description": "Press {key:key.jump} to jump; {tip:this works|Only over water}."
+```
+
 ## Images
 
 ```json
@@ -70,7 +85,44 @@ Writing a chapter from one manuscript for both the game and the web is described
 
 - The target must be a `<namespace>:<path>` texture path. `https://...`, file paths, paths starting with `/`, and paths containing capitals are not images and are shown as written.
 - `width` and `height` are optional (default 64). The image is fitted to the screen width when drawn.
-- Attributes other than `width` / `height` are ignored.
+- `caption="..."` (alias `title="..."`) draws the text below the image. `border=true` draws a frame; `zoom=false` turns off click-to-enlarge.
+- A comma-separated list of paths in one `{image:...}` (or its synonym `{gallery:...}`) cycles through them on click.
+
+## Blocks
+
+These take a whole line of their own, and may not be nested inside a sentence.
+
+- `{toc}` lists this page's headings, each linking to its place on the page.
+- `{subpages:<chapter>}` and `{category_index:<chapter>}` list the subpages of a chapter (without `:`, the chapter this page belongs to).
+- `{template:<namespace>:<path> key=value ...}` inserts the text file `assets/<namespace>/kuronami_guide/templates/<path>.md` (then `.txt`), with `{{key}}` replaced by the given value and `{{key|fallback}}` falling back when the key is absent. Templates may include templates, up to 4 deep.
+- `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s).
+- `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100}` draws the entity standing in the page; `name` labels it.
+- `{item_grid:<id>*count,<id>... cols=N}` lays items in a grid (at most 64 cells); `cols` sets the column count.
+- `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
+- `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
+- `{page_type:<ns:id> key=value ...}` at the head of a page hands the whole page to another mod's renderer. The rest of the description is ignored.
+- `{scene:<ns:id>}` draws a 3D scene. Scene JSONs are declared in the data (see DATA_MODEL.md); `"projection": "isometric"` opens at the isometric angle, and annotations (`box` with `from`/`to`, `line` with `from`/`to`, `diamond` with `pos`, each with optional `color`, `tooltip`, `text`) mark them up.
+
+```json
+"description": "{toc}\n# Materials\n{spotlight:minecraft:iron_ingot,minecraft:coal title=\"Needed\"}"
+```
+
+Three fences group lines instead:
+
+- `:::row 1:2` ... `:::col` ... `:::` lays the columns side by side (the numbers are widths; a plain `:::row` divides evenly).
+- `:::if <expression>` ... `:::else` ... `:::` shows one branch only. An expression is atoms joined by `&&`, `||` and `not:`; an atom is `done:`, `claimed:`, `unlocked:` or `read:` before a chapter/node key (or a bare node name in this chapter, or `self`), or `stage:<node>>=<n>`. A malformed expression is false, so the block hides instead of breaking the page. An unclosed `:::if` runs to the end of the page.
+
+```text
+:::row 2:1
+:::col
+Wide column
+:::col
+Narrow
+:::
+:::if done:chapter/node
+Already done
+:::
+```
 
 ## JSON text components
 

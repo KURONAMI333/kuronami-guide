@@ -1,10 +1,13 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.item.ModItems;
 import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -68,14 +71,17 @@ public final class BookLibraryScreen extends Screen {
         List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(m);
 
         int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
-        int gridW = cols * CARD_W + (cols - 1) * GAP;
+        int rowCols = Math.max(1, Math.min(cols, books.size()));
+        int gridW = rowCols * CARD_W + (rowCols - 1) * GAP;
         int gridX = (width - gridW) / 2;
         int viewH = viewHeight();
-        float maxScroll = Math.max(0, contentHeight(cols, books.size()) - viewH);
+        int contentH = contentHeight(rowCols, books.size());
+        float maxScroll = Math.max(0, contentH - viewH);
         scrollTarget = Mth.clamp(scrollTarget, 0, maxScroll);
         scroll += (scrollTarget - scroll) * 0.35f;
         scroll = Mth.clamp(scroll, 0, maxScroll);
         int off = Math.round(scroll);
+        int gridTop = maxScroll <= 0 ? Math.max(TOP, TOP + (viewH - contentH) / 2) : TOP;
 
         Ui.textCenter(g, font, title, width / 2, 14, Ui.TEXT);
         if (parent != null) {
@@ -95,15 +101,24 @@ public final class BookLibraryScreen extends Screen {
         g.enableScissor(0, TOP, width, TOP + viewH);
         for (int i = 0; i < books.size(); i++) {
             BookIndexLogic.VisibleBook book = books.get(i);
-            int cx = gridX + (i % cols) * (CARD_W + GAP);
-            int cy = TOP + (i / cols) * (CARD_H + GAP) - off;
+            int cx = gridX + (i % rowCols) * (CARD_W + GAP);
+            int cy = gridTop + (i / rowCols) * (CARD_H + GAP) - off;
             if (cy + CARD_H <= TOP || cy >= TOP + viewH) {
                 continue;
             }
             boolean over = mouseX >= cx && mouseX < cx + CARD_W && mouseY >= cy && mouseY < cy + CARD_H;
             Ui.surface(g, cx, cy, CARD_W, CARD_H, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
             Ui.outline(g, cx, cy, CARD_W, CARD_H, Ui.R2, Ui.HAIRLINE);
-            Ui.text(g, font, font.plainSubstrByWidth(book.title(), CARD_W - 16), cx + 8, cy + 7, Ui.BRIGHT);
+            ItemStack icon = m != null ? m.bookIcon(book.bookId()) : ItemStack.EMPTY;
+            if (icon.isEmpty() && !book.chapters().isEmpty()) {
+                icon = book.chapters().get(0).displayIcon();
+            }
+            if (icon.isEmpty()) {
+                icon = ModItems.guideBook() != null ? new ItemStack(ModItems.guideBook())
+                        : new ItemStack(Items.BOOK);
+            }
+            g.renderItem(icon, cx + 8, cy + 8);
+            Ui.text(g, font, font.plainSubstrByWidth(book.title(), CARD_W - 36), cx + 28, cy + 10, Ui.BRIGHT);
             int total = 0;
             int done = 0;
             for (ClientModel.Chapter chapter : book.chapters()) {
@@ -114,9 +129,9 @@ public final class BookLibraryScreen extends Screen {
                     }
                 }
             }
-            Tiles.icon(g, "book", cx + 8, cy + 20, 11, Ui.MUTED);
-            Ui.text(g, font, String.valueOf(book.chapters().size()), cx + 8 + 14, cy + 22, Ui.MUTED);
-            Ui.textRight(g, font, done + "/" + total, cx + CARD_W - 8, cy + 22, Ui.MUTED);
+            Tiles.icon(g, "book", cx + 28, cy + 24, 11, Ui.MUTED);
+            Ui.text(g, font, String.valueOf(book.chapters().size()), cx + 28 + 14, cy + 26, Ui.MUTED);
+            Ui.textRight(g, font, done + "/" + total, cx + CARD_W - 8, cy + 26, Ui.MUTED);
             int barY = cy + 40;
             int barW = CARD_W - 16;
             Ui.surface(g, cx + 8, barY, barW, 6, 3, Ui.OVERLAY_1);
@@ -157,7 +172,8 @@ public final class BookLibraryScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
         List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(ClientProgress.model());
         int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
-        float maxScroll = Math.max(0, contentHeight(cols, books.size()) - viewHeight());
+        int rowCols = Math.max(1, Math.min(cols, books.size()));
+        float maxScroll = Math.max(0, contentHeight(rowCols, books.size()) - viewHeight());
         if (maxScroll > 0 && mouseY >= TOP && mouseY < TOP + viewHeight()) {
             scrollTarget = Mth.clamp(scrollTarget - (float) deltaY * (CARD_H + GAP) * 2, 0, maxScroll);
             return true;

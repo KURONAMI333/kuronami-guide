@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "Блок",
   "screen.kuronami_guide.editor.option.block_tag": "Тег блока",
   "screen.kuronami_guide.editor.option.block_state": "Состояние блока",
+  "screen.kuronami_guide.editor.option.block_entity": "Сущность блока",
+  "screen.kuronami_guide.editor.option.block_entity_type": "Тип сущности блока",
   "screen.kuronami_guide.editor.option.entity_type": "Сущность",
   "screen.kuronami_guide.editor.option.entity_type_tag": "Тег сущности",
   "screen.kuronami_guide.editor.option.random": "Случайно",

@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /** A book's form in the data: the layouts an author chooses, the bundle carrying them, and the importers writing them. */
@@ -70,6 +71,20 @@ class BookFormDataTest {
         assertEquals("test:flip", settings.get("flip_sound").getAsString());
         assertEquals("Hello", settings.get("landing_text").getAsString());
         assertEquals("test:book_3d", settings.get("book_model").getAsString());
+    }
+
+    @Test
+    void theBundleCarriesTheBookIconIntoItsSettings() {
+        JsonObject settings = mapWithBook("""
+                {"icon": {"id": "minecraft:apple"}, "settings": {}}
+                """).bundle().getAsJsonObject("book_settings").getAsJsonObject("test:main");
+
+        assertNotNull(settings.get("icon"));
+        assertEquals("minecraft:apple", settings.getAsJsonObject("icon").get("id").getAsString());
+
+        JsonObject bare = mapWithBook("{\"settings\": {}}")
+                .bundle().getAsJsonObject("book_settings").getAsJsonObject("test:main");
+        assertFalse(bare.has("icon"));
     }
 
     @Test

@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "方块",
   "screen.kuronami_guide.editor.option.block_tag": "方块标签",
   "screen.kuronami_guide.editor.option.block_state": "方块状态",
+  "screen.kuronami_guide.editor.option.block_entity": "方块实体",
+  "screen.kuronami_guide.editor.option.block_entity_type": "方块实体类型",
   "screen.kuronami_guide.editor.option.entity_type": "实体",
   "screen.kuronami_guide.editor.option.entity_type_tag": "实体标签",
   "screen.kuronami_guide.editor.option.random": "随机",

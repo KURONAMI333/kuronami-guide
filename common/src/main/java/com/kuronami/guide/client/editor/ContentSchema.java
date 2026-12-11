@@ -168,7 +168,7 @@ public final class ContentSchema {
             }
             case "observation" -> {
                 out.add(FieldSpec.choice("observe_type", P + "observe_type", "", "block", "block_tag", "block_state",
-                        "entity_type", "entity_type_tag"));
+                        "block_entity", "block_entity_type", "entity_type", "entity_type_tag"));
                 out.add(FieldSpec.text("target", P + "target"));
                 out.add(FieldSpec.integer("ticks", P + "ticks"));
             }

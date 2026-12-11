@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "블록",
   "screen.kuronami_guide.editor.option.block_tag": "블록 태그",
   "screen.kuronami_guide.editor.option.block_state": "블록 상태",
+  "screen.kuronami_guide.editor.option.block_entity": "블록 개체",
+  "screen.kuronami_guide.editor.option.block_entity_type": "블록 개체 종류",
   "screen.kuronami_guide.editor.option.entity_type": "개체",
   "screen.kuronami_guide.editor.option.entity_type_tag": "개체 태그",
   "screen.kuronami_guide.editor.option.random": "무작위",

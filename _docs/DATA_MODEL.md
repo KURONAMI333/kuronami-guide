@@ -30,6 +30,7 @@ A node opens by finishing all of its tasks, by paying points, or by both. Quests
 data/<ns>/progression/
   settings.json                 pack-wide defaults (automatic rewards, team rewards, lock hint, emergency items and more)
   groups.json                   chapter groups (order and icon)
+  books/<book>.json             one book (the chapters it holds, its look and its layout features)
   chapters/<chapter>.json       one chapter (nodes, decoration, points)
   reward_tables/<table>.json    reward tables (random, choice, all, loot crate)
   patches/<anything>.json       replace only part of another data pack's chapter or node
@@ -78,6 +79,42 @@ Pack text is stored in the data pack's own language files, separate from the mod
 - To add a locale, copy `en_us.json`, translate the values, and change nothing else except the file name.
 - A resource pack's `assets/<namespace>/lang/<locale>.json` is also read through vanilla's language lookup, but only chapter titles, group titles and `lock_hint` use it as a fallback. Subtitles and descriptions only read the data pack's language file, so put body text in the data pack.
 - Untranslated strings: a `title`, `subtitle` or `description` written directly on a chapter or node wins over a language key. Decoration `hover` is a list of strings shown as written; it does not look up language keys.
+
+## Books
+
+A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name. A chapter belongs to a book by naming it (`"book"` in the chapter JSON) or, when it names none, by the pack's default book; a chapter written against a book that `extend`s another moves with the fold (below). A pack with no book file still has one implicit book holding every chapter.
+
+```json
+{
+  "icon": {"id": "minecraft:apple"},
+  "order": "free",
+  "chapters": ["main", "side"],
+  "theme": "paper",
+  "accent": "#FF7A4FC8",
+  "features": {"page_layout": "spread", "index_layout": "tree"},
+  "book_texture": "mypack:textures/gui/my_book.png",
+  "filler_texture": "mypack:textures/gui/filler.png",
+  "open_sound": "mypack:book_open",
+  "flip_sound": "mypack:page_flip",
+  "landing_text": "Begin here.",
+  "book_model": "3",
+  "macros": {"apples": "apples"},
+  "extend": "otherbook",
+  "settings": {"grid_scale": 1}
+}
+```
+
+- The title is the `groups.json` entry with the book's id (`title`); without one, the id shows. `icon` (`{"id": "..."}`) is the book's library icon; without one, the first chapter's icon stands in, then the guide book itself.
+- `chapters` lists the book's chapters by file name. Chapters that name the book join it too.
+- `theme` (a theme id) and `accent` (`"#RRGGBB"` or `"#AARRGGBB"`) restyle this book's screens.
+- `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread` or `index`. The other feature keys (for example `hud`, `tasks`, `rewards`) work as on the pack-wide settings screen.
+- `book_texture` names the book's own spread sheet; its layout sidecar is a `gui/book_spread.json` beside the picture (see RESOURCE_PACK.md). `filler_texture` is the sheet a blank filler page draws on.
+- `open_sound` and `flip_sound` are sound ids played when the book opens and a page turns.
+- `landing_text` shows on the book's first page.
+- `book_model` is a positive-integer string put on the bound book item as CustomModelData, so a pack can give each book its own item model. A non-numeric value is ignored for the model.
+- `macros` maps keys to page text (at most 128 entries, each at most 1024 characters). A page writes `%key%` or `{macro:key}` for the value.
+- `extend` names another book (a bare name stays in this namespace). This book never stands alone: its chapters, values, macros and settings fold into the target, and chapters written against it move to the target. Its own id, name and icon stay its.
+- `settings` is a per-book object merged over the pack-wide settings for this book's screens.
 
 ## Chapters
 
@@ -140,9 +177,12 @@ Pack text is stored in the data pack's own language files, separate from the mod
 - `icon_scale` grows or shrinks the icon printed in the tile (default `1`, clamped to 0.25–4); `detail_width` is the detail panel's width in GUI pixels, overriding the chapter default.
 - `preset` names a visual preset from `settings.json`. When the preset or the pack's `default_quest_shape` sets a shape or size, it wins over the role-based shape.
 - `guide_page` opens a guide book page from the tile: a URL opens the browser, a leading `/` runs a command, and anything else asks Patchouli to open that entry. Without Patchouli the tile reports that the guide is missing.
+- `page_type` (`<ns:id>`) hands the whole page to another mod's renderer; `page_data` (an object) carries its arguments. The description is ignored then.
+- `read_by_default: true` (Patchouli's `read_by_default`) marks the node already read in a spread book's index.
 - `visibility.hide_lock_icon` keeps the padlock badge off this node. `hide_from_recipe_viewer` is `true` / `false` / unset; unset follows `default_quest_disable_jei`.
 - `shape` accepts the eleven FTB Quests shapes: `square`, `rsquare`, `circle`, `diamond`, `hexagon`, `octagon`, `pentagon`, `gear`, `heart`, `none`, and the default. It is the tile outline; the fill stays inside that outline. `hexagon` is drawn as a square.
 - When neither the node nor the chapter `defaults` sets `shape`, the node's role chooses it: `milestone: true` is a pentagon, a node with `exclusive` (or `exclusive_with`) is a diamond, a repeatable quest is a circle, and everything else is a square. If several apply, milestone wins, then exclusivity, then repetition. A milestone is drawn 1.5 times larger unless `size` is set. Chapters imported from FTB Quests always write `defaults.shape` so the original shape is preserved.
+- `frame` names the tile outline the importer read from the other mod's page frame: `goal` is a circle, `challenge` a diamond, `task` a square, `hex` a hexagon and `rounded` a rounded square; the shape names themselves work too. It also takes the object form `{"frame": "..."}` (or inside `data`). A written `shape` wins over it.
 - `mode` is `all`, `any`, `all_started` or `any_started`.
 - `exclusive` allows at most `max` completed nodes from the same `group`.
 - `tasks_required` asks how many tasks are enough to open the node. `null` means all of them.
@@ -170,7 +210,7 @@ Action tasks replace FTB Quests' Task Screen by counting the player's own action
 
 An `energy` task can be filled at a task screen (place one and bind it to the task), or completed by carrying the fullest single stack when a pack checks the inventory instead. A quest asking for millions of FE is satisfied by carrying a battery that can store that much.
 
-`observation` takes `observe_type` (`block`, `block_tag`, `block_state`, `entity_type`, `entity_type_tag`), `target` and `ticks` (default 0, immediate). It counts consecutive ticks with the crosshair on the target and resets to 0 when the crosshair moves away. `break` takes `block` (id or `#tag`; empty means any block) and `count` (default 1) and counts blocks broken in both survival and creative, capped at `count`. `place_block` takes the same `block` and `count` and counts blocks placed by the player, capped at `count`. `reach_day` takes `day` (0 or more, default 0) and counts the world's day counter (`getDayTime / 24000`), so `/time set` can move it.
+`observation` takes `observe_type` (`block`, `block_tag`, `block_state`, `block_entity`, `block_entity_type`, `entity_type`, `entity_type_tag`), `target` and `ticks` (default 0, immediate). It counts consecutive ticks with the crosshair on the target and resets to 0 when the crosshair moves away. `block_entity` looks at the block under the crosshair and needs it to hold a block entity: the target is matched as a block id, `#tag` or block state, and an NBT tail (`{...}`) is compared against that block entity's saved NBT. `block_entity_type` matches the block entity's type id (or `#tag`). `break` takes `block` (id or `#tag`; empty means any block) and `count` (default 1) and counts blocks broken in both survival and creative, capped at `count`. `place_block` takes the same `block` and `count` and counts blocks placed by the player, capped at `count`. `reach_day` takes `day` (0 or more, default 0) and counts the world's day counter (`getDayTime / 24000`), so `/time set` can move it.
 
 ### Build tasks
 
@@ -216,6 +256,7 @@ Every reward also accepts `team`, `auto`, `exclude_from_claim_all`, `ignore_rewa
 - `trophy` (`{"type": "trophy", "trophy": "<ns>:<id>"}`) grants a Kuronami's Trophies trophy by running `trophy award @s <id>`. It is paid once per player, and the imprint is set when received. The screen shows the real trophy in the reward slot before it is claimed. If Kuronami's Trophies is absent, nothing happens.
 - `icon` on any reward shows that icon in the reward list, including for rewards such as `command` that have nothing else to display.
 - `points` adds to the chapter's points (`amount`, default 1). A non-number or a value of 0 or less is treated as 0 both when granting and when revoking; neither side is allowed to go negative alone. Without `chapter` the points go to the node's chapter; with it, to the chapter id (`<ns>:<chapter>`).
+- `as_crate: true` on a `table` reward (FTB Quests' loot reward at a table with crate settings) hands out the crate item itself, to open later, even when no entry of the table is payable. A table without crate settings has no crate to give, so its contents are paid directly as before.
 
 ### Reward order and claims
 
@@ -338,6 +379,10 @@ A chapter with a `points` object is a skill chapter.
 ```
 
 Experience and source conditions use Pufferfish's Skills' expression, variables and operations unchanged. The FTB official packs rely heavily on conditional expressions, and translating them into another shape would break during import.
+
+Three source types ride on events the chapter already hears, and are declared as `points.sources[]` types like any other: `break_block` is the same mining event as `mine_block` under Pufferfish's own name (a chapter uses one or the other); `criterion` fires when an advancement criterion is awarded, with `advancement`, `advancement_id` and `criterion` in its context; `shared_kill_entity` pays every other online teammate in the same dimension within 32 blocks of the kill, while the killer keeps `kill_entity` only.
+
+`points.exclusive_root: true` (Pufferfish's Skills) makes a chapter's roots exclusive: the roots are the nodes with no requirement inside the same chapter, and taking one root closes the others. It needs at least two roots to do anything.
 
 Chapters that write the same `pool` name share experience and points.
 

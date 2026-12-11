@@ -469,6 +469,8 @@
   "screen.kuronami_guide.editor.option.block": "Block",
   "screen.kuronami_guide.editor.option.block_tag": "Block tag",
   "screen.kuronami_guide.editor.option.block_state": "Block state",
+  "screen.kuronami_guide.editor.option.block_entity": "Block entity",
+  "screen.kuronami_guide.editor.option.block_entity_type": "Block entity type",
   "screen.kuronami_guide.editor.option.entity_type": "Entity",
   "screen.kuronami_guide.editor.option.entity_type_tag": "Entity tag",
   "screen.kuronami_guide.editor.option.random": "Random",
