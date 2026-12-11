@@ -237,7 +237,8 @@ public class GuideForge {
                 (msg, buf) -> msg.encode(buf),
                 decode::apply,
                 (msg, ctx) -> {
-                    // Wave 3 owns the client receivers in this cell; the client mod is required on both sides.
+                    // the client receivers live in GuideForgeClient, which only loads on the client dist
+                    ctx.get().enqueueWork(() -> GuideForgeClient.dispatch(msg));
                     ctx.get().setPacketHandled(true);
                 },
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -315,6 +316,9 @@ public class GuideForge {
         registerS2C(PartDataPayload.class, PartDataPayload::decode);
         registerC2S(PartDataRequestPayload.class, PartDataRequestPayload::decode);
         registerC2S(PartEventPayload.class, PartEventPayload::decode);
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist == net.minecraftforge.api.distmarker.Dist.CLIENT) {
+            GuideForgeClient.register(modBus);
+        }
         MinecraftForge.EVENT_BUS.addListener(GuideForge::attachCapabilities);
         MinecraftForge.EVENT_BUS.addListener(GuideForge::addReloadListener);
         MinecraftForge.EVENT_BUS.addListener((OnDatapackSyncEvent e) -> {

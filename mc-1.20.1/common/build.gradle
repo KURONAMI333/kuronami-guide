@@ -23,16 +23,6 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-test {
-    filter {
-        // Wave 1 (1.20.1): both tests read the 1.21.1 screen sources (BookKeys/ProgressScreen, EditorScreen)
-        // that land with the loader port in Wave 2; the pure layer copied here has no screen code to scan.
-        // LangFilesTest.everyLocaleCoversEnglishWithTheSamePlaceholders still runs and covers the lang copies.
-        excludeTestsMatching 'com.kuronami.guide.client.BookKeysTest'
-        excludeTestsMatching 'com.kuronami.guide.client.LangFilesTest.everyKeyUsedInCodeIsInEnglish'
-    }
-}
-
 configurations {
     commonJava {
         canBeResolved = false

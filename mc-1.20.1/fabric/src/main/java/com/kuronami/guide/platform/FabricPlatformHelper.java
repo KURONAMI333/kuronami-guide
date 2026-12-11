@@ -44,21 +44,71 @@ public class FabricPlatformHelper implements IPlatformHelper {
 
     @Override
     public void openProgressionScreen() {
-        // Wave 3 owns the client screens in this cell; until then the book item is inert on the client.
+        if (FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.CLIENT) {
+            ClientOnly.open("");
+        }
     }
 
     @Override
     public void openProgressionScreen(String node) {
-        // Wave 3 owns the client screens in this cell; until then the book item is inert on the client.
+        if (FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.CLIENT) {
+            ClientOnly.open(node);
+        }
     }
 
     @Override
     public void openBookScreen(String bookId) {
-        // Wave 3 owns the client screens in this cell; until then the book item is inert on the client.
+        if (FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.CLIENT) {
+            ClientOnly.openBook(bookId);
+        }
     }
 
     @Override
     public Map<String, String> readClientAssets(String folder, String suffix) {
-        return Map.of();
+        if (FabricLoader.getInstance().getEnvironmentType() != net.fabricmc.api.EnvType.CLIENT) {
+            return Map.of();
+        }
+        return ClientOnly.readAssets(folder, suffix);
+    }
+
+    /** Kept in its own class so a dedicated server never loads a client screen. */
+    private static final class ClientOnly {
+        static void open(String node) {
+            if (node == null || node.isEmpty()) {
+                com.kuronami.guide.client.ProgressScreen.open();
+            } else {
+                com.kuronami.guide.client.ProgressScreen.openAt(node);
+            }
+        }
+
+        static void openBook(String bookId) {
+            com.kuronami.guide.client.ProgressScreen.openBook(bookId);
+        }
+
+        /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */
+        static Map<String, String> readAssets(String folder, String suffix) {
+            Map<String, String> files = new java.util.TreeMap<>();
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+            if (client == null) {
+                return files;
+            }
+            net.minecraft.server.packs.resources.ResourceManager manager = client.getResourceManager();
+            for (Map.Entry<net.minecraft.resources.ResourceLocation, net.minecraft.server.packs.resources.Resource> e
+                    : manager.listResources(folder, id -> id.getPath().endsWith(suffix)).entrySet()) {
+                net.minecraft.resources.ResourceLocation id = e.getKey();
+                try (java.io.Reader reader = e.getValue().openAsReader()) {
+                    StringBuilder text = new StringBuilder();
+                    char[] buffer = new char[8192];
+                    int read;
+                    while ((read = reader.read(buffer)) >= 0) {
+                        text.append(buffer, 0, read);
+                    }
+                    files.put("assets/" + id.getNamespace() + "/" + id.getPath(), text.toString());
+                } catch (Exception ex) {
+                    com.kuronami.guide.Constants.LOG.warn("Skipping unreadable client asset {}: {}", id, ex.getMessage());
+                }
+            }
+            return files;
+        }
     }
 }

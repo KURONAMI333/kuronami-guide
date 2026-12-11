@@ -27,7 +27,10 @@
         "StatsCounterMixin",
         "TamableAnimalTameMixin"
     ],
-    "client": [],
+    "client": [
+        "AbstractContainerScreenAccessor",
+        "ToastInstanceMixin"
+    ],
     "server": [],
     "injectors": {
         "defaultRequire": 1

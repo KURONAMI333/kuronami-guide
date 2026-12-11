@@ -5,7 +5,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.Constants;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -261,6 +266,10 @@ final class BookAppearance {
         }
     }
 
+    /** A resolved sheet and the safe area drawn on it. */
+    record Resolved(ResourceLocation texture, Metrics metrics) {
+    }
+
     /** Whether the spread screens stay at their natural 1.0x size instead of fitting the screen (shared by the
      *  page and index spreads, so turning between them never changes the book's size). */
     private static boolean compactMode;
@@ -328,6 +337,83 @@ final class BookAppearance {
     }
 
     /**
+     * Draws the book at {@code active}: the standard sheet re-cut into fifteen slices so the corner fittings,
+     * leather, paper stacks, valley folds and spine stitch stay at their natural pixels while the flat paper
+     * between them stretches; any other sheet, and the natural size, draw as one picture. The spine's middle
+     * band tiles its stitch (a 12px period) instead of stretching it.
+     */
+    static void drawBook(GuiGraphics g, Resolved resolved, int bookX, int bookY, Metrics active) {
+        if (g == null || resolved == null || resolved.texture() == null || resolved.metrics() == null) {
+            return;
+        }
+        Metrics base = resolved.metrics();
+        if (!sliceable(base) || active == null
+                || (active.bookW() == base.bookW() && active.bookH() == base.bookH())) {
+            g.blit(resolved.texture(), bookX, bookY, 0, 0, base.bookW(), base.bookH(),
+                    base.sheetW(), base.sheetH());
+            return;
+        }
+        int leftFlatW = Math.max(1, active.leftPage().w() - 14);
+        int rightFlatW = Math.max(1, active.rightPage().w() - 14);
+        int midH = Math.max(1, active.bookH() - 44);
+        int[] srcX = {0, 16, 166, 180, 196, 210, 360, 376};
+        int[] dstX = {0, 16, 16 + leftFlatW, 16 + leftFlatW + 14, 16 + leftFlatW + 14 + 16,
+                16 + leftFlatW + 14 + 16 + 14, 16 + leftFlatW + 14 + 16 + 14 + rightFlatW, active.bookW()};
+        int[] srcY = {0, 20, 196, 220};
+        int[] dstY = {0, 20, 20 + midH, active.bookH()};
+        for (int yi = 0; yi < 3; yi++) {
+            int dh = dstY[yi + 1] - dstY[yi];
+            if (dh <= 0) {
+                continue;
+            }
+            for (int xi = 0; xi < 7; xi++) {
+                int dw = dstX[xi + 1] - dstX[xi];
+                if (dw <= 0) {
+                    continue;
+                }
+                int dx = bookX + dstX[xi];
+                int dy = bookY + dstY[yi];
+                int sw = srcX[xi + 1] - srcX[xi];
+                int sh = srcY[yi + 1] - srcY[yi];
+                if (xi == 3 && yi == 1) {
+                    int drawn = 0;
+                    while (drawn < dh) {
+                        int chunk = Math.min(12, dh - drawn);
+                        { g.pose().pushPose(); g.pose().translate(dx, dy + drawn, 0); g.pose().scale((float) (dw) / (float) (sw), (float) (chunk) / (float) (chunk), 1.0F); g.blit(resolved.texture(), 0, 0, srcX[xi], 30, sw, chunk, base.sheetW(), base.sheetH()); g.pose().popPose(); };
+                        drawn += chunk;
+                    }
+                } else {
+                    { g.pose().pushPose(); g.pose().translate(dx, dy, 0); g.pose().scale((float) (dw) / (float) (sw), (float) (dh) / (float) (sh), 1.0F); g.blit(resolved.texture(), 0, 0, srcX[xi], srcY[yi], sw, sh, base.sheetW(), base.sheetH()); g.pose().popPose(); };
+                }
+            }
+        }
+    }
+
+    /** The sheet's decorative rule centred on {@code cx} at {@code y}, clipped to {@code maxW}; a sheet
+     *  carrying no rule in its picture falls back to the plain divider line. */
+    static void drawSeparator(GuiGraphics g, Resolved resolved, int cx, int y, int maxW) {
+        if (g == null || resolved == null || resolved.metrics() == null || maxW <= 0) {
+            return;
+        }
+        Metrics metrics = resolved.metrics();
+        Separator sep = metrics.separator();
+        if (sep == null || sep.w() <= 0 || sep.h() <= 0) {
+            return;
+        }
+        int w = Math.min(sep.w(), maxW);
+        if (w <= 0) {
+            return;
+        }
+        if (metrics.separatorInSheet() && resolved.texture() != null) {
+            int srcX = sep.u() + Math.max(0, (sep.w() - w) / 2);
+            g.blit(resolved.texture(), cx - w / 2, y, srcX, sep.v(), w, sep.h(),
+                    metrics.sheetW(), metrics.sheetH());
+        } else {
+            Ui.divider(g, cx - w / 2, y + Math.max(0, sep.h() / 2), w);
+        }
+    }
+
+    /**
      * The scale a spread is drawn at so the whole book, bookmark tabs included, fills the screen with 20px to
      * spare on every side. Never below 1: a screen too small for the book keeps the natural size and lets the
      * frame run past the edges. Large screens snap to a whole multiple (2.0x, 2.5x) so the pixel art stays
@@ -358,4 +444,109 @@ final class BookAppearance {
         return (float) (Math.floor(raw * 8f) / 8.0);
     }
 
+    /**
+     * The sheet a book draws on. Its own {@code book_texture} wins when the pack ships it (a sidecar metrics file
+     * beside the picture, else the metrics its size implies, Patchouli's leaf among them); without one, the pack,
+     * theme and built-in {@code book_spread} pictures are tried in that order and {@code gui/book_spread.json} says
+     * where their pages sit. A texture nobody ships falls back the same way, so a missing id never draws magenta.
+     */
+    static Resolved resolve(String bookTexture, String themeId) {
+        if (bookTexture != null && !bookTexture.isBlank()) {
+            ResourceLocation own = sheetId(bookTexture.trim());
+            if (own != null && resource(own)) {
+                Metrics sidecar = readMetrics(sidecarOf(own));
+                if (sidecar != null) {
+                    return new Resolved(own, sidecar);
+                }
+                int[] size = Tiles.textureSize(own);
+                return new Resolved(own, Metrics.forSize(size[0], size[1]));
+            }
+        }
+        ResourceLocation flat = new ResourceLocation(
+                Constants.MOD_ID, "textures/gui/book_spread.png");
+        ResourceLocation themed = null;
+        String themePath = Themes.texture(themeId, "book_spread");
+        if (themePath != null) {
+            ResourceLocation candidate = new ResourceLocation(Constants.MOD_ID, themePath);
+            themed = resource(candidate) ? candidate : null;
+        }
+        ResourceLocation chosen = Themes.layer(hasPackOverride(flat), themed != null) == Themes.Layer.THEME
+                ? themed : flat;
+        Metrics metrics = readMetrics(sidecarOf(chosen));
+        if (metrics == null && themed != null) {
+            metrics = readMetrics(new ResourceLocation(
+                    Constants.MOD_ID, "themes/" + Themes.normalize(themeId) + "/gui/book_spread.json"));
+        }
+        if (metrics == null) {
+            metrics = readMetrics(new ResourceLocation(Constants.MOD_ID, "gui/book_spread.json"));
+        }
+        if (metrics == null) {
+            int[] size = Tiles.textureSize(chosen);
+            metrics = Metrics.forSize(size[0], size[1]);
+        }
+        return new Resolved(chosen, metrics);
+    }
+
+    /** A book's texture id as a resource: a full id keeps its namespace, a bare path is this mod's own picture. */
+    private static ResourceLocation sheetId(String text) {
+        if (!text.contains(":")) {
+            String path = text.endsWith(".png") ? text : "textures/" + text + ".png";
+            return new ResourceLocation(Constants.MOD_ID, path);
+        }
+        ResourceLocation parsed = ResourceLocation.tryParse(text);
+        if (parsed == null) {
+            return null;
+        }
+        return parsed.getPath().endsWith(".png") ? parsed
+                : new ResourceLocation(parsed.getNamespace(), "textures/" + parsed.getPath() + ".png");
+    }
+
+    /** The metrics file beside a picture: the same path with {@code .json} for {@code .png}. */
+    private static ResourceLocation sidecarOf(ResourceLocation texture) {
+        String path = texture.getPath();
+        String base = path.endsWith(".png") ? path.substring(0, path.length() - 4) : path;
+        return new ResourceLocation(texture.getNamespace(), base + ".json");
+    }
+
+    private static boolean resource(ResourceLocation id) {
+        try {
+            return net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(id).isPresent();
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** The metrics a JSON resource declares, or null when nobody ships it or it cannot be read. */
+    private static Metrics readMetrics(ResourceLocation id) {
+        var found = net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(id);
+        if (found.isEmpty()) {
+            return null;
+        }
+        try (var in = found.get().open();
+             var reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            JsonElement parsed = JsonParser.parseReader(reader);
+            return parsed != null && parsed.isJsonObject() ? Metrics.fromJson(parsed.getAsJsonObject()) : null;
+        } catch (IOException | RuntimeException ex) {
+            Constants.LOG.warn("Could not read book metrics {}: {}", id, ex.toString());
+            return null;
+        }
+    }
+
+    /** Whether a resource pack ships the flat sheet, by the same stack rule the GUI pictures use. */
+    private static boolean hasPackOverride(ResourceLocation flat) {
+        var rm = net.minecraft.client.Minecraft.getInstance().getResourceManager();
+        var stack = rm.getResourceStack(flat);
+        if (stack.isEmpty()) {
+            return false;
+        }
+        var metrics = rm.getResourceStack(new ResourceLocation(Constants.MOD_ID, "gui/book_spread.json"));
+        if (metrics.isEmpty()) {
+            return false;
+        }
+        List<String> sourceIds = new ArrayList<>(stack.size());
+        for (var res : stack) {
+            sourceIds.add(res.sourcePackId());
+        }
+        return Themes.packResourceId(sourceIds, metrics.get(0).sourcePackId()).isPresent();
+    }
 }

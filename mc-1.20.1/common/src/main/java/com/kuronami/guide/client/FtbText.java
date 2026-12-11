@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
 
 /**
  * Parses the markup FTB Quests descriptions are written in into lines of drawable tokens. The parser is plain Java, so
@@ -178,6 +180,30 @@ final class FtbText {
         return out.toString();
     }
 
+    /** Turns a JSON text component into the same markup, keeping the clicks a description may carry. */
+    static String componentMarkup(Component component) {
+        StringBuilder out = new StringBuilder();
+        for (Component leaf : component.toFlatList()) {
+            String text = leaf.getString();
+            if (text.isEmpty()) {
+                continue;
+            }
+            ClickEvent click = leaf.getStyle().getClickEvent();
+            if (click != null && click.getAction() == ClickEvent.Action.OPEN_URL) {
+                out.append("{open_url:").append(click.getValue()).append(' ').append(text).append('}');
+            } else if (click != null && click.getAction() == ClickEvent.Action.CHANGE_PAGE) {
+                String target = click.getValue();
+                int page = target.lastIndexOf('/');
+                if (page > 0 && target.substring(page + 1).chars().allMatch(Character::isDigit)) {
+                    target = target.substring(0, page);
+                }
+                out.append("{quest:").append(target).append(' ').append(text).append('}');
+            } else {
+                out.append(text.replace("\\&", "&").replace("&", "\\&"));
+            }
+        }
+        return out.toString();
+    }
 
     /**
      * Reads a description that is entirely a JSON text component as a component, and otherwise reads each of its lines
