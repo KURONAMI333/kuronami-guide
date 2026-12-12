@@ -744,8 +744,12 @@ public final class GuidePageScreen extends Screen {
             }
         }
         if (!customDrawn && !customDrawnThisFrame) {
-            for (GuidePageLayout.Placed placed : side.blocks()) {
-                drawBlock(g, placed, 0, mouseX, mouseY, false);
+            for (int blockIndex = 0; blockIndex < side.blocks().size(); blockIndex++) {
+                GuidePageLayout.Placed placed = side.blocks().get(blockIndex);
+                boolean suppressHeadingRule = blockIndex == 0 && side.header() != null
+                        && side.stripRect() == null
+                        && placed instanceof GuidePageLayout.PlacedHeading;
+                drawBlock(g, placed, 0, mouseX, mouseY, false, suppressHeadingRule);
             }
             if (side.related() != null) {
                 drawSpreadRelated(g, side.related(), m, mouseX, mouseY);
@@ -1352,12 +1356,18 @@ public final class GuidePageScreen extends Screen {
 
     private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY,
                            boolean glassSheet) {
+        drawBlock(g, placed, off, mouseX, mouseY, glassSheet, false);
+    }
+
+    private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY,
+                           boolean glassSheet, boolean suppressHeadingRule) {
         switch (placed) {
             case GuidePageLayout.PlacedHeading h -> {
-                drawLines(g, h.lines(), off, h.level() >= 3 ? 1f : 1.25f, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
-                if (h.level() <= 2) {
-                    int ruleY = h.y() + off + h.h() + 2;
-                    g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1, (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x48000000);
+                float headingScale = spreadMode ? 1f : (h.level() >= 3 ? 1f : 1.25f);
+                drawLines(g, h.lines(), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+                if (h.level() <= 2 && !suppressHeadingRule) {
+                    int ruleY = h.y() + off + h.h() + 3;
+                    g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1, (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x38000000);
                 }
             }
             case GuidePageLayout.PlacedParagraph p ->

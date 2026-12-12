@@ -246,12 +246,14 @@ final class SpreadPageLayout {
         int bodyTop = contentTop;
         if (first) {
             header = makeHeader(measurer, input, scale, contentX, contentW, contentTop);
+            int dividerH = (m.separator() != null && m.separator().h() > 0) ? m.separator().h() : 1;
+            int afterDivider = header.dividerY() + dividerH + DIVIDER_GAP;
             if (input.stripH() > 0) {
-                int stripY = header.dividerY() + DIVIDER_GAP;
+                int stripY = afterDivider;
                 stripRect = new GuidePageLayout.Rect(contentX, stripY, contentW, input.stripH());
                 bodyTop = stripY + input.stripH() + DIVIDER_GAP;
             } else {
-                bodyTop = header.dividerY() + DIVIDER_GAP;
+                bodyTop = afterDivider;
             }
         } else if (left && spreadIndex >= 1 && input.hasQuest()) {
             int bandH = Math.max(0, input.miniStripH());
@@ -293,7 +295,7 @@ final class SpreadPageLayout {
         int heroY = contentTop + UTIL_H;
         int titleX = contentX + (input.hasIcon() ? HERO_ICON + HERO_GAP : 0);
         int titleW = Math.max(60, right - titleX);
-        float titleScale = 1.5f * scale;
+        float titleScale = (contentW < 180 ? 1.0f : 1.2f) * scale;
         int titleLineH = measurer.lineHeight(titleScale);
         int titleLines = Math.max(1, Math.min(2,
                 measurer.wrap(input.title() == null ? "" : input.title(), titleW, titleW, titleScale).size()));
@@ -502,14 +504,15 @@ final class SpreadPageLayout {
     private static PageB placeHeading(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                       GuidePageLayout.Measurer measurer, Input input, float scale,
                                       int bookX, int bookY, PageDoc.Heading heading, PageDoc.Block following) {
-        float headingScale = (heading.level() >= 3 ? 1f : 1.25f) * scale;
+        float headingScale = 1.0f * scale;
         List<GuidePageLayout.Line> lines = flow(heading.tokens(), 0, cur.contentW, headingScale, 0, 2, measurer);
         if (lines.isEmpty()) {
             return cur;
         }
         int h = heightOf(lines, 0);
-        int afterGap = heading.level() <= 2 ? 9 : 6;
         while (true) {
+            boolean suppressRule = cur.header != null && cur.stripRect == null && cur.blocks.isEmpty();
+            int afterGap = heading.level() <= 2 && !suppressRule ? 9 : 6;
             int gap = cur.hasContent ? 14 : 0;
             int startY = cur.cursor + gap;
             boolean fits = startY + h <= cur.contentBottom;
@@ -547,7 +550,7 @@ final class SpreadPageLayout {
             case PageDoc.Paragraph p -> (p.paragraphBreak() ? 10 : 4) + measurer.lineHeight(scale);
             case PageDoc.Bullet ignored -> 4 + measurer.lineHeight(scale);
             case PageDoc.Callout ignored -> 12 + 8 + measurer.lineHeight(scale);
-            case PageDoc.Heading h -> 14 + measurer.lineHeight((h.level() >= 3 ? 1f : 1.25f) * scale);
+            case PageDoc.Heading h -> 14 + measurer.lineHeight(1.0f * scale);
             case PageDoc.Rule ignored -> 10 + 1;
             case PageDoc.Scene s -> {
                 int h = measurer.sceneHeight(s.target(), contentW);
