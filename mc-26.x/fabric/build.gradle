@@ -67,7 +67,3 @@ loom {
 tasks.named('jar', Jar) {
     archiveFileName.set("${mod_id}-${mod_version}+fabric-${minecraft_version}.jar")
 }
-
-jar {
-    from(rootProject.file('LICENSE'))
-}

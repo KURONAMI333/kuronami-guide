@@ -7,6 +7,8 @@ modId = "${mod_id}"
 version = "${version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
+displayURL = "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide"
+issueTrackerURL = "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide/comments"
 logoFile = "${mod_id}.png"
 iconFile = "${mod_id}.png"
 credits = "${credits}"
@@ -15,14 +17,14 @@ description = '''${mod_description}'''
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.1.2,26.5)"
+versionRange = "${neoforge_minecraft_range}"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.1.2,26.5)"
+versionRange = "${neoforge_minecraft_range}"
 ordering = "NONE"
 side = "BOTH"
 

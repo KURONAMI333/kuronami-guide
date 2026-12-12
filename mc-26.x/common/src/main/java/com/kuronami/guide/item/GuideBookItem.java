@@ -99,11 +99,12 @@ public class GuideBookItem extends Item {
     }
 
     /**
-     * The bound book's title. Wave X2 (26.x non-client layer) has no client model yet, so the tooltip shows the
-     * raw bound id; Wave X3 restores the client-model title lookup here.
+     * The bound book's title from the client model; the raw id when this client has no such book. The client
+     * model classes exist only on a client, so the lookup goes through the platform helper, keeping a
+     * dedicated server free of client classes.
      */
     private static String boundTitle(String bookId) {
-        return bookId;
+        return Services.PLATFORM.boundBookTitle(bookId);
     }
 
     @Override
@@ -112,6 +113,6 @@ public class GuideBookItem extends Item {
         if (level.isClientSide()) {
             Services.PLATFORM.openBookScreen(bookIdOf(stack));
         }
-        return level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.CONSUME;
+        return InteractionResult.SUCCESS;
     }
 }

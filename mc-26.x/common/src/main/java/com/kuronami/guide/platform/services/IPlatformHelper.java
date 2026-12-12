@@ -50,6 +50,14 @@ public interface IPlatformHelper {
         return Map.of();
     }
 
+    /**
+     * The bound book's title for the guide book tooltip. The client model exists only on a client, so the
+     * default (and any dedicated server) sees the raw bound id; loader helpers override this on the client.
+     */
+    default String boundBookTitle(String bookId) {
+        return bookId;
+    }
+
     default String getEnvironmentName() {
         return isDevelopmentEnvironment() ? "development" : "production";
     }

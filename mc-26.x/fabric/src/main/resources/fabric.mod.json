@@ -7,6 +7,10 @@
     "authors": [
         "${mod_author}"
     ],
+    "contact": {
+        "homepage": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide",
+        "issues": "https://www.curseforge.com/minecraft/mc-mods/kuronamis-guide/comments"
+    },
     "license": "${license}",
     "icon": "${mod_id}.png",
     "environment": "*",
@@ -25,7 +29,7 @@
     "depends": {
         "fabricloader": ">=${fabric_loader_min_version}",
         "fabric-api": "*",
-        "minecraft": ">=26.1.2 <26.5",
+        "minecraft": "${fabric_minecraft_range}",
         "java": ">=${java_version}"
     }
 }

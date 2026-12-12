@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "kuronami_guide:item/quest_task_block"
+  }
+}

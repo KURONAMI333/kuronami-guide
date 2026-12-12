@@ -21,7 +21,7 @@ public record CrateLootPayload(List<ItemStack> items, String tableId) implements
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CrateLootPayload> STREAM_CODEC =
             StreamCodec.composite(ItemStack.OPTIONAL_LIST_STREAM_CODEC, CrateLootPayload::items,
-                    ByteBufCodecs.STRING_UTF8, CrateLootPayload::tableId, CrateLootPayload::new);
+                    ByteBufCodecs.stringUtf8(128), CrateLootPayload::tableId, CrateLootPayload::new);
 
     public CrateLootPayload {
         items = items == null ? List.of() : List.copyOf(items);
