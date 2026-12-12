@@ -827,7 +827,7 @@ public final class GuidePageScreen extends Screen {
                 }, node.icon));
             }
         }
-        drawWrapped(g, title, h.titleX(), h.titleY(), h.titleW(), h.titleScale(), Ui.BRIGHT, 2);
+        drawWrapped(g, title == null ? "" : "§l" + title, h.titleX(), h.titleY(), h.titleW(), h.titleScale(), Ui.BRIGHT, 2);
         if (h.subtitleH() > 0) {
             drawWrapped(g, subtitle, h.subtitleX(), h.subtitleY(), h.subtitleW(), 1f, Ui.MUTED, 2);
         }
@@ -1328,11 +1328,15 @@ public final class GuidePageScreen extends Screen {
         if (text == null || text.isBlank()) {
             return;
         }
-        List<String> lines = wrapText(text, w, w, scale);
+        boolean bold = text.startsWith("§l");
+        String body = bold ? text.substring(2) : text;
+        List<String> lines = bold
+                ? GuidePageLayout.wrapLines(body, w, w, s -> Ui.textWidthScaled(font, "§l" + s, scale))
+                : wrapText(text, w, w, scale);
         int lineH = lineHeight(scale);
         int advance = lineH + 2;
         for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
-            Ui.textScaled(g, font, lines.get(i), x, y + i * advance, scale, color);
+            Ui.textScaled(g, font, bold ? "§l" + lines.get(i) : lines.get(i), x, y + i * advance, scale, color);
         }
     }
 
@@ -1362,7 +1366,14 @@ public final class GuidePageScreen extends Screen {
                            boolean glassSheet, boolean suppressHeadingRule) {
         if (placed instanceof GuidePageLayout.PlacedHeading h) {
             float headingScale = spreadMode ? 1f : (h.level() >= 3 ? 1f : 1.25f);
-            drawLines(g, h.lines(), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+            if (spreadMode && h.level() <= 2) {
+                g.fill(h.x(), h.y() + off, h.x() + 2, h.y() + off + h.h(), Ui.PAGE_HEADING);
+                drawLines(g, boldShifted(h.lines(), 5), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+            } else if (spreadMode) {
+                drawLines(g, boldShifted(h.lines(), 0), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+            } else {
+                drawLines(g, h.lines(), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
+            }
             if (h.level() <= 2 && !suppressHeadingRule) {
                 int ruleY = h.y() + off + h.h() + 3;
                 g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1, (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x38000000);
@@ -1765,6 +1776,24 @@ public final class GuidePageScreen extends Screen {
         return false;
     }
 
+    /** A copy of {@code lines} with every text piece bolded and shifted right by {@code dx}, for spread heads. */
+    private static List<GuidePageLayout.Line> boldShifted(List<GuidePageLayout.Line> lines, int dx) {
+        List<GuidePageLayout.Line> out = new ArrayList<>(lines.size());
+        for (GuidePageLayout.Line line : lines) {
+            List<GuidePageLayout.Piece> pieces = new ArrayList<>(line.pieces().size());
+            for (GuidePageLayout.Piece piece : line.pieces()) {
+                String text = piece.text();
+                if (!piece.icon() && !text.isEmpty() && !text.startsWith("§l")) {
+                    text = "§l" + text;
+                }
+                pieces.add(new GuidePageLayout.Piece(piece.token(), text, piece.x() + dx, piece.y(),
+                        piece.w(), piece.h(), piece.icon()));
+            }
+            out.add(new GuidePageLayout.Line(line.y(), line.h(), List.copyOf(pieces)));
+        }
+        return out;
+    }
+
     private String ellipsizeTitle(String title, int maxWidth) {
         if (title == null || font.width(title) <= maxWidth) {
             return title == null ? "" : title;
@@ -1977,12 +2006,12 @@ public final class GuidePageScreen extends Screen {
             // no title was written and the picture turns: the words name the picture showing now, never a stale one
             String name = stack.isEmpty() || shown == null ? "" : stack.getHoverName().getString();
             int titleY = spot.titleLines().isEmpty() ? spot.y() + off : spot.titleLines().get(0).y() + off;
-            String text = ellipsizeTitle(name, Math.max(0, spot.w()));
+            String text = ellipsizeTitle(name, Math.max(0, spot.w() - name.length()));
             if (!text.isEmpty()) {
-                Ui.textCenter(g, font, text, spot.x() + spot.w() / 2, titleY, Ui.PAGE_HEADING);
+                Ui.textCenter(g, font, "§l" + text, spot.x() + spot.w() / 2, titleY, Ui.PAGE_HEADING);
             }
         } else if (!spot.titleLines().isEmpty()) {
-            drawLines(g, spot.titleLines(), off, 1f, Ui.PAGE_HEADING, mouseX, mouseY);
+            drawLines(g, boldShifted(spot.titleLines(), 0), off, 1f, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
         }
         int by = spot.boxY() + off;
         Ui.surface(g, spot.boxX(), by, spot.boxW(), spot.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);

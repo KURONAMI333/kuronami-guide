@@ -281,7 +281,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         }
         drawBookProgress(g, m, c.x(), y, c.w());
         y += 22;
-        Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.MUTED);
+        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
@@ -296,11 +296,6 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     }
 
     private void drawIntro(GuiGraphicsExtractor g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int y, int footerY) {
-        String title = meta == null || meta.title() == null ? "" : meta.title();
-        if (!title.isBlank()) {
-            Ui.text(g, font, trim(title, c.w()), c.x(), y + 2, Ui.BRIGHT);
-            y += 13;
-        }
         BookAppearance.Separator sep = mt.separator();
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y, c.w());
         y += sep.h() + 8;
@@ -320,7 +315,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int footerY = c.y() + c.h() - FOOTER_H;
         drawSearchField(g, c, mouseX, mouseY);
         int y = c.y() + 18;
-        Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), c.x(), y, Ui.MUTED);
+        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), c.x(), y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
@@ -355,16 +350,64 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         GuidePageLayout.Rect right = lastRight;
         int footerY = left.y() + left.h() - FOOTER_H;
         int y = drawBookHeader(g, mt, left, mouseX, mouseY, true);
-        drawBookProgress(g, m, left.x(), y, left.w());
-        y += 22;
-        Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), left.x(), y, Ui.MUTED);
-        BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
-        y += 19;
         List<ClientModel.Node> all = new ArrayList<>();
         for (ClientModel.Chapter chapter : bookChapters) {
             all.addAll(entriesOf(chapter));
         }
         List<ClientModel.Node> filtered = filterEntries(all);
+        List<String> keys = new ArrayList<>();
+        java.util.Set<String> readByDefault = new java.util.HashSet<>();
+        for (ClientModel.Node node : all) {
+            keys.add(node.key);
+            if (node.readByDefault) {
+                readByDefault.add(node.key);
+            }
+        }
+        boolean landing = meta != null && meta.landingText() != null && !meta.landingText().isBlank()
+                && (query == null || query.isBlank());
+        if (landing) {
+            // the pamphlet opening: the book's own words on the left page, the entries on the right
+            BookAppearance.Separator sep = mt.separator();
+            BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y, left.w());
+            int ly = y + sep.h() + 8;
+            int limit = footerY - 30;
+            for (String line : GuidePageLayout.wrapLines(meta.landingText(), left.w(), left.w(),
+                    s -> Ui.textWidthScaled(font, s, 1f))) {
+                if (ly + 9 > limit) {
+                    break;
+                }
+                Ui.text(g, font, line, left.x(), ly, Ui.TEXT);
+                ly += 13;
+            }
+            drawBookProgress(g, m, left.x(), footerY - 22, left.w());
+            drawSearchField(g, right, mouseX, mouseY);
+            int rightY = right.y() + 18;
+            Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x(), rightY, Ui.BRIGHT);
+            BookAppearance.drawSeparator(g, resolved, right.x() + right.w() / 2, rightY + 9, right.w());
+            rightY += 19;
+            int cap = rowCapacity(rightY, footerY, ROW_H, ROW_GAP);
+            flatPage = clampPage(flatPage, filtered.size(), cap);
+            int from = flatPage * cap;
+            for (int i = from; i < Math.min(filtered.size(), from + cap); i++) {
+                drawEntryRow(g, m, filtered.get(i), right.x(), rightY, right.w(), mouseX, mouseY);
+                rightY += ROW_H + ROW_GAP;
+            }
+            drawPager(g, mt, right.x() + 20, footerY + 1, right.w() - 20, flatPage, pageCount(filtered.size(), cap),
+                    () -> flatPage = clampPage(flatPage - 1, filtered.size(), cap), mouseX, mouseY,
+                    () -> flatPage = clampPage(flatPage + 1, filtered.size(), cap));
+            iconButton(g, "tick", tilesColor(), right.x(), footerY + 1, 14, 10,
+                    List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
+                    () -> {
+                        BookReadState.get().markAllRead(keys, readByDefault);
+                        ProgressFeedback.click();
+                    });
+            return;
+        }
+        drawBookProgress(g, m, left.x(), y, left.w());
+        y += 22;
+        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), left.x(), y, Ui.BRIGHT);
+        BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
+        y += 19;
         int leftCap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
         int perSpread = leftCap + rowCapacity(right.y() + 37, footerY, ROW_H, ROW_GAP);
         flatPage = clampPage(flatPage, filtered.size(), perSpread);
@@ -378,8 +421,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int rightY = right.y() + 18;
         boolean rightHas = from + leftCap < filtered.size();
         if (rightHas) {
-            Ui.text(g, font, Component.translatable("screen.kuronami_guide.book_entries"), right.x(), rightY,
-                    Ui.MUTED);
+            Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x(), rightY, Ui.BRIGHT);
             BookAppearance.drawSeparator(g, resolved, right.x() + right.w() / 2, rightY + 9, right.w());
             rightY += 19;
         }
@@ -390,14 +432,6 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         drawPager(g, mt, left.x(), footerY + 1, left.w(), flatPage, pageCount(filtered.size(), perSpread),
                 () -> flatPage = clampPage(flatPage - 1, filtered.size(), perSpread), mouseX, mouseY,
                 () -> flatPage = clampPage(flatPage + 1, filtered.size(), perSpread));
-        List<String> keys = new ArrayList<>();
-        java.util.Set<String> readByDefault = new java.util.HashSet<>();
-        for (ClientModel.Node node : all) {
-            keys.add(node.key);
-            if (node.readByDefault) {
-                readByDefault.add(node.key);
-            }
-        }
         iconButton(g, "tick", tilesColor(), right.x(), footerY + 1, 14, 10,
                 List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
                 () -> {
@@ -448,10 +482,11 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
         }
-        int titleX = c.x() + 22 + (showLibrary ? 22 : 0);
-        int titleW = Math.max(20, right - treeW - introW - titleX);
-        Ui.text(g, font, trim(title, titleW), titleX, y + 5, Ui.BRIGHT);
-        return y + 18;
+        int bannerY = y + 18;
+        g.fill(c.x(), bannerY, c.x() + c.w(), bannerY + 18, Ui.PAGE_HEADER);
+        g.fill(c.x(), bannerY, c.x() + 2, bannerY + 18, Ui.ACCENT);
+        Ui.text(g, font, boldFit(title, Math.max(20, c.w() - 10)), c.x() + 6, bannerY + 5, Ui.BRIGHT);
+        return bannerY + 20;
     }
 
     /** The book's progress: its label and value over the bar. */
@@ -483,6 +518,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         boolean selected = chapter.id.equals(selectedChapterId);
         if (selected) {
             Ui.surface(g, x - 2, y, w + 4, ROW_H, Ui.R2, Ui.OVERLAY_1);
+            g.fill(x - 2, y, x, y + ROW_H, Ui.ACCENT);
         }
         List<ClientModel.Node> nodes = entriesOf(chapter);
         List<State> states = new ArrayList<>(nodes.size());
@@ -503,7 +539,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int tx = x + 16;
         String title = trim(chapter.title.getString(), Math.max(12, w - 16 - badgeW - 4));
         boolean locked = ClientProgress.chapterLocked(chapter.id);
-        Ui.text(g, font, title, tx, y + 4, locked ? Ui.DIM : selected ? Ui.BRIGHT : Ui.TEXT);
+        Ui.text(g, font, selected && !locked ? boldFit(title, Math.max(12, w - 16 - badgeW - 4)) : title, tx, y + 4, locked ? Ui.DIM : selected ? Ui.BRIGHT : Ui.TEXT);
         drawChapterBadge(g, badge, stats, x + w - badgeW, y + 3, badgeW);
         clicks.add(new Click(x, y, w, ROW_H, () -> {
             selectedChapterId = chapter.id;
@@ -704,6 +740,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
                 out.add(node);
             }
         }
+        out.sort(java.util.Comparator.comparingDouble((ClientModel.Node n) -> n.y).thenComparingDouble(n -> n.x));
         return out;
     }
 
@@ -718,6 +755,20 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             out.add(entries.get(hit));
         }
         return out;
+    }
+
+    /** A short section label (chapters / entries) in bold bright ink, so the pane heads read as heads. */
+    private String boldLabel(String key) {
+        return "§l" + Component.translatable(key).getString();
+    }
+
+    /** Bold text trimmed to a pixel width measured with the bold code on, so it never spills its row. */
+    private String boldFit(String text, int availPx) {
+        String t = trim(text, availPx);
+        while (!t.isEmpty() && Ui.textWidth(font, "§l" + t) > availPx) {
+            t = trim(t.substring(0, t.length() - 1), availPx);
+        }
+        return "§l" + t;
     }
 
     private String trim(String text, int width) {

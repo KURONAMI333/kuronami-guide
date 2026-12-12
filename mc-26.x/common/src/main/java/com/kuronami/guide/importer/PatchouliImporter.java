@@ -139,6 +139,9 @@ public final class PatchouliImporter {
         for (List<JsonObject> list : categories.values()) {
             list.sort(Comparator.comparingInt((JsonObject c) -> sort(c)).thenComparing(c -> id(c)));
         }
+        for (List<JsonObject> list : entries.values()) {
+            list.sort(Comparator.comparingInt((JsonObject e) -> sort(e)).thenComparing(e -> id(e)));
+        }
 
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
             book(e.getKey(), bookIds.get(e.getKey()), e.getValue(), categories.get(e.getKey()), chapterIds, bookIds, out);

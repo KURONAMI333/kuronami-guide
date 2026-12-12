@@ -295,10 +295,10 @@ final class SpreadPageLayout {
         int heroY = contentTop + UTIL_H;
         int titleX = contentX + (input.hasIcon() ? HERO_ICON + HERO_GAP : 0);
         int titleW = Math.max(60, right - titleX);
-        float titleScale = (contentW < 180 ? 1.0f : 1.2f) * scale;
+        float titleScale = (contentW < 180 ? 1.0f : 1.25f) * scale;
         int titleLineH = measurer.lineHeight(titleScale);
         int titleLines = Math.max(1, Math.min(2,
-                measurer.wrap(input.title() == null ? "" : input.title(), titleW, titleW, titleScale).size()));
+                measurer.wrap(input.title() == null ? "" : "§l" + input.title(), titleW, titleW, titleScale).size()));
         int titleH = (titleLines - 1) * (titleLineH + 2) + titleLineH;
         boolean showSubtitle = input.subtitle() != null && !input.subtitle().isBlank();
         int subtitleH = 0;
@@ -505,7 +505,8 @@ final class SpreadPageLayout {
                                       GuidePageLayout.Measurer measurer, Input input, float scale,
                                       int bookX, int bookY, PageDoc.Heading heading, PageDoc.Block following) {
         float headingScale = 1.0f * scale;
-        List<GuidePageLayout.Line> lines = flow(heading.tokens(), 0, cur.contentW, headingScale, 0, 2, measurer);
+        int headingW = Math.max(1, cur.contentW - (heading.level() <= 2 ? 5 : 0));
+        List<GuidePageLayout.Line> lines = flow(boldTokens(heading.tokens()), 0, headingW, headingScale, 0, 2, measurer);
         if (lines.isEmpty()) {
             return cur;
         }
@@ -534,6 +535,21 @@ final class SpreadPageLayout {
             placeHeadingAt(cur, heading, lines, startY, h, afterGap);
             return cur;
         }
+    }
+
+    /** Heading words bolded before measuring, so the wrap is taken at the width they will be drawn at. */
+    private static List<FtbText.Token> boldTokens(List<FtbText.Token> tokens) {
+        List<FtbText.Token> out = new ArrayList<>(tokens.size());
+        for (FtbText.Token token : tokens) {
+            if (token.kind() == FtbText.Token.Kind.TEXT && !token.text().isEmpty()
+                    && !token.text().startsWith("§l")) {
+                out.add(new FtbText.Token(token.kind(), "§l" + token.text(), token.target(),
+                        token.width(), token.height(), token.count(), token.args()));
+            } else {
+                out.add(token);
+            }
+        }
+        return out;
     }
 
     private static void placeHeadingAt(PageB cur, PageDoc.Heading heading, List<GuidePageLayout.Line> lines,
