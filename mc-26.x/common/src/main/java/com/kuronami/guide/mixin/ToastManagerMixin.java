@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Our toasts slide in and out with the mod's own sounds; every other toast keeps vanilla's. */
 @Mixin(ToastManager.class)
@@ -24,7 +24,7 @@ public abstract class ToastManagerMixin {
 
     @Inject(method = "lambda$update$0", cancellable = true, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/components/toasts/Toast$Visibility;playSound(Lnet/minecraft/client/sounds/SoundManager;)V"))
-    private void kGuide$toastSound(CallbackInfo ci) {
+    private void kGuide$toastSound(CallbackInfoReturnable<Boolean> ci) {
         if (!ToastSoundGate.ownSound) {
             return;
         }

@@ -27,11 +27,13 @@ public abstract class GuideScreen extends Screen {
     /** The extractor of the frame being drawn; the legacy blurred-background helper draws into it. */
     protected GuiGraphicsExtractor hostGraphics;
 
-    /** The 1.21.1 {@code renderBlurredBackground(partialTick)} screens call by hand. */
+    /**
+     * The 1.21.1 {@code renderBlurredBackground(partialTick)} screens call by hand.
+     * No-op on 26.x: the framework already ran {@code extractBackground} (blur)
+     * before {@code extractRenderState}, and GuiRenderState allows one blur per
+     * frame, so a second call crashes ("Can only blur once per frame").
+     */
     protected void renderBlurredBackground(float partialTick) {
-        if (hostGraphics != null) {
-            extractBlurredBackground(hostGraphics);
-        }
     }
 
     @Override
@@ -39,9 +41,12 @@ public abstract class GuideScreen extends Screen {
         super.extractBackground(g, mouseX, mouseY, partialTick);
     }
 
-    /** The 1.21.1 {@code renderBackground} call screens make by hand. */
+    /**
+     * The 1.21.1 {@code renderBackground} call screens make by hand. No-op on
+     * 26.x for the same reason as {@link #renderBlurredBackground}: the
+     * framework already extracted the background this frame.
+     */
     protected void renderBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        extractBackground(g, mouseX, mouseY, partialTick);
     }
 
     protected abstract void renderScreen(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick);

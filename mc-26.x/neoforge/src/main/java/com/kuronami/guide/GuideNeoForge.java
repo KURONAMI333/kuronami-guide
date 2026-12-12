@@ -70,6 +70,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
+import java.util.function.UnaryOperator;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 @Mod(Constants.MOD_ID)
@@ -94,28 +95,28 @@ public class GuideNeoForge {
     public static final DeferredHolder ITEM_STAGE_TRIGGER =
             TRIGGERS.register("item_stage", () -> ItemStageTrigger.INSTANCE);
 
-    public static final DeferredBlock<QuestTaskBlock> QUEST_TASK_BLOCK = BLOCKS.register("quest_task_block",
-            () -> new QuestTaskBlock(BlockBehaviour.Properties.of().strength(1.5F)));
-    public static final DeferredBlock<QuestBarrierBlock> QUEST_BARRIER_BLOCK = BLOCKS.register("quest_barrier",
-            () -> new QuestBarrierBlock(BlockBehaviour.Properties.of().strength(-1.0F, 3600000.0F).noOcclusion()));
-    public static final DeferredBlock<QuestDetectorBlock> QUEST_DETECTOR_BLOCK = BLOCKS.register("quest_detector",
-            () -> new QuestDetectorBlock(BlockBehaviour.Properties.of().strength(0.3F)));
-    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_1 = BLOCKS.register("task_screen_1",
-            () -> new TaskScreenBlock(screenProps(), 1));
-    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_3 = BLOCKS.register("task_screen_3",
-            () -> new TaskScreenBlock(screenProps(), 3));
-    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_5 = BLOCKS.register("task_screen_5",
-            () -> new TaskScreenBlock(screenProps(), 5));
-    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_7 = BLOCKS.register("task_screen_7",
-            () -> new TaskScreenBlock(screenProps(), 7));
-    public static final DeferredBlock<TaskScreenBlock.Aux> TASK_SCREEN_AUX = BLOCKS.register("task_screen_aux",
-            () -> new TaskScreenBlock.Aux(screenProps()));
+    public static final DeferredBlock<QuestTaskBlock> QUEST_TASK_BLOCK = BLOCKS.registerBlock("quest_task_block",
+            QuestTaskBlock::new, p -> p.strength(1.5F));
+    public static final DeferredBlock<QuestBarrierBlock> QUEST_BARRIER_BLOCK = BLOCKS.registerBlock("quest_barrier",
+            QuestBarrierBlock::new, p -> p.strength(-1.0F, 3600000.0F).noOcclusion());
+    public static final DeferredBlock<QuestDetectorBlock> QUEST_DETECTOR_BLOCK = BLOCKS.registerBlock("quest_detector",
+            QuestDetectorBlock::new, p -> p.strength(0.3F));
+    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_1 = BLOCKS.registerBlock("task_screen_1",
+            p -> new TaskScreenBlock(p, 1), screenProps());
+    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_3 = BLOCKS.registerBlock("task_screen_3",
+            p -> new TaskScreenBlock(p, 3), screenProps());
+    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_5 = BLOCKS.registerBlock("task_screen_5",
+            p -> new TaskScreenBlock(p, 5), screenProps());
+    public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_7 = BLOCKS.registerBlock("task_screen_7",
+            p -> new TaskScreenBlock(p, 7), screenProps());
+    public static final DeferredBlock<TaskScreenBlock.Aux> TASK_SCREEN_AUX = BLOCKS.registerBlock("task_screen_aux",
+            TaskScreenBlock.Aux::new, screenProps());
 
-    private static BlockBehaviour.Properties screenProps() {
-        return BlockBehaviour.Properties.of().noOcclusion().strength(0.3F);
+    private static UnaryOperator<BlockBehaviour.Properties> screenProps() {
+        return p -> p.noOcclusion().strength(0.3F);
     }
-    public static final DeferredBlock<LootCrateOpenerBlock> LOOT_CRATE_OPENER = BLOCKS.register("loot_crate_opener",
-            () -> new LootCrateOpenerBlock(BlockBehaviour.Properties.of().strength(1.8F)));
+    public static final DeferredBlock<LootCrateOpenerBlock> LOOT_CRATE_OPENER = BLOCKS.registerBlock("loot_crate_opener",
+            LootCrateOpenerBlock::new, p -> p.strength(1.8F));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<QuestTaskBlockEntity>> QUEST_TASK_BE =
             BLOCK_ENTITIES.register("quest_task_block", () -> {
@@ -161,20 +162,20 @@ public class GuideNeoForge {
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8)
                     .build());
 
-    public static final DeferredItem<BlockItem> QUEST_TASK_ITEM = ITEMS.register("quest_task_block", () -> {
-        BlockItem item = new QuestBlockItem(QUEST_TASK_BLOCK.get(), new Item.Properties(),
+    public static final DeferredItem<BlockItem> QUEST_TASK_ITEM = ITEMS.registerItem("quest_task_block", props -> {
+        BlockItem item = new QuestBlockItem(QUEST_TASK_BLOCK.get(), props,
                 "block.kuronami_guide.quest_task_block.desc");
         ModBlocks.setTask(QUEST_TASK_BLOCK.get(), item);
         return item;
     });
-    public static final DeferredItem<BlockItem> QUEST_BARRIER_ITEM = ITEMS.register("quest_barrier", () -> {
-        BlockItem item = new QuestBlockItem(QUEST_BARRIER_BLOCK.get(), new Item.Properties(),
+    public static final DeferredItem<BlockItem> QUEST_BARRIER_ITEM = ITEMS.registerItem("quest_barrier", props -> {
+        BlockItem item = new QuestBlockItem(QUEST_BARRIER_BLOCK.get(), props,
                 "block.kuronami_guide.quest_barrier.desc");
         ModBlocks.setBarrier(QUEST_BARRIER_BLOCK.get(), item);
         return item;
     });
-    public static final DeferredItem<BlockItem> QUEST_DETECTOR_ITEM = ITEMS.register("quest_detector", () -> {
-        BlockItem item = new QuestBlockItem(QUEST_DETECTOR_BLOCK.get(), new Item.Properties(),
+    public static final DeferredItem<BlockItem> QUEST_DETECTOR_ITEM = ITEMS.registerItem("quest_detector", props -> {
+        BlockItem item = new QuestBlockItem(QUEST_DETECTOR_BLOCK.get(), props,
                 "block.kuronami_guide.quest_detector.desc");
         ModBlocks.setDetector(QUEST_DETECTOR_BLOCK.get(), item);
         return item;
@@ -185,8 +186,8 @@ public class GuideNeoForge {
     public static final DeferredItem<BlockItem> TASK_SCREEN_7_ITEM = screenItem(7, TASK_SCREEN_7);
 
     private static DeferredItem<BlockItem> screenItem(int size, DeferredBlock<TaskScreenBlock> block) {
-        return ITEMS.register("task_screen_" + size, () -> {
-            BlockItem item = new QuestBlockItem(block.get(), new Item.Properties(),
+        return ITEMS.registerItem("task_screen_" + size, props -> {
+            BlockItem item = new QuestBlockItem(block.get(), props,
                     "block.kuronami_guide.task_screen.desc");
             ModBlocks.setTaskScreen(size, block.get(), item);
             return item;
@@ -194,30 +195,30 @@ public class GuideNeoForge {
     }
 
     public static final DeferredItem<TaskScreenConfiguratorItem> TASK_SCREEN_CONFIGURATOR =
-            ITEMS.register("task_screen_configurator", () -> {
-                TaskScreenConfiguratorItem item = new TaskScreenConfiguratorItem(new Item.Properties().stacksTo(1));
+            ITEMS.registerItem("task_screen_configurator", props -> {
+                TaskScreenConfiguratorItem item = new TaskScreenConfiguratorItem(props);
                 ModItems.setTaskScreenConfigurator(item);
                 return item;
-            });
-    public static final DeferredItem<BlockItem> LOOT_CRATE_OPENER_ITEM = ITEMS.register("loot_crate_opener", () -> {
-        BlockItem item = new BlockItem(LOOT_CRATE_OPENER.get(), new Item.Properties());
+            }, p -> p.stacksTo(1));
+    public static final DeferredItem<BlockItem> LOOT_CRATE_OPENER_ITEM = ITEMS.registerItem("loot_crate_opener", props -> {
+        BlockItem item = new BlockItem(LOOT_CRATE_OPENER.get(), props);
         ModBlocks.setLootCrateOpener(LOOT_CRATE_OPENER.get(), item);
         return item;
     });
 
     /** The loot crate item. Its table id lives in {@link #LOOT_CRATE_COMPONENT}. */
-    public static final DeferredItem<LootCrateItem> LOOT_CRATE = ITEMS.register("loot_crate", () -> {
-        LootCrateItem item = new LootCrateItem(new Item.Properties());
+    public static final DeferredItem<LootCrateItem> LOOT_CRATE = ITEMS.registerItem("loot_crate", props -> {
+        LootCrateItem item = new LootCrateItem(props);
         ModItems.setLootCrate(item);
         return item;
     });
 
     /** The guide book. The supplier also fills the common holder, so common code needs no loader reference. */
-    public static final DeferredItem<GuideBookItem> GUIDE_BOOK = ITEMS.register("guide_book", () -> {
-        GuideBookItem item = new GuideBookItem(new Item.Properties().stacksTo(1));
+    public static final DeferredItem<GuideBookItem> GUIDE_BOOK = ITEMS.registerItem("guide_book", props -> {
+        GuideBookItem item = new GuideBookItem(props);
         ModItems.setGuideBook(item);
         return item;
-    });
+    }, p -> p.stacksTo(1));
 
     public GuideNeoForge(IEventBus modBus) {
         CommonClass.init();

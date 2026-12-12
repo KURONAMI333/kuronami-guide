@@ -1,7 +1,6 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -890,16 +889,15 @@ final class Ui {
         int m = FILL_TEX - 2 * FILL_CORNER;
         int e = FILL_TEX - FILL_CORNER;
         Identifier fill = Tiles.guiTexture("shape/rsquare");
-        tint(g, argb);
-        GuiCompat.blit(g, fill, x + r, y, FILL_CORNER, 0, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x + r, y + h - r, FILL_CORNER, e, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x, y + r, 0, FILL_CORNER, r, h - 2 * r, FILL_CORNER, m, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x + w - r, y + r, e, FILL_CORNER, r, h - 2 * r, FILL_CORNER, m, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x + r, y + r, FILL_CORNER, FILL_CORNER, w - 2 * r, h - 2 * r, m, m, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x, y, 0, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x + w - r, y, e, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x, y + h - r, 0, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
-        GuiCompat.blit(g, fill, x + w - r, y + h - r, e, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+        GuiCompat.blitTinted(g, fill, x + r, y, FILL_CORNER, 0, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x + r, y + h - r, FILL_CORNER, e, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x, y + r, 0, FILL_CORNER, r, h - 2 * r, FILL_CORNER, m, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x + w - r, y + r, e, FILL_CORNER, r, h - 2 * r, FILL_CORNER, m, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x + r, y + r, FILL_CORNER, FILL_CORNER, w - 2 * r, h - 2 * r, m, m, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x, y, 0, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x + w - r, y, e, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x, y + h - r, 0, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+        GuiCompat.blitTinted(g, fill, x + w - r, y + h - r, e, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
     }
 
     /**
@@ -932,18 +930,16 @@ final class Ui {
         int e = FILL_TEX - FILL_CORNER;
         Identifier fill = Tiles.guiTexture("shape/rsquare");
         if (roundTop) {
-            tint(g, argb);
-            GuiCompat.blit(g, fill, x, y, 0, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
-            GuiCompat.blit(g, fill, x + r, y, FILL_CORNER, 0, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX);
-            GuiCompat.blit(g, fill, x + w - r, y, e, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            GuiCompat.blitTinted(g, fill, x, y, 0, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+            GuiCompat.blitTinted(g, fill, x + r, y, FILL_CORNER, 0, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+            GuiCompat.blitTinted(g, fill, x + w - r, y, e, 0, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
             g.fill(x, y + r, x + w, y + h, argb);
         } else {
             g.fill(x, y, x + w, y + h - r, argb);
             int by = y + h - r;
-            tint(g, argb);
-            GuiCompat.blit(g, fill, x, by, 0, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
-            GuiCompat.blit(g, fill, x + r, by, FILL_CORNER, e, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX);
-            GuiCompat.blit(g, fill, x + w - r, by, e, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX);
+            GuiCompat.blitTinted(g, fill, x, by, 0, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+            GuiCompat.blitTinted(g, fill, x + r, by, FILL_CORNER, e, w - 2 * r, r, m, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
+            GuiCompat.blitTinted(g, fill, x + w - r, by, e, e, r, r, FILL_CORNER, FILL_CORNER, FILL_TEX, FILL_TEX, argb);
         }
     }
 
@@ -967,15 +963,14 @@ final class Ui {
         int m = EDGE_TEX - 2 * EDGE_CORNER;
         int e = EDGE_TEX - EDGE_CORNER;
         Identifier edge = Tiles.guiTexture("shape/rsquare_edge");
-        tint(g, argb);
-        GuiCompat.blit(g, edge, x + r, y, EDGE_CORNER, 0, w - 2 * r, r, m, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x + r, y + h - r, EDGE_CORNER, e, w - 2 * r, r, m, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x, y + r, 0, EDGE_CORNER, r, h - 2 * r, EDGE_CORNER, m, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x + w - r, y + r, e, EDGE_CORNER, r, h - 2 * r, EDGE_CORNER, m, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x, y, 0, 0, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x + w - r, y, e, 0, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x, y + h - r, 0, e, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
-        GuiCompat.blit(g, edge, x + w - r, y + h - r, e, e, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX);
+        GuiCompat.blitTinted(g, edge, x + r, y, EDGE_CORNER, 0, w - 2 * r, r, m, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x + r, y + h - r, EDGE_CORNER, e, w - 2 * r, r, m, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x, y + r, 0, EDGE_CORNER, r, h - 2 * r, EDGE_CORNER, m, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x + w - r, y + r, e, EDGE_CORNER, r, h - 2 * r, EDGE_CORNER, m, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x, y, 0, 0, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x + w - r, y, e, 0, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x, y + h - r, 0, e, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
+        GuiCompat.blitTinted(g, edge, x + w - r, y + h - r, e, e, r, r, EDGE_CORNER, EDGE_CORNER, EDGE_TEX, EDGE_TEX, argb);
     }
 
     /**
@@ -1337,7 +1332,4 @@ final class Ui {
         }
     }
 
-    private static void tint(GuiGraphicsExtractor g, int argb) {
-        // 26.x GUI pipelines blend unconditionally; no RenderSystem state to set.
-    }
 }

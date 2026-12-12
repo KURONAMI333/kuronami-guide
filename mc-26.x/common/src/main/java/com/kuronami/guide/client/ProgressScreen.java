@@ -1192,7 +1192,7 @@ public class ProgressScreen extends GuideScreen {
                 float h = size[1] * cover;
                 float x = (width - w) / 2f + (v[0] - width / 2f) * l.speed() * 0.1f;
                 float y = (height - h) / 2f + (v[1] - height / 2f) * l.speed() * 0.1f;
-                blitScaled(g, l.texture(), x, y, w, h, size);
+                blitScaled(g, l.texture(), x, y, w, h, size, fadedWhite(l.alpha()));
             } else {
                 // at least 16 GUI px a picture, so a tiny size cannot turn into thousands of draws a frame
                 float tw = Math.max(16, (l.size() > 0 ? l.size() : size[0]) * zoom);
@@ -1201,7 +1201,7 @@ public class ProgressScreen extends GuideScreen {
                 float startY = floorMod(v[1] * l.speed(), th) - th;
                 for (float x = startX; x < width; x += tw) {
                     for (float y = startY; y < height; y += th) {
-                        blitScaled(g, l.texture(), x, y, tw, th, size);
+                        blitScaled(g, l.texture(), x, y, tw, th, size, fadedWhite(l.alpha()));
                     }
                 }
             }
@@ -1213,12 +1213,18 @@ public class ProgressScreen extends GuideScreen {
         return r < 0 ? r + m : r;
     }
 
-    private static void blitScaled(GuiGraphicsExtractor g, Identifier tex, float x, float y, float w, float h, int[] size) {
+    private static void blitScaled(GuiGraphicsExtractor g, Identifier tex, float x, float y, float w, float h, int[] size, int argb) {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(w / size[0], h / size[1]);
-        GuiCompat.blit(g, tex, 0, 0, 0, 0, size[0], size[1], size[0], size[1], size[0], size[1]);
+        GuiCompat.blitTinted(g, tex, 0, 0, 0, 0, size[0], size[1], size[0], size[1], size[0], size[1], argb);
         g.pose().popMatrix();
+    }
+
+    /** White at {@code alpha} (0..1) opacity: the fade 1.21.1 set ahead of a background layer with setColor. */
+    private static int fadedWhite(float alpha) {
+        int a = Math.round(Math.max(0f, Math.min(1f, alpha)) * 255f);
+        return (a << 24) | 0xFFFFFF;
     }
 
     private void renderChapter(GuiGraphicsExtractor g, ClientModel.Chapter ch, int mouseX, int mouseY, float partialTick) {
@@ -1254,7 +1260,8 @@ public class ProgressScreen extends GuideScreen {
             if (d.rotation != 0) {
                 g.pose().rotate((float) Math.toRadians((float) d.rotation));
             }
-            GuiCompat.blit(g, d.image, -dw / 2, -dh / 2, 0, 0, dw, dh, 1, 1, 1, 1);
+            GuiCompat.blitTinted(g, d.image, -dw / 2, -dh / 2, 0, 0, dw, dh, 1, 1, 1, 1,
+                    (Math.round(Math.max(0f, Math.min(1f, d.alpha)) * 255f) << 24) | (d.color & 0xFFFFFF));
             drawImageText(g, d, dw, dh);
             g.pose().popMatrix();
         }

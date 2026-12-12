@@ -717,9 +717,12 @@ public final class GuideScene {
         double[] at = ScenePicker.forwardProject(entry.pos().getX() + 0.5, entry.pos().getY() + 0.5,
                 entry.pos().getZ() + 0.5, view);
         if (!entry.stack().isEmpty()) {
-            float itemScale = blockPx / 16f;
+            // the GUI item model leaves a small inset inside its 16px cell, so it is drawn a touch larger than
+            // the cell: at the cell's own size neighbouring blocks showed a seam the tessellated scene never had
+            float drawn = blockPx * 1.15f;
+            float itemScale = drawn / 16f;
             g.pose().pushMatrix();
-            g.pose().translate((float) at[0] - blockPx / 2f, (float) at[1] - blockPx / 2f);
+            g.pose().translate((float) at[0] - drawn / 2f, (float) at[1] - drawn / 2f);
             g.pose().scale(itemScale, itemScale);
             long packed = entry.pos().asLong();
             g.item(entry.stack(), 0, 0, (int) (packed ^ (packed >>> 32)));

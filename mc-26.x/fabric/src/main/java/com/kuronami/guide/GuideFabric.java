@@ -58,6 +58,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -73,48 +74,56 @@ public class GuideFabric implements ModInitializer {
 
     public static final Item GUIDE_BOOK = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "guide_book"),
-            new GuideBookItem(new Item.Properties().stacksTo(1)));
+            new GuideBookItem(new Item.Properties().stacksTo(1).setId(itemKey("guide_book"))));
 
     public static final Block QUEST_TASK_BLOCK = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_task_block"),
-            new QuestTaskBlock(BlockBehaviour.Properties.of().strength(1.5F)));
+            new QuestTaskBlock(BlockBehaviour.Properties.of().strength(1.5F).setId(blockKey("quest_task_block"))));
     public static final Block QUEST_BARRIER_BLOCK = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_barrier"),
-            new QuestBarrierBlock(BlockBehaviour.Properties.of().strength(-1.0F, 3600000.0F).noOcclusion()));
+            new QuestBarrierBlock(BlockBehaviour.Properties.of().strength(-1.0F, 3600000.0F).noOcclusion().setId(blockKey("quest_barrier"))));
     public static final Block QUEST_DETECTOR_BLOCK = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_detector"),
-            new QuestDetectorBlock(BlockBehaviour.Properties.of().strength(0.3F)));
+            new QuestDetectorBlock(BlockBehaviour.Properties.of().strength(0.3F).setId(blockKey("quest_detector"))));
     public static final Block TASK_SCREEN_1 = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_1"),
-            new TaskScreenBlock(screenProps(), 1));
+            new TaskScreenBlock(screenProps("task_screen_1"), 1));
     public static final Block TASK_SCREEN_3 = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_3"),
-            new TaskScreenBlock(screenProps(), 3));
+            new TaskScreenBlock(screenProps("task_screen_3"), 3));
     public static final Block TASK_SCREEN_5 = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_5"),
-            new TaskScreenBlock(screenProps(), 5));
+            new TaskScreenBlock(screenProps("task_screen_5"), 5));
     public static final Block TASK_SCREEN_7 = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_7"),
-            new TaskScreenBlock(screenProps(), 7));
+            new TaskScreenBlock(screenProps("task_screen_7"), 7));
     public static final Block TASK_SCREEN_AUX = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_aux"),
-            new TaskScreenBlock.Aux(screenProps()));
+            new TaskScreenBlock.Aux(screenProps("task_screen_aux")));
 
-    private static BlockBehaviour.Properties screenProps() {
-        return BlockBehaviour.Properties.of().noOcclusion().strength(0.3F);
+    private static BlockBehaviour.Properties screenProps(String name) {
+        return BlockBehaviour.Properties.of().noOcclusion().strength(0.3F).setId(blockKey(name));
+    }
+
+    private static ResourceKey<Block> blockKey(String name) {
+        return ResourceKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(Constants.MOD_ID, name));
+    }
+
+    private static ResourceKey<Item> itemKey(String name) {
+        return ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(Constants.MOD_ID, name));
     }
 
     public static final Item QUEST_TASK_ITEM = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_task_block"),
-            new QuestBlockItem(QUEST_TASK_BLOCK, new Item.Properties(),
+            new QuestBlockItem(QUEST_TASK_BLOCK, new Item.Properties().setId(itemKey("quest_task_block")),
                     "block.kuronami_guide.quest_task_block.desc"));
     public static final Item QUEST_BARRIER_ITEM = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_barrier"),
-            new QuestBlockItem(QUEST_BARRIER_BLOCK, new Item.Properties(),
+            new QuestBlockItem(QUEST_BARRIER_BLOCK, new Item.Properties().setId(itemKey("quest_barrier")),
                     "block.kuronami_guide.quest_barrier.desc"));
     public static final Item QUEST_DETECTOR_ITEM = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "quest_detector"),
-            new QuestBlockItem(QUEST_DETECTOR_BLOCK, new Item.Properties(),
+            new QuestBlockItem(QUEST_DETECTOR_BLOCK, new Item.Properties().setId(itemKey("quest_detector")),
                     "block.kuronami_guide.quest_detector.desc"));
     public static final Item TASK_SCREEN_1_ITEM = screenItem(1, TASK_SCREEN_1);
     public static final Item TASK_SCREEN_3_ITEM = screenItem(3, TASK_SCREEN_3);
@@ -124,22 +133,22 @@ public class GuideFabric implements ModInitializer {
     private static Item screenItem(int size, Block block) {
         return Registry.register(BuiltInRegistries.ITEM,
                 Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_" + size),
-                new QuestBlockItem(block, new Item.Properties(), "block.kuronami_guide.task_screen.desc"));
+                new QuestBlockItem(block, new Item.Properties().setId(itemKey("task_screen_" + size)), "block.kuronami_guide.task_screen.desc"));
     }
 
     public static final Item TASK_SCREEN_CONFIGURATOR = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "task_screen_configurator"),
-            new TaskScreenConfiguratorItem(new Item.Properties().stacksTo(1)));
+            new TaskScreenConfiguratorItem(new Item.Properties().stacksTo(1).setId(itemKey("task_screen_configurator"))));
 
     public static BlockEntityType<TaskScreenBlockEntity> SCREEN_BE;
     public static BlockEntityType<TaskScreenAuxBlockEntity> SCREEN_AUX_BE;
 
     public static final Block LOOT_CRATE_OPENER_BLOCK = Registry.register(BuiltInRegistries.BLOCK,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "loot_crate_opener"),
-            new LootCrateOpenerBlock(BlockBehaviour.Properties.of().strength(1.8F)));
+            new LootCrateOpenerBlock(BlockBehaviour.Properties.of().strength(1.8F).setId(blockKey("loot_crate_opener"))));
     public static final Item LOOT_CRATE_OPENER_ITEM = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "loot_crate_opener"),
-            new net.minecraft.world.item.BlockItem(LOOT_CRATE_OPENER_BLOCK, new Item.Properties()));
+            new net.minecraft.world.item.BlockItem(LOOT_CRATE_OPENER_BLOCK, new Item.Properties().setId(itemKey("loot_crate_opener"))));
 
     public static final DataComponentType<String> LOOT_CRATE_COMPONENT = Registry.register(
             BuiltInRegistries.DATA_COMPONENT_TYPE,
@@ -148,7 +157,7 @@ public class GuideFabric implements ModInitializer {
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8).build());
     public static final LootCrateItem LOOT_CRATE = Registry.register(BuiltInRegistries.ITEM,
             Identifier.fromNamespaceAndPath(Constants.MOD_ID, "loot_crate"),
-            new LootCrateItem(new Item.Properties()));
+            new LootCrateItem(new Item.Properties().setId(itemKey("loot_crate"))));
 
     // the data-pack口: the progress loot condition and the item_stage advancement trigger, defined in common
     public static final MapCodec<? extends LootItemCondition> PROGRESS_CONDITION_TYPE = Registry.register(

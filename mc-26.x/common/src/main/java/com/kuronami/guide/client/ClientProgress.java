@@ -535,7 +535,7 @@ public final class ClientProgress {
             stack = viewer.underMouse();
         }
         if (stack.isEmpty() && screen instanceof com.kuronami.guide.mixin.AbstractContainerScreenAccessor a) {
-            stack = a.kGuide$hoveredStack();
+            stack = HoveredStack.from(a);
         }
         String quest = ItemTooltips.questFor(stack);
         if (quest == null) {
@@ -717,7 +717,7 @@ public final class ClientProgress {
                 stack = viewer.underMouse();
             }
             if (stack.isEmpty() && GuiCompat.screen(mc) instanceof com.kuronami.guide.mixin.AbstractContainerScreenAccessor a) {
-                stack = a.kGuide$hoveredStack();
+                stack = HoveredStack.from(a);
             }
         } else {
             if (mc.level != null && mc.hitResult != null) {

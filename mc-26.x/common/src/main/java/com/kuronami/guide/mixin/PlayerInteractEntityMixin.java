@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class PlayerInteractEntityMixin {
 
     @Inject(method = "interactOn", at = @At("HEAD"), cancellable = true)
-    private void kGuide$beforeInteractOn(Entity entity, InteractionHand hand,
+    private void kGuide$beforeInteractOn(Entity entity, InteractionHand hand, net.minecraft.world.phys.Vec3 hitPos,
                                             CallbackInfoReturnable<InteractionResult> cir) {
         // a quest giver answers first: a held item that a "use" rule refuses must not take the book away from it
         // (2026-10-22 review, L4)

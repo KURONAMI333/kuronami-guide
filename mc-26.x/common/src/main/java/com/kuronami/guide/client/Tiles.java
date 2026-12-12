@@ -121,6 +121,11 @@ final class Tiles {
      * missing or unreadable picture draws nothing: the missing texture's magenta says nothing about a chapter's icon.
      */
     static void textureIcon(GuiGraphicsExtractor g, Identifier id, float x, float y, float size) {
+        textureIcon(g, id, x, y, size, 0xFFFFFFFF);
+    }
+
+    /** As {@link #textureIcon(GuiGraphicsExtractor, Identifier, float, float, float)}, multiplied by an ARGB tint. */
+    static void textureIcon(GuiGraphicsExtractor g, Identifier id, float x, float y, float size, int argb) {
         int[] dims = textureSize(id);
         if (dims[0] <= 0 || dims[1] <= 0) {
             return;
@@ -130,7 +135,7 @@ final class Tiles {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(size / 16f, size / 16f);
-        GuiCompat.blit(g, id, 0, 0, 0, 0, 16, 16, w, h, w, h);
+        GuiCompat.blitTinted(g, id, 0, 0, 0, 0, 16, 16, w, h, w, h, argb);
         g.pose().popMatrix();
     }
 
@@ -259,7 +264,7 @@ final class Tiles {
             int hh = Math.min(size[1], h - ty);
             for (int tx = 0; tx < w; tx += size[0]) {
                 int ww = Math.min(size[0], w - tx);
-                GuiCompat.blit(g, ground, tx, ty, 0, 0, ww, hh, ww, hh, size[0], size[1]);
+                GuiCompat.blitTinted(g, ground, tx, ty, 0, 0, ww, hh, ww, hh, size[0], size[1], argb);
             }
         }
     }
@@ -353,7 +358,7 @@ final class Tiles {
         int u = off;
         while (dx < 64) {
             int dw = Math.min(64 - dx, (32 - u) * 2);
-            GuiCompat.blit(g, tex, dx, 0, u, 0, dw, 32, dw / 2, 64, 32, 64);
+            GuiCompat.blitTinted(g, tex, dx, 0, u, 0, dw, 32, dw / 2, 64, 32, 64, argb);
             dx += dw;
             u = 0;
         }
@@ -379,7 +384,7 @@ final class Tiles {
         }
         prepare(tex);
         // the texture is addressed as if it were w x h, so a band's UVs are exact at any size
-        GuiCompat.blit(g, tex, x, y + y0, 0, y0, w, y1 - y0, w, y1 - y0, w, h);
+        GuiCompat.blitTinted(g, tex, x, y + y0, 0, y0, w, y1 - y0, w, y1 - y0, w, h, argb);
     }
 
     private static final Set<Identifier> PREPARED = new java.util.HashSet<>();

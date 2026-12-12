@@ -753,10 +753,8 @@ final class ChapterRail {
         g.pose().translate(x, y);
         g.pose().scale(size / 16f, size / 16f);
         if (c.iconTexture != null) {
-            Tiles.textureIcon(g, c.iconTexture, 0, 0, 16);
+            Tiles.textureIcon(g, c.iconTexture, 0, 0, 16, locked ? 0x73FFFFFF : 0xFFFFFFFF);
         } else {
-            if (locked) {
-            }
             g.item(c.displayIcon(), 0, 0);
         }
         g.pose().popMatrix();
@@ -1000,10 +998,8 @@ final class ChapterRail {
         g.pose().translate(iconX, y + (hgt - RAIL_ICON) / 2f);
         g.pose().scale(RAIL_ICON / 16f, RAIL_ICON / 16f);
         if (iconTexture != null) {
-            Tiles.textureIcon(g, iconTexture, 0, 0, 16);
+            Tiles.textureIcon(g, iconTexture, 0, 0, 16, locked ? 0x73FFFFFF : 0xFFFFFFFF);
         } else {
-            if (locked) {
-            }
             g.item(icon, 0, 0);
         }
         g.pose().popMatrix();

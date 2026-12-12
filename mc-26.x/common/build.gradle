@@ -81,6 +81,17 @@ sourceSets.main.java {
     }
 }
 
+// Data JSON version split: recipe_unlocked condition key is "recipe" on
+// 26.1.2/26.2 (Recipe.KEY_CODEC) but "recipes" (LIST_CODEC) on 26.3/26.4.
+// Only the guide_book advancement differs; everything else stays shared.
+sourceSets.main.resources {
+    if (mcSel in ['26.3', '26.4']) {
+        srcDir 'src/resLate/resources'
+    } else {
+        srcDir 'src/resEarly/resources'
+    }
+}
+
 configurations {
     commonJava {
         canBeResolved = false
@@ -98,7 +109,10 @@ artifacts {
     // adapter variants they need from the version-conditional block in
     // multiloader-loader.gradle; this artifact stays the main sources dir.
     commonJava file('src/main/java')
-    commonResources sourceSets.main.resources.sourceDirectories.singleFile
+    // Resources srcDirs are now two (shared + version variant above), so the
+    // artifact is both dirs; loader processResources copies each dir's contents.
+    commonResources file('src/main/resources')
+    commonResources file(mcSel in ['26.3', '26.4'] ? 'src/resLate/resources' : 'src/resEarly/resources')
 }
 
 // The loader cells depend on this project with

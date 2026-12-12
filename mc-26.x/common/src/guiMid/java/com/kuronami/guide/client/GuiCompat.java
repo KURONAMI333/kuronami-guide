@@ -23,10 +23,30 @@ public final class GuiCompat {
         g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height, srcWidth, srcHeight, texWidth, texHeight);
     }
 
-    /** The 9-argument 1.21.1 {@code blit}: the texture is the usual 256x256 sheet. */
-    public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, int width, int height,
-                            float u, float v, int srcWidth, int srcHeight) {
-        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height, srcWidth, srcHeight, 256, 256);
+    /**
+     * The 1.21.1 {@code blit} whose source region is the size drawn: (x, y, u, v, width, height, texWidth,
+     * texHeight). The 26.x pipeline call takes the source size explicitly, so it is the drawn size here. (This
+     * overload used to take the width and height first; with int u/v at the call sites that silently bound the
+     * book's arrows and strips to the wrong arguments and scattered the sheet across the screen.)
+     */
+    public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, float u, float v,
+                            int width, int height, int texWidth, int texHeight) {
+        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height, width, height, texWidth, texHeight);
+    }
+
+    /**
+     * The full blit with an ARGB tint multiplied in. 26.x extracts the draw calls, so the tint has to travel
+     * with the call itself; there is no shader-colour state left to set ahead of it.
+     */
+    public static void blitTinted(GuiGraphicsExtractor g, Identifier texture, int x, int y, float u, float v,
+                                  int width, int height, int srcWidth, int srcHeight, int texWidth, int texHeight, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height, srcWidth, srcHeight, texWidth, texHeight, color);
+    }
+
+    /** The drawn-size blit above, with an ARGB tint. */
+    public static void blitTinted(GuiGraphicsExtractor g, Identifier texture, int x, int y, float u, float v,
+                                  int width, int height, int texWidth, int texHeight, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, width, height, width, height, texWidth, texHeight, color);
     }
 
     /** A widget drawn by hand (an edit box the screen paints itself), as {@code render} did in 1.21.1. */

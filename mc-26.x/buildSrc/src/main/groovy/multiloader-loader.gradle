@@ -48,6 +48,13 @@ if (loaderMcSel in ['26.1.2', '26.2']) {
     loaderAdapterDirs << project(':common').file('src/mcLate/java')
 }
 loaderAdapterDirs << project(':common').file(loaderMcSel == '26.4' ? 'src/mc264/java' : 'src/mcPre264/java')
+// Wave X3A: GuiCompat is version-scoped in :common too. Without the matching
+// variant here, loader cells compile against the :common jar but their own
+// runtime output has no GuiCompat class.
+loaderAdapterDirs << project(':common').file(
+        loaderMcSel == '26.1.2' ? 'src/gui2612/java' :
+        loaderMcSel == '26.2' ? 'src/guiOld/java' :
+        loaderMcSel == '26.3' ? 'src/guiMid/java' : 'src/guiNew/java')
 
 tasks.named('compileJava', JavaCompile) {
     dependsOn(configurations.commonJava)

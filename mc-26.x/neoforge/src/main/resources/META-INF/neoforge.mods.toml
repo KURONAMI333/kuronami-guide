@@ -8,6 +8,7 @@ version = "${version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
 logoFile = "${mod_id}.png"
+iconFile = "${mod_id}.png"
 credits = "${credits}"
 description = '''${mod_description}'''
 

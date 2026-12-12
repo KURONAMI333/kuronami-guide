@@ -1,8 +1,8 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.Constants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The 3D entity previews of an {@code {entity_view:...}} token: one client-side entity per id, created in the
@@ -33,6 +34,10 @@ final class GuideEntityPreview {
 
     private static final Map<String, Entity> CACHE = new HashMap<>();
     private static final Set<String> FAILED = new HashSet<>();
+    private static final Set<String> WARNED = new HashSet<>();
+
+    /** Negative ids for preview entities: they can never collide with a network-assigned id. */
+    private static final AtomicInteger PREVIEW_IDS = new AtomicInteger(-1);
 
     private static Level level;
 
@@ -74,10 +79,21 @@ final class GuideEntityPreview {
                 FAILED.add(id);
                 return null;
             }
+            // 26.2+ leaves a client-made entity with id 0 (the level's id counter is the server's) and
+            // getId() then throws, which the renderer hits while extracting a living entity's held items;
+            // 26.1.2 already assigned one in the constructor, so only the unassigned case is filled in
+            try {
+                created.getId();
+            } catch (IllegalStateException unassigned) {
+                created.setId(PREVIEW_IDS.getAndDecrement());
+            }
             CACHE.put(id, created);
             return created;
         } catch (Throwable t) {
             FAILED.add(id);
+            if (WARNED.add(id)) {
+                Constants.LOG.warn("Guide entity {} could not be created", id, t);
+            }
             return null;
         }
     }
@@ -86,6 +102,7 @@ final class GuideEntityPreview {
     static void clear() {
         CACHE.clear();
         FAILED.clear();
+        WARNED.clear();
         level = null;
     }
 
@@ -141,9 +158,8 @@ final class GuideEntityPreview {
             entity.setYRot(0f);
             entity.setXRot(0f);
 
-            @SuppressWarnings({"rawtypes", "unchecked"})
-            EntityRenderer renderer = mc.getEntityRenderDispatcher().getRenderer(entity);
-            EntityRenderState state = renderer.createRenderState(entity, 1.0F);
+            // the dispatcher's own extraction, as the inventory portrait takes it
+            EntityRenderState state = mc.getEntityRenderDispatcher().extractEntity(entity, 1.0F);
             state.shadowPieces.clear();
             state.outlineColor = 0;
             if (state instanceof LivingEntityRenderState livingState && livingState.scale != 0f) {
@@ -163,6 +179,9 @@ final class GuideEntityPreview {
         } catch (Throwable t) {
             if (id != null && !id.isEmpty()) {
                 FAILED.add(id);
+                if (WARNED.add(id)) {
+                    Constants.LOG.warn("Guide entity {} could not be drawn", id, t);
+                }
             }
             return false;
         } finally {
