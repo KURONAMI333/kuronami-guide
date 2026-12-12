@@ -237,7 +237,18 @@ public final class ClientModel {
         JsonObject book = bookId != null && bookSettings.has(bookId) && bookSettings.get(bookId).isJsonObject()
                 ? bookSettings.getAsJsonObject(bookId) : null;
         Component titled = bookId == null ? null : groupTitles.get(bookId);
-        return bookMeta(bookId, book, titled != null ? titled.getString() : bookId);
+        BookMeta meta = bookMeta(bookId, book, titled != null ? titled.getString() : bookId);
+        // an imported book writes its title and landing text as lang keys ($(key) / bare key): resolve them here so
+        // the cover intro and the library title follow the reader's language like every page does
+        String title = resolveKeyOrLiteral(meta.title(), this::translate);
+        String landing = meta.landingText() == null ? null
+                : resolveMarkdownLangKeys(resolveKeyOrLiteral(meta.landingText(), this::translate), this::translate);
+        if (title == meta.title() && landing == meta.landingText()) {
+            return meta;
+        }
+        return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
+                meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
+                meta.bookModel(), meta.macros());
     }
 
     /**
@@ -356,8 +367,8 @@ public final class ClientModel {
     }
 
     /**
-     * Resolves {@code $(key)} tokens written inside markdown text. Commands and {@code {item:...}} /
-     * {@code {scene:...}} blocks are left as written. The rule itself is in {@link ClientText}.
+     * Resolves {@code $(key)} tokens written inside markdown text. Commands stay as written; a token block keeps
+     * its shape and only a reference whose wording fits inside it is resolved. The rule itself is in {@link ClientText}.
      */
     static String resolveMarkdownLangKeys(String text, Function<String, String> lang) {
         return ClientText.resolveMarkdownLangKeys(text, lang);

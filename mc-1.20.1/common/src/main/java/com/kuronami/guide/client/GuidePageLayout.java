@@ -305,11 +305,20 @@ final class GuidePageLayout {
      */
     record PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
                             String name, int declaredHeight, int x, int y, int w, int h,
-                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) implements Placed {
+                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) implements Placed {
         PlacedEntityView {
             entityId = entityId == null ? "" : entityId;
             name = name == null ? "" : name;
             nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
+            nbt = nbt == null ? "" : nbt;
+        }
+
+        /** A placed entity view without NBT dressing: the plain entity of its id. */
+        PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                         String name, int declaredHeight, int x, int y, int w, int h,
+                         int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) {
+            this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
+                    boxX, boxY, boxW, boxH, nameLines, null);
         }
     }
 
@@ -1384,7 +1393,8 @@ final class GuidePageLayout {
         }
         int h = boxH + 3 + measurer.lineHeight(scale);
         return new PlacedEntityView(view.entityId(), view.scale(), view.offset(), view.rotate(),
-                view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines);
+                view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines,
+                view.nbt());
     }
 
     /** The columns an item grid actually uses in {@code availW}: the written count, wrapped by the room and the items. */
@@ -1739,7 +1749,7 @@ final class GuidePageLayout {
         } else if (placed instanceof PlacedSpotlight p) {
             return new PlacedSpotlight(p.items(), p.title(), p.caption(), p.linkRecipe(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
         } else if (placed instanceof PlacedEntityView p) {
-            return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(), p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
+            return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(), p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt());
         } else if (placed instanceof PlacedItemGrid p) {
             return new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedQuestCard p) {

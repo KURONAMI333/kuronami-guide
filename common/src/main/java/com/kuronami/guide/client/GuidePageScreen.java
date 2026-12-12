@@ -2012,7 +2012,7 @@ public final class GuidePageScreen extends Screen {
         int by = view.boxY() + off;
         Ui.surface(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
         Ui.outline(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.HAIRLINE);
-        Entity entity = GuideEntityPreview.entityFor(view.entityId());
+        Entity entity = GuideEntityPreview.entityFor(view.entityId(), view.nbt());
         boolean drawn = false;
         if (entity != null) {
             int[] scissor = null;
@@ -2020,7 +2020,8 @@ public final class GuidePageScreen extends Screen {
                 scissor = SpreadPageLayout.scaledScissor(width, height, spreadScale, view.boxX(), by,
                         view.boxX() + view.boxW(), by + view.boxH());
             }
-            drawn = GuideEntityPreview.render(g, entity, view.entityId(), view.boxX(), by, view.boxW(),
+            drawn = GuideEntityPreview.render(g, entity,
+                    GuideEntityPreview.cacheKey(view.entityId(), view.nbt()), view.boxX(), by, view.boxW(),
                     view.boxH(), view.scale(), entityRotation(view), view.offset(), scissor);
         }
         if (!drawn) {

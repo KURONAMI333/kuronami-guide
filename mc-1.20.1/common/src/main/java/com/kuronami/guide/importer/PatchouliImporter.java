@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -44,46 +45,65 @@ public final class PatchouliImporter {
 
     /** Converts a map of pack-relative path to file text. */
     public static void convert(Map<String, String> files, ImportOutput out) {
-        Map<String, Source> best = new LinkedHashMap<>();
+        // every locale of one source file is kept: the structure comes from the base locale (en_us when it is
+        // there, else the first locale read) and a multi-locale book writes its texts to the lang files instead
+        // of keeping only the English wording
+        Map<String, Source> representatives = new LinkedHashMap<>();
+        Map<String, Map<String, Source>> byGroup = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : files.entrySet()) {
             Source source = parse(e.getKey(), e.getValue());
             if (source == null) {
                 continue;
             }
             String key = source.bookKey() + '\u0000' + source.kind + '\u0000' + source.id;
-            Source previous = best.get(key);
-            if (previous == null || rank(source.locale) < rank(previous.locale)) {
-                best.put(key, source);
+            String locale = source.locale.isEmpty() ? "en_us" : source.locale;
+            Map<String, Source> locales = byGroup.computeIfAbsent(key, k -> new LinkedHashMap<>());
+            Source previous = locales.get(locale);
+            if (previous == null || (previous.locale.isEmpty() && !source.locale.isEmpty())) {
+                locales.put(locale, source);
             }
+            representatives.putIfAbsent(key, source);
         }
-        if (best.isEmpty()) {
+        if (byGroup.isEmpty()) {
             out.note("patchouli: no book files found");
             return;
         }
 
-        Map<String, JsonObject> bookJson = new TreeMap<>();
-        Map<String, List<JsonObject>> categories = new TreeMap<>();
-        Map<String, List<JsonObject>> entries = new TreeMap<>();
-        for (Source source : best.values()) {
-            JsonObject json = read(source, out);
-            if (json == null) {
+        Map<String, ParsedGroup> groups = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, Source>> e : byGroup.entrySet()) {
+            Map<String, JsonObject> byLocale = new TreeMap<>();
+            for (Map.Entry<String, Source> localeSource : e.getValue().entrySet()) {
+                JsonObject json = read(localeSource.getValue(), out);
+                if (json != null) {
+                    byLocale.put(localeSource.getKey(), json);
+                }
+            }
+            if (byLocale.isEmpty()) {
                 continue;
             }
-            switch (source.kind) {
-                case "book" -> bookJson.put(source.bookKey(), json);
-                case "category" -> categories.computeIfAbsent(source.bookKey(), k -> new ArrayList<>()).add(json);
-                case "entry" -> entries.computeIfAbsent(source.bookKey(), k -> new ArrayList<>()).add(json);
-                default -> out.note("patchouli: unreadable path " + source.id);
-            }
+            String baseLocale = byLocale.containsKey("en_us") ? "en_us" : byLocale.keySet().iterator().next();
+            groups.put(e.getKey(), new ParsedGroup(representatives.get(e.getKey()),
+                    byLocale, baseLocale, byLocale.get(baseLocale)));
+        }
+        if (groups.isEmpty()) {
+            out.note("patchouli: no book files found");
+            return;
         }
 
-        Set<String> bookKeys = new TreeSet<>(bookJson.keySet());
-        bookKeys.addAll(categories.keySet());
-        bookKeys.addAll(entries.keySet());
+        Set<String> bookKeys = new TreeSet<>();
+        for (ParsedGroup group : groups.values()) {
+            bookKeys.add(group.repr().bookKey());
+        }
         Map<String, String> bookIds = bookIds(bookKeys);
 
+        Map<String, List<JsonObject>> baseCategories = new TreeMap<>();
+        for (ParsedGroup group : groups.values()) {
+            if (group.repr().kind().equals("category")) {
+                baseCategories.computeIfAbsent(group.repr().bookKey(), k -> new ArrayList<>()).add(group.base());
+            }
+        }
         List<Category> all = new ArrayList<>();
-        for (Map.Entry<String, List<JsonObject>> e : categories.entrySet()) {
+        for (Map.Entry<String, List<JsonObject>> e : baseCategories.entrySet()) {
             e.getValue().sort(Comparator.comparingInt((JsonObject c) -> sort(c)).thenComparing(c -> id(c)));
             for (JsonObject c : e.getValue()) {
                 all.add(new Category(e.getKey(), id(c), c));
@@ -101,6 +121,25 @@ public final class PatchouliImporter {
             chapterIds.put(c.book + '\u0000' + c.id, singleSegment(slug));
         }
 
+        Map<String, JsonObject> bookJson = new TreeMap<>();
+        Map<String, List<JsonObject>> categories = new TreeMap<>();
+        Map<String, List<JsonObject>> entries = new TreeMap<>();
+        for (ParsedGroup group : groups.values()) {
+            JsonObject chosen = group.base();
+            if (group.byLocale().size() > 1) {
+                chosen = localize(group, chapterIds, out);
+            }
+            switch (group.repr().kind()) {
+                case "book" -> bookJson.put(group.repr().bookKey(), chosen);
+                case "category" -> categories.computeIfAbsent(group.repr().bookKey(), k -> new ArrayList<>()).add(chosen);
+                case "entry" -> entries.computeIfAbsent(group.repr().bookKey(), k -> new ArrayList<>()).add(chosen);
+                default -> out.note("patchouli: unreadable path " + group.repr().id());
+            }
+        }
+        for (List<JsonObject> list : categories.values()) {
+            list.sort(Comparator.comparingInt((JsonObject c) -> sort(c)).thenComparing(c -> id(c)));
+        }
+
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
             book(e.getKey(), bookIds.get(e.getKey()), e.getValue(), categories.get(e.getKey()), chapterIds, bookIds, out);
         }
@@ -110,6 +149,151 @@ public final class PatchouliImporter {
         for (Map.Entry<String, List<JsonObject>> e : entries.entrySet()) {
             entryPages(e.getKey(), e.getValue(), chapterIds, out);
         }
+    }
+
+    /** One source file in every readable locale: the representative source, each locale's JSON and the base locale. */
+    private record ParsedGroup(Source repr, Map<String, JsonObject> byLocale, String baseLocale, JsonObject base) {
+    }
+
+    /** The book key and fallback chapter an internal {@code $(l:...)} link resolves against while text converts. */
+    private record LinkCtx(String bookKey, String chapterId, Map<String, String> chapterIds) {
+    }
+
+    /**
+     * Rewrites one multi-locale source onto its base locale: every text field the base wording carries is replaced by
+     * a {@code patchouli.<ns>.<book>...} key (bare for a title field, {@code $(key)} inside markdown and token
+     * attributes) and the wording of every locale is written to the lang files under that same key, a locale that
+     * lacks the field keeping the base wording. The structure (pages, order, ids) stays the base locale's.
+     */
+    private static JsonObject localize(ParsedGroup group, Map<String, String> chapterIds, ImportOutput out) {
+        Source repr = group.repr();
+        Map<String, JsonObject> byLocale = group.byLocale();
+        JsonObject base = group.base();
+        JsonObject transformed = base.deepCopy();
+        String prefix = "patchouli." + langSegment(namespaceOf(repr.bookKey()))
+                + "." + langSegment(bookName(repr.bookKey()));
+        switch (repr.kind()) {
+            case "book" -> {
+                String name = str(base, "name");
+                if (name != null && !name.isBlank()) {
+                    String key = prefix + ".name";
+                    for (String locale : byLocale.keySet()) {
+                        String value = str(byLocale.get(locale), "name");
+                        out.text(locale, key, new JsonPrimitive(value == null || value.isBlank() ? name.strip() : value.strip()));
+                    }
+                    transformed.addProperty("name", key);
+                }
+                String landing = str(base, "landing_text");
+                if (landing != null && !landing.isBlank()) {
+                    String key = prefix + ".landing_text";
+                    LinkCtx ctx = new LinkCtx(repr.bookKey(), firstChapter(repr.bookKey(), chapterIds), chapterIds);
+                    for (String locale : byLocale.keySet()) {
+                        String value = str(byLocale.get(locale), "landing_text");
+                        out.text(locale, key, new JsonPrimitive(
+                                patchouliText(value == null || value.isBlank() ? landing : value, ctx)));
+                    }
+                    transformed.addProperty("landing_text", "$(" + key + ")");
+                }
+            }
+            case "category" -> {
+                String name = str(base, "name");
+                if (name != null && !name.isBlank()) {
+                    String key = prefix + ".category." + langSegment(repr.id()) + ".name";
+                    for (String locale : byLocale.keySet()) {
+                        String value = str(byLocale.get(locale), "name");
+                        out.text(locale, key, new JsonPrimitive(value == null || value.isBlank() ? name.strip() : value.strip()));
+                    }
+                    transformed.addProperty("name", key);
+                }
+            }
+            case "entry" -> {
+                String name = str(base, "name");
+                String entryPrefix = prefix + ".entry." + langSegment(repr.id());
+                if (name != null && !name.isBlank()) {
+                    String key = entryPrefix + ".name";
+                    for (String locale : byLocale.keySet()) {
+                        String value = str(byLocale.get(locale), "name");
+                        out.text(locale, key, new JsonPrimitive(value == null || value.isBlank() ? name.strip() : value.strip()));
+                    }
+                    transformed.addProperty("name", key);
+                }
+                String chapterId = chapterFor(chapterIds, repr.bookKey(), chapterOf(base));
+                LinkCtx ctx = new LinkCtx(repr.bookKey(),
+                        chapterId == null ? ImportOutput.slug(chapterOf(base)) : chapterId, chapterIds);
+                JsonArray basePages = pagesOf(base);
+                JsonArray newPages = transformed.has("pages") && transformed.get("pages").isJsonArray()
+                        ? transformed.getAsJsonArray("pages") : new JsonArray();
+                for (int i = 0; i < basePages.size(); i++) {
+                    if (!basePages.get(i).isJsonObject() || i >= newPages.size()
+                            || !newPages.get(i).isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject basePage = basePages.get(i).getAsJsonObject();
+                    JsonObject newPage = newPages.get(i).getAsJsonObject();
+                    String pageType = typeOf(basePage);
+                    for (String field : List.of("title", "text", "name", "caption", "item_title", "header", "link_text")) {
+                        String rawBase = str(basePage, field);
+                        if (rawBase == null || rawBase.isBlank()) {
+                            continue;
+                        }
+                        String key = entryPrefix + ".page." + i + "." + field;
+                        for (String locale : byLocale.keySet()) {
+                            JsonObject localePage = pageAt(byLocale.get(locale), i);
+                            String raw = localePage == null ? null : str(localePage, field);
+                            if (raw == null || raw.isBlank()) {
+                                raw = rawBase;
+                            }
+                            String value = switch (field) {
+                                case "text" -> pageType.equals("spotlight")
+                                        ? oneLine(patchouliText(raw, ctx)) : patchouliText(raw, ctx);
+                                case "title" -> raw.strip();
+                                case "caption", "name", "item_title", "header" -> attr(raw);
+                                default -> oneLine(raw);
+                            };
+                            out.text(locale, key, new JsonPrimitive(value));
+                        }
+                        newPage.addProperty(field, "$(" + key + ")");
+                    }
+                }
+            }
+            default -> {
+                // an unknown kind keeps the base wording; convert() reports the path
+            }
+        }
+        return transformed;
+    }
+
+    private static JsonArray pagesOf(JsonObject entry) {
+        return entry.has("pages") && entry.get("pages").isJsonArray()
+                ? entry.getAsJsonArray("pages") : new JsonArray();
+    }
+
+    private static JsonObject pageAt(JsonObject entry, int index) {
+        JsonArray pages = pagesOf(entry);
+        return index < pages.size() && pages.get(index).isJsonObject() ? pages.get(index).getAsJsonObject() : null;
+    }
+
+    /** The first chapter id (in name order) of one book, as the fallback chapter of a book-level link. */
+    private static String firstChapter(String bookKey, Map<String, String> chapterIds) {
+        String prefix = bookKey + '\u0000';
+        String first = null;
+        for (Map.Entry<String, String> e : chapterIds.entrySet()) {
+            if (e.getKey().startsWith(prefix) && (first == null || e.getValue().compareTo(first) < 0)) {
+                first = e.getValue();
+            }
+        }
+        return first == null ? "general" : first;
+    }
+
+    /** One key segment: letters, digits, {@code _} and {@code -} only, so the whole key stays a lang key. */
+    private static String langSegment(String value) {
+        StringBuilder b = new StringBuilder();
+        String raw = value == null ? "" : value;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            b.append(Character.isLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        }
+        return b.isEmpty() ? "x" : b.toString();
     }
 
     /**
@@ -194,14 +378,28 @@ public final class PatchouliImporter {
         book.addProperty("order", "free");
         JsonObject features = ImportOutput.readingFeatures();
         features.addProperty("page_layout", "spread");
-        features.addProperty("index_layout", "spread");
+        // a pamphlet is a flat list in Patchouli, so its index is the guide's flat index instead of the spread tree
+        features.addProperty("index_layout", boolTrue(json, "pamphlet") ? "index" : "spread");
         book.add("features", features);
-        // the book's own form, carried over when Patchouli wrote it: its sheet, its sounds and its landing text
-        for (String key : List.of("landing_text", "book_texture", "filler_texture", "open_sound", "flip_sound")) {
+        // the book's own form, carried over when Patchouli wrote it: its sheet, its sounds and its landing text;
+        // the landing text goes through the page markup conversion so no raw $(...) code reaches the cover
+        for (String key : List.of("book_texture", "filler_texture", "open_sound", "flip_sound")) {
             String meta = str(json, key);
             if (meta != null && !meta.isBlank()) {
                 book.addProperty(key, meta);
             }
+        }
+        String landing = str(json, "landing_text");
+        if (landing != null && !landing.isBlank()) {
+            String value = landing.strip();
+            if (!isLangRef(value)) {
+                String firstChapter = chapters.size() > 0 ? chapters.get(0).getAsString() : "general";
+                value = patchouliText(value, new LinkCtx(bookKey, firstChapter, chapterIds));
+            }
+            book.addProperty("landing_text", value);
+        }
+        if (json.has("show_progress")) {
+            out.unknown("patchouli_book", "show_progress");
         }
         String model = str(json, "model");
         if (model != null && !model.isBlank()) {
@@ -365,6 +563,7 @@ public final class PatchouliImporter {
 
     private static String body(JsonObject entry, ImportOutput out, String bookId, String chapterId,
                                String itemId, Map<String, String> chapterIds) {
+        LinkCtx ctx = new LinkCtx(bookId, chapterId, chapterIds);
         List<String> chunks = new ArrayList<>();
         JsonArray pages = entry.has("pages") && entry.get("pages").isJsonArray()
                 ? entry.getAsJsonArray("pages") : new JsonArray();
@@ -376,13 +575,18 @@ public final class PatchouliImporter {
             }
             JsonObject page = element.getAsJsonObject();
             String type = typeOf(page);
+            if (type.equals("empty")) {
+                // a blank page exists only to turn the sheet; it carries no text and is not an unknown page type
+                index++;
+                continue;
+            }
             StringBuilder chunk = new StringBuilder();
             String title = str(page, "title");
             if (title != null && !title.isBlank()) {
                 chunk.append("## ").append(title.strip()).append("\n\n");
             }
             switch (type) {
-                case "text" -> chunk.append(text(page, out));
+                case "text" -> chunk.append(text(page, out, ctx));
                 case "spotlight" -> {
                     List<String> items = itemIds(page.get("item"));
                     for (String extra : itemIds(page.get("items"))) {
@@ -391,7 +595,7 @@ public final class PatchouliImporter {
                         }
                     }
                     if (items.isEmpty()) {
-                        chunk.append(text(page, out));
+                        chunk.append(text(page, out, ctx));
                     } else {
                         chunk.append("{spotlight:").append(String.join(",", items));
                         String spotTitle = firstStr(page, "item_title", "header");
@@ -400,7 +604,7 @@ public final class PatchouliImporter {
                         }
                         String caption = str(page, "text");
                         if (caption != null && !caption.isBlank()) {
-                            chunk.append(" text=\"").append(attr(patchouliText(oneLine(caption)))).append('"');
+                            chunk.append(" text=\"").append(attr(patchouliText(oneLine(caption), ctx))).append('"');
                         }
                         String linkRecipe = boolStr(page, "link_recipe");
                         if (linkRecipe != null) {
@@ -417,7 +621,7 @@ public final class PatchouliImporter {
                             chunk.append("{embed:").append(recipe.strip()).append("}\n\n");
                         }
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "image" -> {
                     List<String> images = new ArrayList<>(strings(page.get("images")));
@@ -437,14 +641,14 @@ public final class PatchouliImporter {
                         }
                         chunk.append("}\n\n");
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "entity" -> {
                     String entity = entityIdOf(page);
                     if (entity != null && !entity.isBlank()) {
                         chunk.append(entityToken(page, entity));
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "link" -> {
                     String url = str(page, "url");
@@ -456,7 +660,7 @@ public final class PatchouliImporter {
                         }
                         chunk.append("}\n\n");
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "relations" -> {
                     for (String target : strings(page.get("entries"))) {
@@ -467,14 +671,14 @@ public final class PatchouliImporter {
                                     .append("}\n\n");
                         }
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "multiblock" -> {
                     String scene = scene(page, out, chapterId, itemId, index);
                     if (scene != null) {
                         chunk.append("{scene:").append(out.namespace).append(':').append(scene).append("}\n\n");
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 case "quest" -> {
                     String trigger = str(page, "trigger");
@@ -485,11 +689,11 @@ public final class PatchouliImporter {
                         }
                         chunk.append("}\n\n");
                     }
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
                 default -> {
                     out.unknown("patchouli_page", type);
-                    chunk.append(text(page, out));
+                    chunk.append(text(page, out, ctx));
                 }
             }
             String rendered = chunk.toString().strip();
@@ -507,6 +711,11 @@ public final class PatchouliImporter {
      * and command codes become the guide's tokens; anything else is dropped.
      */
     static String patchouliText(String raw) {
+        return patchouliText(raw, null);
+    }
+
+    /** As {@link #patchouliText(String)}, with the entry an internal {@code $(l:...)} link resolves against. */
+    static String patchouliText(String raw, LinkCtx ctx) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
@@ -548,7 +757,7 @@ public final class PatchouliImporter {
                     open.add(new Span('m', null, out.length()));
                     out.append("~~");
                 }
-                default -> patchouliCode(code, out, open);
+                default -> patchouliCode(code, out, open, ctx);
             }
         }
         closeThrough(out, open, 0);
@@ -560,7 +769,7 @@ public final class PatchouliImporter {
     private record Span(char kind, String arg, int start) {
     }
 
-    private static void patchouliCode(String code, StringBuilder out, List<Span> open) {
+    private static void patchouliCode(String code, StringBuilder out, List<Span> open, LinkCtx ctx) {
         if (code.startsWith("k:")) {
             out.append("{key:").append(code.substring(2)).append("}");
         } else if (code.startsWith("t:")) {
@@ -570,10 +779,15 @@ public final class PatchouliImporter {
         } else if (code.startsWith("c:")) {
             open.add(new Span('c', code.substring(2), out.length()));
         } else if (code.startsWith("l:")) {
-            // a link keeps its label only; the closing code pops the link span
-            open.add(new Span('l', null, out.length()));
+            // an internal entry link becomes a quest link to the converted page; an outside URL keeps its label
+            // only. Either way the closing code pops the span.
+            String target = questTarget(code.substring(2), ctx);
+            open.add(target == null ? new Span('l', null, out.length()) : new Span('q', target, out.length()));
         } else if (code.startsWith("/")) {
             closeNamed(code.substring(1), out, open);
+        } else if (looksLikeLangKey(code)) {
+            // a translation key written as $(key): kept as written so the client resolves it from the lang files
+            out.append("$(").append(code).append(')');
         } else if (code.length() == 1 && Character.digit(code.charAt(0), 16) >= 0) {
             open.add(new Span('x', code, out.length()));
             out.append('&').append(code);
@@ -581,10 +795,28 @@ public final class PatchouliImporter {
         // any other code has no guide equivalent and is dropped
     }
 
+    /**
+     * The converted {@code <chapter>/<item>} an internal {@code $(l:...)} link points at, or null for an outside URL
+     * (or when no book context is at hand, so the link keeps its label only as it always did).
+     */
+    private static String questTarget(String arg, LinkCtx ctx) {
+        if (ctx == null || arg == null) {
+            return null;
+        }
+        String target = arg.strip();
+        if (target.isEmpty() || target.startsWith("http://") || target.startsWith("https://")) {
+            return null;
+        }
+        return entryReference(target, ctx.bookKey(), ctx.chapterId(), ctx.chapterIds());
+    }
+
     private static void closeNamed(String name, StringBuilder out, List<Span> open) {
         if (name.equals("l")) {
-            // both the bold shorthand and a link close with /l: close whichever sits nearer the top
-            closeNearest(out, open, 'l', 'b');
+            // a quest link, a plain link and the bold shorthand all close with /l: close whichever sits nearer
+            // the top, a quest link first so an entry link inside a bold span still closes its own span
+            if (!closeNearest(out, open, 'q', 'q')) {
+                closeNearest(out, open, 'l', 'b');
+            }
             return;
         }
         char kind = switch (name) {
@@ -606,14 +838,15 @@ public final class PatchouliImporter {
         closeNearest(out, open, kind, kind);
     }
 
-    private static void closeNearest(StringBuilder out, List<Span> open, char first, char second) {
+    private static boolean closeNearest(StringBuilder out, List<Span> open, char first, char second) {
         for (int index = open.size() - 1; index >= 0; index--) {
             char kind = open.get(index).kind();
             if (kind == first || kind == second) {
                 closeThrough(out, open, index);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /** Closes every span from the top of the stack down to {@code index} inclusive, innermost first. */
@@ -641,6 +874,15 @@ public final class PatchouliImporter {
                 out.setLength(span.start());
                 out.append("{command:").append(span.arg() == null ? "" : span.arg()).append('|')
                         .append(label).append('}');
+            }
+            case 'q' -> {
+                String label = out.substring(span.start());
+                out.setLength(span.start());
+                out.append("{quest:").append(span.arg() == null ? "" : span.arg());
+                if (!label.isBlank()) {
+                    out.append(' ').append(label.strip());
+                }
+                out.append('}');
             }
             default -> {
                 // a link span leaves only its label behind
@@ -711,6 +953,10 @@ public final class PatchouliImporter {
             return null;
         }
         String name = str(page, "title");
+        if (name != null && isLangRef(name.strip())) {
+            // a localized page title stays a key in the heading; the scene file has no lang lookup of its own
+            name = null;
+        }
         JsonObject scene = new JsonObject();
         scene.addProperty("title", name == null || name.isBlank() ? itemId.replace('_', ' ') : name);
         scene.addProperty("size", size);
@@ -894,9 +1140,17 @@ public final class PatchouliImporter {
         return itemOf(page.get("entity"));
     }
 
-    /** An {@code {entity_view:...}} token from an entity page's written scale/offset/rotation/name/rotate. */
+    /**
+     * An {@code {entity_view:...}} token from an entity page's written scale/offset/rotation/name/rotate. An entity
+     * written with its NBT ({@code minecraft:armor_stand{ArmorItems:[...]}}) splits into the id and an
+     * {@code nbt="..."} attribute, so the preview can dress the entity it shows.
+     */
     private static String entityToken(JsonObject page, String entity) {
-        StringBuilder token = new StringBuilder("{entity_view:").append(entity.strip());
+        String raw = entity.strip();
+        int brace = raw.indexOf('{');
+        String id = brace < 0 ? raw : raw.substring(0, brace).strip();
+        String nbt = brace < 0 ? null : raw.substring(brace).strip();
+        StringBuilder token = new StringBuilder("{entity_view:").append(id);
         String scale = numStr(page, "scale");
         if (scale != null) {
             token.append(" scale=").append(scale);
@@ -915,6 +1169,9 @@ public final class PatchouliImporter {
         }
         if (rotation != null) {
             token.append(" rotation=").append(rotation);
+        }
+        if (nbt != null && !nbt.isEmpty()) {
+            token.append(" nbt=\"").append(nbt.replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
         }
         String name = str(page, "name");
         if (name != null && !name.isBlank()) {
@@ -944,12 +1201,42 @@ public final class PatchouliImporter {
         return id.startsWith("#") || id.endsWith(".png") || id.contains("/textures/");
     }
 
-    private static String text(JsonObject page, ImportOutput out) {
-        return patchouliText(str(page, "text"));
+    private static String text(JsonObject page, ImportOutput out, LinkCtx ctx) {
+        return patchouliText(str(page, "text"), ctx);
     }
 
     private static String oneLine(String value) {
-        return value.replace('\n', ' ').strip();
+        return value.replaceAll("\\s+", " ").strip();
+    }
+
+    /** A {@code true} written as a boolean or as the word itself; anything else (or absent) reads false. */
+    private static boolean boolTrue(JsonObject o, String key) {
+        JsonElement value = o.get(key);
+        if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) {
+            return value.getAsBoolean();
+        }
+        String text = str(o, key);
+        return text != null && text.strip().equalsIgnoreCase("true");
+    }
+
+    /** Whether the whole string is one {@code $(lang.key)} reference to a key this import wrote itself. */
+    private static boolean isLangRef(String value) {
+        return value != null && value.length() > 3 && value.startsWith("$(") && value.endsWith(")")
+                && looksLikeLangKey(value.substring(2, value.length() - 1).strip());
+    }
+
+    /** A dotted, space-free name is a translation key; a sentence, a number or a path is not. */
+    private static boolean looksLikeLangKey(String s) {
+        if (s == null || s.length() < 3 || s.indexOf('.') < 0 || !Character.isLetter(s.charAt(0))) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!(Character.isLetterOrDigit(c) || c == '.' || c == '_' || c == '-')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<String> strings(JsonElement element) {
@@ -1075,10 +1362,6 @@ public final class PatchouliImporter {
 
     private static boolean isLocale(String value) {
         return value.matches("[a-z]{2}_[a-z]{2}");
-    }
-
-    private static int rank(String locale) {
-        return locale.isEmpty() || locale.equals("en_us") ? 0 : 1;
     }
 
     private static String str(JsonObject o, String key) {

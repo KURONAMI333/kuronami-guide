@@ -305,11 +305,20 @@ final class GuidePageLayout {
      */
     record PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
                             String name, int declaredHeight, int x, int y, int w, int h,
-                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) implements Placed {
+                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) implements Placed {
         PlacedEntityView {
             entityId = entityId == null ? "" : entityId;
             name = name == null ? "" : name;
             nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
+            nbt = nbt == null ? "" : nbt;
+        }
+
+        /** A placed entity view without NBT dressing: the plain entity of its id. */
+        PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                         String name, int declaredHeight, int x, int y, int w, int h,
+                         int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) {
+            this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
+                    boxX, boxY, boxW, boxH, nameLines, null);
         }
     }
 
@@ -1406,7 +1415,8 @@ final class GuidePageLayout {
         }
         int h = boxH + 3 + measurer.lineHeight(scale);
         return new PlacedEntityView(view.entityId(), view.scale(), view.offset(), view.rotate(),
-                view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines);
+                view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines,
+                view.nbt());
     }
 
     /** The columns an item grid actually uses in {@code availW}: the written count, wrapped by the room and the items. */
@@ -1783,7 +1793,7 @@ final class GuidePageLayout {
                     shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
             case PlacedEntityView p -> new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(),
                     p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
-                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt());
             case PlacedItemGrid p -> new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h());
             case PlacedQuestCard p -> new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());
             case PlacedActionButton p -> new PlacedActionButton(p.eventId(), p.label(), p.doneLabel(), p.when(),

@@ -87,7 +87,7 @@ final class PageDoc {
      * {@code height} are clamped here so every construction (parsed or written by hand) lands in the same range.
      */
     record EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
-                      String name, int height) implements Block {
+                      String name, int height, String nbt) implements Block {
         EntityView {
             entityId = entityId == null ? "" : entityId;
             if (Float.isNaN(scale) || scale <= 0f) {
@@ -105,6 +105,13 @@ final class PageDoc {
             }
             height = Math.max(60, Math.min(220, height));
             name = name == null ? "" : name;
+            nbt = nbt == null ? "" : nbt;
+        }
+
+        /** An entity view without NBT dressing: the plain entity of its id. */
+        EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                   String name, int height) {
+            this(entityId, scale, offset, rotate, defaultRotation, name, height, null);
         }
     }
 
@@ -646,7 +653,7 @@ final class PageDoc {
         return new EntityView(token.target(),
                 floatArg(args, "scale", 1.0f), floatArg(args, "offset", 0.0f),
                 boolArg(args, "rotate", true), floatArg(args, "rotation", -45.0f),
-                args.getOrDefault("name", ""), intArg(args, "height", 100));
+                args.getOrDefault("name", ""), intArg(args, "height", 100), args.get("nbt"));
     }
 
     private static ItemGrid itemGridBlock(FtbText.Token token) {

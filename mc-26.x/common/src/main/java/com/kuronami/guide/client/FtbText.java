@@ -312,7 +312,7 @@ final class FtbText {
                 continue;
             }
             if (c == '{') {
-                int end = raw.indexOf('}', i + 1);
+                int end = tokenEnd(raw, i + 1);
                 if (end > i) {
                     String body = raw.substring(i + 1, end);
                     if (body.equals("@pagebreak")) {
@@ -341,6 +341,30 @@ final class FtbText {
             out.remove(out.size() - 1);
         }
         return out;
+    }
+
+    /**
+     * The index of the {@code }} closing the token whose {@code {} was just consumed, or -1 when the line holds none.
+     * A brace inside a double-quoted attribute value does not close the token — an {@code nbt="{...}"} value carries
+     * braces of its own — and a backslash escape inside the quotes hides the character after it.
+     */
+    private static int tokenEnd(String raw, int from) {
+        boolean quoted = false;
+        for (int j = from; j < raw.length(); j++) {
+            char c = raw.charAt(j);
+            if (quoted) {
+                if (c == '\\' && j + 1 < raw.length()) {
+                    j++;
+                } else if (c == '"') {
+                    quoted = false;
+                }
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == '}') {
+                return j;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -633,7 +657,7 @@ final class FtbText {
         String key = part.substring(0, cut).toLowerCase(Locale.ROOT);
         return switch (key) {
             case "width", "height", "caption", "title", "border", "zoom", "scale", "offset", "rotate",
-                    "rotation", "name", "cols", "link_recipe", "text", "event", "label", "done_label", "when" -> true;
+                    "rotation", "name", "nbt", "cols", "link_recipe", "text", "event", "label", "done_label", "when" -> true;
             default -> false;
         };
     }
@@ -808,8 +832,8 @@ final class FtbText {
      * A page piece: {@code <id>} then {@code key=value} pairs. A value is one run of non-space characters, or a
      * double-quoted run that may hold spaces (with {@code \"} and {@code \\} escapes); a repeated key keeps its
      * last value. Anything malformed — no id, a word without {@code =}, an empty unquoted value, an unclosed
-     * quote — stays prose, like every token this parser declines. The closing brace itself cannot be quoted: a
-     * value ends the token at the first {@code }} either way.
+     * quote — stays prose, like every token this parser declines. A closing brace inside a quoted value does not
+     * end the token ({@link #tokenEnd}).
      */
     private static Token part(String rest) {
         String value = rest.strip();

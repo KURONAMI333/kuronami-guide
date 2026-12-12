@@ -30,8 +30,11 @@ final class ClientText {
 
     /**
      * Resolves {@code $(key)} tokens written inside markdown text, the same form Modonomicon and Patchouli use for an
-     * inline translation. Commands such as {@code $(l:entry)} and {@code $(br)} are not keys and stay as written; a
-     * line that is a JSON component or an {@code {item:...}} / {@code {scene:...}} block is left untouched.
+     * inline translation. Commands such as {@code $(l:entry)} and {@code $(br)} are not keys and stay as written. A
+     * token line ({@code {spotlight:...}}, {@code {entity_view:...}} and the like) keeps its shape: only a
+     * {@code $(key)} whose wording fits inside the token — one line, no quote or brace of its own — is resolved, so a
+     * translated caption or name written as {@code text="$(key)"} shows in the reader's language without breaking
+     * the token it sits in.
      */
     static String resolveMarkdownLangKeys(String text, Function<String, String> lang) {
         if (text == null || text.isEmpty()) {
@@ -48,7 +51,7 @@ final class ClientText {
             if (trimmed.startsWith("{item:") || trimmed.startsWith("{scene:")
                     || trimmed.startsWith("{embed:") || trimmed.startsWith("{image:")
                     || (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
-                out.append(line);
+                resolveTokenLine(line, lang, out);
             } else {
                 String bare = resolveBareMarkdownLine(line, lang);
                 if (bare != null) {
@@ -91,6 +94,40 @@ final class ClientText {
         }
         String found = lang.apply(core);
         return found == null ? null : line.substring(0, p) + found;
+    }
+
+    /**
+     * Resolves the {@code $(key)} references of one token line in place, leaving a reference whose wording would
+     * break the token (a quote, a brace or a line break of its own) exactly as written.
+     */
+    private static void resolveTokenLine(String line, Function<String, String> lang, StringBuilder out) {
+        int i = 0;
+        while (i < line.length()) {
+            int open = line.indexOf("$(", i);
+            if (open < 0) {
+                out.append(line, i, line.length());
+                return;
+            }
+            int close = line.indexOf(')', open + 2);
+            if (close < 0) {
+                out.append(line, i, line.length());
+                return;
+            }
+            String key = line.substring(open + 2, close).trim();
+            String found = looksLikeLangKey(key) ? lang.apply(key) : null;
+            if (found != null && fitsToken(found)) {
+                out.append(line, i, open).append(found);
+            } else {
+                out.append(line, i, close + 1);
+            }
+            i = close + 1;
+        }
+    }
+
+    /** Whether a translation can be spliced into a quoted token attribute without changing the token's shape. */
+    private static boolean fitsToken(String value) {
+        return value.indexOf('"') < 0 && value.indexOf('{') < 0 && value.indexOf('}') < 0
+                && value.indexOf('\n') < 0 && value.indexOf('\r') < 0;
     }
 
     private static void resolveTokens(String line, Function<String, String> lang, StringBuilder out) {

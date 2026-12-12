@@ -1,11 +1,13 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.Constants;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -20,7 +22,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The 3D entity previews of an {@code {entity_view:...}} token: one client-side entity per id, created in the
+ * The 3D entity previews of an {@code {entity_view:...}} token: one client-side entity per id (and its dressing
+ * NBT, when the token carries any), created in the
  * client's own level and turned in a framed box. An id that cannot be made — unknown, or one whose renderer
  * throws — is remembered in {@link #FAILED} so the page simply shows the frame (and the spawn egg fallback the
  * screen draws) instead of failing every frame. The cache belongs to one level: a dimension change, or a
@@ -30,6 +33,8 @@ final class GuideEntityPreview {
 
     private static final Map<String, Entity> CACHE = new HashMap<>();
     private static final Set<String> FAILED = new HashSet<>();
+    /** Cache keys whose NBT already failed to apply once, so the warning is logged once, not every frame. */
+    private static final Set<String> WARNED = new HashSet<>();
     /** The full-bright packed light the inventory screen renders its preview entity with. */
     private static final int LIGHT = 15728880;
 
@@ -38,9 +43,24 @@ final class GuideEntityPreview {
     private GuideEntityPreview() {
     }
 
+    /** The cache key of one preview: the plain id, or the id with its dressing NBT when it carries any. */
+    static String cacheKey(String id, @Nullable String nbt) {
+        return nbt == null || nbt.isEmpty() ? id : id + "#" + nbt;
+    }
+
     /** The client entity for {@code id}, made once and kept; null when it cannot be made (now or ever). */
     @Nullable
     static Entity entityFor(String id) {
+        return entityFor(id, null);
+    }
+
+    /**
+     * The client entity for {@code id} dressed with {@code nbt} when it carries any (an imported Patchouli entity
+     * page's {@code {ArmorItems:[...]}}), made once per id-and-NBT and kept. NBT that will not parse or apply logs
+     * one warning and falls back to the plain entity.
+     */
+    @Nullable
+    static Entity entityFor(String id, @Nullable String nbt) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || id == null || id.isEmpty()) {
             return null;
@@ -48,31 +68,47 @@ final class GuideEntityPreview {
         if (level != mc.level) {
             CACHE.clear();
             FAILED.clear();
+            WARNED.clear();
             level = mc.level;
         }
-        if (FAILED.contains(id)) {
+        String key = cacheKey(id, nbt);
+        if (FAILED.contains(key)) {
             return null;
         }
-        Entity cached = CACHE.get(id);
+        Entity cached = CACHE.get(key);
         if (cached != null) {
             return cached;
         }
         try {
             var type = EntityType.byString(id);
             if (type.isEmpty()) {
-                FAILED.add(id);
+                FAILED.add(key);
                 return null;
             }
             Entity created = type.get().create(mc.level);
             if (created == null) {
-                FAILED.add(id);
+                FAILED.add(key);
                 return null;
             }
-            CACHE.put(id, created);
+            if (nbt != null && !nbt.isEmpty()) {
+                applyNbt(created, nbt, key);
+            }
+            CACHE.put(key, created);
             return created;
         } catch (Throwable t) {
-            FAILED.add(id);
+            FAILED.add(key);
             return null;
+        }
+    }
+
+    /** Loads one preview entity's dressing NBT onto it; a failure warns once and leaves the plain entity. */
+    private static void applyNbt(Entity entity, String nbt, String key) {
+        try {
+            entity.load(TagParser.parseTag(nbt));
+        } catch (Throwable t) {
+            if (WARNED.add(key)) {
+                Constants.LOG.warn("Guide entity {} NBT could not be applied: {}", key, t.toString());
+            }
         }
     }
 
@@ -80,6 +116,7 @@ final class GuideEntityPreview {
     static void clear() {
         CACHE.clear();
         FAILED.clear();
+        WARNED.clear();
         level = null;
     }
 
