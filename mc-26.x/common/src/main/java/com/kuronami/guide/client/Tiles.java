@@ -735,6 +735,8 @@ final class Tiles {
         double faceTop;
         double faceBottom = 1;
         final float[] edge = new float[RAYS];
+        /** What the face bands fall back to when a derived texture cannot be registered (26.4): the shape's own mask. */
+        Identifier fallbackTexture;
         private final List<Identifier> owned = new ArrayList<>();
 
         static Metrics of(String shape) {
@@ -748,6 +750,7 @@ final class Tiles {
             pattern = src;
             light = src;
             shade = src;
+            fallbackTexture = src;
             float[] a = read(src);
             if (a == null) {
                 return;
@@ -895,8 +898,11 @@ final class Tiles {
             Identifier id = Identifier.fromNamespaceAndPath(Constants.MOD_ID, "derived/" + name);
             if (GuiCompat.registerDerivedTexture(id, img)) {
                 owned.add(id);
+                return id;
             }
-            return id;
+            // registration refused (26.4 has no dynamic texture path): the shape's own mask stands in, tinted by the
+            // state colour like every other band, so the tile keeps its silhouette without the bevel
+            return fallbackTexture != null ? fallbackTexture : id;
         }
 
         void release() {

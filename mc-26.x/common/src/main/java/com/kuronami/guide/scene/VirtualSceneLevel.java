@@ -4,8 +4,8 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -16,7 +16,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
@@ -142,18 +142,10 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
         }
     }
 
-    /** Face shading as in the world: up brightest, down darkest, north/south and east/west between. */
+    /** Face shading as in the world: the default cardinal lighting (up brightest, down darkest). */
     @Override
-    public float getShade(Direction direction, boolean shade) {
-        if (!shade || direction == null) {
-            return 1.0F;
-        }
-        return switch (direction) {
-            case DOWN -> 0.5F;
-            case UP -> 1.0F;
-            case NORTH, SOUTH -> 0.8F;
-            case EAST, WEST -> 0.6F;
-        };
+    public CardinalLighting cardinalLighting() {
+        return CardinalLighting.DEFAULT;
     }
 
     /** Unused: brightness never consults an engine (see {@link #getBrightness(LightLayer, BlockPos)}). */
@@ -184,7 +176,7 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
     /** Resolves one {@code ns:path[prop=value]} state string, or null when it does not parse. */
     static @Nullable BlockState parseState(String text) {
         try {
-            return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), text, false).blockState();
+            return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, text, false).blockState();
         } catch (CommandSyntaxException | RuntimeException e) {
             LOG.warn("Guide scene: bad block state {}: {}", text, e.getMessage());
             return null;
@@ -253,7 +245,7 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
             return null;
         }
         StringBuilder text = new StringBuilder(name);
-        if (entry.contains("Properties", Tag.TAG_COMPOUND)) {
+            if (entry.contains("Properties")) {
             CompoundTag properties = entry.getCompoundOrEmpty("Properties");
             List<String> keys = new ArrayList<>(new TreeSet<>(properties.keySet()));
             if (!keys.isEmpty()) {
@@ -262,9 +254,9 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
                     if (i > 0) {
                         text.append(',');
                     }
-                    String value = properties.getString(keys.get(i));
+                    String value = properties.getStringOr(keys.get(i), "");
                     if (value.isEmpty() && properties.get(keys.get(i)) != null) {
-                        value = properties.get(keys.get(i)).getAsString();
+                        value = properties.get(keys.get(i)).asString().orElse("");
                     }
                     text.append(keys.get(i)).append('=').append(value);
                 }
@@ -282,7 +274,7 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
             int[] pos = new int[list.size()];
             for (int i = 0; i < list.size(); i++) {
                 Tag element = list.get(i);
-                pos[i] = element instanceof NumericTag number ? number.getAsInt() : 0;
+                pos[i] = element instanceof NumericTag number ? number.intValue() : 0;
             }
             return pos;
         }

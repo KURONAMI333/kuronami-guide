@@ -116,6 +116,11 @@ public final class GuiCompat {
         return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(event, volume);
     }
 
+    /** Whether the player hid the HUD with F1: an Options flag on 26.1.2, the Hud toggle state from 26.2 on. */
+    public static boolean isGuiHidden(net.minecraft.client.Minecraft mc) {
+        return mc.gui.hud.isHidden();
+    }
+
     /** Registers a derived texture built from pixels. 26.4 textures are provider/handle based and have no equivalent yet, so there this is a no-op and the caller falls back. */
     public static boolean registerDerivedTexture(Identifier id, com.mojang.blaze3d.platform.NativeImage image) {
         net.minecraft.client.Minecraft.getInstance().getTextureManager().register(id,

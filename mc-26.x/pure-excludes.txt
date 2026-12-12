@@ -1,2 +1,1 @@
 com/kuronami/guide/client/compat/CrateViewerReiDisplay.java
-com/kuronami/guide/scene/VirtualSceneLevel.java

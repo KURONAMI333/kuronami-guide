@@ -1,28 +1,183 @@
 package com.kuronami.guide.client;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Wave X3A stand-in: the entity drawing path (entity render state through the GUI pipeline) is rebuilt in
- * a later wave. {@link #render} draws the spawn egg (or nothing, for an id with no egg) in the box so an
- * entity part still reads as an entity, and reports failure honestly so the page keeps its name label.
+ * The 3D entity previews of an {@code {entity_view:...}} token: one client-side entity per id, created in the
+ * client's own level and turned in a framed box. An id that cannot be made — unknown, or one whose renderer
+ * throws — is remembered in {@link #FAILED} so the page simply shows the frame (and the spawn egg fallback the
+ * screen draws) instead of failing every frame. The cache belongs to one level: a dimension change, or a
+ * resource reload ({@link #clear()}), drops it with the old level.
  */
 final class GuideEntityPreview {
+
+    private static final Map<String, Entity> CACHE = new HashMap<>();
+    private static final Set<String> FAILED = new HashSet<>();
+
+    private static Level level;
 
     private GuideEntityPreview() {
     }
 
+    /** The client entity for {@code id}, made once and kept; null when it cannot be made (now or ever). */
+    @Nullable
     static Entity entityFor(String id) {
-        return null;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || id == null || id.isEmpty()) {
+            return null;
+        }
+        if (level != mc.level) {
+            CACHE.clear();
+            FAILED.clear();
+            level = mc.level;
+        }
+        if (FAILED.contains(id)) {
+            return null;
+        }
+        Entity cached = CACHE.get(id);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Identifier ident = Identifier.tryParse(id);
+            if (ident == null) {
+                FAILED.add(id);
+                return null;
+            }
+            var type = BuiltInRegistries.ENTITY_TYPE.getOptional(ident);
+            if (type.isEmpty()) {
+                FAILED.add(id);
+                return null;
+            }
+            Entity created = type.get().create(mc.level, EntitySpawnReason.COMMAND);
+            if (created == null) {
+                FAILED.add(id);
+                return null;
+            }
+            CACHE.put(id, created);
+            return created;
+        } catch (Throwable t) {
+            FAILED.add(id);
+            return null;
+        }
     }
 
+    /** Drops every cached entity and failure, so a resource reload (F3+T) re-reads the world fresh. */
     static void clear() {
+        CACHE.clear();
+        FAILED.clear();
+        level = null;
     }
 
+    /**
+     * Draws {@code entity} standing in the box at {@code x}/{@code y} ({@code w} by {@code h}), yawed by
+     * {@code rotationDeg} and sized by an automatic fit times {@code scale}. The frame is clipped by a scissor:
+     * {@code scissor}, when given, is the device-space {@code [x1,y1,x2,y2]} (the spread book's scaled rect);
+     * otherwise the box itself is the clip. Follows the vanilla inventory portrait's convention exactly: the
+     * orientation quaternion is the Z flip post-multiplied by the yaw (so the entity turns once around its own
+     * upright axis, never twice), and that same yaw quaternion overrides the camera angle. The entity's own
+     * rotations are set aside and put back, so a living preview never turns the real one. Returns false when the
+     * draw failed, with {@code id} remembered as failed.
+     */
     static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
                           float scale, float rotationDeg, float offset, @Nullable int[] scissor) {
-        return false;
+        if (entity == null || w <= 0 || h <= 0) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return false;
+        }
+        float bbW = Math.max(0.1f, entity.getBbWidth());
+        float bbH = Math.max(0.1f, entity.getBbHeight());
+        float fit = Math.min(w / (bbW * 2.2f), h / (bbH * 1.15f));
+        float size = Math.max(1f, fit * Math.max(0.1f, scale));
+
+        float savedYRot = entity.getYRot();
+        float savedXRot = entity.getXRot();
+        float savedBody = 0f;
+        float savedBodyO = 0f;
+        float savedHead = 0f;
+        float savedHeadO = 0f;
+        boolean living = entity instanceof LivingEntity;
+        if (entity instanceof LivingEntity le) {
+            savedBody = le.yBodyRot;
+            savedBodyO = le.yBodyRotO;
+            savedHead = le.yHeadRot;
+            savedHeadO = le.yHeadRotO;
+        }
+        boolean clipped = false;
+        try {
+            if (scissor != null && scissor.length == 4) {
+                g.enableScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+            } else {
+                g.enableScissor(x, y, x + w, y + h);
+            }
+            clipped = true;
+            if (living) {
+                LivingEntity le = (LivingEntity) entity;
+                le.yBodyRot = le.yBodyRotO = le.yHeadRot = le.yHeadRotO = 0f;
+            }
+            entity.setYRot(0f);
+            entity.setXRot(0f);
+
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            EntityRenderer renderer = mc.getEntityRenderDispatcher().getRenderer(entity);
+            EntityRenderState state = renderer.createRenderState(entity, 1.0F);
+            state.shadowPieces.clear();
+            state.outlineColor = 0;
+            if (state instanceof LivingEntityRenderState livingState && livingState.scale != 0f) {
+                livingState.boundingBoxWidth = livingState.boundingBoxWidth / livingState.scale;
+                livingState.boundingBoxHeight = livingState.boundingBoxHeight / livingState.scale;
+                livingState.eyeHeight = livingState.eyeHeight / livingState.scale;
+                livingState.scale = 1.0F;
+            }
+            Quaternionf yaw = new Quaternionf().rotateY(Mth.DEG_TO_RAD * rotationDeg);
+            Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI);
+            rotation.mul(yaw);
+            // the portrait translation that lands the feet at {@code y + h - 2 - offset * size} inside the box
+            float translateY = (h / 2f - 2f) / size - offset;
+            Vector3f translation = new Vector3f(0.0F, translateY, 0.0F);
+            g.entity(state, size, translation, rotation, yaw, x, y, x + w, y + h);
+            return true;
+        } catch (Throwable t) {
+            if (id != null && !id.isEmpty()) {
+                FAILED.add(id);
+            }
+            return false;
+        } finally {
+            if (clipped) {
+                g.disableScissor();
+            }
+            entity.setYRot(savedYRot);
+            entity.setXRot(savedXRot);
+            if (entity instanceof LivingEntity le) {
+                le.yBodyRot = savedBody;
+                le.yBodyRotO = savedBodyO;
+                le.yHeadRot = savedHead;
+                le.yHeadRotO = savedHeadO;
+            }
+        }
     }
+
 }

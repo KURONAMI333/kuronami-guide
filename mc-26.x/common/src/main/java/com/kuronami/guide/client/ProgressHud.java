@@ -153,7 +153,7 @@ public final class ProgressHud {
         Motion.tick();
         // the guide key's hold ring works over the world even when the rest of the HUD is hidden (F1)
         GuideHoldHud.renderWorld(g);
-        if (ClientProgress.model() == null) {
+        if (GuiCompat.isGuiHidden(mc) || ClientProgress.model() == null) {
             return;
         }
         renderNotice(g, mc.font);
