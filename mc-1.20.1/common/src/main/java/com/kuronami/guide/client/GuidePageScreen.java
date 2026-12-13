@@ -746,10 +746,8 @@ public final class GuidePageScreen extends Screen {
         if (!customDrawn && !customDrawnThisFrame) {
             for (int blockIndex = 0; blockIndex < side.blocks().size(); blockIndex++) {
                 GuidePageLayout.Placed placed = side.blocks().get(blockIndex);
-                boolean suppressHeadingRule = blockIndex == 0 && side.header() != null
-                        && side.stripRect() == null
-                        && placed instanceof GuidePageLayout.PlacedHeading;
-                drawBlock(g, placed, 0, mouseX, mouseY, false, suppressHeadingRule);
+                boolean drawDividerAbove = blockIndex > 0;
+                drawBlock(g, placed, 0, mouseX, mouseY, false, drawDividerAbove);
             }
             if (side.related() != null) {
                 drawSpreadRelated(g, side.related(), m, mouseX, mouseY);
@@ -1363,7 +1361,7 @@ public final class GuidePageScreen extends Screen {
     }
 
     private void drawBlock(GuiGraphics g, GuidePageLayout.Placed placed, int off, int mouseX, int mouseY,
-                           boolean glassSheet, boolean suppressHeadingRule) {
+                           boolean glassSheet, boolean drawDividerAbove) {
         if (placed instanceof GuidePageLayout.PlacedHeading h) {
             float headingScale = spreadMode ? 1f : (h.level() >= 3 ? 1f : 1.25f);
             if (spreadMode && h.level() <= 2) {
@@ -1374,7 +1372,13 @@ public final class GuidePageScreen extends Screen {
             } else {
                 drawLines(g, h.lines(), off, headingScale, Ui.PAGE_HEADING, mouseX, mouseY, false, false);
             }
-            if (h.level() <= 2 && !suppressHeadingRule) {
+            if (spreadMode) {
+                if (h.level() <= 2 && drawDividerAbove) {
+                    int ruleY = h.y() + off - 7;
+                    g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1,
+                            (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x28000000);
+                }
+            } else if (h.level() <= 2) {
                 int ruleY = h.y() + off + h.h() + 3;
                 g.fill(h.x(), ruleY, h.x() + h.w(), ruleY + 1, (Ui.PAGE_HEADING & 0x00FFFFFF) | 0x38000000);
             }

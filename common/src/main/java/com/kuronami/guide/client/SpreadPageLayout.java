@@ -512,9 +512,8 @@ final class SpreadPageLayout {
         }
         int h = heightOf(lines, 0);
         while (true) {
-            boolean suppressRule = cur.header != null && cur.stripRect == null && cur.blocks.isEmpty();
-            int afterGap = heading.level() <= 2 && !suppressRule ? 9 : 6;
-            int gap = cur.hasContent ? 14 : 0;
+            int afterGap = 5;
+            int gap = cur.hasContent ? (heading.level() <= 2 ? 15 : 12) : 0;
             int startY = cur.cursor + gap;
             boolean fits = startY + h <= cur.contentBottom;
             if (fits) {

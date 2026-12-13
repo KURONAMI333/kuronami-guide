@@ -201,7 +201,7 @@ class SpreadPageLayoutTest {
     @Test
     void aHeadingIsNeverStrandedAtTheFootOfItsPage() {
         SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
-                lines(5),
+                lines(6),
                 new PageDoc.Heading(2, List.of(FtbText.Token.text("Next part"))),
                 lines(3))));
         List<SpreadPageLayout.PageSide> all = pages(doc);
