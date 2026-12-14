@@ -22,6 +22,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -52,21 +53,76 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
     private static final Logger LOG = LogUtils.getLogger();
 
     private final Map<BlockPos, BlockState> blocks = new HashMap<>();
+    private final Map<BlockPos, BlockEntity> blockEntities = new HashMap<>();
+    private final Map<BlockPos, CompoundTag> blockEntityTags = new HashMap<>();
+    private boolean blockEntityWarned;
     private int visibleMaxY = Integer.MAX_VALUE;
     private Holder<Biome> plains;
 
     /** Puts a state on the stage; air (or null) clears the cell. */
     public void put(BlockPos pos, @Nullable BlockState state) {
+        put(pos, state, null);
+    }
+
+    /** Puts a state on the stage; air (or null) clears the cell. A block-entity block gets a fresh
+     *  {@link BlockEntity} (loaded from {@code nbt} when given) so its renderer can draw it. */
+    public void put(BlockPos pos, @Nullable BlockState state, @Nullable CompoundTag nbt) {
+        BlockPos key = pos.immutable();
         if (state == null || state.isAir()) {
-            blocks.remove(pos);
-        } else {
-            blocks.put(pos.immutable(), state);
+            blocks.remove(key);
+            blockEntities.remove(key);
+            blockEntityTags.remove(key);
+            return;
+        }
+        blocks.put(key, state);
+        blockEntities.remove(key);
+        blockEntityTags.remove(key);
+        if (nbt != null) {
+            blockEntityTags.put(key, nbt);
+        }
+        if (state.getBlock() instanceof EntityBlock entityBlock) {
+            try {
+                BlockEntity be = entityBlock.newBlockEntity(key, state);
+                if (be != null) {
+                    blockEntities.put(key, be);
+                    try {
+                        Minecraft mc = Minecraft.getInstance();
+                        if (mc != null && mc.level != null) {
+                            be.setLevel(mc.level);
+                            if (nbt != null) {
+                                be.load(nbt);
+                            }
+                        }
+                    } catch (Throwable ex) {
+                        warnBlockEntity(key, ex);
+                    }
+                }
+            } catch (Throwable ex) {
+                warnBlockEntity(key, ex);
+            }
+        }
+    }
+
+    private void warnBlockEntity(BlockPos pos, Throwable ex) {
+        if (!blockEntityWarned) {
+            blockEntityWarned = true;
+            LOG.warn("Guide scene: block entity at {} could not be created: {}", pos, ex.toString());
         }
     }
 
     /** The blocks on the stage, before the layer cut. */
     public Map<BlockPos, BlockState> blocks() {
         return Collections.unmodifiableMap(blocks);
+    }
+
+    /** The block entities created for the stage's blocks, before the layer cut. */
+    public Map<BlockPos, BlockEntity> blockEntities() {
+        return Collections.unmodifiableMap(blockEntities);
+    }
+
+    /** The {@code .nbt} data filed for a position, for blocks that carried one. */
+    public Map<BlockPos, CompoundTag> blockEntityTags() {
+        return Collections.unmodifiableMap(blockEntityTags);
     }
 
     /** The highest layer the renderer may show; everything above reads as air. */
@@ -84,7 +140,10 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
 
     @Override
     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
-        return null;
+        if (pos.getY() > visibleMaxY) {
+            return null;
+        }
+        return blockEntities.get(pos);
     }
 
     @Override
@@ -241,7 +300,9 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
                     || Math.abs(pos[0]) > MAX_COORD || Math.abs(pos[1]) > MAX_COORD || Math.abs(pos[2]) > MAX_COORD) {
                 continue;
             }
-            put(new BlockPos(pos[0], pos[1], pos[2]), state);
+            Tag nbtTag = entry.get("nbt");
+            put(new BlockPos(pos[0], pos[1], pos[2]), state,
+                    nbtTag instanceof CompoundTag nbt ? nbt : null);
             placed++;
         }
         return placed;

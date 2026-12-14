@@ -1,0 +1,31 @@
+package com.kuronami.guide.client;
+
+import net.minecraft.resources.Identifier;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Which viewer categories a recipe carousel may show. */
+class RecipeViewerCategoryTest {
+
+    private static Identifier id(String value) {
+        Identifier id = Identifier.tryParse(value);
+        assertNotNull(id, value);
+        return id;
+    }
+
+    @Test
+    void informationAndGuideCategoriesAreNotRecipes() {
+        // a viewer's information pages and the guide's own quest/crate screens are not crafting recipes
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("jei:information")));
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("emi:info")));
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("minecraft:plugins/information")));
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("kuronami_guide:quest")));
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("kuronami_guide:crate")));
+        assertFalse(RecipeViewer.isNonRecipeCategory(id("minecraft:crafting")));
+        assertFalse(RecipeViewer.isNonRecipeCategory(id("minecraft:smelting")));
+        assertFalse(RecipeViewer.isNonRecipeCategory(null));
+    }
+}

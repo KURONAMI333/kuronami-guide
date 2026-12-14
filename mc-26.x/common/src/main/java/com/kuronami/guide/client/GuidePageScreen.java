@@ -79,8 +79,11 @@ public final class GuidePageScreen extends GuideScreen {
     private final ScreenMeasurer measurer = new ScreenMeasurer();
     /** Part contexts of the current frame, by occurrence key: one {@code dataFor} copy per occurrence per frame. */
     private final Map<String, PartContext> partMemo = new LinkedHashMap<>();
-    /** Last embed tick per recipe id, by wall clock: a viewer's {@code tick()} runs at tick rate, not frame rate. */
-    private final Map<Identifier, Long> embedTickedAt = new LinkedHashMap<>();
+    /** Last embed tick per carousel occurrence and candidate index, by wall clock: a viewer's {@code tick()} runs at tick rate, not frame rate. */
+    private record EmbedTickKey(String target, int occurrence, int index) {
+    }
+
+    private final Map<EmbedTickKey, Long> embedTickedAt = new LinkedHashMap<>();
     private float partialTick;
     private ItemStack hoverStack = ItemStack.EMPTY;
     private List<Component> hoverTip;
@@ -124,6 +127,16 @@ public final class GuidePageScreen extends GuideScreen {
     private final Map<GuidePageLayout.PlacedImage, ImageKey> imageKeys = new IdentityHashMap<>();
     /** How many blocks with each path list this frame has drawn so far; reset at every frame's start. */
     private final Map<List<String>, Integer> imageOccurrences = new LinkedHashMap<>();
+    /** An embed row's identity by value: its token text and which block written with that text this is. */
+    private record EmbedKey(String target, int occurrence) {
+    }
+
+    /** The candidate an embed carousel shows now, by value: a relayout keeps every carousel's place. */
+    private final Map<EmbedKey, Integer> embedIndices = new LinkedHashMap<>();
+    /** The value key of the embed row drawn this frame, so its pager buttons turn the right carousel. */
+    private final Map<GuidePageLayout.PlacedRecipeEmbed, EmbedKey> embedKeys = new IdentityHashMap<>();
+    /** How many blocks with each embed target this frame has drawn so far; reset at every frame's start. */
+    private final Map<String, Integer> embedOccurrences = new LinkedHashMap<>();
     /** The yaw a dragged entity view was left at, by the block's value: a rebuild keeps the angle. */
     private final Map<GuidePageLayout.PlacedEntityView, Float> entityAngles = new LinkedHashMap<>();
     private GuidePageLayout.PlacedEntityView dragEntity;
@@ -439,6 +452,8 @@ public final class GuidePageScreen extends GuideScreen {
         partHits.clear();
         imageOccurrences.clear();
         imageKeys.clear();
+        embedOccurrences.clear();
+        embedKeys.clear();
         customDrawnThisFrame = false;
         if (spreadMode && node != null && spreadAppearance != null) {
             renderSpread(g, mouseX, mouseY, partialTick);
@@ -2152,46 +2167,79 @@ public final class GuidePageScreen extends GuideScreen {
      */
     private void drawRecipeEmbed(GuiGraphicsExtractor g, GuidePageLayout.PlacedRecipeEmbed row, int off, int mouseX, int mouseY) {
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        Identifier id = Identifier.tryParse(row.target());
-        if (viewer == null || id == null) {
+        if (viewer == null) {
             return;
         }
-        Optional<EmbeddedRecipe> found = viewer.embed(id);
-        if (found.isEmpty()) {
+        List<EmbeddedRecipe> candidates = viewer.embedAll(row.target());
+        if (candidates == null || candidates.isEmpty()) {
             return;
         }
-        EmbeddedRecipe recipe = found.get();
+        int occurrence = embedOccurrences.getOrDefault(row.target(), 0);
+        embedOccurrences.put(row.target(), occurrence + 1);
+        EmbedKey key = new EmbedKey(row.target(), occurrence);
+        embedKeys.put(row, key);
+        int index = Math.max(0, Math.min(candidates.size() - 1, embedIndices.getOrDefault(key, 0)));
+        EmbeddedRecipe recipe = candidates.get(index);
         int y = row.y() + off;
-        float scale = row.scale();
+        int boxH = Math.max(1, row.h() - (candidates.size() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0));
+        float scale = Math.min(GuidePageLayout.embedScale(recipe.width(), row.w()),
+                boxH / (float) Math.max(1, recipe.height()));
         int drawnW = Math.max(1, Math.round(recipe.width() * scale));
-        int localX = GuidePageLayout.embedLocal(mouseX, row.embedX(), scale);
-        int localY = GuidePageLayout.embedLocal(mouseY, y, scale);
+        int drawnH = Math.max(1, Math.round(recipe.height() * scale));
+        int drawX = row.x() + Math.max(0, (row.w() - drawnW) / 2);
+        int drawY = y + Math.max(0, (boxH - drawnH) / 2);
+        int localX = GuidePageLayout.embedLocal(mouseX, drawX, scale);
+        int localY = GuidePageLayout.embedLocal(mouseY, drawY, scale);
         // a viewer's tick runs at game-tick rate, not once per rendered frame (2026-12-09 review): at most one
-        // tick per 50 ms per recipe, so an animated embed advances like it does outside this page
+        // tick per 50 ms per carousel slot, so an animated embed advances like it does outside this page
+        EmbedTickKey tickKey = new EmbedTickKey(row.target(), occurrence, index);
         long now = System.currentTimeMillis();
-        Long tickedAt = embedTickedAt.get(id);
+        Long tickedAt = embedTickedAt.get(tickKey);
         if (tickedAt == null || now - tickedAt >= 50) {
-            embedTickedAt.put(id, now);
+            embedTickedAt.put(tickKey, now);
             recipe.tick();
         }
         g.pose().pushMatrix();
-        g.pose().translate(row.embedX(), y);
+        g.pose().translate(drawX, drawY);
         g.pose().scale(scale, scale);
         recipe.render(g, 0, 0, localX, localY, partialTick);
         g.pose().popMatrix();
         if (page != null) {
-            int top = Math.max(y, page.contentTop());
-            int bottom = Math.min(y + row.h(), page.contentBottom());
+            int top = Math.max(drawY, page.contentTop());
+            int bottom = Math.min(drawY + drawnH, page.contentBottom());
             if (bottom > top) {
-                embedHits.add(new EmbedHit(recipe, row.embedX(), top, drawnW, bottom - top, y, scale));
+                embedHits.add(new EmbedHit(recipe, drawX, top, drawnW, bottom - top, drawY, scale));
             }
         }
-        if (hit(mouseX, mouseY, row.embedX(), y, drawnW, row.h()) && inBody(y, row.h())) {
+        if (hit(mouseX, mouseY, drawX, drawY, drawnW, drawnH) && inBody(drawY, drawnH)) {
             List<Component> tip = recipe.tooltip(localX, localY);
             if (tip != null && !tip.isEmpty()) {
                 hoverTip = tip;
             }
         }
+        GuidePageLayout.Rect prev = row.prevButton();
+        GuidePageLayout.Rect next = row.nextButton();
+        if (prev != null && next != null && candidates.size() > 1) {
+            drawAlbumButton(g, prev, off, "<");
+            drawAlbumButton(g, next, off, ">");
+            String counter = (index + 1) + "/" + candidates.size();
+            int counterCenterX = (prev.x() + prev.w() + next.x()) / 2;
+            Ui.textCenter(g, font, counter, counterCenterX, prev.y() + off + 3, Ui.DIM);
+            bodyClick(prev.x(), prev.y() + off, prev.w(), prev.h(), () -> cycleEmbed(row, -1));
+            bodyClick(next.x(), next.y() + off, next.w(), next.h(), () -> cycleEmbed(row, 1));
+        }
+    }
+
+    /** Turns an embed carousel by {@code step}, wrapping at both ends. */
+    private void cycleEmbed(GuidePageLayout.PlacedRecipeEmbed row, int step) {
+        int count = row.count() > 0 ? row.count() : 1;
+        EmbedKey key = embedKeys.get(row);
+        if (key == null) {
+            key = new EmbedKey(row.target(), 0);
+        }
+        int current = embedIndices.getOrDefault(key, 0);
+        embedIndices.put(key, Math.floorMod(current + step, count));
+        ProgressFeedback.click();
     }
 
     /**
@@ -2540,6 +2588,25 @@ public final class GuidePageScreen extends GuideScreen {
             return viewer.embed(id)
                     .map(recipe -> new GuidePageLayout.Size(recipe.width(), recipe.height()))
                     .orElse(new GuidePageLayout.Size(0, 0));
+        }
+
+        @Override
+        public GuidePageLayout.EmbedLayout embedLayout(String target) {
+            RecipeViewer viewer = RecipeViewer.Holder.get();
+            if (viewer == null) {
+                return new GuidePageLayout.EmbedLayout(0, 0, 0);
+            }
+            List<EmbeddedRecipe> all = viewer.embedAll(target);
+            if (all == null || all.isEmpty()) {
+                return new GuidePageLayout.EmbedLayout(0, 0, 0);
+            }
+            int w = 0;
+            int h = 0;
+            for (EmbeddedRecipe recipe : all) {
+                w = Math.max(w, recipe.width());
+                h = Math.max(h, recipe.height());
+            }
+            return new GuidePageLayout.EmbedLayout(w, h, all.size());
         }
 
         @Override

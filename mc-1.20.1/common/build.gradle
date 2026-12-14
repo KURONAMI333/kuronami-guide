@@ -12,6 +12,7 @@ legacyForge {
         minecraftVersion = parchment_minecraft
         mappingsVersion = parchment_version
     }
+    addModdingDependenciesTo(sourceSets.test)
 }
 
 dependencies {

@@ -573,8 +573,8 @@ final class FtbText {
             return link(Token.Kind.RECIPE, "recipe:", body.substring("recipe:".length()));
         }
         if (body.startsWith("embed:")) {
-            String id = body.substring("embed:".length()).strip();
-            return ITEM_TARGET.matcher(id).matches() ? Token.embed(id) : null;
+            EmbedSpec spec = EmbedSpec.parse(body.substring("embed:".length()));
+            return spec.isEmpty() ? null : Token.embed(spec.canonical());
         }
         if (body.startsWith("scene:")) {
             String id = body.substring("scene:".length()).strip();

@@ -15,12 +15,14 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import org.joml.Matrix4f;
@@ -32,10 +34,12 @@ import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -86,6 +90,8 @@ public final class GuideScene {
     private float yaw;
     private float pitch;
     private int visibleMaxY;
+    /** Block entities whose renderer already failed once; skipped (and warned about only on that first failure). */
+    private final Set<BlockPos> failedBlockEntities = new HashSet<>();
 
     // the geometry of the last draw, which pick() reads back
     private int lastX;
@@ -418,7 +424,7 @@ public final class GuideScene {
             // the page draws flat panels at the GUI plane; whatever depth they wrote would cut the near half of the
             // scene away. Start the frame on a clean depth buffer, and hand one back to the page when done.
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-            drawScene(g, x, y, w, h, lastScale);
+            drawScene(g, x, y, w, h, lastScale, partialTicks);
             // annotations draw as 2D overlays after the 3D blocks; clear depth so the blocks do not occlude them
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             drawAnnotations(g, x, y, w, h, lastScale);
@@ -681,7 +687,7 @@ public final class GuideScene {
         }
     }
 
-    private void drawScene(GuiGraphics g, int x, int y, int w, int h, double scale) {
+    private void drawScene(GuiGraphics g, int x, int y, int w, int h, double scale, float partialTicks) {
         RenderSystem.enableBlend();
         RenderSystem.enableDepthTest();
         RenderSystem.backupProjectionMatrix();
@@ -703,7 +709,7 @@ public final class GuideScene {
             pose.scale(1, -1, 1);
             pose.scale((float) scale, (float) scale, (float) scale);
             pose.translate(-centerX, -centerY, -centerZ);
-            renderBlocks(pose);
+            renderBlocks(pose, partialTicks);
         } finally {
             pose.popPose();
             RenderSystem.disableDepthTest();
@@ -713,7 +719,7 @@ public final class GuideScene {
         }
     }
 
-    private void renderBlocks(PoseStack pose) {
+    private void renderBlocks(PoseStack pose, float partialTick) {
         Minecraft mc = Minecraft.getInstance();
         BlockRenderDispatcher dispatcher = mc.getBlockRenderer();
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
@@ -753,10 +759,42 @@ public final class GuideScene {
                 }
                 buffer.endBatch(group.getKey());
             }
+            renderBlockEntities(pose, buffer, partialTick);
         } finally {
             ModelBlockRenderer.clearCache();
         }
         buffer.endBatch();
+    }
+
+    /** Draws each shown block entity with its own renderer. One bad renderer skips its block only. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void renderBlockEntities(PoseStack pose, MultiBufferSource.BufferSource buffer, float partialTick) {
+        var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
+        if (dispatcher == null) {
+            return;
+        }
+        for (Map.Entry<BlockPos, BlockEntity> entry : level.blockEntities().entrySet()) {
+            BlockPos pos = entry.getKey();
+            if (pos.getY() > visibleMaxY || failedBlockEntities.contains(pos)) {
+                continue;
+            }
+            BlockEntity be = entry.getValue();
+            pose.pushPose();
+            try {
+                BlockEntityRenderer renderer = dispatcher.getRenderer(be);
+                if (renderer != null) {
+                    pose.translate(pos.getX(), pos.getY(), pos.getZ());
+                    renderer.render(be, partialTick, pose, buffer, LightTexture.FULL_BRIGHT,
+                            OverlayTexture.NO_OVERLAY);
+                }
+            } catch (Throwable ex) {
+                if (failedBlockEntities.add(pos)) {
+                    LOG.warn("Guide scene: block entity at {} could not be drawn: {}", pos, ex.toString());
+                }
+            } finally {
+                pose.popPose();
+            }
+        }
     }
 
     private static List<Map.Entry<RenderType, List<Entry>>> sortedByLayer(Map<RenderType, List<Entry>> groups) {

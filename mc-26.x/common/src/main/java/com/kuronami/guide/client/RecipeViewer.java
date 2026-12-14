@@ -1,11 +1,20 @@
 package com.kuronami.guide.client;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The bridge to a recipe viewer (JEI), set by its plugin when the viewer is installed and left empty otherwise, so the
@@ -59,6 +68,113 @@ public interface RecipeViewer {
      */
     default Optional<EmbeddedRecipe> embed(Identifier recipeId) {
         return Optional.empty();
+    }
+
+    /** Up to {@code limit} recipes whose output is {@code output}, for a {@code #tag} or item carousel entry. */
+    default List<EmbeddedRecipe> embedForOutput(ItemStack output, int limit) {
+        return List.of();
+    }
+
+    /** Up to {@code limit} recipes in the category {@code categoryId}, for a {@code type:} carousel entry. */
+    default List<EmbeddedRecipe> embedForCategory(Identifier categoryId, int limit) {
+        return List.of();
+    }
+
+    /**
+     * Every recipe a {@code {embed:...}} token asks for, in written order and capped at its limit: a plain id
+     * draws that recipe (or, when it names an item instead, the item's output recipes), a {@code #tag} draws
+     * its items' output recipes, and {@code type:} draws the category's recipes.
+     */
+    default List<EmbeddedRecipe> embedAll(String spec) {
+        EmbedSpec parsed = EmbedSpec.parse(spec);
+        if (parsed.isEmpty()) {
+            return List.of();
+        }
+        List<EmbeddedRecipe> out = new ArrayList<>();
+        Set<EmbeddedRecipe> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (EmbedSpec.Entry entry : parsed.entries) {
+            if (out.size() >= parsed.limit) {
+                break;
+            }
+            List<EmbeddedRecipe> found;
+            switch (entry.kind()) {
+                case CATEGORY -> {
+                    Identifier category = Identifier.tryParse(entry.id());
+                    found = category == null ? List.of()
+                            : safe(() -> embedForCategory(category, parsed.limit - out.size()));
+                }
+                case TAG -> found = embedTag(entry.id(), parsed.limit - out.size());
+                case RECIPE -> found = embedPlain(entry.id(), parsed.limit - out.size());
+                default -> found = List.of();
+            }
+            for (EmbeddedRecipe recipe : found) {
+                if (out.size() >= parsed.limit) {
+                    break;
+                }
+                if (recipe != null && seen.add(recipe)) {
+                    out.add(recipe);
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private List<EmbeddedRecipe> embedPlain(String id, int limit) {
+        Identifier parsed = Identifier.tryParse(id);
+        if (parsed == null) {
+            return List.of();
+        }
+        Optional<EmbeddedRecipe> direct = safe(() -> embed(parsed));
+        if (direct != null && direct.isPresent()) {
+            return List.of(direct.get());
+        }
+        return safe(() -> BuiltInRegistries.ITEM.getOptional(parsed)
+                .map(item -> embedForOutput(new ItemStack(item), limit)).orElse(List.of()));
+    }
+
+    private List<EmbeddedRecipe> embedTag(String id, int limit) {
+        Identifier parsed = Identifier.tryParse(id);
+        if (parsed == null || limit <= 0) {
+            return List.of();
+        }
+        return safe(() -> {
+            List<EmbeddedRecipe> out = new ArrayList<>();
+            var tag = BuiltInRegistries.ITEM.get(TagKey.create(Registries.ITEM, parsed));
+            if (tag.isEmpty()) {
+                return List.of();
+            }
+            for (var holder : tag.get()) {
+                Item item = holder.value();
+                if (item != null) {
+                    out.addAll(embedForOutput(new ItemStack(item), limit - out.size()));
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    /** True for viewer categories that describe information or guide quests rather than crafting recipes. */
+    static boolean isNonRecipeCategory(Identifier categoryId) {
+        if (categoryId == null) {
+            return false;
+        }
+        String ns = categoryId.getNamespace();
+        String path = categoryId.getPath();
+        return ("jei".equals(ns) && "information".equals(path))
+                || ("emi".equals(ns) && "info".equals(path))
+                || ("minecraft".equals(ns) && "plugins/information".equals(path))
+                || (com.kuronami.guide.Constants.MOD_ID.equals(ns) && ("quest".equals(path) || "crate".equals(path)));
+    }
+
+    private static <T> T safe(java.util.function.Supplier<T> supplier) {
+        try {
+            return supplier.get();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /**

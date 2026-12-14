@@ -910,7 +910,7 @@ public final class ProgressValidator {
         requirements(out, ref, nodePath, node);
         repeat(out, ref, nodePath, node);
         textShape(out, ref, nodePath, node, "shape", Severity.WARNING);
-        textShape(out, ref, nodePath, node, "milestone", Severity.WARNING);
+        booleanShape(out, ref, nodePath, node, "milestone");
         booleanShape(out, ref, nodePath, node, "root");
         booleanShape(out, ref, nodePath, node, "shared");
         booleanShape(out, ref, nodePath, node, "optional");

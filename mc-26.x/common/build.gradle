@@ -11,6 +11,7 @@ neoForge {
         accessTransformers.from(at.absolutePath)
     }
     // Parchment is not used for 26.1+ - MC 26.x ships unobfuscated with official names.
+    addModdingDependenciesTo(sourceSets.test)
 }
 
 dependencies {

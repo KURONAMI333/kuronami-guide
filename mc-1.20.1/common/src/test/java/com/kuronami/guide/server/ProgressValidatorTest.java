@@ -65,6 +65,27 @@ class ProgressValidatorTest {
     }
 
     @Test
+    void aMilestoneFlagIsBooleanLikeItsReaders() {
+        JsonObject ok = JsonParser.parseString(chapter(
+                "{\"type\": \"checkmark\", \"count\": 1}", "")).getAsJsonObject();
+        ok.getAsJsonObject("chapters").getAsJsonObject("t:basics")
+                .getAsJsonObject("nodes").getAsJsonObject("a")
+                .addProperty("milestone", true);
+        ProgressValidator.Result good = ProgressValidator.validate(ok, Map.of(), ProgressValidator.Registry.NONE);
+        assertEquals(0, errors(good));
+        assertFalse(says(good, "milestone"), "a boolean milestone must not warn: " + good.problems);
+
+        JsonObject bad = JsonParser.parseString(chapter(
+                "{\"type\": \"checkmark\", \"count\": 1}", "")).getAsJsonObject();
+        bad.getAsJsonObject("chapters").getAsJsonObject("t:basics")
+                .getAsJsonObject("nodes").getAsJsonObject("a")
+                .addProperty("milestone", "yes");
+        ProgressValidator.Result wrong = ProgressValidator.validate(bad, Map.of(), ProgressValidator.Registry.NONE);
+        assertEquals(0, errors(wrong));
+        assertTrue(says(wrong, "milestone"), "a string milestone must warn as read-as-false: " + wrong.problems);
+    }
+
+    @Test
     void anEnergyTaskWarnsOnALoaderWithoutEnergy() {
         String json = chapter("{\"type\": \"energy\", \"count\": 1000}", "{\"type\": \"xp\", \"amount\": 10}");
         ProgressValidator.Result neo = validate(json, ProgressValidator.Registry.NONE);
