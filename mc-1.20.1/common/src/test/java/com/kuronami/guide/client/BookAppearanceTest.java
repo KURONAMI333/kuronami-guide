@@ -197,14 +197,16 @@ class BookAppearanceTest {
     }
 
     @Test
-    void compactDefaultsOffAndToggles() {
-        assertFalse(BookAppearance.compact());
-        BookAppearance.toggleCompact();
+    void compactDefaultsOffAndTogglesPerBook() {
+        assertFalse(BookAppearance.compact("test:main"));
+        BookAppearance.toggleCompact("test:main");
         try {
-            assertTrue(BookAppearance.compact());
+            assertTrue(BookAppearance.compact("test:main"));
+            // another MOD's book keeps its own size
+            assertFalse(BookAppearance.compact("other:guide"));
         } finally {
-            BookAppearance.toggleCompact();
+            BookAppearance.toggleCompact("test:main");
         }
-        assertFalse(BookAppearance.compact());
+        assertFalse(BookAppearance.compact("test:main"));
     }
 }

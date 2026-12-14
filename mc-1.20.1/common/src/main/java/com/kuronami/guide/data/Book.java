@@ -16,6 +16,11 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
     /** The longest one macro value may be. */
     public static final int MAX_MACRO_VALUE = 1024;
 
+    /** Top-level keys that shape how a book looks; an extending book keeps them when the target wrote none. */
+    private static final List<String> APPEARANCE_KEYS = List.of("theme", "accent", "palette", "backdrop",
+            "sounds", "frame", "book_texture", "filler_texture", "open_sound", "flip_sound",
+            "recipe_panel", "recipe_panel_edge", "recipe_panel_texture");
+
     public Book {
         macros = sanitizeMacros(macros);
         extend = extend == null || extend.isBlank() ? null : extend.strip();
@@ -64,6 +69,16 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
         JsonObject mergedRaw = raw == null ? new JsonObject() : raw.deepCopy();
         if (extra.settings != null && extra.settings.size() > 0) {
             mergedRaw.add("settings", mergedSettings.deepCopy());
+        }
+        // a folded-in book's own look (its palette, frame, sheet and sounds) must not vanish because the target
+        // wrote none of it: the target's explicit value still wins, the extra's fills every key it left unset
+        // (a key the target wrote inside its settings object counts as written, not only a top-level one)
+        if (extra.raw != null) {
+            for (String key : APPEARANCE_KEYS) {
+                if (extra.raw.has(key) && !mergedRaw.has(key) && !mergedSettings.has(key)) {
+                    mergedRaw.add(key, extra.raw.get(key).deepCopy());
+                }
+            }
         }
         return new Book(id, namespace, name, icon, order,
                 java.util.Collections.unmodifiableMap(mergedValues), mergedFeatures, mergedSettings,

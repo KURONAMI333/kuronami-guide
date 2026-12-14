@@ -51,6 +51,19 @@ public final class InventoryQuestButton extends ImageButton {
         add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen));
     }
 
+    private static ClientModel openableModel;
+    private static boolean hasOpenable;
+
+    /** Whether any book may open without its item; the answer is kept per model, since it is asked every frame. */
+    private static boolean hasOpenableBook() {
+        ClientModel m = ClientProgress.model();
+        if (m != openableModel) {
+            openableModel = m;
+            hasOpenable = !BookIndexLogic.openableBooks(m).isEmpty();
+        }
+        return hasOpenable;
+    }
+
     private void followPanel() {
         AbstractContainerScreenAccessor a = (AbstractContainerScreenAccessor) screen;
         setX(InventoryButtonLayout.x(a.kGuide$leftPos()));
@@ -64,8 +77,20 @@ public final class InventoryQuestButton extends ImageButton {
     }
 
     @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // a book that asked not to open without its item leaves the button with nothing to open
+        return hasOpenableBook() && super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         followPanel();
+        // no openable book: draw nothing (not the frame, mark or tooltip). The widget stays visible so the
+        // next frame is drawn again once a book arrives: AbstractWidget.render is final, so it cannot be
+        // hidden per frame and shown again from here.
+        if (!hasOpenableBook()) {
+            return;
+        }
         super.renderWidget(g, mouseX, mouseY, partialTick);
         g.renderItem(new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(BOOK)),
                 getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);

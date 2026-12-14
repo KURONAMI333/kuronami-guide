@@ -39,9 +39,12 @@ class GuideBundleMapperTest {
     }
 
     private static GuideBundleMapper.Result mapWithBook(String book, String chapter) {
+        // the chapter belongs to the one book, so the pack has exactly one: v1's global settings copy applies
+        JsonObject chapterJson = JsonParser.parseString(chapter).getAsJsonObject();
+        chapterJson.addProperty("book", "test:main");
         GuideData data = GuideDataReader.read("test",
                 Map.of("books/main.json", book),
-                Map.of("chapters/p1.json", chapter));
+                Map.of("chapters/p1.json", chapterJson.toString()));
         return GuideBundleMapper.map(data, new JsonObject());
     }
 
@@ -327,13 +330,8 @@ class GuideBundleMapperTest {
         assertFalse(chapters.getAsJsonObject("test:b").getAsJsonObject("features")
                 .get("auto_claim").getAsBoolean());
 
-        // the v1 compatibility copy still comes from the first book, unchanged
-        assertEquals("enabled", mapped.bundle().getAsJsonObject("settings")
-                .get("default_autoclaim_rewards").getAsString());
-        assertEquals("https://a.invalid",
-                mapped.bundle().getAsJsonObject("settings").get("wiki_url").getAsString());
-        assertFalse(mapped.bundle().getAsJsonObject("settings").has("features"),
-                "the compatibility copy keeps its old shape");
+        // with two books there is no v1 compatibility copy: one must not carry the other's settings
+        assertTrue(mapped.bundle().getAsJsonObject("settings").isEmpty());
     }
 
     @Test
