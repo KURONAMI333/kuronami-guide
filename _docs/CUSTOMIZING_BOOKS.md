@@ -121,24 +121,91 @@ One layer:
 ### Canvas slots
 
 With `"layout": "canvas"` the frame's contents are its `slots` array (at most 32). Each slot says what it holds and
-where; both the frame and an external frame file may write them, and inline slots replace the file's.
+where; both the frame and an external frame file may write them, and inline slots replace the file's. A canvas
+frame with `"surface": {"kind": "none"}` has no outer box at all: every slot is the whole picture.
 
 ```json
-{"frame": {"layout": "canvas", "slots": [
-  {"id": "hero", "kind": "scene", "x": "4%", "y": 12, "w": "60%", "h": 180,
-   "anchor": "frame", "surface": {"kind": "brackets", "corner": 12, "edge": "#38F2FF"},
-   "padding": {"top": 2, "left": 4}, "target": "mymod:gear", "index": 0},
-  {"id": "text", "kind": "body", "x": 0.66, "w": 0.3, "h": "80%", "exclude": ["scene", "embed"]}
+{"frame": {"layout": "canvas", "surface": {"kind": "none"}, "slots": [
+  {"id": "hero", "kind": "scene", "x": 0.3, "y": 0.1, "w": 0.4, "h": 0.7,
+   "anchor": "screen", "surface": {"kind": "none"}, "target": "mymod:gear", "index": 0},
+  {"id": "title", "kind": "title", "x": "3%", "y": 12, "w": "25%", "h": 30,
+   "surface": {"kind": "brackets", "corner": 10, "fill": "#70041C28", "edge": "#EE38F2FF"},
+   "props": {"show_icon": "true", "show_subtitle": "true"}},
+  {"id": "text", "kind": "body", "x": 0.03, "y": 0.25, "w": 0.25, "h": 0.54, "exclude": ["scene", "embed"]},
+  {"id": "tabs", "kind": "nav", "x": 0.22, "y": 0.85, "w": 0.56, "h": 0.1, "mode": "tabs",
+   "props": {"scope": "entries"}}
 ]}}
 ```
 
-A coordinate is a ratio when it is above 0 and at most 1 (or written `"50%"`), and GUI pixels when it is above 1
-(or written `"16px"`); `0` is zero either way. `anchor` is `frame` (default) or `screen`, which lets a slot float
-anywhere over the whole screen. `kind` is one of `body`, `scene`, `recipe`, `title`, `nav`, `tasks`, `related`,
-`search`, `controls`, `image`, `text`, `part`. Optional per kind: `exclude` (body: block kinds left out of the text),
-`mode` (nav and title), `index` (scene and recipe: which one on the page), `target` (an explicit target), `buttons`
-(controls: `back`, `library`, `search`, `close`, `prev`, `next`, `tree`) and `props` (a string map of further
-options such as `show_icon` or `scale`).
+**Coordinates.** `x`, `y`, `w`, `h` are `Coord`s. A number above 0 and at most 1 is a ratio of the parent
+(`0.5` is half), a number above 1 is GUI pixels (`16`), and `0` is zero either way. A string may say it outright:
+`"50%"` is a ratio (held to 100%), `"16px"` is pixels. A slot is resolved against the frame (default) or the whole
+screen (`"anchor": "screen"`), clamped into the screen so it never draws or clicks outside it, and then padded by
+`padding` (`top`/`bottom`/`left`/`right`). A slot with no size draws nothing.
+
+**Slot kinds** (12): `body` (the page text), `scene` (a 3D scene), `recipe` (a recipe embed), `title` (the entry's
+name), `nav` (chapter/entry navigation), `tasks` (quest-card tasks and rewards), `related` (related entries),
+`search` (a search box), `controls` (buttons), `image` (a picture), `text` (a plain line) and `part` (a page piece).
+An unknown kind drops the slot instead of guessing.
+
+| Option | Kinds | Values |
+|---|---|---|
+| `exclude` | `body` | Block kinds left out of the text column: `scene`, `embed`, `part`, `image`, `items`, ... |
+| `mode` | `title`, `text`, `nav`, `image` | `title`: `center` or left. `text`: `center`, `right` or left. `nav`: a nav mode below. `image`: `stretch`, `nine_slice` or centred at its native size. |
+| `index` | `scene`, `recipe` | Which scene or embed of the page to show (0 when there is one). |
+| `target` | all | An explicit target: a scene file, a recipe spec, a text template, an image id, a part's arguments. |
+| `buttons` | `controls` | Any of `back`, `library`, `search`, `close`, `prev`, `next`, `tree`. |
+| `props` | all | A string map: `true`/`false` flags and numbers are read per kind. |
+
+**Nav modes** (`kind: "nav"`, `mode`): `tree_list` (default: chapters that fold open into their entries), `chapters`
+(one row per chapter), `entries` (one row per entry of the open chapter), `grid` (icon cells) and `tabs` (a row of
+tabs). `grid` and `tabs` read `props.scope`: `"chapters"` for chapters, otherwise entries (`tabs` defaults to
+chapters, `grid` to entries).
+
+**Surfaces.** `surface.kind` is `solid`, `nine_slice`, `stretch`, `spread_sheet`, `none` or `brackets`. `brackets`
+draws four corner marks: `corner` is their length in pixels, `edge` the line colour and `fill` a wash inside them.
+It is the cheapest way to make a floating HUD panel without a box. `none` draws nothing.
+
+**Title, text and image props.** `title`: `show_icon` (default true), `show_subtitle` (default true),
+`show_chapter` (default false), `scale` (default 1.1, held to 0.5..3). `text`: `scale` and `color`. `image`:
+`corner` (nine-slice), `tint` and `scale`.
+
+**Templates.** A `text` slot's `target` expands `{book}`, `{chapter}`, `{title}` (the entry) and `{time}` (the world
+clock, `HH:MM`). An unknown placeholder stays as written.
+
+```json
+{"kind": "text", "target": "SYS {time} // {chapter}", "mode": "center"}
+```
+
+**Hiding an empty slot.** `props.hide_when_empty: "true"` skips a slot whole (surface included) when it has nothing
+to show. It applies to `scene` (no scene or not available), `recipe` (no recipe or not available), `tasks` (no
+tasks or rewards) and `related` (nothing related); other kinds ignore it.
+
+### Headless screens
+
+A book can hand its whole screen to a Java screen (`"screen": "mymod:holo_screen"` in its settings, Lv.1). The
+screen is built from the same pieces the standard page uses, so it can mix a canvas idea with its own drawing:
+
+```java
+GuideClientApi.registerBookScreen(ResourceLocation.fromNamespaceAndPath("mymod", "holo_screen"),
+        ctx -> new HoloScreen(ctx.parent(), ctx.bookId(), ctx.nodeKey()));
+
+// inside HoloScreen
+GuideDataView.books();                          // the synced books, as records
+GuidePageWidget page = GuidePageWidget.forEntry(nodeKey)
+        .excludeKinds(Set.of("scene", "embed"))  // the scene and recipe get their own corners
+        .showHeader(false);
+GuideSceneWidget scene = GuideSceneWidget.forEntry(nodeKey, 0);
+GuideRecipeWidget recipe = GuideRecipeWidget.forEntry(nodeKey, 0);
+
+page.render(g, textX, textY, textW, textH, mouseX, mouseY, partialTick);
+scene.render(g, sceneX, sceneY, sceneW, sceneH, mouseX, mouseY, partialTick);
+recipe.render(g, recipeX, recipeY, recipeW, recipeH, mouseX, mouseY, partialTick);
+```
+
+`GuideDataView` is a read-only snapshot with a few actions (`openBook`, `openEntry`, `openLibrary`, `markRead`,
+`toggleBookmark`, `claimRewards`); the widgets read their data lazily, so one made before the guide data arrives
+starts drawing once it has. See [_docs/API.md](API.md) for each piece.
 
 ## Lv.3: a frame renderer in Java
 

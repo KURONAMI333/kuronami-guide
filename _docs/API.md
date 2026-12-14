@@ -258,16 +258,69 @@ GuideClientApi.registerBookScreen(holo, ctx -> new HoloScreen(ctx.parent(), ctx.
 GuideClientApi.unregisterBookScreen(holo); // back to the standard screens
 ```
 
-`BookScreenFactory.Context` carries the parent screen (may be null), the book id, and the chapter and node the standard screen would have shown (either may be null). A factory that returns null keeps the standard screen. A factory that throws falls back to it, is logged once, and is not asked again for the session; registering the id again lets it retry. A factory that re-enters the standard opener gets the standard screen instead of recursing.
+### `BookScreenFactory`
 
-The same screen can be built from the reusable pieces, each usable anywhere a `GuiGraphics` rectangle is:
+```java
+@FunctionalInterface
+public interface BookScreenFactory {
+    record Context(@Nullable Screen parent, @Nullable String bookId, @Nullable String chapterId,
+                   @Nullable String nodeKey) {}
+    @Nullable Screen create(Context context);
+}
+```
 
-| Piece | What it is |
+`Context` carries the parent screen (may be null), the book id, and the chapter and node the standard screen would have shown (either may be null). A factory that returns null keeps the standard screen. A factory that throws falls back to it, is logged once, and is not asked again for the session; registering the id again lets it retry. A factory that re-enters the standard opener gets the standard screen instead of recursing.
+
+### `GuideDataView`
+
+A read-only snapshot of the synced guide plus the few actions a foreign screen may take. `GuideClientApi.books()` is a shortcut to `books()`.
+
+| Member | Gives |
 |---|---|
-| `GuideDataView` (`GuideClientApi.books()`, `book`, `entry`, `search`, `openBook`, `openEntry`, `openLibrary`, `markRead`, `toggleBookmark`, `claimRewards`) | A read-only snapshot of the synced guide: books, chapters, entries and search hits as records, plus the few actions a foreign screen may take. With nothing synced every list is empty. |
-| `GuidePageWidget.forEntry(key)` | One entry's page, laid out by the page screen's own engine: `render`, `mouseClicked/Dragged/Released/Scrolled`, `excludeKinds` (take the scene or embed out of the text column), `showHeader/Tasks/Footer`, `setEntry`, `onNavigate(Consumer<String>)` for links to other entries. |
-| `GuideSceneWidget.forTarget(id)` / `forEntry(key, index)` | One 3D scene: `render`, `mouseClicked/Dragged/Released`, `resetView`, `isAvailable`. Dragging turns it; a layered scene gets its layer row; hovering shows the block's name. |
-| `GuideRecipeWidget.forSpec(spec)` / `forEntry(key, index)` | One recipe embed: the installed viewer's drawing with its `< 1/N >` carousel, `next`/`prev`/`count`/`index`, slot clicks and tooltips. |
+| `books()` | Every book as a `BookView` (id, title, icon, layout, `openWithoutBook`, chapters). |
+| `book(id)` / `entry(key)` | One book or entry as `Optional<BookView>` / `Optional<EntryView>`. |
+| `search(bookId, query)` | Matching entries as `SearchHitView`s (case-insensitive; one book when `bookId` names one, every book otherwise; at most 200). |
+| `openBook(id)` / `openEntry(key)` / `openLibrary()` | Open the guide's own screens. |
+| `markRead(key)` / `toggleBookmark(bookId, key)` / `claimRewards(key)` | Change the player's marks or ask the server to pay a finished entry. |
+
+The views are plain records copied out of the live model (books → chapters → entries), so holding one never keeps the guide's data alive or changes when the model reloads. With nothing synced every list is empty and every optional is empty.
+
+### `GuidePageWidget`
+
+One entry's page, laid out by the page screen's own engine (`GuidePageView`), drawn into any rectangle without a screen of its own.
+
+```java
+GuidePageWidget page = GuidePageWidget.forEntry("example:basics/start")
+        .excludeKinds(Set.of("scene", "embed"))   // those blocks get their own widgets
+        .showHeader(false);
+page.render(g, x, y, w, h, mouseX, mouseY, partialTick);
+page.mouseClicked(mouseX, mouseY, button);         // Dragged / Released / Scrolled too
+page.onNavigate(key -> openEntry(key));            // links do not open screens by themselves
+```
+
+`setEntry(key)` points it at another entry, `showTasks`/`showFooter` turn the quest-card blocks and related footer off, and `isAvailable()` says whether there is data to draw.
+
+### `GuideSceneWidget`
+
+```java
+GuideSceneWidget scene = GuideSceneWidget.forTarget("example:gear"); // or forEntry(key, index)
+scene.render(g, x, y, w, h, mouseX, mouseY, partialTick);
+scene.mouseClicked(mouseX, mouseY, button);       // Dragged / Released for turning
+scene.resetView();
+```
+
+It draws the blocks (block entities included) without a frame into any rectangle, turns by dragging, cuts layers, and hovers for a block's name. `isAvailable()` is false until the scene loads.
+
+### `GuideRecipeWidget`
+
+```java
+GuideRecipeWidget recipe = GuideRecipeWidget.forSpec("minecraft:torch"); // or forEntry(key, index)
+recipe.render(g, x, y, w, h, mouseX, mouseY, partialTick);
+recipe.mouseClicked(mouseX, mouseY, button);
+if (recipe.count() > 1) recipe.next();            // wraps; prev() too
+```
+
+It is the installed viewer's own drawing with its `< 1/N >` carousel, slot clicks and tooltips, ticked at most once per 50 ms like the page's embed. `forSpec` takes what a `{embed:...}` token carries (a recipe id, an item, a `#tag` or `type:<category>`).
 
 All of these are client-only, like the rest of `GuideClientApi`: a dedicated server never loads them. Widgets read their data lazily, so one made before the guide data arrives starts drawing once it has.
 

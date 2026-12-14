@@ -187,7 +187,7 @@ final class CanvasBookScreen extends Screen {
             }
         }
         if (node == null) {
-            ClientModel.Chapter start = chapterIdParam == null ? null : model.chapterOf.get(chapterIdParam);
+            ClientModel.Chapter start = chapterById(model, chapterIdParam);
             node = firstVisible(start);
             if (node == null) {
                 for (ClientModel.Chapter c : BookIndexLogic.chaptersOf(model, bookIdParam, chapterIdParam)) {
@@ -548,10 +548,24 @@ final class CanvasBookScreen extends Screen {
         return m == null ? List.of() : BookIndexLogic.chaptersOf(m, bookId, chapterId);
     }
 
+    /** One chapter by its id ({@code chapterOf} is keyed by entry key, not by chapter id). */
+    @Nullable
+    private static ClientModel.Chapter chapterById(@Nullable ClientModel m, @Nullable String id) {
+        if (m == null || id == null || id.isEmpty()) {
+            return null;
+        }
+        for (ClientModel.Chapter c : m.chapters) {
+            if (id.equals(c.id)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
     private List<ClientModel.Node> navEntries() {
         List<ClientModel.Node> out = new ArrayList<>();
         ClientModel m = ClientProgress.model();
-        ClientModel.Chapter c = m == null || chapterId.isEmpty() ? null : m.chapterOf.get(chapterId);
+        ClientModel.Chapter c = chapterById(m, chapterId);
         if (c == null) {
             return out;
         }
