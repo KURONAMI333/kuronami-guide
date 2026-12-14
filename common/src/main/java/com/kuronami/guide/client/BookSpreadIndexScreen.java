@@ -1,6 +1,7 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.api.client.FrameRenderContext;
+import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -61,6 +62,8 @@ public final class BookSpreadIndexScreen extends Screen {
     private final List<String> bookmarkHitKeys = new ArrayList<>();
     /** The scale the last frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
     private float spreadScale = 1f;
+    /** When the screen first opened, for decoration drift and pulse (a resize's init keeps it). */
+    private long openedAtNanos;
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -99,7 +102,12 @@ public final class BookSpreadIndexScreen extends Screen {
         if (meta != null && meta.pauseGameOverride() != null) {
             return meta.pauseGameOverride();
         }
-        return m != null && m.file.pauseGame;
+        return m != null && m.fileSettingsFor(bookId).pauseGame;
+    }
+
+    /** Seconds since the screen opened, for the frame's drift and pulse. */
+    private double elapsedSeconds() {
+        return openedAtNanos == 0 ? 0 : (System.nanoTime() - openedAtNanos) / 1e9;
     }
 
     @Override
@@ -150,6 +158,9 @@ public final class BookSpreadIndexScreen extends Screen {
         field.setTextColor(Ui.TEXT);
         addWidget(field);
         Ui.applyBookLook(meta);
+        if (openedAtNanos == 0) {
+            openedAtNanos = System.nanoTime();
+        }
     }
 
     /** A live bundle change: re-read the book; close when its chapters are gone. */
@@ -223,7 +234,7 @@ public final class BookSpreadIndexScreen extends Screen {
         BookShell shell = resolvedShell();
         BookShell.FrameSpec frame = shell.frame();
         FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
-                0, 0, width, height, mouseX, mouseY, partialTick, 0);
+                0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
         FrameDraw.drawBackdrop(g, width, height, shell, frameCtx, () -> renderBlurredBackground(partialTick));
         FrameDraw.drawFrame(g, frame, frameCtx, () -> { });
         if (m == null || resolved == null) {
@@ -893,6 +904,12 @@ public final class BookSpreadIndexScreen extends Screen {
             searchOverlay().mouseClicked(mouseX, mouseY, button);
             return true;
         }
+        // the frame's own decoration answers presses too: same geometry as the draw, and no drawing surface
+        FrameRenderContext pressCtx = new FrameRenderContext(null, bookId, "spread", "index", width, height,
+                0, 0, width, height, (int) mouseX, (int) mouseY, 0f, elapsedSeconds());
+        if (GuideClientApi.clickFrame(resolvedShell().frame().renderer(), pressCtx, mouseX, mouseY, button)) {
+            return true;
+        }
         int mx = spreadMouseX(mouseX);
         int my = spreadMouseY(mouseY);
         if (super.mouseClicked(mx, my, button)) {
@@ -999,9 +1016,10 @@ public final class BookSpreadIndexScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        // restored whatever a suspension says: the next guide screen re-applies its own look in init()
+        Ui.applyBookLook((ClientModel.BookMeta) null);
         ProgressFeedback.setClickSoundOverride(null);
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

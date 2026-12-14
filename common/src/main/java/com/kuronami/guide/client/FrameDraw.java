@@ -88,15 +88,21 @@ final class FrameDraw {
     private static int fit(BookShell.SizeSpec spec, int screen, int defMin, int defMax, float defShare) {
         BookShell.SizeSpec size = spec == null ? BookShell.SizeSpec.EMPTY : spec;
         int max = Math.max(1, size.max() != null ? size.max() : defMax);
-        int min = Math.max(1, Math.min(size.min() != null ? size.min() : defMin, max));
+        // the minimum never asks for more than the screen: a written or default minimum wider than the GUI
+        // would push the frame past both edges on a tiny screen
+        int min = Math.max(1, Math.min(size.min() != null ? size.min() : defMin, Math.min(max, screen)));
         float share = size.share() != null ? size.share() : defShare;
         int value = Math.round(screen * share);
         return Math.max(min, Math.min(max, value));
     }
 
+    /** The narrowest page pane the split view leaves beside its navigation, when the frame can hold both. */
+    static final int SPLIT_CONTENT_MIN = 120;
+
     /**
      * The split view's navigation width: the book's fixed width when it writes one, else its share of the frame.
-     * Always between {@link #SPLIT_NAV_MIN} (or the frame's half, if that is narrower) and half the frame.
+     * Always between {@link #SPLIT_NAV_MIN} (or the frame's half, if that is narrower) and half the frame, and
+     * never so wide that the page beside it loses its own minimum.
      */
     static int splitNavWidth(int frameW, BookShell.FrameSpec frame) {
         int w = Math.max(1, frameW);
@@ -106,7 +112,9 @@ final class FrameDraw {
         int wanted = f.navWidth() != null
                 ? f.navWidth()
                 : Math.round(w * (f.navShare() != null ? f.navShare() : SPLIT_NAV_SHARE));
-        return Math.max(min, Math.min(half, wanted));
+        int nav = Math.max(min, Math.min(half, wanted));
+        int maxNav = Math.max(min, w - SPLIT_CONTENT_MIN);
+        return Math.max(1, Math.min(nav, maxNav));
     }
 
     /** A pulse between {@code min} and {@code max}: a sine of {@code speed} turns a second, at {@code elapsed}. */
@@ -203,7 +211,8 @@ final class FrameDraw {
                     drawSolid(g, surface, ctx);
                     return;
                 }
-                int corner = Math.max(1, Math.min(surface.corner(), Math.min(size[0], size[1]) / 2));
+                int corner = Math.max(1, Math.min(surface.corner() == null ? 8 : surface.corner(),
+                        Math.min(size[0], size[1]) / 2));
                 if (w < 2 * corner + 1 || h < 2 * corner + 1) {
                     drawSolid(g, surface, ctx);
                     return;
@@ -224,7 +233,7 @@ final class FrameDraw {
     private static void drawSolid(GuiGraphics g, BookShell.SurfaceSpec surface, FrameRenderContext ctx) {
         int fill = surface.fill() == null ? Ui.PANEL : argb(surface.fill());
         int edge = surface.edge() == null ? Ui.HAIRLINE : argb(surface.edge());
-        int radius = Math.max(0, surface.corner());
+        int radius = Math.max(0, surface.corner() == null ? 8 : surface.corner());
         if ((fill >>> 24) != 0) {
             Ui.surface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), radius, fill);
         }
@@ -301,7 +310,8 @@ final class FrameDraw {
     /** The texture as a nine-slice with {@code corner}-pixel corners. */
     private static void nineSlice(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h,
                                   int corner, int tw, int th) {
-        int c = corner;
+        // the middle cell must keep at least one texel of UV width/height, or its edge samples wrap
+        int c = Math.min(corner, Math.max(0, (Math.min(tw, th) - 1) / 2));
         int mw = w - 2 * c;
         int mh = h - 2 * c;
         int mtw = tw - 2 * c;
@@ -328,8 +338,8 @@ final class FrameDraw {
         try {
             draw.run();
         } finally {
+            // the colour is ours to put back; blend belongs to the caller, so it is left as it was found
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            RenderSystem.disableBlend();
         }
     }
 

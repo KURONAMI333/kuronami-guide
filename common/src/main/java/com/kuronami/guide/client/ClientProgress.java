@@ -187,7 +187,8 @@ public final class ClientProgress {
     public static void onOpen(OpenPayload p) {
         String target = p.target() == null ? "" : p.target();
         if (target.isEmpty()) {
-            ProgressScreen.open();
+            // a server-driven open (an NPC or a command) never requires the book item in hand
+            ProgressScreen.open(true);
         } else {
             ProgressScreen.openTarget(target);
         }

@@ -114,11 +114,13 @@ public final class GuidePageScreen extends Screen {
     /** The split view's navigation: its scrolled offset, the chapters left open, its hits and its pane. */
     private int navScroll;
     private int maxNavScroll;
+    /** Whether the navigation has been laid out once: after that its scroll and open chapters survive init(). */
+    private boolean navInitialized;
+    /** The chapter the page was in at the last init(), so only a move to a new chapter expands one. */
+    private String navChapterId;
     private final java.util.Set<String> expandedChapters = new java.util.LinkedHashSet<>();
     private final List<NavHit> navHits = new ArrayList<>();
     private GuidePageLayout.Rect navPaneRect;
-    /** The frame handed to renderers this frame, so a press hands back the same geometry. */
-    private FrameRenderContext lastFrameContext;
     private int spreadIndex;
     /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
     private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
@@ -355,7 +357,7 @@ public final class GuidePageScreen extends Screen {
         if (bookMeta != null && bookMeta.pauseGameOverride() != null) {
             return bookMeta.pauseGameOverride();
         }
-        return m != null && m.file.pauseGame;
+        return m != null && m.fileSettingsFor(bookId).pauseGame;
     }
 
     @Override
@@ -376,28 +378,31 @@ public final class GuidePageScreen extends Screen {
             ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
             bookId = BookIndexLogic.effectiveBookId(chapter);
             bookMeta = bookId == null ? null : m.bookMeta(bookId);
-            spreadMode = bookMeta != null && "spread".equals(bookMeta.pageLayout());
-            spreadAppearance = spreadMode
-                    ? BookAppearance.resolve(bookMeta.bookTexture(), BookIndexLogic.effectiveTheme(bookMeta))
-                    : null;
             Ui.applyBookLook(bookMeta);
             Minecraft frameMc = Minecraft.getInstance();
             BookShell shell = bookMeta == null ? BookShell.EMPTY
                     : bookMeta.shell().resolved(frameMc == null ? null : frameMc.getResourceManager());
             frameSpec = shell.frame();
+            // a frame layout is the whole answer when one is written: single, column, spread and split alike
             String layout = frameSpec.layout() != null ? frameSpec.layout()
                     : (bookMeta == null ? null : bookMeta.pageLayout());
             splitMode = "split".equals(layout);
-            if (!"spread".equals(layout)) {
-                // a frame layout wins over the book's own form: spread only when it says spread
-                spreadMode = false;
-                spreadAppearance = null;
-            }
+            spreadMode = "spread".equals(layout);
+            spreadAppearance = spreadMode
+                    ? BookAppearance.resolve(bookMeta == null ? null : bookMeta.bookTexture(),
+                    BookIndexLogic.effectiveTheme(bookMeta))
+                    : null;
             forcedSheet = null;
             forcedPadding = BookShell.PaddingSpec.EMPTY;
             suppressOwnBackdrop = false;
             navHits.clear();
-            navScroll = 0;
+            // the split navigation keeps its scroll and its open chapters across a resize or a switch to
+            // another node; only the very first layout starts at the top, and only a node in a chapter not
+            // shown yet opens that chapter
+            if (!navInitialized) {
+                navScroll = 0;
+                navInitialized = true;
+            }
             if (splitMode) {
                 GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(width, height, frameSpec, true);
                 int navW = FrameDraw.splitNavWidth(frameRect.w(), frameSpec);
@@ -419,9 +424,10 @@ public final class GuidePageScreen extends Screen {
             }
             chapterTitle = chapter == null ? "" : chapter.title.getString();
             chapterId = chapter == null ? "" : chapter.id;
-            if (splitMode && !chapterId.isEmpty()) {
+            if (splitMode && !chapterId.isEmpty() && !chapterId.equals(navChapterId)) {
                 expandedChapters.add(chapterId);
             }
+            navChapterId = chapterId;
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
             resolveCustomPage();
@@ -551,10 +557,22 @@ public final class GuidePageScreen extends Screen {
                 elapsedSeconds());
     }
 
+    /**
+     * The frame's geometry for a press: the rectangle the last draw used (the whole screen in the spread view,
+     * the computed frame otherwise) and no drawing surface. A press never reuses the previous frame's
+     * {@link GuiGraphics}, whose pose stack belongs to that frame.
+     */
+    private FrameRenderContext pressFrameContext(int mouseX, int mouseY) {
+        GuidePageLayout.Rect frameRect = spreadMode ? new GuidePageLayout.Rect(0, 0, width, height)
+                : FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
+        return new FrameRenderContext(null, bookId, splitMode ? "split" : spreadMode ? "spread" : "single",
+                "page", width, height, frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(),
+                mouseX, mouseY, partialTick, elapsedSeconds());
+    }
+
     /** The frame's own drawing (backdrop, surface, layers), then the split view's navigation pane. */
     private void renderFrameChrome(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         FrameRenderContext ctx = frameContext(g, mouseX, mouseY, partialTick);
-        lastFrameContext = ctx;
         FrameDraw.drawBackdrop(g, width, height, resolvedShell(), ctx, () -> renderBlurredBackground(partialTick));
         FrameDraw.drawFrame(g, frameSpec, ctx, () -> {
             Ui.surface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), Ui.R4, Ui.PANEL);
@@ -602,10 +620,13 @@ public final class GuidePageScreen extends Screen {
                 for (ClientModel.Chapter c : BookIndexLogic.chaptersOf(m, bookId, chapterId)) {
                     boolean open = expandedChapters.contains(c.id);
                     GuidePageLayout.Rect row = new GuidePageLayout.Rect(x + 4, rowY, Math.max(1, w - 8), rowH);
-                    if (row.bottom() > listTop && row.y() < listBottom) {
+                    // only the part inside the scrolled list answers (and lights up): a row under the title
+                    // or below the frame must not take a press the player cannot see
+                    GuidePageLayout.Rect rowHit = clipToNavList(row, listTop, listBottom);
+                    if (rowHit != null) {
                         drawNavRow(g, row, c.title.getString(), open ? "fold" : "chevron_right", false,
-                                mouseX, mouseY);
-                        navHits.add(new NavHit(row, "chapter", c.id));
+                                rowHit.contains(mouseX, mouseY));
+                        navHits.add(new NavHit(rowHit, "chapter", c.id));
                     }
                     rowY += rowH;
                     if (!open) {
@@ -617,10 +638,11 @@ public final class GuidePageScreen extends Screen {
                         }
                         GuidePageLayout.Rect entry = new GuidePageLayout.Rect(x + 16, rowY,
                                 Math.max(1, w - 20), rowH - 2);
-                        if (entry.bottom() > listTop && entry.y() < listBottom) {
+                        GuidePageLayout.Rect entryHit = clipToNavList(entry, listTop, listBottom);
+                        if (entryHit != null) {
                             drawNavRow(g, entry, n.title.getString(), null, n.key.equals(nodeKey),
-                                    mouseX, mouseY);
-                            navHits.add(new NavHit(entry, "entry", n.key));
+                                    entryHit.contains(mouseX, mouseY));
+                            navHits.add(new NavHit(entryHit, "entry", n.key));
                         }
                         rowY += rowH - 2;
                     }
@@ -641,9 +663,16 @@ public final class GuidePageScreen extends Screen {
         Tiles.icon(g, icon, rect.x() + 2.5f, rect.y() + 2.5f, 9, over ? Ui.BRIGHT : Ui.MUTED);
     }
 
+    /** The part of a navigation row inside the scrolled list, or null when none of it shows. */
+    @Nullable
+    private static GuidePageLayout.Rect clipToNavList(GuidePageLayout.Rect rect, int top, int bottom) {
+        int y0 = Math.max(rect.y(), top);
+        int y1 = Math.min(rect.bottom(), bottom);
+        return y1 <= y0 ? null : new GuidePageLayout.Rect(rect.x(), y0, rect.w(), y1 - y0);
+    }
+
     private void drawNavRow(GuiGraphics g, GuidePageLayout.Rect row, String label, @Nullable String icon,
-                            boolean current, int mouseX, int mouseY) {
-        boolean over = row.contains(mouseX, mouseY);
+                            boolean current, boolean over) {
         if (current || over) {
             Ui.surface(g, row.x(), row.y(), row.w(), row.h(), Ui.R2, Ui.OVERLAY_1);
         }
@@ -1032,7 +1061,6 @@ public final class GuidePageScreen extends Screen {
 
         FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "page", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
-        lastFrameContext = frameCtx;
         FrameDraw.drawBackdrop(g, width, height, resolvedShell(), frameCtx,
                 () -> renderBlurredBackground(partialTick));
         FrameDraw.drawFrame(g, frameSpec, frameCtx, () -> { });
@@ -3288,10 +3316,8 @@ public final class GuidePageScreen extends Screen {
             }
             return true;
         }
-        if (suppressOwnBackdrop) {
-            FrameRenderContext frameCtx = frameContext(
-                    lastFrameContext == null ? null : lastFrameContext.graphics(),
-                    (int) mouseX, (int) mouseY, partialTick);
+        if (suppressOwnBackdrop || spreadMode) {
+            FrameRenderContext frameCtx = pressFrameContext((int) mouseX, (int) mouseY);
             if (GuideClientApi.clickFrame(frameSpec.renderer(), frameCtx, mouseX, mouseY, button)) {
                 return true;
             }
@@ -3636,10 +3662,13 @@ public final class GuidePageScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        // the book's look and click sound never outlive this screen, even when a (possibly stale) suspension
+        // skips the toast flush: a guide screen opened next re-applies its own look in init(), so restoring
+        // here is always safe, and a real close must not leave the palette on an inventory or vanilla screen
+        Ui.applyBookLook((ClientModel.BookMeta) null);
         ProgressFeedback.setClickSoundOverride(null);
         // the book is closed for good only when no transition suspended the flush (see PendingToasts)
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

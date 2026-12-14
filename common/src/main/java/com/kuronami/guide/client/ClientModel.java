@@ -26,6 +26,7 @@ import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -260,6 +261,23 @@ public final class ClientModel {
                     flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
                     recipePanelTexture, BookShell.EMPTY, true, null);
         }
+    }
+
+    /** Per-book views of {@link #file}, so two books on one client keep their own settings. */
+    private final Map<String, com.kuronami.guide.data.FileSettings> fileSettingsByBook = new HashMap<>();
+
+    /**
+     * The pack-wide file settings as one book reads them: {@link #file} is the base, overridden key by key with
+     * {@code book_settings.<bookId>} when that book wrote its own ({@code grid_scale}, {@code default_quest_shape},
+     * {@code lock_message}, ...). A null id, or a book with no entry, is the whole file. Cached per book: the
+     * screens ask every frame, and a bundle's settings never change in place.
+     */
+    public com.kuronami.guide.data.FileSettings fileSettingsFor(String bookId) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return file;
+        }
+        return fileSettingsByBook.computeIfAbsent(bookId,
+                id -> com.kuronami.guide.data.FileSettings.of(settingsJson, bookSettings.getAsJsonObject(id)));
     }
 
     /** The form of one book ({@code book_settings.<id>}), for the screens that draw it as a book. */
@@ -741,9 +759,10 @@ public final class ClientModel {
                     : frameShape != null ? frameShape
                     : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
             // a named preset (node -> chapter -> file) sets the tile's shape and size, as in FTB Quests
+            com.kuronami.guide.data.FileSettings bookFile = m.fileSettingsFor(ch.bookId);
             String presetName = !presetOf(o).isEmpty() ? presetOf(o)
-                    : !ch.preset.isEmpty() ? ch.preset : m.file.defaultPreset;
-            com.kuronami.guide.data.FileSettings.Preset visual = m.file.preset(presetName);
+                    : !ch.preset.isEmpty() ? ch.preset : bookFile.defaultPreset;
+            com.kuronami.guide.data.FileSettings.Preset visual = bookFile.preset(presetName);
             if (visual != null) {
                 if (visual.shape() != null && !visual.shape().isEmpty()) {
                     shape = visual.shape();
@@ -784,7 +803,8 @@ public final class ClientModel {
             this.hideLinesToDependents = lines.has("hide_to_dependents") && lines.get("hide_to_dependents").getAsBoolean();
             boolean repeatFlag = o.has("repeat")
                     && !(o.get("repeat").isJsonPrimitive() && !o.get("repeat").getAsBoolean());
-            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items") || m.file.consumeItems;
+            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items")
+                    || m.fileSettingsFor(ch.bookId).consumeItems;
             readTasks(m, arr(o, "tasks"), repeatFlag, consumeFlag, tasks);
             boolean[] hasChoiceReward = new boolean[1];
             readRewards(m, arr(o, "rewards"), rewards, rewardIndices, rewardSource, rewardCopy,

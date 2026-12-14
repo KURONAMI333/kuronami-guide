@@ -78,6 +78,21 @@ public final class FileSettings {
         return new FileSettings(settings == null ? new JsonObject() : settings);
     }
 
+    /**
+     * The pack-wide settings as one book reads them: {@code packSettings} as the base, overridden key by key with
+     * {@code bookSettings} (one book's {@code book_settings.<id>} object) when it is given. The client model's
+     * per-book view is built from this, so two books in one client keep their own values.
+     */
+    public static FileSettings of(JsonObject packSettings, JsonObject bookSettings) {
+        JsonObject merged = packSettings == null ? new JsonObject() : packSettings.deepCopy();
+        if (bookSettings != null) {
+            for (Map.Entry<String, JsonElement> e : bookSettings.entrySet()) {
+                merged.add(e.getKey(), e.getValue().deepCopy());
+            }
+        }
+        return of(merged);
+    }
+
     /** The named preset, or null when the name is empty or unknown (FTB Quests then keeps the node's own values). */
     public Preset preset(String name) {
         return name == null || name.isEmpty() ? null : presets.get(name);

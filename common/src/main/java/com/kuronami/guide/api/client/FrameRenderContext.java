@@ -7,10 +7,10 @@ import net.minecraft.client.gui.GuiGraphics;
  * belongs to, where the mouse is and how long the screen has been open. Everything is in screen (GUI) coordinates,
  * so a renderer draws where it reads and a press agrees with what it drew.
  *
- * @param graphics      the screen's drawing surface
+ * @param graphics      the screen's drawing surface; null on a press ({@code mouseClicked}), where nothing is drawn
  * @param bookId        the book being read, or null when the page is not inside a book
  * @param layout        the frame layout in use: {@code single}, {@code spread} or {@code split}
- * @param screenKind    which screen asked: {@code page}, {@code index} or {@code progress}
+ * @param screenKind    which screen asked: {@code page} for the page screen, {@code index} for the spread index
  * @param screenWidth   the whole GUI width
  * @param screenHeight  the whole GUI height
  * @param frameX        the frame's left

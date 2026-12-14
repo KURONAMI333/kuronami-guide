@@ -102,6 +102,16 @@ class FrameDrawLayoutTest {
     }
 
     @Test
+    void aTinyScreenStillHoldsASplitFrame() {
+        GuidePageLayout.Rect r = FrameDraw.computeFrameRect(256, 160, BookShell.FrameSpec.EMPTY, true);
+        assertTrue(r.w() <= 256, "split frame wider than the screen: " + r);
+        assertTrue(r.h() <= 160, "split frame taller than the screen: " + r);
+        assertOnScreen(r, 256, 160);
+        int nav = FrameDraw.splitNavWidth(r.w(), BookShell.FrameSpec.EMPTY);
+        assertTrue(nav >= 1 && nav < r.w(), "navigation leaves no page pane: " + nav);
+    }
+
+    @Test
     void thePulseStaysBetweenItsBounds() {
         for (double t : new double[]{0, 0.1, 0.37, 1.5, 10, 123.4}) {
             float a = FrameDraw.pulseAlpha(0.5f, 0.2f, 0.9f, t);

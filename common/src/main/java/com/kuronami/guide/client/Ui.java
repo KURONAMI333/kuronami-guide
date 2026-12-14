@@ -236,6 +236,7 @@ final class Ui {
 
     /** Reads the palette layers for one already-effective {@code themeId}; the player's flags are not re-decided. */
     private static void loadPaletteFor(net.minecraft.server.packs.resources.ResourceManager rm, String themeId) {
+        boolean pixelBefore = PIXEL;
         restoreDefaults();
         // the optional ground and tile-face pictures follow the palette, but only a changed pack list or theme needs
         // the masks read again (a screen open or a resize must not re-read every shape)
@@ -260,6 +261,11 @@ final class Ui {
         applyPaletteColors(o);
         applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
         PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
+        if (PIXEL != pixelBefore) {
+            // Tiles remembers which pictures it already filtered, keyed by texture alone: a changed pixel switch
+            // would otherwise keep the previous book's filtering for every picture already drawn
+            Tiles.reload();
+        }
         if (ClientConfig.highContrast()) {
             applyHighContrast();
         }
@@ -517,8 +523,10 @@ final class Ui {
         if (spec.cornerRadius() != null && cornerOverride == null) {
             applyCornerRadius(spec.cornerRadius());
         }
-        if (spec.pixelStyle() != null) {
+        if (spec.pixelStyle() != null && spec.pixelStyle() != PIXEL) {
             PIXEL = spec.pixelStyle();
+            // the masks' filtering depends on the pixel switch; Tiles' prepared set must not outlive it
+            Tiles.reload();
         }
         Integer panel = argb(bookRecipePanel);
         if (panel != null) {

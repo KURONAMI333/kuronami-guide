@@ -72,9 +72,10 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
         }
         // a folded-in book's own look (its palette, frame, sheet and sounds) must not vanish because the target
         // wrote none of it: the target's explicit value still wins, the extra's fills every key it left unset
+        // (a key the target wrote inside its settings object counts as written, not only a top-level one)
         if (extra.raw != null) {
             for (String key : APPEARANCE_KEYS) {
-                if (extra.raw.has(key) && !mergedRaw.has(key)) {
+                if (extra.raw.has(key) && !mergedRaw.has(key) && !mergedSettings.has(key)) {
                     mergedRaw.add(key, extra.raw.get(key).deepCopy());
                 }
             }

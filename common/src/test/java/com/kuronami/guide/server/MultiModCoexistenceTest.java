@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.kuronami.guide.bridge.GuideBundleMapper;
 import com.kuronami.guide.data.Book;
 import com.kuronami.guide.data.Features;
+import com.kuronami.guide.data.FileSettings;
 import com.kuronami.guide.data.GuideData;
 import org.junit.jupiter.api.Test;
 
@@ -129,5 +130,46 @@ class MultiModCoexistenceTest {
         }
         // the target's own value still wins
         assertEquals("#111111", merged.raw().get("accent").getAsString());
+    }
+
+    @Test
+    void aFoldedInBooksAppearanceDoesNotOverrideTheTargetsSettings() {
+        Book target = book("mod_a:guide", json("{\"title\": \"Target\"}"),
+                json("{\"palette\": {\"panel\": \"#111111\"}}"), "true");
+        Book extra = book("mod_a:guide",
+                json("{\"palette\": {\"panel\": \"#999999\"}, \"theme\": \"dark\"}"),
+                json("{\"pause_game\": false}"), "true");
+        Book merged = target.mergedWith(extra);
+        // the target wrote its palette inside settings: the extra's top-level palette must not replace it
+        assertEquals("#111111", merged.raw().getAsJsonObject("settings")
+                .getAsJsonObject("palette").get("panel").getAsString());
+        assertFalse(merged.raw().has("palette"), "the extra's top-level palette leaked into the merged book");
+        // a key the target wrote nowhere is still filled from the extra
+        assertEquals("dark", merged.raw().get("theme").getAsString());
+    }
+
+    @Test
+    void eachBookReadsTheWholeFileUnderItsOwnOverrides() {
+        JsonObject pack = json("""
+                {"grid_scale": 0.5, "default_quest_shape": "circle", "lock_message": "pack locked"}
+                """);
+        JsonObject books = json("""
+                {"mod_a:guide": {"grid_scale": 0.75, "lock_message": "A locked"},
+                 "mod_b:guide": {"default_quest_shape": "diamond"}}
+                """);
+        // what ClientModel.fileSettingsFor(bookId) builds for each book
+        FileSettings a = FileSettings.of(pack, books.getAsJsonObject("mod_a:guide"));
+        FileSettings b = FileSettings.of(pack, books.getAsJsonObject("mod_b:guide"));
+        // the book's own key wins over the pack's...
+        assertEquals(0.75, a.gridScale, 0.0001);
+        assertEquals("A locked", a.lockMessage);
+        // ...a key the book did not write keeps the pack's base...
+        assertEquals(0.5, b.gridScale, 0.0001);
+        assertEquals("pack locked", b.lockMessage);
+        // ...and one book's override never leaks into another
+        assertEquals("circle", a.questShape);
+        assertEquals("diamond", b.questShape);
+        // a book with no entry (or no id at all) is the whole file
+        assertEquals(0.5, FileSettings.of(pack, null).gridScale, 0.0001);
     }
 }

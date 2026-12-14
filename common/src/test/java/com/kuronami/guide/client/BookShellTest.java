@@ -252,6 +252,30 @@ class BookShellTest {
     }
 
     @Test
+    void anInlineSolidSurfaceOverridesAnExternalNineSlice() {
+        BookShell.JsonReader files = id -> "mymod:guide/frame.json".equals(id) ? json("""
+                {"surface": {"kind": "nine_slice", "texture": "mymod:textures/gui/frame.png", "corner": 12}}
+                """) : null;
+        BookShell shell = BookShell.fromJson(json("""
+                {"frame": {"resource": "mymod:guide/frame.json",
+                           "surface": {"kind": "solid", "fill": "#112233"}}}
+                """));
+        BookShell.SurfaceSpec surface = shell.frame().resolvedFrom(files).surface();
+        assertEquals("solid", surface.kind(), "an explicit inline solid must win over the file's nine_slice");
+        assertEquals("#112233", surface.fill());
+        // an inline corner equal to the default is still an explicit one
+        BookShell cornered = BookShell.fromJson(json("""
+                {"frame": {"resource": "mymod:guide/frame.json", "surface": {"corner": 8}}}
+                """));
+        assertEquals(8, cornered.frame().resolvedFrom(files).surface().corner().intValue());
+        // a surface that writes nothing keeps the file's
+        BookShell silent = BookShell.fromJson(json("""
+                {"frame": {"resource": "mymod:guide/frame.json"}}
+                """));
+        assertEquals("nine_slice", silent.frame().resolvedFrom(files).surface().kind());
+    }
+
+    @Test
     void signatureIsDeterministicAndChangesWithTheContent() {
         JsonObject one = json("""
                 {"palette": {"colors": {"panel": "#111111", "text": "#FFFFFF"}, "corner_radius": 2}}

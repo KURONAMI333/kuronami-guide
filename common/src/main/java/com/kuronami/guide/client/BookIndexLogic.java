@@ -121,9 +121,14 @@ final class BookIndexLogic {
      * author turned it off): the key and the inventory button open exactly these.
      */
     static List<VisibleBook> openableBooks(@Nullable ClientModel m) {
+        return openableBooks(visibleBooks(m), bookId -> m == null ? null : m.bookMeta(bookId));
+    }
+
+    /** The same over an already-built book list and form lookup, so the filter is checked without a client. */
+    static List<VisibleBook> openableBooks(List<VisibleBook> books, Function<String, ClientModel.BookMeta> metaOf) {
         List<VisibleBook> openable = new ArrayList<>();
-        for (VisibleBook book : visibleBooks(m)) {
-            ClientModel.BookMeta meta = m.bookMeta(book.bookId());
+        for (VisibleBook book : books) {
+            ClientModel.BookMeta meta = metaOf.apply(book.bookId());
             if (meta == null || meta.openWithoutBook()) {
                 openable.add(book);
             }

@@ -566,12 +566,16 @@ public final class GuideClientApi {
         if (renderer == null || context == null) {
             return;
         }
+        GuiGraphics g = context.graphics();
+        com.mojang.blaze3d.vertex.PoseStack.Pose pose = pushForRenderer(g);
         try {
             renderer.renderBackdrop(context);
         } catch (VirtualMachineError ex) {
             throw ex;
         } catch (Throwable ex) {
             failFrameRenderer(id, ex);
+        } finally {
+            restoreAfterRenderer(g, pose);
         }
     }
 
@@ -584,6 +588,8 @@ public final class GuideClientApi {
         if (renderer == null || context == null) {
             return false;
         }
+        GuiGraphics g = context.graphics();
+        com.mojang.blaze3d.vertex.PoseStack.Pose pose = pushForRenderer(g);
         try {
             return renderer.renderFrame(context);
         } catch (VirtualMachineError ex) {
@@ -591,6 +597,8 @@ public final class GuideClientApi {
         } catch (Throwable ex) {
             failFrameRenderer(id, ex);
             return false;
+        } finally {
+            restoreAfterRenderer(g, pose);
         }
     }
 
@@ -600,12 +608,40 @@ public final class GuideClientApi {
         if (renderer == null || context == null) {
             return;
         }
+        GuiGraphics g = context.graphics();
+        com.mojang.blaze3d.vertex.PoseStack.Pose pose = pushForRenderer(g);
         try {
             renderer.renderForeground(context);
         } catch (VirtualMachineError ex) {
             throw ex;
         } catch (Throwable ex) {
             failFrameRenderer(id, ex);
+        } finally {
+            restoreAfterRenderer(g, pose);
+        }
+    }
+
+    /** The pose the renderer starts from, after one push it may not pop itself; null without a drawing surface. */
+    private static com.mojang.blaze3d.vertex.PoseStack.Pose pushForRenderer(GuiGraphics g) {
+        if (g == null) {
+            return null;
+        }
+        com.mojang.blaze3d.vertex.PoseStack.Pose pose = g.pose().last();
+        g.pose().pushPose();
+        return pose;
+    }
+
+    /**
+     * Puts back what a throwing renderer may have left behind: the shader colour, and the pose stack down to the
+     * depth it was handed (a renderer that pops below it stops at the stack's base instead of underflowing).
+     */
+    private static void restoreAfterRenderer(GuiGraphics g, com.mojang.blaze3d.vertex.PoseStack.Pose pose) {
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        if (g == null || pose == null) {
+            return;
+        }
+        for (int i = 0; i < 64 && g.pose().last() != pose && !g.pose().clear(); i++) {
+            g.pose().popPose();
         }
     }
 

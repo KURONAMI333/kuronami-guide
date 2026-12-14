@@ -29,13 +29,26 @@ public final class BookLibraryScreen extends Screen {
     }
 
     private final Screen parent;
+    /** True when the library was opened without the book item: only books that may open that way get a card. */
+    private final boolean withoutBook;
     private final List<Click> clicks = new ArrayList<>();
     private float scroll;
     private float scrollTarget;
 
     public BookLibraryScreen(@Nullable Screen parent) {
+        this(parent, false);
+    }
+
+    public BookLibraryScreen(@Nullable Screen parent, boolean withoutBook) {
         super(Component.translatable("screen.kuronami_guide.book_library"));
         this.parent = parent;
+        this.withoutBook = withoutBook;
+    }
+
+    /** The books this library offers: every visible one, or only those that may open without the item. */
+    private List<BookIndexLogic.VisibleBook> books() {
+        ClientModel m = ClientProgress.model();
+        return withoutBook ? BookIndexLogic.openableBooks(m) : BookIndexLogic.visibleBooks(m);
     }
 
     @Override
@@ -68,7 +81,7 @@ public final class BookLibraryScreen extends Screen {
         g.fill(0, 0, width, height, Ui.GROUND);
         clicks.clear();
         ClientModel m = ClientProgress.model();
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(m);
+        List<BookIndexLogic.VisibleBook> books = books();
 
         int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
         int rowCols = Math.max(1, Math.min(cols, books.size()));
@@ -170,7 +183,7 @@ public final class BookLibraryScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(ClientProgress.model());
+        List<BookIndexLogic.VisibleBook> books = books();
         int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
         int rowCols = Math.max(1, Math.min(cols, books.size()));
         float maxScroll = Math.max(0, contentHeight(rowCols, books.size()) - viewHeight());

@@ -29,7 +29,10 @@ public interface BookFrameRenderer {
     default void renderForeground(FrameRenderContext context) {
     }
 
-    /** A press landed at screen {@code mouseX}/{@code mouseY}. Return true when the renderer took it. */
+    /**
+     * A press landed at screen {@code mouseX}/{@code mouseY}. Return true when the renderer took it. The context
+     * carries no drawing surface here: {@link FrameRenderContext#graphics()} is null on a press.
+     */
     default boolean mouseClicked(FrameRenderContext context, double mouseX, double mouseY, int button) {
         return false;
     }

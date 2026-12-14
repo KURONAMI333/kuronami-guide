@@ -527,18 +527,22 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         }
     }
 
-    /** What the frame is drawn with: a flat fill, a nine-slice, or a sheet stretched/tiled as a whole. */
-    public record SurfaceSpec(String kind, @Nullable String texture, int corner, @Nullable String tint,
+    /**
+     * What the frame is drawn with: a flat fill, a nine-slice, or a sheet stretched/tiled as a whole.
+     * {@code corner} is null when nobody wrote one (the drawing then uses its default of 8), so an inline surface
+     * can tell "unset" apart from an explicit {@code corner: 8}.
+     */
+    public record SurfaceSpec(String kind, @Nullable String texture, @Nullable Integer corner, @Nullable String tint,
                               @Nullable String fill, @Nullable String edge) {
 
         private static final Set<String> KINDS = Set.of("solid", "nine_slice", "spread_sheet", "stretch", "none");
 
-        public static final SurfaceSpec EMPTY = new SurfaceSpec("solid", null, 8, null, null, null);
+        public static final SurfaceSpec EMPTY = new SurfaceSpec("solid", null, null, null, null, null);
 
         public SurfaceSpec {
             kind = kind == null || !KINDS.contains(kind) ? "solid" : kind;
             texture = trimmed(texture);
-            corner = Math.max(0, Math.min(64, corner));
+            corner = corner == null ? null : clamp(corner, 0, 64);
             tint = tint == null ? null : colorText(tint);
             fill = fill == null ? null : colorText(fill);
             edge = edge == null ? null : colorText(edge);
@@ -557,7 +561,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             String kind = str(o, "kind");
             Integer corner = integer(o, "corner");
             return new SurfaceSpec(kind == null ? "solid" : kind.trim().toLowerCase(java.util.Locale.ROOT),
-                    str(o, "texture"), corner == null ? 8 : corner,
+                    str(o, "texture"), corner,
                     str(o, "tint"), str(o, "fill"), str(o, "edge"));
         }
 
@@ -569,10 +573,12 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             if (inlineEmpty) {
                 return this;
             }
+            // every field the inline surface wrote wins, including an explicit kind "solid" over the file's
+            // nine_slice; a field it left unset keeps the file's
             return new SurfaceSpec(
-                    "solid".equals(inline.kind) ? kind : inline.kind,
+                    inline.kind != null ? inline.kind : kind,
                     inline.texture != null ? inline.texture : texture,
-                    inline.corner != 8 || !"solid".equals(inline.kind) ? inline.corner : corner,
+                    inline.corner != null ? inline.corner : corner,
                     inline.tint != null ? inline.tint : tint,
                     inline.fill != null ? inline.fill : fill,
                     inline.edge != null ? inline.edge : edge);
