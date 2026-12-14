@@ -310,6 +310,10 @@ public class ProgressScreen extends Screen {
             net.minecraft.client.Minecraft.getInstance().setScreen(bookScreen.get());
             return;
         }
+        // a canvas book draws its own screen from its frame's slots
+        if (CanvasBookScreen.openIfCanvas(null, wanted, entry.id, null)) {
+            return;
+        }
         boolean split = meta != null && ("split".equals(meta.pageLayout())
                 || "split".equals(shell.frame().layout()));
         if (split) {
