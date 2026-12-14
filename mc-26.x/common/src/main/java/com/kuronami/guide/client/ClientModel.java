@@ -29,6 +29,7 @@ import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -210,21 +211,32 @@ public final class ClientModel {
 
     /**
      * One book's own form: how its pages and its index are laid out, and the sheet and sounds it carries. A field the
-     * book never set stays null (the layouts read as the defaults), so a plain book needs nothing written.
+     * book never set stays null (the layouts read as the defaults), so a plain book needs nothing written. The
+     * {@code shell} is the book's vessel (palette, backdrop, sounds, frame), {@code openWithoutBook} its
+     * {@code features.open_without_book}, and {@code pauseGameOverride} its own {@code pause_game} when it wrote one.
      */
     public record BookMeta(String id, String title, String theme, String accent, String pageLayout,
                            String indexLayout, String bookTexture, String fillerTexture, String openSound,
                            String flipSound, String landingText, String bookModel,
                            Map<String, String> macros, String recipePanel, String recipePanelEdge,
-                           String recipePanelTexture) {
+                           String recipePanelTexture, BookShell shell, boolean openWithoutBook,
+                           Boolean pauseGameOverride) {
         public BookMeta {
-            if (!"spread".equals(pageLayout)) {
+            if (!"spread".equals(pageLayout) && !"split".equals(pageLayout)) {
                 pageLayout = "column";
             }
             if (!"spread".equals(indexLayout) && !"index".equals(indexLayout)) {
                 indexLayout = "tree";
             }
             macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
+            shell = shell == null ? BookShell.EMPTY : shell;
+            // the vessel's sounds and the old top-level fields are one thing to a caller: sounds.* wins
+            if (shell.sounds().open() != null) {
+                openSound = shell.sounds().open();
+            }
+            if (shell.sounds().flip() != null) {
+                flipSound = shell.sounds().flip();
+            }
         }
 
         /** A book's form written before page macros existed: no macros. */
@@ -242,6 +254,33 @@ public final class ClientModel {
             this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
                     flipSound, landingText, bookModel, macros, null, null, null);
         }
+
+        /** A book's form written before the vessel settings existed. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel, Map<String, String> macros,
+                        String recipePanel, String recipePanelEdge, String recipePanelTexture) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
+                    recipePanelTexture, BookShell.EMPTY, true, null);
+        }
+    }
+
+    /** Per-book views of {@link #file}, so two books on one client keep their own settings. */
+    private final Map<String, com.kuronami.guide.data.FileSettings> fileSettingsByBook = new HashMap<>();
+
+    /**
+     * The pack-wide file settings as one book reads them: {@link #file} is the base, overridden key by key with
+     * {@code book_settings.<bookId>} when that book wrote its own ({@code grid_scale}, {@code default_quest_shape},
+     * {@code lock_message}, ...). A null id, or a book with no entry, is the whole file. Cached per book: the
+     * screens ask every frame, and a bundle's settings never change in place.
+     */
+    public com.kuronami.guide.data.FileSettings fileSettingsFor(String bookId) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return file;
+        }
+        return fileSettingsByBook.computeIfAbsent(bookId,
+                id -> com.kuronami.guide.data.FileSettings.of(settingsJson, bookSettings.getAsJsonObject(id)));
     }
 
     /** The form of one book ({@code book_settings.<id>}), for the screens that draw it as a book. */
@@ -261,7 +300,7 @@ public final class ClientModel {
         return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
                 meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
-                meta.recipePanelTexture());
+                meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride());
     }
 
     /**
@@ -276,7 +315,41 @@ public final class ClientModel {
                 str(book, "book_texture"), str(book, "filler_texture"), str(book, "open_sound"),
                 str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"),
                 macrosOf(book), str(book, "recipe_panel"), str(book, "recipe_panel_edge"),
-                str(book, "recipe_panel_texture"));
+                str(book, "recipe_panel_texture"), BookShell.fromJson(book),
+                boolOr(features, book, "open_without_book", true), pauseGameOf(book));
+    }
+
+    /** The book's own {@code pause_game} when it wrote one, else null (the pack-wide setting applies). */
+    private static Boolean pauseGameOf(JsonObject book) {
+        if (book == null || !book.has("pause_game") || book.get("pause_game").isJsonNull()) {
+            return null;
+        }
+        JsonElement value = book.get("pause_game");
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) {
+            return value.getAsBoolean();
+        }
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            String text = value.getAsString().trim();
+            if ("true".equalsIgnoreCase(text)) {
+                return true;
+            }
+            if ("false".equalsIgnoreCase(text)) {
+                return false;
+            }
+        }
+        return null;
+    }
+
+    /** A boolean from the features object, then the book's top level, else the fallback. */
+    private static boolean boolOr(JsonObject features, JsonObject book, String key, boolean fallback) {
+        for (JsonObject source : new JsonObject[]{features, book}) {
+            if (source == null || !source.has(key) || !source.get(key).isJsonPrimitive()
+                    || !source.get(key).getAsJsonPrimitive().isBoolean()) {
+                continue;
+            }
+            return source.get(key).getAsBoolean();
+        }
+        return fallback;
     }
 
     /** A book's page macros ({@code "macros": {"key": "value"}} in its settings); the record caps them. */
@@ -695,9 +768,10 @@ public final class ClientModel {
                     : frameShape != null ? frameShape
                     : ch.defaultShape != null ? ch.defaultShape : ProgressModel.roleShape(o);
             // a named preset (node -> chapter -> file) sets the tile's shape and size, as in FTB Quests
+            com.kuronami.guide.data.FileSettings bookFile = m.fileSettingsFor(ch.bookId);
             String presetName = !presetOf(o).isEmpty() ? presetOf(o)
-                    : !ch.preset.isEmpty() ? ch.preset : m.file.defaultPreset;
-            com.kuronami.guide.data.FileSettings.Preset visual = m.file.preset(presetName);
+                    : !ch.preset.isEmpty() ? ch.preset : bookFile.defaultPreset;
+            com.kuronami.guide.data.FileSettings.Preset visual = bookFile.preset(presetName);
             if (visual != null) {
                 if (visual.shape() != null && !visual.shape().isEmpty()) {
                     shape = visual.shape();
@@ -738,7 +812,8 @@ public final class ClientModel {
             this.hideLinesToDependents = lines.has("hide_to_dependents") && lines.get("hide_to_dependents").getAsBoolean();
             boolean repeatFlag = o.has("repeat")
                     && !(o.get("repeat").isJsonPrimitive() && !o.get("repeat").getAsBoolean());
-            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items") || m.file.consumeItems;
+            boolean consumeFlag = ProgressModel.boolOf(ch.defaults, "consume_items")
+                    || m.fileSettingsFor(ch.bookId).consumeItems;
             readTasks(m, arr(o, "tasks"), repeatFlag, consumeFlag, tasks);
             boolean[] hasChoiceReward = new boolean[1];
             readRewards(m, arr(o, "rewards"), rewards, rewardIndices, rewardSource, rewardCopy,

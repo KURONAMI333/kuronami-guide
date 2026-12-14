@@ -4,6 +4,7 @@ import com.kuronami.guide.progress.ProgressRules.State;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -151,5 +152,23 @@ class BookSpreadIndexTest {
         assertEquals(5, rightCap);
         assertEquals(4, BookIndexLogic.pageCount(16, leftCap));
         assertEquals(4, BookIndexLogic.pageCount(20, rightCap));
+    }
+
+    private static ClientModel.BookMeta meta(String id, boolean openWithoutBook) {
+        return new ClientModel.BookMeta(id, id, null, null, "column", "tree", null, null, null, null,
+                null, null, Map.of(), null, null, null, BookShell.EMPTY, openWithoutBook, null);
+    }
+
+    @Test
+    void openableBooksKeepsOnlyTheOnesAllowedWithoutTheItem() {
+        BookIndexLogic.VisibleBook a = new BookIndexLogic.VisibleBook("mod_a:guide", "A", List.of());
+        BookIndexLogic.VisibleBook b = new BookIndexLogic.VisibleBook("mod_b:guide", "B", List.of());
+        BookIndexLogic.VisibleBook c = new BookIndexLogic.VisibleBook("mod_c:guide", "C", List.of());
+        List<BookIndexLogic.VisibleBook> all = List.of(a, b, c);
+        assertEquals(List.of(), BookIndexLogic.openableBooks(all, id -> meta(id, false)));
+        assertEquals(List.of(b), BookIndexLogic.openableBooks(all, id -> meta(id, id.equals("mod_b:guide"))));
+        assertEquals(List.of(a, c), BookIndexLogic.openableBooks(all, id -> meta(id, !id.equals("mod_b:guide"))));
+        // a book with no form written stays openable: the default is true
+        assertEquals(all, BookIndexLogic.openableBooks(all, id -> null));
     }
 }

@@ -116,6 +116,26 @@ final class BookIndexLogic {
         return out;
     }
 
+    /**
+     * The visible books that may open without their item ({@code features.open_without_book}, true unless the
+     * author turned it off): the key and the inventory button open exactly these.
+     */
+    static List<VisibleBook> openableBooks(@Nullable ClientModel m) {
+        return openableBooks(visibleBooks(m), bookId -> m == null ? null : m.bookMeta(bookId));
+    }
+
+    /** The same over an already-built book list and form lookup, so the filter is checked without a client. */
+    static List<VisibleBook> openableBooks(List<VisibleBook> books, Function<String, ClientModel.BookMeta> metaOf) {
+        List<VisibleBook> openable = new ArrayList<>();
+        for (VisibleBook book : books) {
+            ClientModel.BookMeta meta = metaOf.apply(book.bookId());
+            if (meta == null || meta.openWithoutBook()) {
+                openable.add(book);
+            }
+        }
+        return openable;
+    }
+
     /** The items whose id the predicate does not hide, in order. */
     static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
                                            @Nullable Predicate<String> alwaysHidden) {

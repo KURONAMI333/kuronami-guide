@@ -8,6 +8,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -372,7 +373,24 @@ final class ProgressFeedback {
         play(QtSounds.LOCKED, 1, 0.6f);
     }
 
+    /** The open book's own click sound ({@code sounds.click}), or null for the screen's. */
+    @Nullable
+    private static String clickSoundOverride;
+
+    /**
+     * Sets the click sound of the book on screen: a sound id played by {@link #click()} instead of
+     * the screen's click. Null or blank clears it, so the screen's own sound comes back.
+     */
+    static void setClickSoundOverride(@Nullable String soundId) {
+        clickSoundOverride = soundId == null || soundId.isBlank() ? null : soundId.trim();
+    }
+
     static void click() {
+        SoundEvent override = soundOf(clickSoundOverride);
+        if (override != null) {
+            play(override, 1f, 1f);
+            return;
+        }
         Minecraft.getInstance().getSoundManager()
                 .play(GuiCompat.uiSound(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
     }

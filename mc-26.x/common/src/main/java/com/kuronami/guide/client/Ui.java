@@ -212,6 +212,8 @@ final class Ui {
      */
     private static String appliedTheme;
     private static String appliedAccent;
+    /** The book vessel's palette signature, so two books on the same theme never share one memo hit. */
+    private static String appliedShell;
     private static boolean appliedHighContrast;
     private static boolean appliedSet;
 
@@ -226,12 +228,14 @@ final class Ui {
         loadPaletteFor(rm, themeId);
         appliedTheme = themeId;
         appliedAccent = null;
+        appliedShell = null;
         appliedHighContrast = ClientConfig.highContrast();
         appliedSet = true;
     }
 
     /** Reads the palette layers for one already-effective {@code themeId}; the player's flags are not re-decided. */
     private static void loadPaletteFor(net.minecraft.server.packs.resources.ResourceManager rm, String themeId) {
+        boolean pixelBefore = PIXEL;
         restoreDefaults();
         // the optional ground and tile-face pictures follow the palette, but only a changed pack list or theme needs
         // the masks read again (a screen open or a resize must not re-read every shape)
@@ -253,6 +257,26 @@ final class Ui {
             Constants.LOG.warn("Could not read {}: {}", THEME, ex.toString());
         }
         com.google.gson.JsonObject o = layeredPalette(rm, themeId);
+        applyPaletteColors(o);
+        applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
+        PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
+        if (PIXEL != pixelBefore) {
+            // Tiles remembers which pictures it already filtered, keyed by texture alone: a changed pixel switch
+            // would otherwise keep the previous book's filtering for every picture already drawn
+            Tiles.reload();
+        }
+        if (ClientConfig.highContrast()) {
+            applyHighContrast();
+        }
+        finishPalette();
+    }
+
+    /**
+     * Every palette colour key onto the field it names; a key the object does not carry keeps the current value.
+     * Shared by the base layers ({@code gui/palette.json}, the theme, the pack) and by a book's own palette, so a
+     * book restyles exactly the same set of things a pack can.
+     */
+    private static void applyPaletteColors(com.google.gson.JsonObject o) {
         TEXT = color(o, "text", TEXT);
         MUTED = color(o, "text_muted", MUTED);
         DIM = color(o, "text_dim", DIM);
@@ -338,9 +362,10 @@ final class Ui {
         TOAST_TRACK = color(o, "toast_track", TOAST_TRACK);
         TOAST_FILL = color(o, "toast_fill", TOAST_FILL);
         TOAST_EDGE = color(o, "toast_edge", TOAST_EDGE);
-        applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
-        PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
-        if (ClientConfig.highContrast()) {
+    }
+
+    /** The readability switch's own colours, applied on top of any theme, pack or book. */
+    private static void applyHighContrast() {
             // readability over the pack's palette: white text on a near-black ground, and a warmer selection
             TEXT = 0xFFFFFFFF;
             MUTED = 0xFFEAEAEA;
@@ -385,7 +410,10 @@ final class Ui {
             HUD_TRACKER = 0xFA0B0C0E;
             HUD_TRACKER_EDGE = 0x66FFFFFF;
             HUD_TRACKER_EDGE_BOTTOM = 0x33FFFFFF;
-        }
+    }
+
+    /** Re-derives what depends on the final colours; run once after every layer is applied. */
+    private static void finishPalette() {
         light = TextContrast.luminance(paletteBackground()) >= TextContrast.LIGHT_BACKGROUND;
         INK.clear();
         ProgressScreen.paletteChanged();
@@ -416,20 +444,54 @@ final class Ui {
      * nothing, so opening a screen again costs no palette read. Passing {@code null}s asks for the player's own look.
      */
     static void applyBookLook(String bookTheme, String bookAccentHex) {
-        boolean highContrast = ClientConfig.highContrast();
+        applyLook(bookTheme, bookAccentHex, BookShell.EMPTY, null, null);
+    }
+
+    /**
+     * The same for one book's whole meta: its theme and accent plus its vessel palette (external palette file, inline
+     * colours, radius, pixel style) and its recipe-panel colours. Every MOD's book is applied on its own, so the
+     * previous book's colours never linger: the base layers are re-read before the book layer is put on top.
+     */
+    static void applyBookLook(ClientModel.BookMeta book) {
+        if (book == null) {
+            applyLook(null, null, BookShell.EMPTY, null, null);
+            return;
+        }
+        applyLook(book.theme(), book.accent(), book.shell(), book.recipePanel(), book.recipePanelEdge());
+    }
+
+    private static void applyLook(String bookTheme, String bookAccentHex, BookShell shell,
+                                  String bookRecipePanel, String bookRecipePanelEdge) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        boolean hasClient = mc != null && mc.getResourceManager() != null;
+        // without a client (unit tests) the raw fields are read: asking through the methods would try to load the
+        // player's config file from a game directory that does not exist there
+        boolean highContrast = hasClient ? ClientConfig.highContrast() : ClientConfig.highContrast;
+        String playerTheme = hasClient ? ClientConfig.theme() : ClientConfig.theme;
         String effectiveTheme = highContrast ? Themes.DEFAULT
-                : Themes.isKnown(bookTheme) ? Themes.normalize(bookTheme) : ClientConfig.theme();
+                : Themes.isKnown(bookTheme) ? Themes.normalize(bookTheme) : playerTheme;
         Integer rgb = highContrast ? null : accentRgb(bookAccentHex);
         String accentKey = rgb == null ? null : Integer.toHexString(rgb);
+        BookShell vessel = shell == null ? BookShell.EMPTY : shell;
+        String shellKey = vessel.palette().signature() + "|" + bookRecipePanel + "|" + bookRecipePanelEdge;
         if (appliedSet && effectiveTheme.equals(appliedTheme) && highContrast == appliedHighContrast
-                && java.util.Objects.equals(accentKey, appliedAccent)) {
+                && java.util.Objects.equals(accentKey, appliedAccent)
+                && java.util.Objects.equals(shellKey, appliedShell)) {
             return;
         }
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc == null || mc.getResourceManager() == null) {
-            return;
+        if (hasClient) {
+            loadPaletteFor(mc.getResourceManager(), effectiveTheme);
+            if (!highContrast) {
+                applyBookPalette(vessel, mc.getResourceManager(), bookRecipePanel, bookRecipePanelEdge);
+            }
+        } else {
+            // no client (unit tests): the compiled defaults stand in for the base layers, the book layer still applies
+            restoreDefaults();
+            if (!highContrast) {
+                applyBookPalette(vessel, null, bookRecipePanel, bookRecipePanelEdge);
+            }
         }
-        loadPaletteFor(mc.getResourceManager(), effectiveTheme);
+        finishPalette();
         if (rgb != null) {
             int accent = 0xFF000000 | rgb;
             ACCENT = accent;
@@ -440,8 +502,51 @@ final class Ui {
         }
         appliedTheme = effectiveTheme;
         appliedAccent = accentKey;
+        appliedShell = shellKey;
         appliedHighContrast = highContrast;
         appliedSet = true;
+    }
+
+    /**
+     * The book's own layer on top of the base palette: its external palette file (if any) under its inline colours,
+     * then its corner radius and pixel switch, then its recipe-panel colours. High contrast never gets here.
+     */
+    private static void applyBookPalette(BookShell shell, net.minecraft.server.packs.resources.ResourceManager rm,
+                                         String bookRecipePanel, String bookRecipePanelEdge) {
+        BookShell.PaletteSpec spec = shell.palette().resolved(rm);
+        com.google.gson.JsonObject colors = spec.colorsJson();
+        if (!colors.isEmpty()) {
+            applyPaletteColors(colors);
+        }
+        if (spec.cornerRadius() != null && cornerOverride == null) {
+            applyCornerRadius(spec.cornerRadius());
+        }
+        if (spec.pixelStyle() != null && spec.pixelStyle() != PIXEL) {
+            PIXEL = spec.pixelStyle();
+            // the masks' filtering depends on the pixel switch; Tiles' prepared set must not outlive it
+            Tiles.reload();
+        }
+        Integer panel = argb(bookRecipePanel);
+        if (panel != null) {
+            RECIPE_PANEL = panel;
+        }
+        Integer edge = argb(bookRecipePanelEdge);
+        if (edge != null) {
+            RECIPE_PANEL_EDGE = edge;
+        }
+    }
+
+    /** A colour written as text, read as an opaque ARGB, or null when it is not a colour. */
+    private static Integer argb(String hex) {
+        if (hex == null || hex.isBlank()) {
+            return null;
+        }
+        Integer parsed = ThemeOverrides.parseColor(new com.google.gson.JsonPrimitive(hex.trim()));
+        if (parsed == null) {
+            return null;
+        }
+        int value = parsed;
+        return (value & 0xFF000000) == 0 ? 0xFF000000 | value : value;
     }
 
     /** The RGB of an author's accent written as a colour, or null when it is not one. */
@@ -562,6 +667,7 @@ final class Ui {
 
     private static void restoreDefaults() {
         applyCornerRadius(2);
+        PIXEL = false;
         if (defaults == null) {
             defaults = current();
             return;

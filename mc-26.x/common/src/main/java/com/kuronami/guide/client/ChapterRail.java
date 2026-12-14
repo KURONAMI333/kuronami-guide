@@ -35,6 +35,12 @@ final class ChapterRail {
     interface Host {
         ClientModel model();
 
+        /** The chapters the rail may list; a screen scoped to one book narrows this, indexOf still maps to the model. */
+        default List<ClientModel.Chapter> chapters() {
+            ClientModel m = model();
+            return m == null ? List.of() : m.chapters;
+        }
+
         int chapterIndex();
 
         /** Whether the quest search has text (it opens every folded group and badges the rows with hit counts). */
@@ -377,7 +383,7 @@ final class ChapterRail {
         railRows.clear();
         railPinned.clear();
         railWidest = 0;
-        for (ClientModel.Chapter c : m.chapters) {
+        for (ClientModel.Chapter c : host.chapters()) {
             boolean locked = ClientProgress.chapterLocked(c.id);
             if (!ClientProgress.chapterAlwaysHidden(c.id)) {
                 // a locked chapter stays in the list, greyed with the pack's hint, instead of vanishing

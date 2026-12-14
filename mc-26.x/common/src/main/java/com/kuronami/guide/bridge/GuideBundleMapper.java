@@ -69,6 +69,10 @@ public final class GuideBundleMapper {
         Set<String> mappedPoints = new LinkedHashSet<>();
         int order = 0;
         boolean settingsCopied = false;
+        // v1 reads one global settings object. With several books (another mod's guide beside ours) copying the
+        // first book's settings there leaks its pause_game, theme and the rest into every other book, so the copy
+        // is kept only when there is exactly one book; each book's own settings live in book_settings.<id>.
+        boolean singleBook = data.books().size() == 1;
         for (Book book : data.books().values()) {
             JsonObject group = new JsonObject();
             group.addProperty("id", book.id());
@@ -82,8 +86,8 @@ public final class GuideBundleMapper {
                 group.addProperty("title", bookTitle);
             }
             groups.add(group);
-            if (!settingsCopied) {
-                // the v1 compatibility copy, unchanged: only the first book's settings live here
+            if (!settingsCopied && singleBook) {
+                // the v1 compatibility copy: only a single-book pack has one book to copy from
                 settings = book.settings().deepCopy();
                 settings.addProperty("default_autoclaim_rewards",
                         book.features().autoClaim() ? "enabled" : "disabled");
@@ -107,6 +111,14 @@ public final class GuideBundleMapper {
                 String meta = nonBlankString(book.raw().get(key));
                 if (meta != null) {
                     perBook.addProperty(key, meta);
+                }
+            }
+            // the book's vessel travels whole: palette, backdrop, sounds and frame may be an object or a
+            // resource id string, so the element is copied as written instead of flattened to text
+            for (String key : List.of("palette", "backdrop", "sounds", "frame")) {
+                JsonElement vessel = book.raw().get(key);
+                if (vessel != null && !vessel.isJsonNull()) {
+                    perBook.add(key, vessel.deepCopy());
                 }
             }
             // the book's page macros travel with its settings, already capped by the book model

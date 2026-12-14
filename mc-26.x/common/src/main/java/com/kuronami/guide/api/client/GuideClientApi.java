@@ -516,6 +516,161 @@ public final class GuideClientApi {
         }
     }
 
+    // ------------------------------------------------------------------ book frames
+
+    private static final Map<String, BookFrameRenderer> FRAME_RENDERERS = new ConcurrentHashMap<>();
+    static final Set<String> FRAME_RENDERER_FAILURES = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Registers one book-frame renderer: a book whose {@code frame.renderer} names this id draws its backdrop,
+     * frame, foreground and presses through it. Registering an id again replaces the renderer (and lets a
+     * renderer whose failure was already logged be logged afresh). Client only, like the rest of this class.
+     */
+    public static void registerFrameRenderer(Identifier id, BookFrameRenderer renderer) {
+        String key = id == null ? null : id.toString();
+        if (key == null || renderer == null) {
+            Constants.LOG.warn("Frame renderer registration needs an id and a renderer (id {}, renderer {})",
+                    id, renderer);
+            return;
+        }
+        FRAME_RENDERERS.put(key, renderer);
+        FRAME_RENDERER_FAILURES.remove(key);
+    }
+
+    /** Removes a frame renderer, for a reload: the book draws its own frame again. Returns whether one was there. */
+    public static boolean unregisterFrameRenderer(Identifier id) {
+        String key = key(id == null ? null : id.toString());
+        if (key == null) {
+            return false;
+        }
+        FRAME_RENDERER_FAILURES.remove(key);
+        return FRAME_RENDERERS.remove(key) != null;
+    }
+
+    /** Whether a frame renderer is registered under this id and has not failed. Called by the screens. */
+    public static boolean hasFrameRenderer(String id) {
+        return frameRendererOf(id) != null;
+    }
+
+    private static BookFrameRenderer frameRendererOf(String id) {
+        String key = key(id);
+        if (key == null || FRAME_RENDERER_FAILURES.contains(key)) {
+            return null;
+        }
+        return FRAME_RENDERERS.get(key);
+    }
+
+    /** Draws a frame renderer's backdrop; a broken renderer is dropped for the session after one warning. */
+    public static void renderFrameBackdrop(String id, FrameRenderContext context) {
+        BookFrameRenderer renderer = frameRendererOf(id);
+        if (renderer == null || context == null) {
+            return;
+        }
+        GuiGraphicsExtractor g = context.graphics();
+        org.joml.Matrix3x2f pose = pushForRenderer(g);
+        try {
+            renderer.renderBackdrop(context);
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            failFrameRenderer(id, ex);
+        } finally {
+            restoreAfterRenderer(g, pose);
+        }
+    }
+
+    /**
+     * Draws a frame renderer's frame; whether it drew one (the book then skips its own surface). A broken renderer
+     * returns false and is dropped for the session after one warning.
+     */
+    public static boolean renderFrame(String id, FrameRenderContext context) {
+        BookFrameRenderer renderer = frameRendererOf(id);
+        if (renderer == null || context == null) {
+            return false;
+        }
+        GuiGraphicsExtractor g = context.graphics();
+        org.joml.Matrix3x2f pose = pushForRenderer(g);
+        try {
+            return renderer.renderFrame(context);
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            failFrameRenderer(id, ex);
+            return false;
+        } finally {
+            restoreAfterRenderer(g, pose);
+        }
+    }
+
+    /** Draws a frame renderer's foreground; a broken renderer is dropped for the session after one warning. */
+    public static void renderFrameForeground(String id, FrameRenderContext context) {
+        BookFrameRenderer renderer = frameRendererOf(id);
+        if (renderer == null || context == null) {
+            return;
+        }
+        GuiGraphicsExtractor g = context.graphics();
+        org.joml.Matrix3x2f pose = pushForRenderer(g);
+        try {
+            renderer.renderForeground(context);
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            failFrameRenderer(id, ex);
+        } finally {
+            restoreAfterRenderer(g, pose);
+        }
+    }
+
+    /** The pose the renderer starts from, after one push it may not pop itself; null without a drawing surface. */
+    private static org.joml.Matrix3x2f pushForRenderer(GuiGraphicsExtractor g) {
+        if (g == null) {
+            return null;
+        }
+        org.joml.Matrix3x2f pose = new org.joml.Matrix3x2f(g.pose());
+        g.pose().pushMatrix();
+        return pose;
+    }
+
+    /**
+     * Puts back what a throwing renderer may have left behind: the pose stack down to the depth it was handed
+     * (a renderer that pops below it stops at the stack's base instead of underflowing).
+     */
+    private static void restoreAfterRenderer(GuiGraphicsExtractor g, org.joml.Matrix3x2f pose) {
+        if (g == null || pose == null) {
+            return;
+        }
+        try {
+            g.pose().popMatrix();
+        } catch (Throwable ignored) {
+            // the renderer itself popped our push: there is nothing left of it to pop
+        }
+        g.pose().set(pose);
+    }
+
+    /** Offers one press to a frame renderer; whether it took it. A broken renderer is dropped after one warning. */
+    public static boolean clickFrame(String id, FrameRenderContext context, double mouseX, double mouseY, int button) {
+        BookFrameRenderer renderer = frameRendererOf(id);
+        if (renderer == null || context == null) {
+            return false;
+        }
+        try {
+            return renderer.mouseClicked(context, mouseX, mouseY, button);
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            failFrameRenderer(id, ex);
+            return false;
+        }
+    }
+
+    private static void failFrameRenderer(String id, Throwable ex) {
+        String key = key(id);
+        if (key != null && FRAME_RENDERER_FAILURES.add(key)) {
+            Constants.LOG.warn("Frame renderer '{}' failed; the book draws its own frame from now on: {}",
+                    key, ex.toString());
+        }
+    }
+
     private static void failPart(String key, Throwable ex) {
         if (PART_FAILURES_LOGGED.add(key)) {
             Constants.LOG.warn("Page part '{}' failed; its row draws as an empty frame this frame and the piece is asked again: {}",

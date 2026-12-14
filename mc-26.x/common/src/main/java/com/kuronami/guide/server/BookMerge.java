@@ -38,7 +38,12 @@ final class BookMerge {
             sources.putAll(part.sources());
         }
         resolveExtends(books, chapters);
-        return new GuideData(Map.copyOf(books), Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
+        // Map.copyOf does not keep an order: two mods' books would list in whatever order the copy chose. Sort by
+        // book id so every reader (and every test) sees the same deterministic order.
+        Map<String, Book> orderedBooks = new LinkedHashMap<>();
+        books.keySet().stream().sorted().forEach(id -> orderedBooks.put(id, books.get(id)));
+        return new GuideData(java.util.Collections.unmodifiableMap(orderedBooks),
+                Map.copyOf(chapters), Map.copyOf(items), Map.copyOf(sources));
     }
 
     /**

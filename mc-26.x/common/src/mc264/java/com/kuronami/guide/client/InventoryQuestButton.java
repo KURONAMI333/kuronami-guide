@@ -65,9 +65,34 @@ public final class InventoryQuestButton extends ImageButton {
         // ProgressScreen.open() plays the book's own click (or locked) sound.
     }
 
+    private static ClientModel openableModel;
+    private static boolean hasOpenable;
+
+    /** Whether any book may open without its item; the answer is kept per model, since it is asked every frame. */
+    private static boolean hasOpenableBook() {
+        ClientModel m = ClientProgress.model();
+        if (m != openableModel) {
+            openableModel = m;
+            hasOpenable = !BookIndexLogic.openableBooks(m).isEmpty();
+        }
+        return hasOpenable;
+    }
+
+    @Override
+    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        // a book that asked not to open without its item leaves the button with nothing to open
+        return hasOpenableBook() && super.mouseClicked(event, doubleClick);
+    }
+
     @Override
     public void extractContents(GuiGraphicsExtractor g) {
         followPanel();
+        // no openable book: draw nothing (not the frame, mark or tooltip). The widget stays visible so the
+        // next frame is drawn again once a book arrives: AbstractWidget.render is final, so it cannot be
+        // hidden per frame and shown again from here.
+        if (!hasOpenableBook()) {
+            return;
+        }
         super.extractContents(g);
         var bookItem = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(BOOK);
         g.item(new net.minecraft.world.item.ItemStack(bookItem != null ? bookItem : net.minecraft.world.item.Items.BOOK),

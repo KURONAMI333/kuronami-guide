@@ -2,6 +2,8 @@ package com.kuronami.guide.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import com.kuronami.guide.api.client.FrameRenderContext;
+import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -62,6 +64,8 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     private final List<String> bookmarkHitKeys = new ArrayList<>();
     /** The scale the last frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
     private float spreadScale = 1f;
+    /** When the screen first opened, for decoration drift and pulse (a resize's init keeps it). */
+    private long openedAtNanos;
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -97,7 +101,15 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     @Override
     public boolean isPauseScreen() {
         ClientModel m = ClientProgress.model();
-        return m != null && m.file.pauseGame;
+        if (meta != null && meta.pauseGameOverride() != null) {
+            return meta.pauseGameOverride();
+        }
+        return m != null && m.fileSettingsFor(bookId).pauseGame;
+    }
+
+    /** Seconds since the screen opened, for the frame's drift and pulse. */
+    private double elapsedSeconds() {
+        return openedAtNanos == 0 ? 0 : (System.nanoTime() - openedAtNanos) / 1e9;
     }
 
     @Override
@@ -110,6 +122,8 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             bookId = bookIdParam;
         }
         meta = metaOf(m, bookId);
+        // the book's own click sound, for every press on the index; cleared with the screen
+        ProgressFeedback.setClickSoundOverride(resolvedShell().sounds().click());
         indexMode = meta != null && "index".equals(meta.indexLayout());
         // a resize or a hot reload re-runs init on this same screen: keep the chapter and the page the player
         // was on, when they are still here and openable
@@ -145,8 +159,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         }
         field.setTextColor(Ui.TEXT);
         addWidget(field);
-        ClientModel.Chapter selected = selectedChapter();
-        Ui.applyBookLook(m == null ? null : m.bookTheme(selected), m == null ? null : m.bookAccent(selected));
+        Ui.applyBookLook(meta);
+        if (openedAtNanos == 0) {
+            openedAtNanos = System.nanoTime();
+        }
     }
 
     /** A live bundle change: re-read the book; close when its chapters are gone. */
@@ -202,19 +218,32 @@ public final class BookSpreadIndexScreen extends GuideScreen {
 
     // ------------------------------------------------------------------ render
 
+    private static boolean chromeOn(@Nullable Boolean value) {
+        return value == null || value;
+    }
+
+    private BookShell resolvedShell() {
+        return meta == null ? BookShell.EMPTY
+                : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+    }
+
     @Override
     public void renderScreen(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         clicks.clear();
         hoverStack = ItemStack.EMPTY;
         hoverTip = null;
         ClientModel m = ClientProgress.model();
-        renderBlurredBackground(partialTick);
-        Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        BookShell shell = resolvedShell();
+        BookShell.FrameSpec frame = shell.frame();
+        FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
+                0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+        FrameDraw.drawBackdrop(g, width, height, shell, frameCtx, () -> renderBlurredBackground(partialTick));
+        FrameDraw.drawFrame(g, frame, frameCtx, () -> { });
         if (m == null || resolved == null) {
             return;
         }
         BookAppearance.Metrics baseMt = resolved.metrics();
-        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact(bookId));
         lastBookX = (width - mt.bookW()) / 2;
         lastBookY = (height - mt.bookH()) / 2;
         lastBookW = mt.bookW();
@@ -222,7 +251,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
         // the same responsive size the page spread uses, around the same centre, so this book is exactly as
         // large there as on a page; every press converts back through spreadScale
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
+        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -248,9 +277,14 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             drawSpreadLeft(g, m, mt, umx, umy);
             drawSpreadRight(g, m, mt, umx, umy);
         }
-        drawBookmarks(g, m, mt, umx, umy);
-        drawSizeToggle(g, mt, umx, umy);
+        if (chromeOn(frame.chrome().bookmarks())) {
+            drawBookmarks(g, m, mt, umx, umy);
+        }
+        if (chromeOn(frame.chrome().sizeToggle())) {
+            drawSizeToggle(g, mt, umx, umy);
+        }
         g.pose().popMatrix();
+        FrameDraw.drawForeground(g, frame, frameCtx);
         if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
                 g.setTooltipForNextFrame(font, hoverStack, mouseX, mouseY);
@@ -444,11 +478,16 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     private int drawBookHeader(GuiGraphicsExtractor g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int mouseX,
                                int mouseY, boolean switches) {
         int y = c.y();
-        iconButton(g, "back", Ui.MUTED, c.x(), y, 18, 9,
-                List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY, this::close);
+        BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
+        if (chromeOn(frame.chrome().backButton())) {
+            iconButton(g, "back", Ui.MUTED, c.x(), y, 18, 9,
+                    List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY,
+                    this::close);
+        }
         // with several books, the way back to the library sits beside the back button
         ClientModel headerModel = ClientProgress.model();
-        boolean showLibrary = headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
+        boolean showLibrary = chromeOn(frame.chrome().libraryButton())
+                && headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
         if (showLibrary) {
             iconButton(g, "book", Ui.MUTED, c.x() + 22, y, 18, 11,
                     List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
@@ -545,7 +584,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             selectedChapterId = chapter.id;
             entryPage = 0;
             introMode = false;
-            Ui.applyBookLook(m.bookTheme(chapter), m.bookAccent(chapter));
+            Ui.applyBookLook(m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
             ProgressFeedback.click();
         }));
     }
@@ -645,16 +684,21 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     private void drawPager(GuiGraphicsExtractor g, BookAppearance.Metrics mt, int x, int y, int w, int page, int pages,
                            Runnable prev, int mouseX, int mouseY, Runnable next) {
         int count = Math.max(1, pages);
+        BookShell.ChromeSpec chrome = meta == null ? BookShell.ChromeSpec.EMPTY : meta.shell().frame().chrome();
         boolean canPrev = page > 0;
         boolean canNext = page + 1 < count;
-        if (canPrev) {
-            pagerArrow(g, mt, mt.arrowLeft(), x, y, mouseX, mouseY, prev);
+        if (chromeOn(chrome.arrows())) {
+            if (canPrev) {
+                pagerArrow(g, mt, mt.arrowLeft(), x, y, mouseX, mouseY, prev);
+            }
+            if (canNext) {
+                pagerArrow(g, mt, mt.arrowRight(), x + w - 14, y, mouseX, mouseY, next);
+            }
         }
-        if (canNext) {
-            pagerArrow(g, mt, mt.arrowRight(), x + w - 14, y, mouseX, mouseY, next);
+        if (chromeOn(chrome.pageNumbers())) {
+            int shown = Math.min(Math.max(1, page + 1), count);
+            Ui.textCenter(g, font, shown + " / " + count, x + w / 2, y + 3, Ui.MUTED);
         }
-        int shown = Math.min(Math.max(1, page + 1), count);
-        Ui.textCenter(g, font, shown + " / " + count, x + w / 2, y + 3, Ui.MUTED);
     }
 
     /** One pager arrow: the sheet's picture where the sheet carries it, else the painted chevron. */
@@ -833,10 +877,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
-        Tiles.icon(g, BookAppearance.compact() ? "plus" : "minus", x + (size - 10) / 2f,
+        Tiles.icon(g, BookAppearance.compact(bookId) ? "plus" : "minus", x + (size - 10) / 2f,
                 y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
         clicks.add(new Click(x, y, size, size, () -> {
-            BookAppearance.toggleCompact();
+            BookAppearance.toggleCompact(bookId);
             ProgressFeedback.click();
         }));
     }
@@ -859,6 +903,12 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         if (searchOverlay().isOpen()) {
             // the overlay is drawn unscaled at the real pointer, so it takes the real coordinates
             searchOverlay().mouseClicked(mouseX, mouseY, button);
+            return true;
+        }
+        // the frame's own decoration answers presses too: same geometry as the draw, and no drawing surface
+        FrameRenderContext pressCtx = new FrameRenderContext(null, bookId, "spread", "index", width, height,
+                0, 0, width, height, (int) mouseX, (int) mouseY, 0f, elapsedSeconds());
+        if (GuideClientApi.clickFrame(resolvedShell().frame().renderer(), pressCtx, mouseX, mouseY, button)) {
             return true;
         }
         int mx = spreadMouseX(mouseX);
@@ -967,8 +1017,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     @Override
     public void removed() {
         super.removed();
+        // restored whatever a suspension says: the next guide screen re-applies its own look in init()
+        Ui.applyBookLook((ClientModel.BookMeta) null);
+        ProgressFeedback.setClickSoundOverride(null);
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook(null, null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();
