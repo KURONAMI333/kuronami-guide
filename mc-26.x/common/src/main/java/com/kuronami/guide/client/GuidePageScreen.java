@@ -2205,8 +2205,13 @@ public final class GuidePageScreen extends GuideScreen {
         g.pose().pushMatrix();
         g.pose().translate(drawX, drawY);
         g.pose().scale(scale, scale);
-        recipe.render(g, 0, 0, localX, localY, partialTick);
-        g.pose().popMatrix();
+        RecipePanelStyle.pushBook(bookMeta);
+        try {
+            recipe.render(g, 0, 0, localX, localY, partialTick);
+        } finally {
+            RecipePanelStyle.popBook();
+            g.pose().popMatrix();
+        }
         if (page != null) {
             int top = Math.max(drawY, page.contentTop());
             int bottom = Math.min(drawY + drawnH, page.contentBottom());

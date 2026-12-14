@@ -212,7 +212,8 @@ public final class ClientModel {
     public record BookMeta(String id, String title, String theme, String accent, String pageLayout,
                            String indexLayout, String bookTexture, String fillerTexture, String openSound,
                            String flipSound, String landingText, String bookModel,
-                           Map<String, String> macros) {
+                           Map<String, String> macros, String recipePanel, String recipePanelEdge,
+                           String recipePanelTexture) {
         public BookMeta {
             if (!"spread".equals(pageLayout)) {
                 pageLayout = "column";
@@ -229,6 +230,14 @@ public final class ClientModel {
                         String flipSound, String landingText, String bookModel) {
             this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
                     flipSound, landingText, bookModel, Map.of());
+        }
+
+        /** A book's form written before the recipe panel settings existed. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel, Map<String, String> macros) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, macros, null, null, null);
         }
     }
 
@@ -248,7 +257,8 @@ public final class ClientModel {
         }
         return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
-                meta.bookModel(), meta.macros());
+                meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
+                meta.recipePanelTexture());
     }
 
     /**
@@ -262,7 +272,8 @@ public final class ClientModel {
                 layout(features, book, "page_layout"), layout(features, book, "index_layout"),
                 str(book, "book_texture"), str(book, "filler_texture"), str(book, "open_sound"),
                 str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"),
-                macrosOf(book));
+                macrosOf(book), str(book, "recipe_panel"), str(book, "recipe_panel_edge"),
+                str(book, "recipe_panel_texture"));
     }
 
     /** A book's page macros ({@code "macros": {"key": "value"}} in its settings); the record caps them. */

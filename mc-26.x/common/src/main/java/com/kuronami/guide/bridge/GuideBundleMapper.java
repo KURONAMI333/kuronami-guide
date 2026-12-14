@@ -103,7 +103,7 @@ public final class GuideBundleMapper {
             }
             // the book's own form (its sheet, sounds and landing text), carried through untouched when the author wrote it
             for (String key : List.of("book_texture", "filler_texture", "open_sound", "flip_sound",
-                    "landing_text", "book_model")) {
+                    "landing_text", "book_model", "recipe_panel", "recipe_panel_edge", "recipe_panel_texture")) {
                 String meta = nonBlankString(book.raw().get(key));
                 if (meta != null) {
                     perBook.addProperty(key, meta);
