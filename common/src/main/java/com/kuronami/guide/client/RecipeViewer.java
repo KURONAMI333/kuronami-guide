@@ -156,6 +156,19 @@ public interface RecipeViewer {
         });
     }
 
+    /** True for viewer categories that describe information or guide quests rather than crafting recipes. */
+    static boolean isNonRecipeCategory(ResourceLocation categoryId) {
+        if (categoryId == null) {
+            return false;
+        }
+        String ns = categoryId.getNamespace();
+        String path = categoryId.getPath();
+        return ("jei".equals(ns) && "information".equals(path))
+                || ("emi".equals(ns) && "info".equals(path))
+                || ("minecraft".equals(ns) && "plugins/information".equals(path))
+                || (com.kuronami.guide.Constants.MOD_ID.equals(ns) && ("quest".equals(path) || "crate".equals(path)));
+    }
+
     private static <T> T safe(java.util.function.Supplier<T> supplier) {
         try {
             return supplier.get();

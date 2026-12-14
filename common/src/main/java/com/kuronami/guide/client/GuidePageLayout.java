@@ -574,7 +574,7 @@ final class GuidePageLayout {
         }
         int btnW = 16;
         int btnH = 14;
-        int counterW = measurer == null ? 20 : measurer.width("1/" + count, scale);
+        int counterW = measurer == null ? 24 : measurer.width(count + "/" + count, scale);
         int totalW = btnW + 4 + counterW + 4 + btnW;
         int px = x + Math.max(0, (w - totalW) / 2);
         int py = recipeBottom + 2;

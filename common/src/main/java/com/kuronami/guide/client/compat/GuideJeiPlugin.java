@@ -293,6 +293,9 @@ public final class GuideJeiPlugin implements IModPlugin {
                 if (out.size() >= limit) {
                     break;
                 }
+                if (RecipeViewer.isNonRecipeCategory(category.getRecipeType().getUid())) {
+                    continue;
+                }
                 List<?> recipes;
                 try {
                     recipes = manager.createRecipeLookup(category.getRecipeType())

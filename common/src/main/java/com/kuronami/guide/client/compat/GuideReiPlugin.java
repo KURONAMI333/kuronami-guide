@@ -141,7 +141,8 @@ public class GuideReiPlugin implements REIClientPlugin {
                         if (out.size() >= limit) {
                             break;
                         }
-                        if (display != null && outputs(display, output)) {
+                        if (display != null && !RecipeViewer.isNonRecipeCategory(
+                                display.getCategoryIdentifier().getIdentifier()) && outputs(display, output)) {
                             build(display).ifPresent(out::add);
                         }
                     }

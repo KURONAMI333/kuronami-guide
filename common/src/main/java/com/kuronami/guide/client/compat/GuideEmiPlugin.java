@@ -170,7 +170,8 @@ public class GuideEmiPlugin implements EmiPlugin {
                     if (out.size() >= limit) {
                         break;
                     }
-                    if (recipe != null) {
+                    if (recipe != null && (recipe.getCategory() == null
+                            || !RecipeViewer.isNonRecipeCategory(recipe.getCategory().getId()))) {
                         build(recipe).ifPresent(out::add);
                     }
                 }

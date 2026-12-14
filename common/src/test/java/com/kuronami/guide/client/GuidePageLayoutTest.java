@@ -683,6 +683,21 @@ class GuidePageLayoutTest {
     }
 
     @Test
+    void thePagerLeavesRoomForATwoDigitCounter() {
+        int count = 12;
+        String counter = count + "/" + count;
+        GuidePageLayout.Rect[] pager = GuidePageLayout.embedPagerButtons(40, 200, 300, count, MEASURER, 1f);
+        assertNotNull(pager[0]);
+        assertNotNull(pager[1]);
+        int gap = pager[1].x() - (pager[0].x() + pager[0].w());
+        assertTrue(gap >= MEASURER.width(counter, 1f) + 8,
+                "a " + counter + " counter needs its width plus 8px between the buttons, left " + gap);
+        GuidePageLayout.Rect[] bare = GuidePageLayout.embedPagerButtons(40, 200, 300, count, null, 1f);
+        int bareGap = bare[1].x() - (bare[0].x() + bare[0].w());
+        assertTrue(bareGap >= 24 + 8, "the fallback counter width also fits two digits, left " + bareGap);
+    }
+
+    @Test
     void aPartRowKeepsTheMeasuredHeightAcrossTheColumn() {
         List<PageDoc.Block> blocks = List.of(new PageDoc.PartRow("test:meter", Map.of("machine", "press")));
         GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);

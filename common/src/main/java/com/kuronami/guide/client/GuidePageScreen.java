@@ -76,8 +76,11 @@ public final class GuidePageScreen extends Screen {
     private final ScreenMeasurer measurer = new ScreenMeasurer();
     /** Part contexts of the current frame, by occurrence key: one {@code dataFor} copy per occurrence per frame. */
     private final Map<String, PartContext> partMemo = new LinkedHashMap<>();
-    /** Last embed tick per recipe id, by wall clock: a viewer's {@code tick()} runs at tick rate, not frame rate. */
-    private final Map<ResourceLocation, Long> embedTickedAt = new LinkedHashMap<>();
+    /** Last embed tick per carousel occurrence and candidate index, by wall clock: a viewer's {@code tick()} runs at tick rate, not frame rate. */
+    private record EmbedTickKey(String target, int occurrence, int index) {
+    }
+
+    private final Map<EmbedTickKey, Long> embedTickedAt = new LinkedHashMap<>();
     private float partialTick;
     private ItemStack hoverStack = ItemStack.EMPTY;
     private List<Component> hoverTip;
@@ -2177,17 +2180,18 @@ public final class GuidePageScreen extends Screen {
         int index = Math.max(0, Math.min(candidates.size() - 1, embedIndices.getOrDefault(key, 0)));
         EmbeddedRecipe recipe = candidates.get(index);
         int y = row.y() + off;
-        float scale = row.scale();
+        int boxH = Math.max(1, row.h() - (candidates.size() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0));
+        float scale = Math.min(GuidePageLayout.embedScale(recipe.width(), row.w()),
+                boxH / (float) Math.max(1, recipe.height()));
         int drawnW = Math.max(1, Math.round(recipe.width() * scale));
         int drawnH = Math.max(1, Math.round(recipe.height() * scale));
-        int localX = GuidePageLayout.embedLocal(mouseX, row.embedX(), scale);
-        int localY = GuidePageLayout.embedLocal(mouseY, y, scale);
+        int drawX = row.x() + Math.max(0, (row.w() - drawnW) / 2);
+        int drawY = y + Math.max(0, (boxH - drawnH) / 2);
+        int localX = GuidePageLayout.embedLocal(mouseX, drawX, scale);
+        int localY = GuidePageLayout.embedLocal(mouseY, drawY, scale);
         // a viewer's tick runs at game-tick rate, not once per rendered frame (2026-12-09 review): at most one
-        // tick per 50 ms per recipe, so an animated embed advances like it does outside this page
-        ResourceLocation tickKey = ResourceLocation.tryParse(row.target());
-        if (tickKey == null) {
-            tickKey = ResourceLocation.fromNamespaceAndPath("kuronami_guide", "embed#" + index);
-        }
+        // tick per 50 ms per carousel slot, so an animated embed advances like it does outside this page
+        EmbedTickKey tickKey = new EmbedTickKey(row.target(), occurrence, index);
         long now = System.currentTimeMillis();
         Long tickedAt = embedTickedAt.get(tickKey);
         if (tickedAt == null || now - tickedAt >= 50) {
@@ -2195,18 +2199,18 @@ public final class GuidePageScreen extends Screen {
             recipe.tick();
         }
         g.pose().pushPose();
-        g.pose().translate(row.embedX(), y, 0);
+        g.pose().translate(drawX, drawY, 0);
         g.pose().scale(scale, scale, 1f);
         recipe.render(g, 0, 0, localX, localY, partialTick);
         g.pose().popPose();
         if (page != null) {
-            int top = Math.max(y, page.contentTop());
-            int bottom = Math.min(y + drawnH, page.contentBottom());
+            int top = Math.max(drawY, page.contentTop());
+            int bottom = Math.min(drawY + drawnH, page.contentBottom());
             if (bottom > top) {
-                embedHits.add(new EmbedHit(recipe, row.embedX(), top, drawnW, bottom - top, y, scale));
+                embedHits.add(new EmbedHit(recipe, drawX, top, drawnW, bottom - top, drawY, scale));
             }
         }
-        if (hit(mouseX, mouseY, row.embedX(), y, drawnW, drawnH) && inBody(y, drawnH)) {
+        if (hit(mouseX, mouseY, drawX, drawY, drawnW, drawnH) && inBody(drawY, drawnH)) {
             List<Component> tip = recipe.tooltip(localX, localY);
             if (tip != null && !tip.isEmpty()) {
                 hoverTip = tip;
@@ -2218,9 +2222,8 @@ public final class GuidePageScreen extends Screen {
             drawAlbumButton(g, prev, off, "<");
             drawAlbumButton(g, next, off, ">");
             String counter = (index + 1) + "/" + candidates.size();
-            int counterX = prev.x() + prev.w() + 4;
-            int counterW = Ui.textWidth(font, counter);
-            Ui.textCenter(g, font, counter, counterX + counterW / 2, prev.y() + off + 3, Ui.DIM);
+            int counterCenterX = (prev.x() + prev.w() + next.x()) / 2;
+            Ui.textCenter(g, font, counter, counterCenterX, prev.y() + off + 3, Ui.DIM);
             bodyClick(prev.x(), prev.y() + off, prev.w(), prev.h(), () -> cycleEmbed(row, -1));
             bodyClick(next.x(), next.y() + off, next.w(), next.h(), () -> cycleEmbed(row, 1));
         }
