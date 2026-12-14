@@ -3,6 +3,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 
+import com.kuronami.guide.api.client.BookScreenFactory;
+import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.client.edit.GridSnap;
 import com.kuronami.guide.data.ProgressModel;
 import com.kuronami.guide.giver.GiverOpen;
@@ -304,6 +306,18 @@ public class ProgressScreen extends GuideScreen {
         ClientModel.BookMeta meta = m.bookMeta(wanted);
         BookShell shell = meta == null ? BookShell.EMPTY
                 : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+        // the same suspension the index and page entries make: moving between book screens flushes no toasts
+        PendingToasts.suspendOnce();
+        java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
+                shell.screen(), new BookScreenFactory.Context(null, wanted, entry.id, null));
+        if (bookScreen.isPresent()) {
+            GuiCompat.setScreen(Minecraft.getInstance(), bookScreen.get());
+            return;
+        }
+        // a canvas book draws its own screen from its frame's slots
+        if (CanvasBookScreen.openIfCanvas(null, wanted, entry.id, null)) {
+            return;
+        }
         boolean split = meta != null && ("split".equals(meta.pageLayout())
                 || "split".equals(shell.frame().layout()));
         if (split) {
@@ -319,6 +333,24 @@ public class ProgressScreen extends GuideScreen {
         } else {
             openTree(wanted, entry.id);
         }
+    }
+
+    /**
+     * Opens the book library (or the only book when the pack has just one), with the same refusals as every other
+     * route in. The screens' own library button and the public data view both land here.
+     */
+    public static void openLibrary() {
+        ClientModel m = ClientProgress.model();
+        if (m == null || refused()) {
+            return;
+        }
+        if (BookIndexLogic.visibleBooks(m).size() < 2) {
+            open(true);
+            return;
+        }
+        PendingToasts.suspendOnce();
+        ProgressFeedback.click();
+        GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(null));
     }
 
     /** The first visible node of a chapter, else of the book, for a book that opens straight on a page. */

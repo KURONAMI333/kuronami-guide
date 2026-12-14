@@ -348,6 +348,18 @@ final class ProgressFeedback {
         play(sound != null ? sound : QtSounds.OPEN, 1f, 1f);
     }
 
+    /**
+     * The sound of entering a book screen: the book's own opening sound when it names one, else the screen's click.
+     * Every route into a book plays this once, whichever screen the book ends up on.
+     */
+    static void bookOpening(@Nullable String soundId) {
+        if (soundId != null && !soundId.isBlank()) {
+            bookOpen(soundId);
+        } else {
+            click();
+        }
+    }
+
     /** The sound of turning one of this book's pages ({@code flip_sound}), pitched a little either way. */
     static void bookFlip(String soundId) {
         SoundEvent sound = soundOf(soundId);

@@ -222,7 +222,7 @@ public final class ClientModel {
                            String recipePanelTexture, BookShell shell, boolean openWithoutBook,
                            Boolean pauseGameOverride) {
         public BookMeta {
-            if (!"spread".equals(pageLayout) && !"split".equals(pageLayout)) {
+            if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
             }
             if (!"spread".equals(indexLayout) && !"index".equals(indexLayout)) {

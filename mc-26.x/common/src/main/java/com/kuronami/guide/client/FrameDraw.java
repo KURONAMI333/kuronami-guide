@@ -189,15 +189,22 @@ final class FrameDraw {
     }
 
     private static void drawSurface(GuiGraphicsExtractor g, BookShell.SurfaceSpec surface, FrameRenderContext ctx) {
-        String kind = surface.kind() == null ? "solid" : surface.kind();
-        if ("none".equals(kind)) {
+        drawSurface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), surface);
+    }
+
+    /**
+     * One surface in any rectangle: the same drawing a frame uses (flat fill, nine-slice, stretched sheet, corner
+     * brackets), so a canvas slot is backed exactly like the frame around it. An empty surface draws nothing: the
+     * caller decides what "no surface written" means (the frame keeps the screen's default, a slot stays clear).
+     * {@code "brackets"} draws four corner marks ({@code corner} long, 10 by default) in {@code edge}, with the
+     * optional {@code fill} as a wash inside them.
+     */
+    public static void drawSurface(GuiGraphicsExtractor g, int x, int y, int w, int h, BookShell.SurfaceSpec surface) {
+        if (g == null || surface == null || surface.equals(BookShell.SurfaceSpec.EMPTY)) {
             return;
         }
-        int x = ctx.frameX();
-        int y = ctx.frameY();
-        int w = ctx.frameW();
-        int h = ctx.frameH();
-        if (w <= 0 || h <= 0) {
+        String kind = surface.kind() == null ? "solid" : surface.kind();
+        if ("none".equals(kind) || w <= 0 || h <= 0) {
             return;
         }
         Identifier texture = surface.texture() == null ? null : Identifier.tryParse(surface.texture());
@@ -207,38 +214,70 @@ final class FrameDraw {
         switch (kind) {
             case "nine_slice" -> {
                 if (!usable) {
-                    drawSolid(g, surface, ctx);
+                    drawSolid(g, x, y, w, h, surface);
                     return;
                 }
                 int corner = Math.max(1, Math.min(surface.corner() == null ? 8 : surface.corner(),
                         Math.min(size[0], size[1]) / 2));
                 if (w < 2 * corner + 1 || h < 2 * corner + 1) {
-                    drawSolid(g, surface, ctx);
+                    drawSolid(g, x, y, w, h, surface);
                     return;
                 }
                 nineSlice(g, texture, x, y, w, h, corner, size[0], size[1], tint);
             }
             case "stretch", "spread_sheet" -> {
                 if (!usable) {
-                    drawSolid(g, surface, ctx);
+                    drawSolid(g, x, y, w, h, surface);
                     return;
                 }
                 GuiCompat.blitTinted(g, texture, x, y, 0f, 0f, w, h, size[0], size[1], size[0], size[1], tint);
             }
-            default -> drawSolid(g, surface, ctx);
+            case "brackets" -> drawBrackets(g, x, y, w, h, surface);
+            default -> drawSolid(g, x, y, w, h, surface);
         }
     }
 
-    private static void drawSolid(GuiGraphicsExtractor g, BookShell.SurfaceSpec surface, FrameRenderContext ctx) {
+    private static void drawSolid(GuiGraphicsExtractor g, int x, int y, int w, int h, BookShell.SurfaceSpec surface) {
         int fill = surface.fill() == null ? Ui.PANEL : argb(surface.fill());
         int edge = surface.edge() == null ? Ui.HAIRLINE : argb(surface.edge());
         int radius = Math.max(0, surface.corner() == null ? 8 : surface.corner());
         if ((fill >>> 24) != 0) {
-            Ui.surface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), radius, fill);
+            Ui.surface(g, x, y, w, h, radius, fill);
         }
         if ((edge >>> 24) != 0) {
-            Ui.outline(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), radius, edge);
+            Ui.outline(g, x, y, w, h, radius, edge);
         }
+    }
+
+    /**
+     * Four corner marks, the keyboard-focus look of a hologram: a 1px horizontal and vertical arm at each corner,
+     * {@code corner} long (10 by default, never more than half the shorter side). The optional {@code fill} is a
+     * wash behind them; with none written the marks float on whatever is behind.
+     */
+    private static void drawBrackets(GuiGraphicsExtractor g, int x, int y, int w, int h, BookShell.SurfaceSpec surface) {
+        int fill = surface.fill() == null ? 0 : argb(surface.fill());
+        if ((fill >>> 24) != 0) {
+            g.fill(x, y, x + w, y + h, fill);
+        }
+        int edge = surface.edge() == null ? Ui.ACCENT : argb(surface.edge());
+        if ((edge >>> 24) == 0) {
+            return;
+        }
+        int wanted = surface.corner() == null ? 10 : surface.corner();
+        int c = Math.min(wanted, Math.min(w, h) / 2);
+        if (c <= 0) {
+            return;
+        }
+        int right = x + w;
+        int bottom = y + h;
+        g.fill(x, y, x + c, y + 1, edge);
+        g.fill(x, y, x + 1, y + c, edge);
+        g.fill(right - c, y, right, y + 1, edge);
+        g.fill(right - 1, y, right, y + c, edge);
+        g.fill(x, bottom - 1, x + c, bottom, edge);
+        g.fill(x, bottom - c, x + 1, bottom, edge);
+        g.fill(right - c, bottom - 1, right, bottom, edge);
+        g.fill(right - 1, bottom - c, right, bottom, edge);
     }
 
     private static void drawLayers(GuiGraphicsExtractor g, BookShell.FrameSpec frame, FrameRenderContext ctx, String stage) {
