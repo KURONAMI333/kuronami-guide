@@ -27,7 +27,7 @@ The form is `{kind:target display text}`. Without display text, the target is sh
 | `{quest:two/iron#Materials Materials}` | Opens that quest scrolled to the heading `Materials` (`#` plus the heading text; a near match still lands) |
 | `{recipe:minecraft:iron_ingot Iron ingot}` | Opens that item's recipes in the recipe viewer (only when JEI / REI / EMI is installed) |
 
-The target cannot contain spaces; the display text can.
+The target itself cannot contain spaces; the display text can. An embed's options such as `limit=` follow its target after a space.
 
 ```json
 "description": "Materials: {recipe:minecraft:iron_ingot Iron ingot}. Next: {quest:two/iron The Iron Age}."
@@ -41,10 +41,10 @@ The target cannot contain spaces; the display text can.
 "description": "Smelt it:\n{embed:minecraft:iron_ingot}"
 ```
 
-Several recipes can share one row as a carousel the reader steps through with the buttons under it: comma-separate recipe ids, write `#<item tag>` (`{embed:#forge:ingots/iron}`) to show an output recipe for each item of a tag, or `type:<category id>` (`{embed:type:minecraft:smelting}`, alias `category:`) to step through a whole recipe category. `limit=<1..16>` (default 8) caps how many candidates show. One candidate shows no buttons and takes no extra height.
+Several recipes can share one row as a carousel the reader steps through with the buttons under it: comma-separate recipe ids, write `#<item tag>` (`{embed:#c:ingots/iron}`) to show an output recipe for each item of a tag, or `type:<category id>` (`{embed:type:minecraft:smelting}`, alias `category:`) to step through a whole recipe category. `limit=<1..16>` (default 8) caps how many candidates show. One candidate shows no buttons and takes no extra height.
 
 ```json
-"description": "Pick one:\n{embed:minecraft:iron_pickaxe, minecraft:stone_pickaxe}\n{embed:#forge:ingots/iron limit=4}"
+"description": "Pick one:\n{embed:minecraft:iron_pickaxe, minecraft:stone_pickaxe}\n{embed:#c:ingots/iron limit=4}"
 ```
 
 Writing a chapter from one manuscript for both the game and the web is described in [GUIDEBOOK_SOURCE.md](GUIDEBOOK_SOURCE.md).

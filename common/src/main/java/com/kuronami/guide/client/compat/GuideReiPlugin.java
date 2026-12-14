@@ -115,7 +115,10 @@ public class GuideReiPlugin implements REIClientPlugin {
                     return Optional.empty();
                 }
                 List<Widget> widgets = category.setupDisplay(display, new Rectangle(0, 0, w, h));
-                return Optional.of(new ReiEmbedded(w, h, List.copyOf(widgets)));
+                String key = String.valueOf(display.getCategoryIdentifier().getIdentifier()) + "|"
+                        + display.getDisplayLocation().map(Object::toString)
+                                .orElseGet(() -> String.valueOf(System.identityHashCode(display)));
+                return Optional.of(new ReiEmbedded(w, h, List.copyOf(widgets), key));
             } catch (RuntimeException ex) {
                 Constants.LOG.warn("REI display {} could not be laid out for embedding",
                         display.getDisplayLocation().orElse(null), ex);
@@ -192,8 +195,10 @@ public class GuideReiPlugin implements REIClientPlugin {
                 } else {
                     for (var entrySet : all.entrySet()) {
                         var id = entrySet.getKey().getIdentifier();
-                        if (categoryId.equals(id) || categoryId.getPath().equals(id.getPath())
-                                && categoryId.getNamespace().equals(id.getNamespace())) {
+                        // REI files crafting under minecraft:plugins/crafting and information under
+                        // roughlyenoughitems:plugins/information, while pages name the bare category id
+                        if (id.equals(categoryId) || (id.getNamespace().equals(categoryId.getNamespace())
+                                && id.getPath().equals("plugins/" + categoryId.getPath()))) {
                             displays = entrySet.getValue();
                             break;
                         }
@@ -272,11 +277,18 @@ public class GuideReiPlugin implements REIClientPlugin {
         private final int width;
         private final int height;
         private final List<Widget> widgets;
+        private final String dedupeKey;
 
-        private ReiEmbedded(int width, int height, List<Widget> widgets) {
+        private ReiEmbedded(int width, int height, List<Widget> widgets, String dedupeKey) {
             this.width = width;
             this.height = height;
             this.widgets = widgets;
+            this.dedupeKey = dedupeKey;
+        }
+
+        @Override
+        public String dedupeKey() {
+            return dedupeKey;
         }
 
         @Override

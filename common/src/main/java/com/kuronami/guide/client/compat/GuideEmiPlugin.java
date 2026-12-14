@@ -154,7 +154,7 @@ public class GuideEmiPlugin implements EmiPlugin {
 
         @Override
         public List<EmbeddedRecipe> embedForOutput(ItemStack output, int limit) {
-            if (output == null || output.isEmpty() || limit <= 0 || !emiLoaded()) {
+            if (output == null || output.isEmpty() || limit <= 0) {
                 return List.of();
             }
             var itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.getItem());
@@ -162,6 +162,9 @@ public class GuideEmiPlugin implements EmiPlugin {
             List<EmbeddedRecipe> known = lists.get(key);
             if (known != null) {
                 return known;
+            }
+            if (!emiLoaded()) {
+                return List.of();
             }
             List<EmbeddedRecipe> out = new ArrayList<>();
             try {
@@ -186,13 +189,16 @@ public class GuideEmiPlugin implements EmiPlugin {
 
         @Override
         public List<EmbeddedRecipe> embedForCategory(ResourceLocation categoryId, int limit) {
-            if (categoryId == null || limit <= 0 || !emiLoaded()) {
+            if (categoryId == null || limit <= 0) {
                 return List.of();
             }
             String key = "cat:" + categoryId + "#" + limit;
             List<EmbeddedRecipe> known = lists.get(key);
             if (known != null) {
                 return known;
+            }
+            if (!emiLoaded()) {
+                return List.of();
             }
             List<EmbeddedRecipe> out = new ArrayList<>();
             try {
@@ -285,6 +291,14 @@ public class GuideEmiPlugin implements EmiPlugin {
         @Override
         public int height() {
             return recipe.getDisplayHeight() + PAD * 2;
+        }
+
+        @Override
+        public String dedupeKey() {
+            var category = recipe.getCategory();
+            String categoryId = category != null ? String.valueOf(category.getId()) : "emi";
+            return categoryId + "|"
+                    + (recipe.getId() != null ? recipe.getId() : System.identityHashCode(recipe));
         }
 
         private static void panel(GuiGraphics g, int x, int y, int w, int h) {

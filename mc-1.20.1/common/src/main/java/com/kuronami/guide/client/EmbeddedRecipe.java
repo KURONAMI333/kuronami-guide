@@ -33,4 +33,12 @@ public interface EmbeddedRecipe {
     /** Advances any cycling ingredients; viewers without them do nothing. */
     default void tick() {
     }
+
+    /**
+     * A value key for carousel de-duplication: two recipes with the same non-empty key are the same recipe. Viewers
+     * leave it empty when they cannot name a recipe by value, and the carousel then falls back to identity.
+     */
+    default String dedupeKey() {
+        return "";
+    }
 }

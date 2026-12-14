@@ -250,7 +250,8 @@ public final class GuideJeiPlugin implements IModPlugin {
         try {
             Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(ref.category(), ref.recipe(),
                     focusGroup);
-            return drawable.map(JeiEmbedded::new);
+            String key = ref.category().getRecipeType().getUid() + "|" + id;
+            return drawable.map(d -> new JeiEmbedded(d, key));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
             return Optional.empty();
@@ -263,8 +264,11 @@ public final class GuideJeiPlugin implements IModPlugin {
         try {
             var manager = runtime.getRecipeManager();
             var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
+            ResourceLocation name = category.getRegistryName(recipe);
+            String key = category.getRecipeType().getUid() + "|"
+                    + (name != null ? name : System.identityHashCode(recipe));
             return manager.createRecipeLayoutDrawable(category, recipe, focusGroup)
-                    .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable));
+                    .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable, key));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe could not be laid out for embedding", ex);
             return Optional.empty();
@@ -289,7 +293,7 @@ public final class GuideJeiPlugin implements IModPlugin {
             var focus = runtime.getJeiHelpers().getFocusFactory()
                     .createFocus(RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, output.copyWithCount(1));
             Set<ResourceLocation> seen = new HashSet<>();
-            for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+            for (IRecipeCategory category : manager.createRecipeCategoryLookup().get().toList()) {
                 if (out.size() >= limit) {
                     break;
                 }
@@ -299,7 +303,7 @@ public final class GuideJeiPlugin implements IModPlugin {
                 List<?> recipes;
                 try {
                     recipes = manager.createRecipeLookup(category.getRecipeType())
-                            .limitFocus(List.of(focus)).includeHidden().get().toList();
+                            .limitFocus(List.of(focus)).get().toList();
                 } catch (RuntimeException ex) {
                     Constants.LOG.warn("JEI category {} could not be searched by output", category.getRecipeType(), ex);
                     continue;
@@ -339,7 +343,7 @@ public final class GuideJeiPlugin implements IModPlugin {
         try {
             var manager = runtime.getRecipeManager();
             IRecipeCategory match = null;
-            for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+            for (IRecipeCategory category : manager.createRecipeCategoryLookup().get().toList()) {
                 if (categoryId.equals(category.getRecipeType().getUid())) {
                     match = category;
                     break;
@@ -347,7 +351,7 @@ public final class GuideJeiPlugin implements IModPlugin {
             }
             if (match == null && manager.getRecipeType(categoryId).isPresent()) {
                 var type = manager.getRecipeType(categoryId).get();
-                for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+                for (IRecipeCategory category : manager.createRecipeCategoryLookup().get().toList()) {
                     if (category.getRecipeType().equals(type)) {
                         match = category;
                         break;
@@ -355,7 +359,7 @@ public final class GuideJeiPlugin implements IModPlugin {
                 }
             }
             if (match != null) {
-                for (Object recipe : manager.createRecipeLookup(match.getRecipeType()).includeHidden().get().toList()) {
+                for (Object recipe : manager.createRecipeLookup(match.getRecipeType()).get().toList()) {
                     if (out.size() >= limit) {
                         break;
                     }
@@ -400,14 +404,21 @@ public final class GuideJeiPlugin implements IModPlugin {
     private static final class JeiEmbedded implements EmbeddedRecipe {
 
         private final IRecipeLayoutDrawable<?> drawable;
+        private final String dedupeKey;
         private final int width;
         private final int height;
 
-        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable) {
+        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey) {
             this.drawable = drawable;
+            this.dedupeKey = dedupeKey;
             var withBorder = drawable.getRectWithBorder();
             this.width = Math.max(1, withBorder.getWidth());
             this.height = Math.max(1, withBorder.getHeight());
+        }
+
+        @Override
+        public String dedupeKey() {
+            return dedupeKey;
         }
 
         @Override

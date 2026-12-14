@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.RandomSource;
@@ -763,13 +764,18 @@ public final class GuideScene {
         } finally {
             ModelBlockRenderer.clearCache();
         }
-        buffer.endBatch();
+        try {
+            buffer.endBatch();
+        } catch (RuntimeException ex) {
+            LOG.warn("Guide scene: flushing the block buffer failed", ex);
+        }
     }
 
     /** Draws each shown block entity with its own renderer. One bad renderer skips its block only. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void renderBlockEntities(PoseStack pose, MultiBufferSource.BufferSource buffer, float partialTick) {
-        var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
+        Minecraft mc = Minecraft.getInstance();
+        var dispatcher = mc.getBlockEntityRenderDispatcher();
         if (dispatcher == null) {
             return;
         }
@@ -779,20 +785,38 @@ public final class GuideScene {
                 continue;
             }
             BlockEntity be = entry.getValue();
-            pose.pushPose();
+            // A scene built before a world was joined had no level to load its saved data against: attach the
+            // client level and apply the pending tag once, here, right before the renderer needs it.
+            if (be.getLevel() == null && mc.level != null) {
+                try {
+                    be.setLevel(mc.level);
+                    CompoundTag pending = level.blockEntityTags().get(pos);
+                    if (pending != null) {
+                        be.load(pending.copy());
+                    }
+                } catch (Throwable ex) {
+                    if (failedBlockEntities.add(pos)) {
+                        LOG.warn("Guide scene: block entity at {} could not be loaded: {}", pos, ex.toString());
+                    }
+                    continue;
+                }
+            }
+            // The renderer gets its own stack seeded from the frame's: one that pushes without popping, or throws
+            // mid-push, cannot corrupt the page's own pose.
+            PoseStack local = new PoseStack();
+            local.last().pose().set(pose.last().pose());
+            local.last().normal().set(pose.last().normal());
             try {
                 BlockEntityRenderer renderer = dispatcher.getRenderer(be);
                 if (renderer != null) {
-                    pose.translate(pos.getX(), pos.getY(), pos.getZ());
-                    renderer.render(be, partialTick, pose, buffer, LightTexture.FULL_BRIGHT,
+                    local.translate(pos.getX(), pos.getY(), pos.getZ());
+                    renderer.render(be, partialTick, local, buffer, LightTexture.FULL_BRIGHT,
                             OverlayTexture.NO_OVERLAY);
                 }
             } catch (Throwable ex) {
                 if (failedBlockEntities.add(pos)) {
                     LOG.warn("Guide scene: block entity at {} could not be drawn: {}", pos, ex.toString());
                 }
-            } finally {
-                pose.popPose();
             }
         }
     }

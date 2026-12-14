@@ -72,4 +72,15 @@ class EmbedSpecTest {
         EmbedSpec spec = EmbedSpec.parse("minecraft:a,minecraft:a");
         assertEquals(1, spec.entries.size());
     }
+
+    @Test
+    void aSpaceInsideAnIdIsRefusedInsteadOfGlued() {
+        // "minecraft:stick extra" is one id with a stray word, not two entries: refuse it rather than glue it
+        assertTrue(EmbedSpec.parse("minecraft:stick extra").isEmpty());
+        assertTrue(EmbedSpec.parse("type:minecraft:smelting extra").isEmpty());
+        // spaces around a comma and before a limit= option are still the separators they always were
+        assertEquals(2, EmbedSpec.parse("minecraft:a, test:b").entries.size());
+        assertEquals(4, EmbedSpec.parse("#c:ingots/iron limit=4").limit);
+        assertEquals(1, EmbedSpec.parse("minecraft:a limit=4").entries.size());
+    }
 }

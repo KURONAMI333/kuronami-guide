@@ -22,6 +22,7 @@ class RecipeViewerCategoryTest {
         assertTrue(RecipeViewer.isNonRecipeCategory(id("jei:information")));
         assertTrue(RecipeViewer.isNonRecipeCategory(id("emi:info")));
         assertTrue(RecipeViewer.isNonRecipeCategory(id("minecraft:plugins/information")));
+        assertTrue(RecipeViewer.isNonRecipeCategory(id("roughlyenoughitems:plugins/information")));
         assertTrue(RecipeViewer.isNonRecipeCategory(id("kuronami_guide:quest")));
         assertTrue(RecipeViewer.isNonRecipeCategory(id("kuronami_guide:crate")));
         assertFalse(RecipeViewer.isNonRecipeCategory(id("minecraft:crafting")));

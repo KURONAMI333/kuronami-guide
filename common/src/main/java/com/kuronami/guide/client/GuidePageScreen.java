@@ -130,6 +130,8 @@ public final class GuidePageScreen extends Screen {
 
     /** The candidate an embed carousel shows now, by value: a relayout keeps every carousel's place. */
     private final Map<EmbedKey, Integer> embedIndices = new LinkedHashMap<>();
+    /** How many candidates each carousel had when it was last drawn, so its pager wraps at the current count. */
+    private final Map<EmbedKey, Integer> embedCounts = new LinkedHashMap<>();
     /** The value key of the embed row drawn this frame, so its pager buttons turn the right carousel. */
     private final Map<GuidePageLayout.PlacedRecipeEmbed, EmbedKey> embedKeys = new IdentityHashMap<>();
     /** How many blocks with each embed target this frame has drawn so far; reset at every frame's start. */
@@ -2177,6 +2179,7 @@ public final class GuidePageScreen extends Screen {
         embedOccurrences.put(row.target(), occurrence + 1);
         EmbedKey key = new EmbedKey(row.target(), occurrence);
         embedKeys.put(row, key);
+        embedCounts.put(key, candidates.size());
         int index = Math.max(0, Math.min(candidates.size() - 1, embedIndices.getOrDefault(key, 0)));
         EmbeddedRecipe recipe = candidates.get(index);
         int y = row.y() + off;
@@ -2231,11 +2234,12 @@ public final class GuidePageScreen extends Screen {
 
     /** Turns an embed carousel by {@code step}, wrapping at both ends. */
     private void cycleEmbed(GuidePageLayout.PlacedRecipeEmbed row, int step) {
-        int count = row.count() > 0 ? row.count() : 1;
         EmbedKey key = embedKeys.get(row);
         if (key == null) {
             key = new EmbedKey(row.target(), 0);
         }
+        // the drawn candidate count, not the layout's stale one: a reload can add or drop recipes
+        int count = Math.max(1, embedCounts.getOrDefault(key, row.count()));
         int current = embedIndices.getOrDefault(key, 0);
         embedIndices.put(key, Math.floorMod(current + step, count));
         ProgressFeedback.click();

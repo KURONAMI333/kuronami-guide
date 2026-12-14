@@ -45,7 +45,7 @@ final class EmbedSpec {
             return new EmbedSpec(List.of(), DEFAULT_LIMIT);
         }
         int limit = DEFAULT_LIMIT;
-        StringBuilder joined = new StringBuilder();
+        List<String> tokens = new ArrayList<>();
         for (String token : raw.strip().split("\\s+")) {
             if (token.isEmpty()) {
                 continue;
@@ -58,10 +58,23 @@ final class EmbedSpec {
                 }
                 continue;
             }
-            joined.append(token);
+            tokens.add(token);
+        }
+        // Spaces are only the separators around a comma or before a limit= option: anywhere else they split one id
+        // into two, which is a typo, not a second entry. Refuse the whole token rather than gluing it back together.
+        String joined = String.join(" ", tokens);
+        for (int i = 0; i < joined.length(); i++) {
+            if (joined.charAt(i) != ' ') {
+                continue;
+            }
+            boolean byComma = (i > 0 && joined.charAt(i - 1) == ',')
+                    || (i + 1 < joined.length() && joined.charAt(i + 1) == ',');
+            if (!byComma) {
+                return new EmbedSpec(List.of(), limit);
+            }
         }
         List<Entry> entries = new ArrayList<>();
-        for (String piece : joined.toString().split(",")) {
+        for (String piece : joined.split(",")) {
             String part = piece.strip();
             if (part.isEmpty()) {
                 continue;

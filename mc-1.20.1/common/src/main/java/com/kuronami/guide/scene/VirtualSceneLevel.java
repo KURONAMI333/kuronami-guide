@@ -52,6 +52,9 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
 
     private static final Logger LOG = LogUtils.getLogger();
 
+    /** Cap on live block entities: a huge structure must not put hundreds of renderers on one page frame. */
+    private static final int MAX_BLOCK_ENTITIES = 256;
+
     private final Map<BlockPos, BlockState> blocks = new HashMap<>();
     private final Map<BlockPos, BlockEntity> blockEntities = new HashMap<>();
     private final Map<BlockPos, CompoundTag> blockEntityTags = new HashMap<>();
@@ -78,9 +81,9 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
         blockEntities.remove(key);
         blockEntityTags.remove(key);
         if (nbt != null) {
-            blockEntityTags.put(key, nbt);
+            blockEntityTags.put(key, nbt.copy());
         }
-        if (state.getBlock() instanceof EntityBlock entityBlock) {
+        if (state.getBlock() instanceof EntityBlock entityBlock && blockEntities.size() < MAX_BLOCK_ENTITIES) {
             try {
                 BlockEntity be = entityBlock.newBlockEntity(key, state);
                 if (be != null) {
@@ -90,7 +93,7 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
                         if (mc != null && mc.level != null) {
                             be.setLevel(mc.level);
                             if (nbt != null) {
-                                be.load(nbt);
+                                be.load(nbt.copy());
                             }
                         }
                     } catch (Throwable ex) {

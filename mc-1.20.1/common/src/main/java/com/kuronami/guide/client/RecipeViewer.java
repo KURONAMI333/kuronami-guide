@@ -10,11 +10,14 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * The bridge to a recipe viewer (JEI), set by its plugin when the viewer is installed and left empty otherwise, so the
@@ -92,6 +95,7 @@ public interface RecipeViewer {
         }
         List<EmbeddedRecipe> out = new ArrayList<>();
         Set<EmbeddedRecipe> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<String> seenKeys = new HashSet<>();
         for (EmbedSpec.Entry entry : parsed.entries) {
             if (out.size() >= parsed.limit) {
                 break;
@@ -101,17 +105,25 @@ public interface RecipeViewer {
                 case CATEGORY -> {
                     ResourceLocation category = ResourceLocation.tryParse(entry.id());
                     found = category == null ? List.of()
-                            : safe(() -> embedForCategory(category, parsed.limit - out.size()));
+                            : safe(() -> embedForCategory(category, parsed.limit - out.size()), List.of());
                 }
                 case TAG -> found = embedTag(entry.id(), parsed.limit - out.size());
                 case RECIPE -> found = embedPlain(entry.id(), parsed.limit - out.size());
                 default -> found = List.of();
             }
+            if (found == null) {
+                continue;
+            }
             for (EmbeddedRecipe recipe : found) {
                 if (out.size() >= parsed.limit) {
                     break;
                 }
-                if (recipe != null && seen.add(recipe)) {
+                if (recipe == null) {
+                    continue;
+                }
+                String key = recipe.dedupeKey();
+                boolean fresh = key != null && !key.isEmpty() ? seenKeys.add(key) : seen.add(recipe);
+                if (fresh) {
                     out.add(recipe);
                 }
             }
@@ -124,12 +136,12 @@ public interface RecipeViewer {
         if (parsed == null) {
             return List.of();
         }
-        Optional<EmbeddedRecipe> direct = safe(() -> embed(parsed));
+        Optional<EmbeddedRecipe> direct = safe(() -> embed(parsed), Optional.empty());
         if (direct != null && direct.isPresent()) {
             return List.of(direct.get());
         }
         return safe(() -> BuiltInRegistries.ITEM.getOptional(parsed)
-                .map(item -> embedForOutput(new ItemStack(item), limit)).orElse(List.of()));
+                .map(item -> embedForOutput(new ItemStack(item), limit)).orElse(List.of()), List.of());
     }
 
     private List<EmbeddedRecipe> embedTag(String id, int limit) {
@@ -146,14 +158,17 @@ public interface RecipeViewer {
             for (var holder : tag.get()) {
                 Item item = holder.value();
                 if (item != null) {
-                    out.addAll(embedForOutput(new ItemStack(item), limit - out.size()));
+                    List<EmbeddedRecipe> recipes = embedForOutput(new ItemStack(item), limit - out.size());
+                    if (recipes != null) {
+                        out.addAll(recipes);
+                    }
                     if (out.size() >= limit) {
                         break;
                     }
                 }
             }
             return out;
-        });
+        }, List.of());
     }
 
     /** True for viewer categories that describe information or guide quests rather than crafting recipes. */
@@ -166,14 +181,20 @@ public interface RecipeViewer {
         return ("jei".equals(ns) && "information".equals(path))
                 || ("emi".equals(ns) && "info".equals(path))
                 || ("minecraft".equals(ns) && "plugins/information".equals(path))
+                || ("roughlyenoughitems".equals(ns) && "plugins/information".equals(path))
                 || (com.kuronami.guide.Constants.MOD_ID.equals(ns) && ("quest".equals(path) || "crate".equals(path)));
     }
 
-    private static <T> T safe(java.util.function.Supplier<T> supplier) {
+    /** Runs a viewer call, answering {@code fallback} when the viewer is missing, broken or half-loaded. */
+    private static <T> T safe(Supplier<T> supplier, T fallback) {
         try {
             return supplier.get();
-        } catch (Throwable ignored) {
-            return null;
+        } catch (RuntimeException | LinkageError ex) {
+            if (Holder.SAFE_WARNED.compareAndSet(false, true)) {
+                com.kuronami.guide.Constants.LOG.warn(
+                        "Recipe viewer lookup failed; embeds fall back to empty for the rest of the session", ex);
+            }
+            return fallback;
         }
     }
 
@@ -182,6 +203,8 @@ public interface RecipeViewer {
      * embeds it), and the screen still talks to one: EMI first, then REI, then JEI, the order of their features.
      */
     final class Holder {
+        /** Warns once for {@link #safe}: later failures of the same kind stay quiet instead of flooding the log. */
+        private static final AtomicBoolean SAFE_WARNED = new AtomicBoolean();
         private static final String[] PRIORITY = {"emi", "rei", "jei"};
         private static volatile Map<String, RecipeViewer> viewers = Map.of();
         private static volatile RecipeViewer viewer;
