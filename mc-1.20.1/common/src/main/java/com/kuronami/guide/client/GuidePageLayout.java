@@ -700,7 +700,7 @@ final class GuidePageLayout {
         int padRight = pad.right() != null ? pad.right() : 14;
         int padTop = pad.top() != null ? pad.top() : (tall ? 14 : 10);
         int contentX = pageX + padX;
-        int contentW = Math.max(100, pageW - padX - padRight);
+        int contentW = Math.max(1, Math.min(pageW - padX - padRight, pageW));
         int scrollbarX = pageX + pageW - 6;
 
         int contentBottom = pageY + pageH - (pad.bottom() != null ? pad.bottom() : (tall ? 14 : 10));

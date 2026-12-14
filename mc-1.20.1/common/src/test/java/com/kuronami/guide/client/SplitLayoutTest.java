@@ -70,6 +70,16 @@ class SplitLayoutTest {
         assertEquals(400 - 10 - 20, page.contentW());
     }
 
+    @Test
+    void aNarrowSheetKeepsTheContentInside() {
+        GuidePageLayout.Rect sheet = new GuidePageLayout.Rect(10, 10, 96, 120);
+        GuidePageLayout.Page page = layoutIn(sheet, BookShell.PaddingSpec.EMPTY, blocks());
+        assertEquals(sheet, page.sheet());
+        assertTrue(page.contentW() > 0, "content has no width");
+        assertTrue(page.contentX() >= sheet.x(), "content starts left of the sheet");
+        assertTrue(page.contentX() + page.contentW() <= sheet.right(), "the content column runs past the sheet");
+    }
+
     /** A measurer that draws every character 6px wide and every line 10px tall at 1x. */
     private static final class Fake implements GuidePageLayout.Measurer {
         @Override

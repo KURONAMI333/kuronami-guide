@@ -1,5 +1,6 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.BookScreenFactory;
 import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.progress.ProgressRules.State;
@@ -88,11 +89,21 @@ public final class BookSpreadIndexScreen extends Screen {
         String wanted = effectiveBookId(chapters.get(0));
         ClientModel.BookMeta book = m.bookMeta(wanted);
         PendingToasts.suspendOnce();
-        if (book != null && book.openSound() != null && !book.openSound().isBlank()) {
-            ProgressFeedback.bookOpen(book.openSound());
-        } else {
-            ProgressFeedback.click();
+        String wantedChapter = chapterId == null ? chapters.get(0).id : chapterId;
+        // a book that names its own screen opens that instead of the standard index
+        java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
+                book == null ? null : book.shell().screen(),
+                new BookScreenFactory.Context(parent, wanted, wantedChapter, null));
+        if (bookScreen.isPresent()) {
+            ProgressFeedback.bookOpening(book == null ? null : book.openSound());
+            Minecraft.getInstance().setScreen(bookScreen.get());
+            return;
         }
+        // a canvas book draws its own screen and plays its own opening sound there
+        if (CanvasBookScreen.openIfCanvas(parent, wanted, wantedChapter, null)) {
+            return;
+        }
+        ProgressFeedback.bookOpening(book == null ? null : book.openSound());
         Minecraft.getInstance().setScreen(new BookSpreadIndexScreen(parent, bookId, chapterId));
     }
 

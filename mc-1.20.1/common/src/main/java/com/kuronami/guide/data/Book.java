@@ -18,7 +18,7 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
 
     /** Top-level keys that shape how a book looks; an extending book keeps them when the target wrote none. */
     private static final List<String> APPEARANCE_KEYS = List.of("theme", "accent", "palette", "backdrop",
-            "sounds", "frame", "book_texture", "filler_texture", "open_sound", "flip_sound",
+            "sounds", "frame", "screen", "book_texture", "filler_texture", "open_sound", "flip_sound",
             "recipe_panel", "recipe_panel_edge", "recipe_panel_texture");
 
     public Book {

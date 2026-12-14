@@ -1,6 +1,7 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.api.client.BookScreenFactory;
 import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.api.client.PartContext;
@@ -335,14 +336,23 @@ public final class GuidePageScreen extends Screen {
         }
         // moving between book screens is not closing the book: the page we leave must not flush the queued toasts
         PendingToasts.suspendOnce();
-        // the book's own opening sound when it names one, else the screen's click
         String bid = BookIndexLogic.effectiveBookId(m.chapterOf.get(nodeKey));
         ClientModel.BookMeta meta = bid == null ? null : m.bookMeta(bid);
-        if (meta != null && meta.openSound() != null && !meta.openSound().isBlank()) {
-            ProgressFeedback.bookOpen(meta.openSound());
-        } else {
-            ProgressFeedback.click();
+        ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
+        // a book that names its own screen opens that instead of the standard page
+        java.util.Optional<Screen> bookScreen = GuideClientApi.createBookScreen(
+                meta == null ? null : meta.shell().screen(),
+                new BookScreenFactory.Context(parent, bid, chapter == null ? null : chapter.id, nodeKey));
+        if (bookScreen.isPresent()) {
+            ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
+            Minecraft.getInstance().setScreen(bookScreen.get());
+            return;
         }
+        // a canvas book draws its own screen and plays its own opening sound there
+        if (CanvasBookScreen.openIfCanvas(parent, bid, chapter == null ? null : chapter.id, nodeKey)) {
+            return;
+        }
+        ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
         Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin, section));
     }
 
