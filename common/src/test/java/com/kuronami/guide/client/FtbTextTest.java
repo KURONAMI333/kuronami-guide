@@ -75,6 +75,22 @@ class FtbTextTest {
     }
 
     @Test
+    void anEmbedTokenCarriesCommasTagsCategoriesAndLimits() {
+        List<FtbText.Token> multi = tokens("{embed:minecraft:a, minecraft:b}");
+        FtbText.Token first = multi.stream()
+                .filter(v -> v.kind() == FtbText.Token.Kind.RECIPE_EMBED).findFirst().orElseThrow();
+        assertEquals("minecraft:a,minecraft:b", first.target());
+        List<FtbText.Token> tagged = tokens("{embed:#forge:ingots/iron limit=4}");
+        assertEquals("#forge:ingots/iron limit=4", tagged.stream()
+                .filter(v -> v.kind() == FtbText.Token.Kind.RECIPE_EMBED).findFirst().orElseThrow().target());
+        List<FtbText.Token> typed = tokens("{embed:type:minecraft:smelting}");
+        assertEquals("type:minecraft:smelting", typed.stream()
+                .filter(v -> v.kind() == FtbText.Token.Kind.RECIPE_EMBED).findFirst().orElseThrow().target());
+        assertTrue(tokens("{embed:Test:Thing, minecraft:}").stream()
+                .noneMatch(v -> v.kind() == FtbText.Token.Kind.RECIPE_EMBED));
+    }
+
+    @Test
     void aSceneTokenNamesItsFileAndStandsAlone() {
         List<FtbText.Line> lines = FtbText.descriptionLines("{scene:test:machines/press}");
         assertFalse(lines.get(0).blank(), "a line with only a scene is not a paragraph break");

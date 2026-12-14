@@ -30,10 +30,13 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * JEI's side of {@link RecipeViewer}. JEI finds this class itself (the annotation on NeoForge, the {@code jei_mod_plugin}
@@ -44,6 +47,10 @@ public final class GuideJeiPlugin implements IModPlugin {
 
     /** Embedded layouts by recipe id, rebuilt per runtime; cleared when the runtime goes away. */
     private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
+
+    /** Carousel layouts by output item and category, per runtime like {@link #embeds}. */
+    private final Map<String, List<EmbeddedRecipe>> outputEmbeds = new HashMap<>();
+    private final Map<String, List<EmbeddedRecipe>> categoryEmbeds = new HashMap<>();
 
     /** Every recipe id JEI knows, mapped to its category and recipe: built once per runtime on the first
      *  embed (JEI has no by-id lookup, so the alternative is walking every category for every id, hit or miss);
@@ -86,6 +93,8 @@ public final class GuideJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
         embeds.clear();
+        outputEmbeds.clear();
+        categoryEmbeds.clear();
         recipeIndex = null;
         try {
             RecipeViewer.Holder.set("jei", new RecipeViewer() {
@@ -177,6 +186,16 @@ public final class GuideJeiPlugin implements IModPlugin {
             public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
                 return embeds.computeIfAbsent(recipeId, id -> embedOne(runtime, id));
             }
+
+            @Override
+            public List<EmbeddedRecipe> embedForOutput(ItemStack output, int limit) {
+                return embedOutput(runtime, output, limit);
+            }
+
+            @Override
+            public List<EmbeddedRecipe> embedForCategory(ResourceLocation categoryId, int limit) {
+                return embedCategory(runtime, categoryId, limit);
+            }
         });
         } finally {
             Minecraft mc = Minecraft.getInstance();
@@ -191,6 +210,8 @@ public final class GuideJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeUnavailable() {
         embeds.clear();
+        outputEmbeds.clear();
+        categoryEmbeds.clear();
         recipeIndex = null;
         RecipeViewer.Holder.set("jei", null);
         Minecraft mc = Minecraft.getInstance();
@@ -234,6 +255,117 @@ public final class GuideJeiPlugin implements IModPlugin {
             Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
             return Optional.empty();
         }
+    }
+
+    /** One drawable for one recipe in one category; empty (with a warning) when JEI cannot lay it out. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Optional<EmbeddedRecipe> drawableFor(IJeiRuntime runtime, IRecipeCategory category, Object recipe) {
+        try {
+            var manager = runtime.getRecipeManager();
+            var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
+            return manager.createRecipeLayoutDrawable(category, recipe, focusGroup)
+                    .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable));
+        } catch (RuntimeException ex) {
+            Constants.LOG.warn("JEI recipe could not be laid out for embedding", ex);
+            return Optional.empty();
+        }
+    }
+
+    /** Up to {@code limit} recipes whose output is {@code output}, across every category. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    List<EmbeddedRecipe> embedOutput(IJeiRuntime runtime, ItemStack output, int limit) {
+        if (output == null || output.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        var itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.getItem());
+        String key = itemId + "#" + limit;
+        List<EmbeddedRecipe> known = outputEmbeds.get(key);
+        if (known != null) {
+            return known;
+        }
+        List<EmbeddedRecipe> out = new ArrayList<>();
+        try {
+            var manager = runtime.getRecipeManager();
+            var focus = runtime.getJeiHelpers().getFocusFactory()
+                    .createFocus(RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, output.copyWithCount(1));
+            Set<ResourceLocation> seen = new HashSet<>();
+            for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+                if (out.size() >= limit) {
+                    break;
+                }
+                List<?> recipes;
+                try {
+                    recipes = manager.createRecipeLookup(category.getRecipeType())
+                            .limitFocus(List.of(focus)).includeHidden().get().toList();
+                } catch (RuntimeException ex) {
+                    Constants.LOG.warn("JEI category {} could not be searched by output", category.getRecipeType(), ex);
+                    continue;
+                }
+                for (Object recipe : recipes) {
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                    ResourceLocation name = category.getRegistryName(recipe);
+                    if (name != null && !seen.add(name)) {
+                        continue;
+                    }
+                    drawableFor(runtime, category, recipe).ifPresent(out::add);
+                }
+            }
+        } catch (RuntimeException ex) {
+            Constants.LOG.warn("JEI output lookup failed", ex);
+            return List.of();
+        }
+        List<EmbeddedRecipe> result = List.copyOf(out);
+        outputEmbeds.put(key, result);
+        return result;
+    }
+
+    /** Up to {@code limit} recipes of the category JEI names {@code categoryId} by uid. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    List<EmbeddedRecipe> embedCategory(IJeiRuntime runtime, ResourceLocation categoryId, int limit) {
+        if (categoryId == null || limit <= 0) {
+            return List.of();
+        }
+        String key = categoryId + "#" + limit;
+        List<EmbeddedRecipe> known = categoryEmbeds.get(key);
+        if (known != null) {
+            return known;
+        }
+        List<EmbeddedRecipe> out = new ArrayList<>();
+        try {
+            var manager = runtime.getRecipeManager();
+            IRecipeCategory match = null;
+            for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+                if (categoryId.equals(category.getRecipeType().getUid())) {
+                    match = category;
+                    break;
+                }
+            }
+            if (match == null && manager.getRecipeType(categoryId).isPresent()) {
+                var type = manager.getRecipeType(categoryId).get();
+                for (IRecipeCategory category : manager.createRecipeCategoryLookup().includeHidden().get().toList()) {
+                    if (category.getRecipeType().equals(type)) {
+                        match = category;
+                        break;
+                    }
+                }
+            }
+            if (match != null) {
+                for (Object recipe : manager.createRecipeLookup(match.getRecipeType()).includeHidden().get().toList()) {
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                    drawableFor(runtime, match, recipe).ifPresent(out::add);
+                }
+            }
+        } catch (RuntimeException ex) {
+            Constants.LOG.warn("JEI category {} could not be laid out", categoryId, ex);
+            return List.of();
+        }
+        List<EmbeddedRecipe> result = List.copyOf(out);
+        categoryEmbeds.put(key, result);
+        return result;
     }
 
     /**

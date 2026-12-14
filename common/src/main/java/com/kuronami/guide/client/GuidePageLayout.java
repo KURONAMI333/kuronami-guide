@@ -87,6 +87,16 @@ final class GuidePageLayout {
         }
 
         /**
+         * The drawn size and candidate count of an {@code {embed:...}} row: {@code w} by {@code h} is the room the
+         * row takes (the largest candidate, when the layout must reserve for a carousel), {@code count} how many
+         * recipes the token resolves to. The default keeps the single-recipe {@link #recipeSize} behaviour.
+         */
+        default EmbedLayout embedLayout(String target) {
+            Size size = recipeSize(target);
+            return new EmbedLayout(size.w(), size.h(), size.w() > 0 && size.h() > 0 ? 1 : 0);
+        }
+
+        /**
          * The height of a page piece ({@code {part:<id> ...}}) at {@code maxWidth} (the column width), or 0 when
          * there is nothing to draw — no piece registered under {@code target}, or the piece measured no height.
          * A 0 takes no row, gap included.
@@ -171,6 +181,13 @@ final class GuidePageLayout {
 
     record Size(int w, int h) {
     }
+
+    /** An embed row's natural size and how many recipes it offers (0: nothing to draw). */
+    record EmbedLayout(int w, int h, int count) {
+    }
+
+    /** Height a carousel adds under its recipe: the 14px button row plus its 2px top padding. */
+    static final int EMBED_PAGER_H = 16;
 
     record Rect(int x, int y, int w, int h) {
         boolean contains(int mx, int my) {
@@ -351,7 +368,12 @@ final class GuidePageLayout {
      * A recipe drawn by the installed recipe viewer. {@code embedX} is where its top-left lands on the page and
      * {@code scale} shrinks its natural size into the column; the block itself covers the whole column width.
      */
-    record PlacedRecipeEmbed(String target, int x, int y, int w, int h, int embedX, float scale) implements Placed {
+    record PlacedRecipeEmbed(String target, int x, int y, int w, int h, int embedX, float scale,
+                             int count, Rect prevButton, Rect nextButton) implements Placed {
+        /** A single-candidate embed: no pager row. */
+        PlacedRecipeEmbed(String target, int x, int y, int w, int h, int embedX, float scale) {
+            this(target, x, y, w, h, embedX, scale, 1, null, null);
+        }
     }
 
     /**
@@ -540,6 +562,24 @@ final class GuidePageLayout {
             return 1f;
         }
         return Math.min(1f, contentW / (float) naturalW);
+    }
+
+    /**
+     * The carousel buttons under an embed's recipe at {@code (x, recipeBottom)}: prev, the counter, next, centred
+     * in the column at {@code x} with width {@code w}, like an image album's row. Nulls when {@code count} is under 2.
+     */
+    static Rect[] embedPagerButtons(int x, int recipeBottom, int w, int count, Measurer measurer, float scale) {
+        if (count < 2) {
+            return new Rect[] {null, null};
+        }
+        int btnW = 16;
+        int btnH = 14;
+        int counterW = measurer == null ? 20 : measurer.width("1/" + count, scale);
+        int totalW = btnW + 4 + counterW + 4 + btnW;
+        int px = x + Math.max(0, (w - totalW) / 2);
+        int py = recipeBottom + 2;
+        return new Rect[] {new Rect(px, py, btnW, btnH),
+                new Rect(px + btnW + 4 + counterW + 4, py, btnW, btnH)};
     }
 
     /** A screen-space pointer turned back into an embedded recipe's own coordinates at {@code origin} and {@code scale}. */
@@ -828,17 +868,20 @@ final class GuidePageLayout {
                     y += row.h() + 8;
                 }
                 case PageDoc.RecipeRow r -> {
-                    Size natural = measurer.recipeSize(r.target());
-                    if (natural.w() <= 0 || natural.h() <= 0) {
+                    EmbedLayout natural = measurer.embedLayout(r.target());
+                    if (natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0) {
                         continue;
                     }
                     float scale = embedScale(natural.w(), contentW);
                     int drawnW = Math.max(1, Math.round(natural.w() * scale));
                     int drawnH = Math.max(1, Math.round(natural.h() * scale));
                     y += first ? 0 : SCENE_GAP;
-                    placed.add(new PlacedRecipeEmbed(r.target(), contentX, y, contentW, drawnH,
-                            contentX + (contentW - drawnW) / 2, scale));
-                    y += drawnH + SCENE_GAP;
+                    Rect[] pager = embedPagerButtons(contentX, y + drawnH, contentW, natural.count(),
+                            measurer, 1f);
+                    int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
+                    placed.add(new PlacedRecipeEmbed(r.target(), contentX, y, contentW, blockH,
+                            contentX + (contentW - drawnW) / 2, scale, natural.count(), pager[0], pager[1]));
+                    y += blockH + SCENE_GAP;
                 }
                 case PageDoc.PartRow p -> {
                     int h = measurer.partHeight(p.target(), p.args(), contentW);
@@ -1606,15 +1649,19 @@ final class GuidePageLayout {
                     }
                 }
                 case PageDoc.RecipeRow r -> {
-                    Size natural = measurer.recipeSize(r.target());
-                    if (natural.w() > 0 && natural.h() > 0) {
+                    EmbedLayout natural = measurer.embedLayout(r.target());
+                    if (natural.w() > 0 && natural.h() > 0 && natural.count() > 0) {
                         float embed = embedScale(natural.w(), availW);
                         int drawnW = Math.max(1, Math.round(natural.w() * embed));
                         int drawnH = Math.max(1, Math.round(natural.h() * embed));
                         cursor += first ? 0 : SCENE_GAP;
-                        out.add(new PlacedRecipeEmbed(r.target(), x, cursor, availW, drawnH,
-                                x + Math.max(0, (availW - drawnW) / 2), embed));
-                        cursor += drawnH + SCENE_GAP;
+                        Rect[] pager = embedPagerButtons(x, cursor + drawnH, availW, natural.count(),
+                                measurer, scale);
+                        int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
+                        out.add(new PlacedRecipeEmbed(r.target(), x, cursor, availW, blockH,
+                                x + Math.max(0, (availW - drawnW) / 2), embed, natural.count(),
+                                pager[0], pager[1]));
+                        cursor += blockH + SCENE_GAP;
                     }
                 }
                 case PageDoc.PartRow p -> {
@@ -1780,7 +1827,8 @@ final class GuidePageLayout {
                     p.zoomable(), shiftLines(p.captionLines(), dx, dy),
                     shiftRect(p.prevButton(), dx, dy), shiftRect(p.nextButton(), dx, dy));
             case PlacedRecipeEmbed p -> new PlacedRecipeEmbed(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h(),
-                    p.embedX() + dx, p.scale());
+                    p.embedX() + dx, p.scale(), p.count(), shiftRect(p.prevButton(), dx, dy),
+                    shiftRect(p.nextButton(), dx, dy));
             case PlacedPart p -> new PlacedPart(p.target(), p.args(), p.x() + dx, p.y() + dy, p.w(), p.h());
             case PlacedFlavor p -> new PlacedFlavor(p.x() + dx, p.y() + dy, p.w(), p.h(),
                     shiftLines(p.lines(), dx, dy), shiftLines(p.attributionLines(), dx, dy),

@@ -582,9 +582,10 @@ final class SpreadPageLayout {
                 yield SCENE_GAP + imageH(size, contentW);
             }
             case PageDoc.RecipeRow r -> {
-                GuidePageLayout.Size natural = measurer.recipeSize(r.target());
-                yield natural.w() <= 0 || natural.h() <= 0 ? 0
-                        : SCENE_GAP + Math.max(1, Math.round(natural.h() * GuidePageLayout.embedScale(natural.w(), contentW)));
+                GuidePageLayout.EmbedLayout natural = measurer.embedLayout(r.target());
+                yield natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0 ? 0
+                        : SCENE_GAP + Math.max(1, Math.round(natural.h() * GuidePageLayout.embedScale(natural.w(), contentW)))
+                                + (natural.count() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0);
             }
             case PageDoc.PartRow p -> {
                 int h = measurer.partHeight(p.target(), p.args(), contentW);
@@ -629,7 +630,7 @@ final class SpreadPageLayout {
             case PageDoc.Rule ignored -> true;
             case PageDoc.Scene s -> measurer.sceneHeight(s.target(), contentW) > 0;
             case PageDoc.Image ignored -> true;
-            case PageDoc.RecipeRow r -> measurer.recipeSize(r.target()).w() > 0;
+            case PageDoc.RecipeRow r -> measurer.embedLayout(r.target()).count() > 0;
             case PageDoc.PartRow p -> measurer.partHeight(p.target(), p.args(), contentW) > 0;
             case PageDoc.Flavor f -> !f.lines().isEmpty();
             case PageDoc.Table t -> !t.headers().isEmpty();
@@ -968,24 +969,30 @@ final class SpreadPageLayout {
     private static PageB placeRecipe(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                      GuidePageLayout.Measurer measurer, Input input, float scale,
                                      int bookX, int bookY, PageDoc.RecipeRow recipe) {
-        GuidePageLayout.Size natural = measurer.recipeSize(recipe.target());
-        if (natural.w() <= 0 || natural.h() <= 0) {
+        GuidePageLayout.EmbedLayout natural = measurer.embedLayout(recipe.target());
+        if (natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0) {
             return cur;
         }
         float embed = GuidePageLayout.embedScale(natural.w(), cur.contentW);
         int drawnW = Math.max(1, Math.round(natural.w() * embed));
         int drawnH = Math.max(1, Math.round(natural.h() * embed));
-        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, drawnH, SCENE_GAP);
-        if (at.height() < drawnH) {
-            embed *= at.height() / (float) drawnH;
+        int pagerH = natural.count() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0;
+        int blockH = drawnH + pagerH;
+        Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, blockH, SCENE_GAP);
+        if (at.height() < blockH) {
+            int availH = Math.max(1, at.height() - pagerH);
+            embed = Math.min(embed, availH / (float) natural.h());
             drawnW = Math.max(1, Math.round(natural.w() * embed));
-            drawnH = at.height();
+            drawnH = Math.max(1, Math.round(natural.h() * embed));
+            blockH = drawnH + pagerH;
         }
         int embedX = at.page().contentX + (at.page().contentW - drawnW) / 2;
+        GuidePageLayout.Rect[] pager = GuidePageLayout.embedPagerButtons(at.page().contentX,
+                at.y() + drawnH, at.page().contentW, natural.count(), measurer, scale);
         at.page().blocks.add(new GuidePageLayout.PlacedRecipeEmbed(recipe.target(), at.page().contentX, at.y(),
-                at.page().contentW, drawnH, embedX, embed));
+                at.page().contentW, blockH, embedX, embed, natural.count(), pager[0], pager[1]));
         at.page().hasContent = true;
-        at.page().cursor = at.y() + drawnH + SCENE_GAP;
+        at.page().cursor = at.y() + blockH + SCENE_GAP;
         return at.page();
     }
 

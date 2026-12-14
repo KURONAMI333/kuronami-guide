@@ -41,6 +41,12 @@ The target cannot contain spaces; the display text can.
 "description": "Smelt it:\n{embed:minecraft:iron_ingot}"
 ```
 
+Several recipes can share one row as a carousel the reader steps through with the buttons under it: comma-separate recipe ids, write `#<item tag>` (`{embed:#forge:ingots/iron}`) to show an output recipe for each item of a tag, or `type:<category id>` (`{embed:type:minecraft:smelting}`, alias `category:`) to step through a whole recipe category. `limit=<1..16>` (default 8) caps how many candidates show. One candidate shows no buttons and takes no extra height.
+
+```json
+"description": "Pick one:\n{embed:minecraft:iron_pickaxe, minecraft:stone_pickaxe}\n{embed:#forge:ingots/iron limit=4}"
+```
+
 Writing a chapter from one manuscript for both the game and the web is described in [GUIDEBOOK_SOURCE.md](GUIDEBOOK_SOURCE.md).
 
 ## Inline items

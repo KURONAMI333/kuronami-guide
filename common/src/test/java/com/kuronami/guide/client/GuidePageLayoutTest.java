@@ -9,6 +9,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The one-column page: the sheet, the header guards and the body stay inside each other at every size. */
@@ -641,6 +642,44 @@ class GuidePageLayoutTest {
         assertEquals(0, GuidePageLayout.embedLocal(embed.embedX(), embed.embedX(), embed.scale()));
         assertEquals(576, GuidePageLayout.embedLocal(embed.embedX() + 288, embed.embedX(), embed.scale()));
         assertEquals(100, GuidePageLayout.embedLocal(embed.embedX() + 50, embed.embedX(), embed.scale()));
+    }
+
+    @Test
+    void aCarouselEmbedReservesItsPagerRowAndASingleEmbedDoesNot() {
+        GuidePageLayout.Measurer carousel = new GuidePageLayout.Measurer() {
+            @Override public int lineHeight(float scale) { return MEASURER.lineHeight(scale); }
+            @Override public int width(String text, float scale) { return MEASURER.width(text, scale); }
+            @Override public List<String> wrap(String text, int firstWidth, int width, float scale) {
+                return MEASURER.wrap(text, firstWidth, width, scale);
+            }
+            @Override public String display(FtbText.Token token) { return MEASURER.display(token); }
+            @Override public int sceneHeight(String target, int width) { return MEASURER.sceneHeight(target, width); }
+            @Override public GuidePageLayout.Size imageSize(String target, int dw, int dh, int maxW) {
+                return MEASURER.imageSize(target, dw, dh, maxW);
+            }
+            @Override public GuidePageLayout.EmbedLayout embedLayout(String target) {
+                return target.contains("many")
+                        ? new GuidePageLayout.EmbedLayout(289, 60, 4)
+                        : new GuidePageLayout.EmbedLayout(289, 60, 1);
+            }
+        };
+        GuidePageLayout.Page many = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(new PageDoc.RecipeRow("many")), 0, List.of(), List.of(), carousel);
+        GuidePageLayout.PlacedRecipeEmbed embedMany =
+                (GuidePageLayout.PlacedRecipeEmbed) many.blocks().get(0);
+        assertEquals(4, embedMany.count());
+        assertEquals(60 + GuidePageLayout.EMBED_PAGER_H, embedMany.h());
+        assertNotNull(embedMany.prevButton());
+        assertNotNull(embedMany.nextButton());
+        assertEquals(embedMany.y() + 60 + 2, embedMany.prevButton().y());
+        GuidePageLayout.Page one = GuidePageLayout.layout(960, 540, true, false, "Basics", "Test", "",
+                "Back", List.of(new PageDoc.RecipeRow("one")), 0, List.of(), List.of(), carousel);
+        GuidePageLayout.PlacedRecipeEmbed embedOne =
+                (GuidePageLayout.PlacedRecipeEmbed) one.blocks().get(0);
+        assertEquals(1, embedOne.count());
+        assertEquals(60, embedOne.h(), "a single candidate keeps the legacy height, pager included nowhere");
+        assertNull(embedOne.prevButton());
+        assertNull(embedOne.nextButton());
     }
 
     @Test

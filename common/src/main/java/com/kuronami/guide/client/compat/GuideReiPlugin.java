@@ -76,6 +76,7 @@ public class GuideReiPlugin implements REIClientPlugin {
 
         /** Displays are looked up once per id; a fresh viewer is made on every REI reload, so misses do not stick. */
         private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
+        private final Map<String, List<EmbeddedRecipe>> lists = new HashMap<>();
 
         @Override
         @SuppressWarnings({"unchecked", "rawtypes"})
@@ -96,24 +97,124 @@ public class GuideReiPlugin implements REIClientPlugin {
                 if (display == null) {
                     return Optional.empty();
                 }
-                var config = CategoryRegistry.getInstance().tryGet(display.getCategoryIdentifier());
-                if (config.isEmpty()) {
-                    return Optional.empty();
-                }
-                DisplayCategory category = config.get().getCategory();
-                try {
-                    int w = category.getDisplayWidth(display);
-                    int h = category.getDisplayHeight();
-                    if (w <= 0 || h <= 0) {
-                        return Optional.empty();
-                    }
-                    List<Widget> widgets = category.setupDisplay(display, new Rectangle(0, 0, w, h));
-                    return Optional.of(new ReiEmbedded(w, h, List.copyOf(widgets)));
-                } catch (RuntimeException ex) {
-                    Constants.LOG.warn("REI display {} could not be laid out for embedding", id, ex);
-                    return Optional.empty();
-                }
+                return build(display);
             });
+        }
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        private static Optional<EmbeddedRecipe> build(Display display) {
+            var config = CategoryRegistry.getInstance().tryGet(display.getCategoryIdentifier());
+            if (config.isEmpty()) {
+                return Optional.empty();
+            }
+            DisplayCategory category = config.get().getCategory();
+            try {
+                int w = category.getDisplayWidth(display);
+                int h = category.getDisplayHeight();
+                if (w <= 0 || h <= 0) {
+                    return Optional.empty();
+                }
+                List<Widget> widgets = category.setupDisplay(display, new Rectangle(0, 0, w, h));
+                return Optional.of(new ReiEmbedded(w, h, List.copyOf(widgets)));
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("REI display {} could not be laid out for embedding",
+                        display.getDisplayLocation().orElse(null), ex);
+                return Optional.empty();
+            }
+        }
+
+        @Override
+        public List<EmbeddedRecipe> embedForOutput(ItemStack output, int limit) {
+            if (output == null || output.isEmpty() || limit <= 0) {
+                return List.of();
+            }
+            var itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.getItem());
+            String key = "out:" + itemId + "#" + limit;
+            List<EmbeddedRecipe> known = lists.get(key);
+            if (known != null) {
+                return known;
+            }
+            List<EmbeddedRecipe> out = new ArrayList<>();
+            try {
+                for (List<Display> displays : DisplayRegistry.getInstance().getAll().values()) {
+                    for (Display display : displays) {
+                        if (out.size() >= limit) {
+                            break;
+                        }
+                        if (display != null && outputs(display, output)) {
+                            build(display).ifPresent(out::add);
+                        }
+                    }
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("REI output lookup failed", ex);
+                return List.of();
+            }
+            List<EmbeddedRecipe> result = List.copyOf(out);
+            lists.put(key, result);
+            return result;
+        }
+
+        private static boolean outputs(Display display, ItemStack output) {
+            for (var ingredient : display.getOutputEntries()) {
+                for (EntryStack<?> stack : ingredient) {
+                    Object value = stack.getValue();
+                    if (value instanceof ItemStack item && !item.isEmpty()
+                            && item.getItem() == output.getItem()) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public List<EmbeddedRecipe> embedForCategory(ResourceLocation categoryId, int limit) {
+            if (categoryId == null || limit <= 0) {
+                return List.of();
+            }
+            String key = "cat:" + categoryId + "#" + limit;
+            List<EmbeddedRecipe> known = lists.get(key);
+            if (known != null) {
+                return known;
+            }
+            List<EmbeddedRecipe> out = new ArrayList<>();
+            try {
+                var all = DisplayRegistry.getInstance().getAll();
+                List<Display> displays = null;
+                var exact = me.shedaniel.rei.api.common.category.CategoryIdentifier.of(categoryId);
+                if (all.containsKey(exact)) {
+                    displays = all.get(exact);
+                } else {
+                    for (var entrySet : all.entrySet()) {
+                        var id = entrySet.getKey().getIdentifier();
+                        if (categoryId.equals(id) || categoryId.getPath().equals(id.getPath())
+                                && categoryId.getNamespace().equals(id.getNamespace())) {
+                            displays = entrySet.getValue();
+                            break;
+                        }
+                    }
+                }
+                if (displays != null) {
+                    for (Display display : displays) {
+                        if (out.size() >= limit) {
+                            break;
+                        }
+                        if (display != null) {
+                            build(display).ifPresent(out::add);
+                        }
+                    }
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("REI category {} could not be laid out", categoryId, ex);
+                return List.of();
+            }
+            List<EmbeddedRecipe> result = List.copyOf(out);
+            lists.put(key, result);
+            return result;
         }
 
         @Override

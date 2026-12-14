@@ -99,6 +99,7 @@ public class GuideEmiPlugin implements EmiPlugin {
          * is answered without caching: the miss must not stick once EMI finishes.
          */
         private final Map<ResourceLocation, Optional<EmbeddedRecipe>> embeds = new HashMap<>();
+        private final Map<String, List<EmbeddedRecipe>> lists = new HashMap<>();
 
         @Override
         public Optional<EmbeddedRecipe> embed(ResourceLocation recipeId) {
@@ -120,31 +121,102 @@ public class GuideEmiPlugin implements EmiPlugin {
                 if (recipe == null) {
                     return Optional.empty();
                 }
-                List<Widget> widgets = new ArrayList<>();
-                try {
-                    recipe.addWidgets(new WidgetHolder() {
-                        @Override
-                        public int getWidth() {
-                            return recipe.getDisplayWidth();
-                        }
-
-                        @Override
-                        public int getHeight() {
-                            return recipe.getDisplayHeight();
-                        }
-
-                        @Override
-                        public <T extends Widget> T add(T widget) {
-                            widgets.add(widget);
-                            return widget;
-                        }
-                    });
-                } catch (RuntimeException ex) {
-                    Constants.LOG.warn("EMI recipe {} could not be laid out for embedding", id, ex);
-                    return Optional.empty();
-                }
-                return Optional.of(new EmiEmbedded(recipe, List.copyOf(widgets)));
+                return build(recipe);
             });
+        }
+
+        private static Optional<EmbeddedRecipe> build(EmiRecipe recipe) {
+            List<Widget> widgets = new ArrayList<>();
+            try {
+                recipe.addWidgets(new WidgetHolder() {
+                    @Override
+                    public int getWidth() {
+                        return recipe.getDisplayWidth();
+                    }
+
+                    @Override
+                    public int getHeight() {
+                        return recipe.getDisplayHeight();
+                    }
+
+                    @Override
+                    public <T extends Widget> T add(T widget) {
+                        widgets.add(widget);
+                        return widget;
+                    }
+                });
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("EMI recipe {} could not be laid out for embedding", recipe.getId(), ex);
+                return Optional.empty();
+            }
+            return Optional.of(new EmiEmbedded(recipe, List.copyOf(widgets)));
+        }
+
+        @Override
+        public List<EmbeddedRecipe> embedForOutput(ItemStack output, int limit) {
+            if (output == null || output.isEmpty() || limit <= 0 || !emiLoaded()) {
+                return List.of();
+            }
+            var itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.getItem());
+            String key = "out:" + itemId + "#" + limit;
+            List<EmbeddedRecipe> known = lists.get(key);
+            if (known != null) {
+                return known;
+            }
+            List<EmbeddedRecipe> out = new ArrayList<>();
+            try {
+                for (EmiRecipe recipe : EmiApi.getRecipeManager()
+                        .getRecipesByOutput(EmiStack.of(output.copyWithCount(1)))) {
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                    if (recipe != null) {
+                        build(recipe).ifPresent(out::add);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("EMI output lookup failed", ex);
+                return List.of();
+            }
+            List<EmbeddedRecipe> result = List.copyOf(out);
+            lists.put(key, result);
+            return result;
+        }
+
+        @Override
+        public List<EmbeddedRecipe> embedForCategory(ResourceLocation categoryId, int limit) {
+            if (categoryId == null || limit <= 0 || !emiLoaded()) {
+                return List.of();
+            }
+            String key = "cat:" + categoryId + "#" + limit;
+            List<EmbeddedRecipe> known = lists.get(key);
+            if (known != null) {
+                return known;
+            }
+            List<EmbeddedRecipe> out = new ArrayList<>();
+            try {
+                var manager = EmiApi.getRecipeManager();
+                for (var category : manager.getCategories()) {
+                    if (category == null || !categoryId.equals(category.getId())) {
+                        continue;
+                    }
+                    for (EmiRecipe recipe : manager.getRecipes(category)) {
+                        if (out.size() >= limit) {
+                            break;
+                        }
+                        if (recipe != null) {
+                            build(recipe).ifPresent(out::add);
+                        }
+                    }
+                    break;
+                }
+            } catch (RuntimeException ex) {
+                Constants.LOG.warn("EMI category {} could not be laid out", categoryId, ex);
+                return List.of();
+            }
+            List<EmbeddedRecipe> result = List.copyOf(out);
+            lists.put(key, result);
+            return result;
         }
 
         @Override
