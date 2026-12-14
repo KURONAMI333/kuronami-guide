@@ -74,6 +74,21 @@ class BookFormDataTest {
     }
 
     @Test
+    void theBundleCarriesTheRecipePanelKeysFromTheBookOrItsSettings() {
+        JsonObject top = mapWithBook("""
+                {"recipe_panel": "#FF102030", "recipe_panel_texture": "mypack:gui/panel", "settings": {}}
+                """).bundle().getAsJsonObject("book_settings").getAsJsonObject("test:main");
+        assertEquals("#FF102030", top.get("recipe_panel").getAsString());
+        assertEquals("mypack:gui/panel", top.get("recipe_panel_texture").getAsString());
+
+        JsonObject fromSettings = mapWithBook("""
+                {"settings": {"recipe_panel": "native", "recipe_panel_edge": "#80FFFFFF"}}
+                """).bundle().getAsJsonObject("book_settings").getAsJsonObject("test:main");
+        assertEquals("native", fromSettings.get("recipe_panel").getAsString());
+        assertEquals("#80FFFFFF", fromSettings.get("recipe_panel_edge").getAsString());
+    }
+
+    @Test
     void theBundleCarriesTheBookIconIntoItsSettings() {
         JsonObject settings = mapWithBook("""
                 {"icon": {"id": "minecraft:apple"}, "settings": {}}

@@ -2,6 +2,7 @@ package com.kuronami.guide.client.compat;
 
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
 import dev.emi.emi.api.EmiApi;
@@ -264,9 +265,10 @@ public class GuideEmiPlugin implements EmiPlugin {
     /** EMI's widgets for one recipe, drawn at the caller's place the way EMI's own recipe screen draws them. */
     /**
      * EMI's widgets for one recipe on EMI's own panel. EMI draws its recipes on the grey panel of its recipe screen
-     * and its text assumes that ground (white with a shadow), so the embed carries the same panel: the 9x9 nine-patch
-     * at the top-left of {@code emi:textures/gui/background.png}, 4px corners around a 1px centre, as EMI's
-     * {@code RecipeScreen} draws it. The recipe sits {@link #PAD} inside the panel.
+     * and its text assumes that ground, so a book that asks for the native look keeps it: the 9x9 nine-patch at the
+     * top-left of {@code emi:textures/gui/background.png}, 4px corners around a 1px centre, as EMI's
+     * {@code RecipeScreen} draws it. Every other book draws its recipe panel instead (see RecipePanelStyle).
+     * The recipe sits {@link #PAD} inside the panel.
      */
     private static final class EmiEmbedded implements EmbeddedRecipe {
 
@@ -302,6 +304,10 @@ public class GuideEmiPlugin implements EmiPlugin {
         }
 
         private static void panel(GuiGraphics g, int x, int y, int w, int h) {
+            if (!RecipePanelStyle.isNative()) {
+                RecipePanelStyle.draw(g, x, y, w, h);
+                return;
+            }
             int c = CORNER;
             int midW = Math.max(0, w - 2 * c);
             int midH = Math.max(0, h - 2 * c);

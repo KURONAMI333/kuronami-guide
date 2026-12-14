@@ -80,5 +80,7 @@
   "glass_page_callout_warn": "#40D4682A",
   "callout_warn": "#FFC4431A",
   "page_stage": "#00000000",
+  "recipe_panel": "#FFEADEC2",
+  "recipe_panel_edge": "#888A7A64",
   "corner_radius": 1
 }

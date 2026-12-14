@@ -24,6 +24,7 @@ arrives and every time it opens, so after `F3 + T` reopen the screen to see a ch
 | `glass_regular`, `glass_clear`, `glass_tint` | Liquid Glass: the tone the blurred picture behind the chapter list, details, search, zoom buttons and tooltips is pulled towards (alpha = how far); the minimap's dimming layer (alpha = how much) and its tint. With glass turned off (`"glass": false` in `config/kuronami_guide-client.json`) the flat `panel_translucent`, `rail_closed` and `floating` are used instead |
 | `hud_back`, `hud_text`, `hud_muted`, `toast_track`, `toast_fill`, `toast_edge` | The pinned-quest overlay over the world; the experience toast's bar, its body and its 1-pixel frame (the advancement toast's own sprite is fixed at a 2-pixel corner, so the mod draws the frame from these) |
 | `hud_tracker`, `hud_tracker_edge`, `hud_tracker_edge_bottom` | The tracker card's frame. The defaults match Jade's dark tooltip at its default 0.7 alpha: `#B1131313` inside, `#B1383838` at the top and sides, `#B1242424` at the bottom |
+| `recipe_panel`, `recipe_panel_edge` | The panel behind an embedded recipe's viewer drawing (JEI, EMI, REI) and its hairline. A book can override both, and name a picture, in its book JSON (below and DATA_MODEL.md) |
 
 ### Per-chapter and per-quest colours: `assets/kuronami_guide/gui/theme.json`
 
@@ -113,6 +114,10 @@ them keeps the screen exactly as it is: the palette's `ground` fill and each til
 Both are read when the book arrives and every time the screen opens, like the palette, so after `F3 + T` reopen the
 screen. Like the shapes, they are pictures, not colours: high contrast still ignores the palette and theme overrides,
 not these files.
+
+## Recipe panel: `assets/kuronami_guide/textures/gui/recipe_panel.png`
+
+The optional picture behind an embedded recipe (JEI, EMI or REI): a nine-slice with 4-pixel corners, stretched to the recipe's box, so it has to be at least 9×9. A theme carries its copy at `themes/<id>/textures/gui/recipe_panel.png`. Without the picture the palette's `recipe_panel` fill and `recipe_panel_edge` hairline are drawn instead; both transparent draws nothing. A book may set `recipe_panel`, `recipe_panel_edge` and `recipe_panel_texture` in its book JSON (see DATA_MODEL.md, "Books"): `"native"` keeps the viewer's own panel, `"transparent"` draws no fill (and no edge unless one is named), and a colour or texture replaces the palette's.
 
 ## The book sheet: `assets/kuronami_guide/textures/gui/book_spread.png`
 

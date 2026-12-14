@@ -86,6 +86,12 @@ final class Ui {
     static int GLASS_PAGE_CALLOUT_WARN = 0x4DA84222;
     static int CALLOUT_WARN = 0xFFFFA042;
     static int PAGE_STAGE = 0x00000000;
+    /**
+     * The panel behind an embedded recipe's viewer drawing, and its hairline (see {@link RecipePanelStyle}): read from
+     * {@code recipe_panel} and {@code recipe_panel_edge}, so a theme, a pack or a book can restyle it like the rest.
+     */
+    static int RECIPE_PANEL = RecipePanelStyle.DEFAULT_PANEL;
+    static int RECIPE_PANEL_EDGE = RecipePanelStyle.DEFAULT_EDGE;
     /** Task lines read in the accessible blue, reward lines in the reward gold (Wave 9A role colours). */
     static int TASK_ACCENT = 0xFF5CAEFF;
     static int REWARD_ACCENT = 0xFFF0B941;
@@ -280,6 +286,8 @@ final class Ui {
         GLASS_PAGE_CALLOUT_WARN = color(o, "glass_page_callout_warn", GLASS_PAGE_CALLOUT_WARN);
         CALLOUT_WARN = color(o, "callout_warn", CALLOUT_WARN);
         PAGE_STAGE = color(o, "page_stage", PAGE_STAGE);
+        RECIPE_PANEL = color(o, "recipe_panel", RECIPE_PANEL);
+        RECIPE_PANEL_EDGE = color(o, "recipe_panel_edge", RECIPE_PANEL_EDGE);
         TASK_ACCENT = color(o, "task_accent", TASK_ACCENT);
         REWARD_ACCENT = color(o, "reward_accent", REWARD_ACCENT);
         PAGE_STRIP_DONE = color(o, "page_strip_done", PAGE_STRIP_DONE);
@@ -364,6 +372,8 @@ final class Ui {
             GLASS_PAGE_CALLOUT_WARN = 0x59BA441C;
             CALLOUT_WARN = 0xFFFFC400;
             PAGE_STAGE = 0x00000000;
+            RECIPE_PANEL = 0xFF141414;
+            RECIPE_PANEL_EDGE = 0xFFFFFFFF;
             TASK_ACCENT = 0xFF8ECFFF;
             REWARD_ACCENT = 0xFFFFC400;
             PAGE_STRIP_DONE = 0xFF12271A;
@@ -541,6 +551,8 @@ final class Ui {
             slot("GLASS_PAGE_CALLOUT_WARN", () -> GLASS_PAGE_CALLOUT_WARN, v -> GLASS_PAGE_CALLOUT_WARN = v),
             slot("CALLOUT_WARN", () -> CALLOUT_WARN, v -> CALLOUT_WARN = v),
             slot("PAGE_STAGE", () -> PAGE_STAGE, v -> PAGE_STAGE = v),
+            slot("RECIPE_PANEL", () -> RECIPE_PANEL, v -> RECIPE_PANEL = v),
+            slot("RECIPE_PANEL_EDGE", () -> RECIPE_PANEL_EDGE, v -> RECIPE_PANEL_EDGE = v),
             slot("TASK_ACCENT", () -> TASK_ACCENT, v -> TASK_ACCENT = v),
             slot("REWARD_ACCENT", () -> REWARD_ACCENT, v -> REWARD_ACCENT = v),
             slot("PAGE_STRIP_DONE", () -> PAGE_STRIP_DONE, v -> PAGE_STRIP_DONE = v),

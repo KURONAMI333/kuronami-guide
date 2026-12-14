@@ -2,11 +2,13 @@ package com.kuronami.guide.client.compat;
 
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import me.shedaniel.math.Point;
 import me.shedaniel.math.Rectangle;
 import me.shedaniel.rei.api.client.ClientHelper;
 import me.shedaniel.rei.api.client.REIRuntime;
+import me.shedaniel.rei.api.client.gui.widgets.Panel;
 import me.shedaniel.rei.api.client.gui.widgets.Slot;
 import me.shedaniel.rei.api.client.gui.widgets.Tooltip;
 import me.shedaniel.rei.api.client.gui.widgets.TooltipContext;
@@ -115,6 +117,13 @@ public class GuideReiPlugin implements REIClientPlugin {
                     return Optional.empty();
                 }
                 List<Widget> widgets = category.setupDisplay(display, new Rectangle(0, 0, w, h));
+                // REI's own panel is kept only for a book that asks for the native look; the embed draws the
+                // guide's panel otherwise (the predicate is asked every frame, so the cached widgets stay shared)
+                for (Widget widget : widgets) {
+                    if (widget instanceof Panel panel) {
+                        panel.rendering(p -> RecipePanelStyle.isNative());
+                    }
+                }
                 String key = String.valueOf(display.getCategoryIdentifier().getIdentifier()) + "|"
                         + display.getDisplayLocation().map(Object::toString)
                                 .orElseGet(() -> String.valueOf(System.identityHashCode(display)));
@@ -307,6 +316,9 @@ public class GuideReiPlugin implements REIClientPlugin {
             g.pose().translate(x, y, 0);
             Widget.pushMouse(new Point(mouseX - x, mouseY - y));
             try {
+                if (!RecipePanelStyle.isNative()) {
+                    RecipePanelStyle.draw(g, 0, 0, width, height);
+                }
                 // the plain overload: REI's (graphics, bounds, ...) one is deprecated and, on a slot, stretches the
                 // slot to those bounds for the call, which drew every item at the whole display's size
                 for (Widget widget : widgets) {

@@ -3,6 +3,7 @@ package com.kuronami.guide.client.compat;
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.ClientProgress;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
 import com.kuronami.guide.client.viewer.QuestViewerIndex;
@@ -11,9 +12,12 @@ import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.drawable.IScalableDrawable;
 import mezz.jei.api.gui.inputs.IJeiUserInput;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IFocus;
+import mezz.jei.api.recipe.IFocusGroup;
+import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.advanced.IRecipeManagerPlugin;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
@@ -51,6 +55,22 @@ public final class GuideJeiPlugin implements IModPlugin {
     /** Carousel layouts by output item and category, per runtime like {@link #embeds}. */
     private final Map<String, List<EmbeddedRecipe>> outputEmbeds = new HashMap<>();
     private final Map<String, List<EmbeddedRecipe>> categoryEmbeds = new HashMap<>();
+
+    /**
+     * The background JEI draws behind a laid-out recipe when the guide supplies one: the current book's recipe
+     * panel ({@link RecipePanelStyle}). A book that asks for the viewer's own panel is drawn from JEI's default
+     * layout instead, so this one never paints over it.
+     */
+    private static final IScalableDrawable KG_RECIPE_BACKGROUND = (g, x, y, w, h) -> {
+        if (!RecipePanelStyle.isNative()) {
+            RecipePanelStyle.draw(g, x, y, w, h);
+        }
+    };
+
+    /** Makes the layout JEI draws: the default one, or the guide's background; built lazily for the native look. */
+    private interface LayoutFactory {
+        IRecipeLayoutDrawable<?> create();
+    }
 
     /** Every recipe id JEI knows, mapped to its category and recipe: built once per runtime on the first
      *  embed (JEI has no by-id lookup, so the alternative is walking every category for every id, hit or miss);
@@ -248,14 +268,42 @@ public final class GuideJeiPlugin implements IModPlugin {
         var manager = runtime.getRecipeManager();
         var focusGroup = runtime.getJeiHelpers().getFocusFactory().createFocusGroup(List.of());
         try {
-            Optional<IRecipeLayoutDrawable> drawable = manager.createRecipeLayoutDrawable(ref.category(), ref.recipe(),
-                    focusGroup);
             String key = ref.category().getRecipeType().getUid() + "|" + id;
-            return drawable.map(d -> new JeiEmbedded(d, key));
+            return layoutFor(manager, ref.category(), ref.recipe(), focusGroup)
+                    .map(d -> new JeiEmbedded(d, key,
+                            nativeFactory(manager, ref.category(), ref.recipe(), focusGroup)));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
             return Optional.empty();
         }
+    }
+
+    /**
+     * JEI's layout for one recipe: the guide's recipe panel when the category wants a border, JEI's own otherwise.
+     * A runtime too old for the background overload keeps JEI's panel (caught as {@link NoSuchMethodError}).
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Optional<IRecipeLayoutDrawable> layoutFor(IRecipeManager manager, IRecipeCategory category,
+                                                             Object recipe, IFocusGroup focusGroup) {
+        try {
+            if (category.needsRecipeBorder()) {
+                return manager.createRecipeLayoutDrawable(category, recipe, focusGroup, KG_RECIPE_BACKGROUND, 4);
+            }
+        } catch (NoSuchMethodError ex) {
+            // the runtime predates the background overload: fall through to its own panel
+        }
+        return manager.createRecipeLayoutDrawable(category, recipe, focusGroup);
+    }
+
+    /** JEI's own panel for the same recipe, made only when a native book first asks for it; null when there is none. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static LayoutFactory nativeFactory(IRecipeManager manager, IRecipeCategory category, Object recipe,
+                                               IFocusGroup focusGroup) {
+        if (!category.needsRecipeBorder()) {
+            return null;
+        }
+        return () -> (IRecipeLayoutDrawable<?>) manager.createRecipeLayoutDrawable(category, recipe, focusGroup)
+                .orElse(null);
     }
 
     /** One drawable for one recipe in one category; empty (with a warning) when JEI cannot lay it out. */
@@ -267,8 +315,9 @@ public final class GuideJeiPlugin implements IModPlugin {
             ResourceLocation name = category.getRegistryName(recipe);
             String key = category.getRecipeType().getUid() + "|"
                     + (name != null ? name : System.identityHashCode(recipe));
-            return manager.createRecipeLayoutDrawable(category, recipe, focusGroup)
-                    .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable, key));
+            return layoutFor(manager, category, recipe, focusGroup)
+                    .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable, key,
+                            nativeFactory(manager, category, recipe, focusGroup)));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe could not be laid out for embedding", ex);
             return Optional.empty();
@@ -404,16 +453,39 @@ public final class GuideJeiPlugin implements IModPlugin {
     private static final class JeiEmbedded implements EmbeddedRecipe {
 
         private final IRecipeLayoutDrawable<?> drawable;
+        private final LayoutFactory nativeFactory;
         private final String dedupeKey;
         private final int width;
         private final int height;
+        private IRecipeLayoutDrawable<?> nativeDrawable;
+        private boolean nativeTried;
 
-        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey) {
+        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey, LayoutFactory nativeFactory) {
             this.drawable = drawable;
+            this.nativeFactory = nativeFactory;
             this.dedupeKey = dedupeKey;
             var withBorder = drawable.getRectWithBorder();
             this.width = Math.max(1, withBorder.getWidth());
             this.height = Math.max(1, withBorder.getHeight());
+        }
+
+        /**
+         * The layout to draw now: JEI's own for a book that asks for the native panel, else the guide's background.
+         * The choice is made per frame because the same embed is cached and reused by every book.
+         */
+        private IRecipeLayoutDrawable<?> shown() {
+            if (nativeFactory == null || !RecipePanelStyle.isNative()) {
+                return drawable;
+            }
+            if (!nativeTried) {
+                nativeTried = true;
+                try {
+                    nativeDrawable = nativeFactory.create();
+                } catch (RuntimeException ex) {
+                    Constants.LOG.warn("JEI recipe {} could not be laid out for the native panel", dedupeKey, ex);
+                }
+            }
+            return nativeDrawable != null ? nativeDrawable : drawable;
         }
 
         @Override
@@ -433,24 +505,28 @@ public final class GuideJeiPlugin implements IModPlugin {
 
         @Override
         public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
-            var rect = drawable.getRect();
-            var withBorder = drawable.getRectWithBorder();
+            IRecipeLayoutDrawable<?> shown = shown();
+            var rect = shown.getRect();
+            var withBorder = shown.getRectWithBorder();
             int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
             int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
-            drawable.setPosition(x + offX, y + offY);
-            drawable.drawRecipe(g, mouseX, mouseY);
-            drawable.drawOverlays(g, mouseX, mouseY);
+            shown.setPosition(x + offX, y + offY);
+            shown.drawRecipe(g, mouseX, mouseY);
+            shown.drawOverlays(g, mouseX, mouseY);
         }
 
         @Override
         public boolean mouseClicked(int mouseX, int mouseY, int button) {
             var input = new MouseInput(InputConstants.Type.MOUSE.getOrCreate(button));
-            return drawable.getInputHandler().handleInput(mouseX, mouseY, input);
+            return shown().getInputHandler().handleInput(mouseX, mouseY, input);
         }
 
         @Override
         public void tick() {
             drawable.tick();
+            if (nativeDrawable != null) {
+                nativeDrawable.tick();
+            }
         }
     }
 

@@ -15,8 +15,8 @@ class UiColorSlotsTest {
     @Test
     void restoreBringsEverySlotBack() throws Exception {
         List<Ui.ColorSlot> slots = Ui.COLOR_SLOTS;
-        assertEquals(80, slots.size());
-        assertEquals(80, new HashSet<>(slots.stream().map(Ui.ColorSlot::name).toList()).size(),
+        assertEquals(82, slots.size());
+        assertEquals(82, new HashSet<>(slots.stream().map(Ui.ColorSlot::name).toList()).size(),
                 "slot names are unique");
         int[] original = slots.stream().mapToInt(s -> s.get().getAsInt()).toArray();
         // first restore captures the defaults table from the values as compiled

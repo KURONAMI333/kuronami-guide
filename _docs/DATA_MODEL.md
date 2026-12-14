@@ -98,6 +98,9 @@ A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name
   "flip_sound": "mypack:page_flip",
   "landing_text": "Begin here.",
   "book_model": "3",
+  "recipe_panel": "#FF252A34",
+  "recipe_panel_edge": "#38FFFFFF",
+  "recipe_panel_texture": "mypack:gui/recipe_panel",
   "macros": {"apples": "apples"},
   "extend": "otherbook",
   "settings": {"grid_scale": 1}
@@ -112,6 +115,7 @@ A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name
 - `open_sound` and `flip_sound` are sound ids played when the book opens and a page turns.
 - `landing_text` shows on the book's first page.
 - `book_model` is a positive-integer string put on the bound book item as CustomModelData, so a pack can give each book its own item model. A non-numeric value is ignored for the model.
+- `recipe_panel` and `recipe_panel_edge` restyle the panel behind an embedded recipe: a colour (`"#RRGGBB"` or `"#AARRGGBB"`), `"native"`/`"viewer"` for the viewer's own panel, or `"transparent"`/`"none"` for no fill (no edge either unless one is named). `recipe_panel_texture` names the book's own panel picture (`namespace:path`, `.png` optional), tried before the theme's and the mod's `textures/gui/recipe_panel.png`. Without them the palette's `recipe_panel`/`recipe_panel_edge` apply. They may also be written inside `settings`.
 - `macros` maps keys to page text (at most 128 entries, each at most 1024 characters). A page writes `%key%` or `{macro:key}` for the value.
 - `extend` names another book (a bare name stays in this namespace). This book never stands alone: its chapters, values, macros and settings fold into the target, and chapters written against it move to the target. Its own id, name and icon stay its.
 - `settings` is a per-book object merged over the pack-wide settings for this book's screens.
