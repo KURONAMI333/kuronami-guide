@@ -213,6 +213,8 @@ final class Ui {
      */
     private static String appliedTheme;
     private static String appliedAccent;
+    /** The book vessel's palette signature, so two books on the same theme never share one memo hit. */
+    private static String appliedShell;
     private static boolean appliedHighContrast;
     private static boolean appliedSet;
 
@@ -227,6 +229,7 @@ final class Ui {
         loadPaletteFor(rm, themeId);
         appliedTheme = themeId;
         appliedAccent = null;
+        appliedShell = null;
         appliedHighContrast = ClientConfig.highContrast();
         appliedSet = true;
     }
@@ -254,6 +257,21 @@ final class Ui {
             Constants.LOG.warn("Could not read {}: {}", THEME, ex.toString());
         }
         com.google.gson.JsonObject o = layeredPalette(rm, themeId);
+        applyPaletteColors(o);
+        applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
+        PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
+        if (ClientConfig.highContrast()) {
+            applyHighContrast();
+        }
+        finishPalette();
+    }
+
+    /**
+     * Every palette colour key onto the field it names; a key the object does not carry keeps the current value.
+     * Shared by the base layers ({@code gui/palette.json}, the theme, the pack) and by a book's own palette, so a
+     * book restyles exactly the same set of things a pack can.
+     */
+    private static void applyPaletteColors(com.google.gson.JsonObject o) {
         TEXT = color(o, "text", TEXT);
         MUTED = color(o, "text_muted", MUTED);
         DIM = color(o, "text_dim", DIM);
@@ -339,54 +357,58 @@ final class Ui {
         TOAST_TRACK = color(o, "toast_track", TOAST_TRACK);
         TOAST_FILL = color(o, "toast_fill", TOAST_FILL);
         TOAST_EDGE = color(o, "toast_edge", TOAST_EDGE);
-        applyCornerRadius(cornerOverride != null ? cornerOverride : integer(o, "corner_radius", CORNER));
-        PIXEL = o.has("pixel_style") && o.get("pixel_style").isJsonPrimitive() && o.get("pixel_style").getAsBoolean();
-        if (ClientConfig.highContrast()) {
-            // readability over the pack's palette: white text on a near-black ground, and a warmer selection
-            TEXT = 0xFFFFFFFF;
-            MUTED = 0xFFEAEAEA;
-            DIM = 0xFFCFCFCF;
-            BRIGHT = 0xFFFFFFFF;
-            GROUND = 0xFF0E0F12;
-            // high contrast is about reading the screen, so the world does not show through there
-            GROUND_SCRIM = 0xFA0E0F12;
-            PANEL = 0xFF17181C;
-            PANEL_TRANSLUCENT = 0xFA17181C;
-            RAIL_CLOSED = 0xFA0B0C0E;
-            FLOATING = 0xFF000000;
-            HAIRLINE = 0x66FFFFFF;
-            DIVIDER = 0x33FFFFFF;
-            ACCENT = 0xFFFFC400;
-            SELECTION = 0xFFFFFFFF;
-            PAGE_HEADER = 0xFF22242B;
-            PAGE_STRIP = 0xFF121318;
-            PAGE_FOOTER = 0xFF0D0E12;
-            GLASS_PAGE_HEADER = 0x24FFFFFF;
-            GLASS_PAGE_STRIP = 0x48000000;
-            GLASS_PAGE_FOOTER = 0x60000000;
-            PAGE_HEADING = 0xFFFFE066;
-            PAGE_BOLD = 0xFFFFFFFF;
-            PAGE_CALLOUT = 0xFF142230;
-            PAGE_CALLOUT_WARN = 0xFF331B12;
-            GLASS_PAGE_CALLOUT = 0x4D2A6CA8;
-            GLASS_PAGE_CALLOUT_WARN = 0x59BA441C;
-            CALLOUT_WARN = 0xFFFFC400;
-            PAGE_STAGE = 0x00000000;
-            RECIPE_PANEL = 0xFF141414;
-            RECIPE_PANEL_EDGE = 0xFFFFFFFF;
-            TASK_ACCENT = 0xFF8ECFFF;
-            REWARD_ACCENT = 0xFFFFC400;
-            PAGE_STRIP_DONE = 0xFF12271A;
-            PAGE_STRIP_CLAIM = 0xFF2A2110;
-            GLASS_PAGE_STRIP_DONE = 0x402A7A42;
-            GLASS_PAGE_STRIP_CLAIM = 0x4DA67618;
-            FLAVOR_TEXT = 0xFFE8E8E8;
-            HUD_TEXT = 0xFFFFFFFF;
-            HUD_MUTED = 0xFFE0E0E0;
-            HUD_TRACKER = 0xFA0B0C0E;
-            HUD_TRACKER_EDGE = 0x66FFFFFF;
-            HUD_TRACKER_EDGE_BOTTOM = 0x33FFFFFF;
-        }
+    }
+
+    /** The readability switch's own colours, applied on top of any theme, pack or book. */
+    private static void applyHighContrast() {
+        // readability over the pack's palette: white text on a near-black ground, and a warmer selection
+        TEXT = 0xFFFFFFFF;
+        MUTED = 0xFFEAEAEA;
+        DIM = 0xFFCFCFCF;
+        BRIGHT = 0xFFFFFFFF;
+        GROUND = 0xFF0E0F12;
+        // high contrast is about reading the screen, so the world does not show through there
+        GROUND_SCRIM = 0xFA0E0F12;
+        PANEL = 0xFF17181C;
+        PANEL_TRANSLUCENT = 0xFA17181C;
+        RAIL_CLOSED = 0xFA0B0C0E;
+        FLOATING = 0xFF000000;
+        HAIRLINE = 0x66FFFFFF;
+        DIVIDER = 0x33FFFFFF;
+        ACCENT = 0xFFFFC400;
+        SELECTION = 0xFFFFFFFF;
+        PAGE_HEADER = 0xFF22242B;
+        PAGE_STRIP = 0xFF121318;
+        PAGE_FOOTER = 0xFF0D0E12;
+        GLASS_PAGE_HEADER = 0x24FFFFFF;
+        GLASS_PAGE_STRIP = 0x48000000;
+        GLASS_PAGE_FOOTER = 0x60000000;
+        PAGE_HEADING = 0xFFFFE066;
+        PAGE_BOLD = 0xFFFFFFFF;
+        PAGE_CALLOUT = 0xFF142230;
+        PAGE_CALLOUT_WARN = 0xFF331B12;
+        GLASS_PAGE_CALLOUT = 0x4D2A6CA8;
+        GLASS_PAGE_CALLOUT_WARN = 0x59BA441C;
+        CALLOUT_WARN = 0xFFFFC400;
+        PAGE_STAGE = 0x00000000;
+        RECIPE_PANEL = 0xFF141414;
+        RECIPE_PANEL_EDGE = 0xFFFFFFFF;
+        TASK_ACCENT = 0xFF8ECFFF;
+        REWARD_ACCENT = 0xFFFFC400;
+        PAGE_STRIP_DONE = 0xFF12271A;
+        PAGE_STRIP_CLAIM = 0xFF2A2110;
+        GLASS_PAGE_STRIP_DONE = 0x402A7A42;
+        GLASS_PAGE_STRIP_CLAIM = 0x4DA67618;
+        FLAVOR_TEXT = 0xFFE8E8E8;
+        HUD_TEXT = 0xFFFFFFFF;
+        HUD_MUTED = 0xFFE0E0E0;
+        HUD_TRACKER = 0xFA0B0C0E;
+        HUD_TRACKER_EDGE = 0x66FFFFFF;
+        HUD_TRACKER_EDGE_BOTTOM = 0x33FFFFFF;
+    }
+
+    /** Re-derives what depends on the final colours; run once after every layer is applied. */
+    private static void finishPalette() {
         light = TextContrast.luminance(paletteBackground()) >= TextContrast.LIGHT_BACKGROUND;
         INK.clear();
         ProgressScreen.paletteChanged();
@@ -413,24 +435,59 @@ final class Ui {
     /**
      * The book a screen is showing may carry its author's own look: its theme and an accent colour beside it. The
      * author wins over the player's theme, but never over high contrast, which is a readability switch the player
-     * turned on for themselves. A call with the same effective theme, accent and contrast as the last one does
-     * nothing, so opening a screen again costs no palette read. Passing {@code null}s asks for the player's own look.
+     * turned on for themselves. A call with the same effective theme, accent, vessel palette and contrast as the
+     * last one does nothing, so opening a screen again costs no palette read. Passing {@code null}s asks for the
+     * player's own look.
      */
     static void applyBookLook(String bookTheme, String bookAccentHex) {
-        boolean highContrast = ClientConfig.highContrast();
+        applyLook(bookTheme, bookAccentHex, BookShell.EMPTY, null, null);
+    }
+
+    /**
+     * The same for one book's whole meta: its theme and accent plus its vessel palette (external palette file, inline
+     * colours, radius, pixel style) and its recipe-panel colours. Every MOD's book is applied on its own, so the
+     * previous book's colours never linger: the base layers are re-read before the book layer is put on top.
+     */
+    static void applyBookLook(ClientModel.BookMeta book) {
+        if (book == null) {
+            applyLook(null, null, BookShell.EMPTY, null, null);
+            return;
+        }
+        applyLook(book.theme(), book.accent(), book.shell(), book.recipePanel(), book.recipePanelEdge());
+    }
+
+    private static void applyLook(String bookTheme, String bookAccentHex, BookShell shell,
+                                  String bookRecipePanel, String bookRecipePanelEdge) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        boolean hasClient = mc != null && mc.getResourceManager() != null;
+        // without a client (unit tests) the raw fields are read: asking through the methods would try to load the
+        // player's config file from a game directory that does not exist there
+        boolean highContrast = hasClient ? ClientConfig.highContrast() : ClientConfig.highContrast;
+        String playerTheme = hasClient ? ClientConfig.theme() : ClientConfig.theme;
         String effectiveTheme = highContrast ? Themes.DEFAULT
-                : Themes.isKnown(bookTheme) ? Themes.normalize(bookTheme) : ClientConfig.theme();
+                : Themes.isKnown(bookTheme) ? Themes.normalize(bookTheme) : playerTheme;
         Integer rgb = highContrast ? null : accentRgb(bookAccentHex);
         String accentKey = rgb == null ? null : Integer.toHexString(rgb);
+        BookShell vessel = shell == null ? BookShell.EMPTY : shell;
+        String shellKey = vessel.palette().signature() + "|" + bookRecipePanel + "|" + bookRecipePanelEdge;
         if (appliedSet && effectiveTheme.equals(appliedTheme) && highContrast == appliedHighContrast
-                && java.util.Objects.equals(accentKey, appliedAccent)) {
+                && java.util.Objects.equals(accentKey, appliedAccent)
+                && java.util.Objects.equals(shellKey, appliedShell)) {
             return;
         }
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc == null || mc.getResourceManager() == null) {
-            return;
+        if (hasClient) {
+            loadPaletteFor(mc.getResourceManager(), effectiveTheme);
+            if (!highContrast) {
+                applyBookPalette(vessel, mc.getResourceManager(), bookRecipePanel, bookRecipePanelEdge);
+            }
+        } else {
+            // no client (unit tests): the compiled defaults stand in for the base layers, the book layer still applies
+            restoreDefaults();
+            if (!highContrast) {
+                applyBookPalette(vessel, null, bookRecipePanel, bookRecipePanelEdge);
+            }
         }
-        loadPaletteFor(mc.getResourceManager(), effectiveTheme);
+        finishPalette();
         if (rgb != null) {
             int accent = 0xFF000000 | rgb;
             ACCENT = accent;
@@ -441,8 +498,49 @@ final class Ui {
         }
         appliedTheme = effectiveTheme;
         appliedAccent = accentKey;
+        appliedShell = shellKey;
         appliedHighContrast = highContrast;
         appliedSet = true;
+    }
+
+    /**
+     * The book's own layer on top of the base palette: its external palette file (if any) under its inline colours,
+     * then its corner radius and pixel switch, then its recipe-panel colours. High contrast never gets here.
+     */
+    private static void applyBookPalette(BookShell shell, net.minecraft.server.packs.resources.ResourceManager rm,
+                                         String bookRecipePanel, String bookRecipePanelEdge) {
+        BookShell.PaletteSpec spec = shell.palette().resolved(rm);
+        com.google.gson.JsonObject colors = spec.colorsJson();
+        if (!colors.isEmpty()) {
+            applyPaletteColors(colors);
+        }
+        if (spec.cornerRadius() != null && cornerOverride == null) {
+            applyCornerRadius(spec.cornerRadius());
+        }
+        if (spec.pixelStyle() != null) {
+            PIXEL = spec.pixelStyle();
+        }
+        Integer panel = argb(bookRecipePanel);
+        if (panel != null) {
+            RECIPE_PANEL = panel;
+        }
+        Integer edge = argb(bookRecipePanelEdge);
+        if (edge != null) {
+            RECIPE_PANEL_EDGE = edge;
+        }
+    }
+
+    /** A colour written as text, read as an opaque ARGB, or null when it is not a colour. */
+    private static Integer argb(String hex) {
+        if (hex == null || hex.isBlank()) {
+            return null;
+        }
+        Integer parsed = ThemeOverrides.parseColor(new com.google.gson.JsonPrimitive(hex.trim()));
+        if (parsed == null) {
+            return null;
+        }
+        int value = parsed;
+        return (value & 0xFF000000) == 0 ? 0xFF000000 | value : value;
     }
 
     /** The RGB of an author's accent written as a colour, or null when it is not one. */
@@ -563,6 +661,7 @@ final class Ui {
 
     private static void restoreDefaults() {
         applyCornerRadius(2);
+        PIXEL = false;
         if (defaults == null) {
             defaults = current();
             return;

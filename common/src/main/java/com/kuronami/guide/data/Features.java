@@ -18,6 +18,13 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 tasks, rewards, points, "column", "tree");
     }
 
+    public Features {
+        // "single" is the old name for a one-page column: keep the value the screens know
+        if ("single".equals(pageLayout)) {
+            pageLayout = "column";
+        }
+    }
+
     public static Features defaults() {
         return DEFAULT;
     }
@@ -38,7 +45,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 JsonHelp.boolOr(json, "tasks", tasks),
                 JsonHelp.boolOr(json, "rewards", rewards),
                 JsonHelp.boolOr(json, "points", points),
-                layoutOr(json, "page_layout", pageLayout, "column", "spread"),
+                layoutOr(json, "page_layout", pageLayout, "column", "spread", "split", "single"),
                 layoutOr(json, "index_layout", indexLayout, "tree", "spread", "index"));
     }
 

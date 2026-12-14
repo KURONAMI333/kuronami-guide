@@ -70,18 +70,24 @@ public class ProgressScreen extends Screen {
 
     /** Per-chapter camera, kept for the session (players asked for the position to be remembered). */
     private static final Map<String, float[]> VIEWS = new HashMap<>();
-    private static int lastChapter = -1;
+    /**
+     * The chapter the player left open, by its own id, and per book (2026-12: several MODs' guides share the
+     * screen). A plain index broke as soon as another MOD added chapters before ours, so the id is the truth and
+     * the index is looked up fresh.
+     */
+    private static String lastChapterKey;
+    private static final Map<String, String> lastChapterByBook = new HashMap<>();
 
     /** The chapter the player looked at last, for the HUD's auto-pin (2026-10-22). */
     static String currentChapterId() {
-        ClientModel m = ClientProgress.model();
-        return m == null || lastChapter < 0 || lastChapter >= m.chapters.size() ? null : m.chapters.get(lastChapter).id;
+        return lastChapterKey;
     }
 
     /** Called on logout so another server starts with fresh cameras. */
     public static void clearViews() {
         VIEWS.clear();
-        lastChapter = -1;
+        lastChapterKey = null;
+        lastChapterByBook.clear();
         query = "";
         ChapterRail.filter = "";
     }
@@ -122,6 +128,9 @@ public class ProgressScreen extends Screen {
         // the flush of the next real close; opening a book screen settles it (the hop's own removed() ran first)
         PendingToasts.clearSuspend();
         Ui.textScale = ClientConfig.textScale();
+        if (chapterIndex < 0) {
+            chapterIndex = indexOfChapter(lastChapterKey);
+        }
         // a resource reload calls init on the open screen: shapes a pack replaced are measured again (only then, not on
         // every resize or return from another screen)
         Tiles.reloadIfPacksChanged();
@@ -154,8 +163,8 @@ public class ProgressScreen extends Screen {
         }
         ClientModel currentModel = model();
         ClientModel.Chapter current = chapter();
-        Ui.applyBookLook(currentModel == null ? null : currentModel.bookTheme(current),
-                currentModel == null ? null : currentModel.bookAccent(current));
+        Ui.applyBookLook(currentModel == null || current == null ? null
+                : currentModel.bookMeta(BookIndexLogic.effectiveBookId(current)));
     }
 
     /** A live bundle change: rebuild the widgets and the search cache, keeping the chapter and the picked quest. */
@@ -173,15 +182,45 @@ public class ProgressScreen extends Screen {
      * book already on screen keeps working, as progress keeps counting on the server.
      */
     public static void open() {
+        open(false);
+    }
+
+    /**
+     * The same, with {@code holdingBook} set when the player opened it through a guide book item: then even a book
+     * that says {@code open_without_book: false} may open, because the player is carrying one.
+     */
+    private static void open(boolean holdingBook) {
         if (refused()) {
             return;
         }
         query = "";
-        // a book whose index is a spread or a flat list opens on its index, at the chapter the player left open
         ClientModel m = ClientProgress.model();
+        List<BookIndexLogic.VisibleBook> openable = null;
+        if (!holdingBook) {
+            openable = m == null ? List.of() : BookIndexLogic.openableBooks(m);
+            // the key and the inventory button open no book that asked not to open without its item
+            if (!openable.isEmpty() && openable.size() >= 2) {
+                PendingToasts.suspendOnce();
+                ProgressFeedback.click();
+                net.minecraft.client.Minecraft.getInstance().setScreen(new BookLibraryScreen(null));
+                return;
+            }
+            if (openable.isEmpty() && m != null) {
+                return;
+            }
+        }
+        // a book whose index is a spread or a flat list opens on its index, at the chapter the player left open
         String last = currentChapterId();
         ClientModel.Chapter chapter = last == null || m == null ? null
                 : m.chapters.stream().filter(c -> c.id.equals(last)).findFirst().orElse(null);
+        if (openable != null && openable.size() == 1) {
+            String onlyBook = openable.get(0).bookId();
+            if (chapter == null || !onlyBook.equals(BookIndexLogic.effectiveBookId(chapter))) {
+                chapter = m.chapters.stream()
+                        .filter(c -> onlyBook.equals(BookIndexLogic.effectiveBookId(c)))
+                        .findFirst().orElse(null);
+            }
+        }
         if (chapter != null && BookIndexLogic.indexLayoutOf(m,
                 BookIndexLogic.effectiveBookId(chapter)) != null) {
             BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
@@ -204,7 +243,8 @@ public class ProgressScreen extends Screen {
     public static void openBook(String bookId) {
         ClientModel m = ClientProgress.model();
         if (bookId == null || bookId.isEmpty()) {
-            if (m != null && BookIndexLogic.visibleBooks(m).size() >= 2) {
+            int visible = m == null ? 0 : BookIndexLogic.visibleBooks(m).size();
+            if (visible >= 2) {
                 if (refused()) {
                     return;
                 }
@@ -213,7 +253,8 @@ public class ProgressScreen extends Screen {
                 net.minecraft.client.Minecraft.getInstance().setScreen(new BookLibraryScreen(null));
                 return;
             }
-            open();
+            // the player holds the book item, so even a book that asked not to open without it may open here
+            open(true);
             return;
         }
         if (m == null || refused()) {
@@ -221,14 +262,23 @@ public class ProgressScreen extends Screen {
         }
         java.util.List<ClientModel.Chapter> chapters = BookIndexLogic.chaptersOf(m, bookId, null);
         if (chapters.isEmpty()) {
-            open();
+            open(true);
             return;
         }
-        String wanted = BookIndexLogic.effectiveBookId(chapters.get(0));
+        // come back to the chapter this book was left on, else its first
+        String remembered = lastChapterByBook.get(bookId);
+        ClientModel.Chapter entry = chapters.get(0);
+        for (ClientModel.Chapter chapter : chapters) {
+            if (chapter.id.equals(remembered)) {
+                entry = chapter;
+                break;
+            }
+        }
+        String wanted = BookIndexLogic.effectiveBookId(entry);
         if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
-            BookSpreadIndexScreen.open(null, wanted, chapters.get(0).id);
+            BookSpreadIndexScreen.open(null, wanted, entry.id);
         } else {
-            openTree(wanted, chapters.get(0).id);
+            openTree(wanted, entry.id);
         }
     }
 
@@ -310,6 +360,7 @@ public class ProgressScreen extends Screen {
         PendingToasts.suspendOnce();
         ProgressScreen screen = new ProgressScreen();
         screen.pendingChapter = chapterId;
+        screen.scopedBookId = bookId;
         query = "";
         ProgressFeedback.click();
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
@@ -572,7 +623,9 @@ public class ProgressScreen extends Screen {
     }
 
 
-    private int chapterIndex = lastChapter;
+    private int chapterIndex = -1;
+    /** When a book was opened by id, the rail keeps to that book's chapters; null shows every book. */
+    private String scopedBookId;
     /** Selected node, global key. */
     private String selected;
     /** What the short card reports back: its clicks join this screen's list, and its page opens from here. */
@@ -639,6 +692,11 @@ public class ProgressScreen extends Screen {
         @Override
         public ClientModel model() {
             return ProgressScreen.this.model();
+        }
+
+        @Override
+        public List<ClientModel.Chapter> chapters() {
+            return chaptersInScope();
         }
 
         @Override
@@ -850,6 +908,12 @@ public class ProgressScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         ClientModel m = model();
+        ClientModel.Chapter ch = chapter();
+        ClientModel.BookMeta meta = m == null || ch == null ? null : m.bookMeta(BookIndexLogic.effectiveBookId(ch));
+        // the book's own pause_game wins over the pack-wide one (several MODs' books share this screen)
+        if (meta != null && meta.pauseGameOverride() != null) {
+            return meta.pauseGameOverride();
+        }
         return m != null && m.file.pauseGame;
     }
 
@@ -2813,13 +2877,55 @@ public class ProgressScreen extends Screen {
     private void applyChapter(int index) {
         panView = null;
         chapterIndex = index;
-        lastChapter = index;
         selected = null;
         cardT = 0;
         editor.resetForChapter();
         ClientModel m = model();
         ClientModel.Chapter ch = chapter();
-        Ui.applyBookLook(m == null ? null : m.bookTheme(ch), m == null ? null : m.bookAccent(ch));
+        if (m != null && ch != null) {
+            rememberChapter(ch);
+        }
+        Ui.applyBookLook(m == null || ch == null ? null : m.bookMeta(BookIndexLogic.effectiveBookId(ch)));
+    }
+
+    /** Keeps the open chapter by id, and per book, so another MOD's chapters never shift ours. */
+    private static void rememberChapter(ClientModel.Chapter ch) {
+        lastChapterKey = ch.id;
+        String book = BookIndexLogic.effectiveBookId(ch);
+        if (book != null) {
+            lastChapterByBook.put(book, ch.id);
+        }
+    }
+
+    private static int indexOfChapter(String chapterId) {
+        ClientModel m = ClientProgress.model();
+        if (m == null || chapterId == null) {
+            return -1;
+        }
+        for (int i = 0; i < m.chapters.size(); i++) {
+            if (m.chapters.get(i).id.equals(chapterId)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The chapters the rail lists: one book's when it was opened by id, else every book's. */
+    private List<ClientModel.Chapter> chaptersInScope() {
+        ClientModel m = model();
+        if (m == null) {
+            return List.of();
+        }
+        if (scopedBookId == null) {
+            return m.chapters;
+        }
+        List<ClientModel.Chapter> out = new ArrayList<>();
+        for (ClientModel.Chapter c : m.chapters) {
+            if (scopedBookId.equals(BookIndexLogic.effectiveBookId(c))) {
+                out.add(c);
+            }
+        }
+        return out.isEmpty() ? m.chapters : out;
     }
 
     /** Backspace: the previous quest, else the previous chapter (FTB Quests' {@code BACKSPACE_HISTORY}). */
@@ -3351,12 +3457,15 @@ public class ProgressScreen extends Screen {
 
     @Override
     public void removed() {
-        lastChapter = chapterIndex;
+        ClientModel.Chapter open = chapter();
+        if (open != null) {
+            rememberChapter(open);
+        }
         GlassPanel.release();
         // release the toasts queued while the book was up, unless this leave is a hop to a page or a confirm
         // screen (the screen is still current when removed() runs, so the flush bypasses the suppression)
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook(null, null);
+            Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

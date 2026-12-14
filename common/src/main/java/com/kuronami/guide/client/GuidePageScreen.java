@@ -327,6 +327,9 @@ public final class GuidePageScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         ClientModel m = ClientProgress.model();
+        if (bookMeta != null && bookMeta.pauseGameOverride() != null) {
+            return bookMeta.pauseGameOverride();
+        }
         return m != null && m.file.pauseGame;
     }
 
@@ -352,7 +355,7 @@ public final class GuidePageScreen extends Screen {
             spreadAppearance = spreadMode
                     ? BookAppearance.resolve(bookMeta.bookTexture(), BookIndexLogic.effectiveTheme(bookMeta))
                     : null;
-            Ui.applyBookLook(m.bookTheme(chapter), m.bookAccent(chapter));
+            Ui.applyBookLook(bookMeta);
             chapterTitle = chapter == null ? "" : chapter.title.getString();
             chapterId = chapter == null ? "" : chapter.id;
             nodeId = node.id;
@@ -367,7 +370,7 @@ public final class GuidePageScreen extends Screen {
             bookMeta = null;
             spreadAppearance = null;
             spreadMode = false;
-            Ui.applyBookLook(null, null);
+            Ui.applyBookLook((ClientModel.BookMeta) null);
             chapterTitle = "";
             chapterId = "";
             nodeId = "";
@@ -700,7 +703,7 @@ public final class GuidePageScreen extends Screen {
         customDrawnThisFrame = false;
         ClientModel m = ClientProgress.model();
         BookAppearance.Metrics baseMt = spreadAppearance.metrics();
-        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact(bookId));
         activeSpread = mt;
         boolean hasIcon = node != null && !node.icon.isEmpty();
         boolean hasViewer = RecipeViewer.Holder.get() != null
@@ -747,7 +750,7 @@ public final class GuidePageScreen extends Screen {
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
         applyPendingSection();
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
+        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -1163,10 +1166,10 @@ public final class GuidePageScreen extends Screen {
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
-        Tiles.icon(g, BookAppearance.compact() ? "plus" : "minus", x + (size - 10) / 2f,
+        Tiles.icon(g, BookAppearance.compact(bookId) ? "plus" : "minus", x + (size - 10) / 2f,
                 y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(x, y, size, size, () -> {
-            BookAppearance.toggleCompact();
+            BookAppearance.toggleCompact(bookId);
             ProgressFeedback.click();
         }, ItemStack.EMPTY));
     }
@@ -3319,7 +3322,7 @@ public final class GuidePageScreen extends Screen {
         super.removed();
         // the book is closed for good only when no transition suspended the flush (see PendingToasts)
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook(null, null);
+            Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

@@ -116,6 +116,21 @@ final class BookIndexLogic {
         return out;
     }
 
+    /**
+     * The visible books that may open without their item ({@code features.open_without_book}, true unless the
+     * author turned it off): the key and the inventory button open exactly these.
+     */
+    static List<VisibleBook> openableBooks(@Nullable ClientModel m) {
+        List<VisibleBook> openable = new ArrayList<>();
+        for (VisibleBook book : visibleBooks(m)) {
+            ClientModel.BookMeta meta = m.bookMeta(book.bookId());
+            if (meta == null || meta.openWithoutBook()) {
+                openable.add(book);
+            }
+        }
+        return openable;
+    }
+
     /** The items whose id the predicate does not hide, in order. */
     static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
                                            @Nullable Predicate<String> alwaysHidden) {

@@ -95,6 +95,9 @@ public final class BookSpreadIndexScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         ClientModel m = ClientProgress.model();
+        if (meta != null && meta.pauseGameOverride() != null) {
+            return meta.pauseGameOverride();
+        }
         return m != null && m.file.pauseGame;
     }
 
@@ -143,8 +146,7 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         field.setTextColor(Ui.TEXT);
         addWidget(field);
-        ClientModel.Chapter selected = selectedChapter();
-        Ui.applyBookLook(m == null ? null : m.bookTheme(selected), m == null ? null : m.bookAccent(selected));
+        Ui.applyBookLook(meta);
     }
 
     /** A live bundle change: re-read the book; close when its chapters are gone. */
@@ -212,7 +214,7 @@ public final class BookSpreadIndexScreen extends Screen {
             return;
         }
         BookAppearance.Metrics baseMt = resolved.metrics();
-        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact());
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact(bookId));
         lastBookX = (width - mt.bookW()) / 2;
         lastBookY = (height - mt.bookH()) / 2;
         lastBookW = mt.bookW();
@@ -220,7 +222,7 @@ public final class BookSpreadIndexScreen extends Screen {
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
         // the same responsive size the page spread uses, around the same centre, so this book is exactly as
         // large there as on a page; every press converts back through spreadScale
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact());
+        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
         int umx = spreadScale == 1f ? mouseX
                 : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
         int umy = spreadScale == 1f ? mouseY
@@ -543,7 +545,7 @@ public final class BookSpreadIndexScreen extends Screen {
             selectedChapterId = chapter.id;
             entryPage = 0;
             introMode = false;
-            Ui.applyBookLook(m.bookTheme(chapter), m.bookAccent(chapter));
+            Ui.applyBookLook(m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
             ProgressFeedback.click();
         }));
     }
@@ -832,10 +834,10 @@ public final class BookSpreadIndexScreen extends Screen {
         if (over) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
         }
-        Tiles.icon(g, BookAppearance.compact() ? "plus" : "minus", x + (size - 10) / 2f,
+        Tiles.icon(g, BookAppearance.compact(bookId) ? "plus" : "minus", x + (size - 10) / 2f,
                 y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
         clicks.add(new Click(x, y, size, size, () -> {
-            BookAppearance.toggleCompact();
+            BookAppearance.toggleCompact(bookId);
             ProgressFeedback.click();
         }));
     }
@@ -967,7 +969,7 @@ public final class BookSpreadIndexScreen extends Screen {
     public void removed() {
         super.removed();
         PendingToasts.flushIfNotSuspended(() -> {
-            Ui.applyBookLook(null, null);
+            Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();
             ExperienceToast.flushPending();
             RewardToast.flushPending();

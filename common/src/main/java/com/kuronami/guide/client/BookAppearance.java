@@ -270,18 +270,20 @@ final class BookAppearance {
     record Resolved(ResourceLocation texture, Metrics metrics) {
     }
 
-    /** Whether the spread screens stay at their natural 1.0x size instead of fitting the screen (shared by the
-     *  page and index spreads, so turning between them never changes the book's size). */
-    private static boolean compactMode;
+    /** Whether each book stays at its natural 1.0x size instead of fitting the screen (shared by the
+     *  page and index spreads, so turning between them never changes the book's size). Keyed by book id:
+     *  one MOD's compact switch must not resize another MOD's book. */
+    private static final java.util.Map<String, Boolean> compactModes = new java.util.HashMap<>();
 
-    /** Whether the book stays at 1.0x; false (the default) fits it to the screen. */
-    static boolean compact() {
-        return compactMode;
+    /** Whether this book stays at 1.0x; false (the default) fits it to the screen. */
+    static boolean compact(String bookId) {
+        return Boolean.TRUE.equals(compactModes.get(bookId == null ? "" : bookId));
     }
 
-    /** Switches between the screen-fitting size and the natural 1.0x size. */
-    static void toggleCompact() {
-        compactMode = !compactMode;
+    /** Switches this book between the screen-fitting size and the natural 1.0x size. */
+    static void toggleCompact(String bookId) {
+        String key = bookId == null ? "" : bookId;
+        compactModes.put(key, !compact(key));
     }
 
     /** Whether a sheet is the standard wide guidebook sheet whose book can be re-cut slice by slice. */
