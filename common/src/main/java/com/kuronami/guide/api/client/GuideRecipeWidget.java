@@ -1,0 +1,212 @@
+package com.kuronami.guide.api.client;
+
+import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.GuideCarousel;
+import com.kuronami.guide.client.PageTargets;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * One recipe embed from a guide page as a reusable widget: the installed recipe viewer's own drawing of the recipe,
+ * scaled into any rectangle, with its {@code < 1/N >} carousel, slot clicks and tooltips. It wraps the same
+ * {@code RecipeViewer} and panel style the page screen uses, so a canvas book shows exactly what the page shows.
+ * <h2>Making one</h2>
+ * {@link #forSpec(String)} takes the spec a {@code {embed:...}} token carries (a recipe id, an item, a {@code #tag}
+ * or {@code type:<category>}); {@link #forEntry(String, int)} takes the {@code index}-th embed of one entry's page.
+ * Both read lazily, so a widget built before the viewer or the guide data is ready starts working once they are.
+ * <h2>Using one</h2>
+ * Call {@link #render} each frame, then hand presses to {@link #mouseClicked}. Only a press inside the rectangle is
+ * taken: the carousel buttons turn the list, a press on the recipe goes to the viewer's own slot handling.
+ * {@link #count()} and {@link #index()} tell the host what the carousel shows; {@link #next()} and {@link #prev()}
+ * turn it (wrapping at both ends). The recipe is ticked at most once per 50 ms, like the page's embed.
+ * <h2>Loading</h2>
+ * Client only: nothing on a dedicated server refers to this class.
+ */
+public final class GuideRecipeWidget {
+
+    /** How often the shown recipe may be ticked, in milliseconds: the viewer's own tick rate, not the frame rate. */
+    private static final long TICK_MS = 50;
+
+    private final Supplier<String> spec;
+    private String loadedSpec;
+    private List<EmbeddedRecipe> loaded = List.of();
+    private int index;
+    private long lastTickAt;
+
+    private int x;
+    private int y;
+    private int w;
+    private int h;
+    private float scale = 1f;
+    private int drawnX;
+    private int drawnY;
+    private int drawnW;
+    private int drawnH;
+    private int[] prevRect;
+    private int[] nextRect;
+
+    private GuideRecipeWidget(Supplier<String> spec) {
+        this.spec = spec;
+    }
+
+    /** A widget for one embed spec, as a {@code {embed:...}} token writes it. */
+    public static GuideRecipeWidget forSpec(@Nullable String embedSpec) {
+        String fixed = embedSpec;
+        return new GuideRecipeWidget(() -> fixed);
+    }
+
+    /** A widget for the {@code index}-th embed of one entry's page; empty while the page has no such embed. */
+    public static GuideRecipeWidget forEntry(@Nullable String nodeKey, int index) {
+        int wanted = Math.max(0, index);
+        return new GuideRecipeWidget(() -> {
+            List<String> specs = PageTargets.embedSpecs(nodeKey);
+            return wanted < specs.size() ? specs.get(wanted) : null;
+        });
+    }
+
+    private List<EmbeddedRecipe> recipes() {
+        String wanted = spec.get();
+        if (wanted == null || wanted.isBlank()) {
+            loadedSpec = null;
+            loaded = List.of();
+            return loaded;
+        }
+        if (!wanted.equals(loadedSpec)) {
+            loadedSpec = wanted;
+            loaded = PageTargets.embedAll(wanted);
+            index = 0;
+        }
+        return loaded;
+    }
+
+    /** Whether the viewer resolves this spec to at least one recipe. */
+    public boolean isAvailable() {
+        return !recipes().isEmpty();
+    }
+
+    /** How many recipes the carousel holds. */
+    public int count() {
+        return recipes().size();
+    }
+
+    /** Which recipe the carousel shows, from 0. */
+    public int index() {
+        int count = count();
+        return count == 0 ? 0 : Math.floorMod(index, count);
+    }
+
+    /** Turns to the next recipe, wrapping at the end. */
+    public void next() {
+        int count = count();
+        if (count > 0) {
+            index = Math.floorMod(index + 1, count);
+        }
+    }
+
+    /** Turns to the previous recipe, wrapping at the start. */
+    public void prev() {
+        int count = count();
+        if (count > 0) {
+            index = Math.floorMod(index - 1, count);
+        }
+    }
+
+    /**
+     * Draws the shown recipe into {@code x, y, w, h} (the carousel row takes the bottom 16 pixels when there is more
+     * than one recipe), with the viewer's tooltip under the pointer.
+     */
+    public void render(GuiGraphics g, int x, int y, int w, int h, int mouseX, int mouseY, float partialTick) {
+        this.x = x;
+        this.y = y;
+        this.w = Math.max(1, w);
+        this.h = Math.max(1, h);
+        prevRect = null;
+        nextRect = null;
+        List<EmbeddedRecipe> all = recipes();
+        if (all.isEmpty() || g == null) {
+            return;
+        }
+        EmbeddedRecipe recipe = all.get(index());
+        int pagerH = all.size() >= 2 ? GuideCarousel.PAGER_H : 0;
+        int boxH = Math.max(1, this.h - pagerH);
+        scale = Math.min(1f, Math.min(this.w / (float) Math.max(1, recipe.width()),
+                boxH / (float) Math.max(1, recipe.height())));
+        if (!Float.isFinite(scale) || scale <= 0f) {
+            scale = 1f;
+        }
+        drawnW = Math.max(1, Math.round(recipe.width() * scale));
+        drawnH = Math.max(1, Math.round(recipe.height() * scale));
+        drawnX = this.x + Math.max(0, (this.w - drawnW) / 2);
+        drawnY = this.y + Math.max(0, (boxH - drawnH) / 2);
+        int localX = local(mouseX, drawnX);
+        int localY = local(mouseY, drawnY);
+        long now = System.currentTimeMillis();
+        if (now - lastTickAt >= TICK_MS) {
+            lastTickAt = now;
+            recipe.tick();
+        }
+        g.pose().pushPose();
+        g.pose().translate(drawnX, drawnY, 0);
+        g.pose().scale(scale, scale, 1f);
+        try {
+            // the host's ambient book (RecipePanelStyle.pushBook) decides the panel look; a widget pushes none
+            recipe.render(g, 0, 0, localX, localY, partialTick);
+        } finally {
+            g.pose().popPose();
+        }
+        Font font = Minecraft.getInstance().font;
+        if (mouseX >= drawnX && mouseX < drawnX + drawnW && mouseY >= drawnY && mouseY < drawnY + drawnH) {
+            List<Component> tip = recipe.tooltip(localX, localY);
+            if (tip != null && !tip.isEmpty()) {
+                g.renderComponentTooltip(font, tip, mouseX, mouseY);
+            }
+        }
+        if (all.size() >= 2) {
+            int[][] pager = GuideCarousel.drawPager(g, font, this.x, this.y + boxH, this.w, index() + 1,
+                    all.size(), mouseX, mouseY);
+            if (pager != null) {
+                prevRect = pager[0];
+                nextRect = pager[1];
+            }
+        }
+    }
+
+    /**
+     * Offers one press: the carousel buttons turn the list, a press on the recipe goes to the viewer's own slots.
+     * Whether it was taken.
+     */
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + h) {
+            return false;
+        }
+        if (button == 0 && prevRect != null && inside(prevRect, mouseX, mouseY)) {
+            prev();
+            return true;
+        }
+        if (button == 0 && nextRect != null && inside(nextRect, mouseX, mouseY)) {
+            next();
+            return true;
+        }
+        List<EmbeddedRecipe> all = recipes();
+        if (all.isEmpty() || mouseX < drawnX || mouseX >= drawnX + drawnW
+                || mouseY < drawnY || mouseY >= drawnY + drawnH) {
+            return false;
+        }
+        EmbeddedRecipe recipe = all.get(index());
+        return recipe.mouseClicked(local((int) mouseX, drawnX), local((int) mouseY, drawnY), button);
+    }
+
+    private static boolean inside(int[] rect, double mouseX, double mouseY) {
+        return mouseX >= rect[0] && mouseX < rect[0] + rect[2] && mouseY >= rect[1] && mouseY < rect[1] + rect[3];
+    }
+
+    private int local(int mouse, int origin) {
+        return scale <= 0f ? mouse - origin : Math.round((mouse - origin) / scale);
+    }
+}

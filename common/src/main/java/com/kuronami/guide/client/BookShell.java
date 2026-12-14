@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * A book's own vessel: the palette, backdrop, sounds and frame it asks for, read from its {@code book.json}
+ * A book's own vessel: the palette, backdrop, sounds, frame and screen it asks for, read from its {@code book.json}
  * (top level and inside {@code settings} alike). Everything here is optional; a book that writes none of it reads
  * as {@link #EMPTY} and keeps the screens exactly as they were. Parsing never throws: a value of the wrong type
  * or out of range is ignored and the safe default stays.
@@ -30,13 +30,22 @@ import java.util.TreeMap;
  * are read through the client {@link ResourceManager} by {@link #resolved(ResourceManager)}, with inline values
  * winning over the file. The read is cached for one resource reload; {@link #onResourceReload()} drops it.
  */
-public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame) {
+public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame,
+                        @Nullable String screen) {
 
     /** The most layers one frame may stack. */
     public static final int MAX_LAYERS = 16;
 
+    /** The most slots one canvas frame may place. */
+    public static final int MAX_SLOTS = 32;
+
     public static final BookShell EMPTY = new BookShell(PaletteSpec.EMPTY, BackdropSpec.EMPTY,
-            SoundSpec.EMPTY, FrameSpec.EMPTY);
+            SoundSpec.EMPTY, FrameSpec.EMPTY, null);
+
+    /** A vessel written before books could name their own screen. */
+    public BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame) {
+        this(palette, backdrop, sounds, frame, null);
+    }
 
     /** One reload's worth of external JSON, by resource id. */
     private static final Map<String, Optional<JsonObject>> RESOURCE_CACHE = new LinkedHashMap<>();
@@ -46,6 +55,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         backdrop = backdrop == null ? BackdropSpec.EMPTY : backdrop;
         sounds = sounds == null ? SoundSpec.EMPTY : sounds;
         frame = frame == null ? FrameSpec.EMPTY : frame;
+        screen = resourceId(screen);
     }
 
     /** Reads every vessel key from a book's settings object; a missing or malformed entry falls back to a default. */
@@ -60,7 +70,8 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                 SoundSpec.parse(pick(bookSettings, settings, "sounds"),
                         str(pick(bookSettings, settings, "open_sound")),
                         str(pick(bookSettings, settings, "flip_sound"))),
-                FrameSpec.parse(pick(bookSettings, settings, "frame")));
+                FrameSpec.parse(pick(bookSettings, settings, "frame")),
+                str(pick(bookSettings, settings, "screen")));
     }
 
     /** This shell with its external palette and frame files read and merged under the inline values. */
@@ -73,7 +84,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
      * lookup, so the merging is checked without the game on the classpath.
      */
     public BookShell resolvedFrom(@Nullable JsonReader reader) {
-        return new BookShell(palette.resolvedFrom(reader), backdrop, sounds, frame.resolvedFrom(reader));
+        return new BookShell(palette.resolvedFrom(reader), backdrop, sounds, frame.resolvedFrom(reader), screen);
     }
 
     /** Reads one JSON file by resource id; null when it is absent or not an object. */
@@ -86,7 +97,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     /** A deterministic key over everything the shell changes, for memo tables that must not collide. */
     public String signature() {
         return digest(palette.signature() + "|" + backdrop.signature() + "|" + sounds.signature()
-                + "|" + frame.signature());
+                + "|" + frame.signature() + "|sc=" + screen);
     }
 
     /** Client resource reload: external palette and frame files may have changed, so forget them. */
@@ -528,14 +539,16 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     }
 
     /**
-     * What the frame is drawn with: a flat fill, a nine-slice, or a sheet stretched/tiled as a whole.
-     * {@code corner} is null when nobody wrote one (the drawing then uses its default of 8), so an inline surface
-     * can tell "unset" apart from an explicit {@code corner: 8}.
+     * What the frame is drawn with: a flat fill, a nine-slice, a sheet stretched/tiled as a whole, or four corner
+     * brackets ({@code "brackets"}: {@code corner} is the bracket length, {@code fill} the optional wash inside and
+     * {@code edge} the bracket line). {@code corner} is null when nobody wrote one (the drawing then uses its
+     * default), so an inline surface can tell "unset" apart from an explicit {@code corner: 8}.
      */
     public record SurfaceSpec(String kind, @Nullable String texture, @Nullable Integer corner, @Nullable String tint,
                               @Nullable String fill, @Nullable String edge) {
 
-        private static final Set<String> KINDS = Set.of("solid", "nine_slice", "spread_sheet", "stretch", "none");
+        private static final Set<String> KINDS = Set.of("solid", "nine_slice", "spread_sheet", "stretch", "none",
+                "brackets");
 
         public static final SurfaceSpec EMPTY = new SurfaceSpec("solid", null, null, null, null, null);
 
@@ -687,19 +700,260 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         }
     }
 
+    // ------------------------------------------------------------------ canvas slots
+
     /**
-     * The book's frame: its layout, its size on screen, its surface and stacked layers, which chrome it keeps and
-     * which renderer draws it. A field left unset follows the screen's existing default.
+     * One length on a canvas: {@code relative} is a ratio of the parent's size, otherwise it is GUI pixels. JSON may
+     * write either form: {@code 0.5} and {@code "50%"} are the same ratio, {@code 16} and {@code "16px"} the same
+     * pixels. A bare number above 1 is pixels, so {@code {"x": 16}} means 16px and {@code {"x": 0.04}} a 4% inset.
+     * Zero is zero in both forms.
+     */
+    public record Coord(float value, boolean relative) {
+
+        public static final Coord ZERO = new Coord(0f, false);
+
+        public Coord {
+            value = Float.isFinite(value) && value > 0f ? value : 0f;
+            relative = relative && value > 0f;
+        }
+
+        /** The length in pixels against a parent of {@code parent} pixels. */
+        public float resolve(float parent) {
+            return relative ? value * Math.max(0f, parent) : value;
+        }
+
+        /** Reads a coordinate; null when the value is not a non-negative number, percentage or pixel length. */
+        @Nullable
+        static Coord parse(@Nullable JsonElement e) {
+            if (e == null || e.isJsonNull() || !e.isJsonPrimitive()) {
+                return null;
+            }
+            if (e.getAsJsonPrimitive().isNumber()) {
+                return ofNumber(e.getAsDouble());
+            }
+            if (e.getAsJsonPrimitive().isString()) {
+                return ofText(e.getAsString());
+            }
+            return null;
+        }
+
+        @Nullable
+        private static Coord ofNumber(double n) {
+            if (!Double.isFinite(n) || n < 0) {
+                return null;
+            }
+            if (n == 0) {
+                return ZERO;
+            }
+            return n <= 1.0 ? new Coord((float) n, true) : new Coord((float) n, false);
+        }
+
+        @Nullable
+        private static Coord ofText(@Nullable String text) {
+            String s = text == null ? "" : text.trim().toLowerCase(java.util.Locale.ROOT);
+            if (s.isEmpty()) {
+                return null;
+            }
+            try {
+                if (s.endsWith("%")) {
+                    double percent = Double.parseDouble(s.substring(0, s.length() - 1).trim());
+                    if (!Double.isFinite(percent) || percent < 0) {
+                        return null;
+                    }
+                    return percent == 0 ? ZERO : new Coord((float) Math.min(1.0, percent / 100.0), true);
+                }
+                if (s.endsWith("px")) {
+                    return ofNumber(Double.parseDouble(s.substring(0, s.length() - 2).trim()));
+                }
+                return ofNumber(Double.parseDouble(s));
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+
+        public String signature() {
+            return value + (relative ? "r" : "p");
+        }
+    }
+
+    /**
+     * One place on a canvas frame: what it holds ({@code kind}), where ({@code x}/{@code y}/{@code w}/{@code h},
+     * anchored to the frame or the whole screen), how it is backed ({@code surface}) and padded, and the options of
+     * its kind ({@code exclude}, {@code mode}, {@code index}, {@code target}, {@code buttons}, {@code props}).
+     * Every option is optional; a slot with no size draws nothing.
+     */
+    public record SlotSpec(@Nullable String id, String kind, Coord x, Coord y, Coord w, Coord h,
+                           String anchor, SurfaceSpec surface, PaddingSpec padding,
+                           List<String> exclude, @Nullable String mode, int index,
+                           @Nullable String target, List<String> buttons, Map<String, String> props) {
+
+        public static final Set<String> KINDS = Set.of("body", "scene", "recipe", "title", "nav", "tasks",
+                "related", "search", "controls", "image", "text", "part");
+
+        public static final Set<String> BUTTONS = Set.of("back", "library", "search", "close", "prev", "next",
+                "tree");
+
+        private static final Set<String> ANCHORS = Set.of("frame", "screen");
+        private static final int MAX_EXCLUDE = 16;
+        private static final int MAX_BUTTONS = 8;
+        private static final int MAX_PROPS = 32;
+        private static final int MAX_PROP_VALUE = 256;
+
+        public SlotSpec {
+            id = id == null || id.isBlank() ? null : id.trim();
+            kind = kind == null || !KINDS.contains(kind) ? "body" : kind;
+            x = x == null ? Coord.ZERO : x;
+            y = y == null ? Coord.ZERO : y;
+            w = w == null ? Coord.ZERO : w;
+            h = h == null ? Coord.ZERO : h;
+            anchor = anchor == null || !ANCHORS.contains(anchor) ? "frame" : anchor;
+            surface = surface == null ? SurfaceSpec.EMPTY : surface;
+            padding = padding == null ? PaddingSpec.EMPTY : padding;
+            exclude = cleanList(exclude, MAX_EXCLUDE, Integer.MAX_VALUE);
+            mode = mode == null || mode.isBlank() ? null : mode.trim();
+            index = Math.max(0, Math.min(1024, index));
+            target = target == null || target.isBlank() ? null : target.trim();
+            buttons = cleanList(buttons, MAX_BUTTONS, Integer.MAX_VALUE).stream()
+                    .filter(BUTTONS::contains).toList();
+            Map<String, String> safe = new LinkedHashMap<>();
+            if (props != null) {
+                for (Map.Entry<String, String> e : props.entrySet()) {
+                    if (safe.size() >= MAX_PROPS) {
+                        break;
+                    }
+                    String key = e.getKey() == null ? "" : e.getKey().trim();
+                    if (key.isEmpty() || e.getValue() == null) {
+                        continue;
+                    }
+                    String value = e.getValue();
+                    safe.put(key, value.length() > MAX_PROP_VALUE ? value.substring(0, MAX_PROP_VALUE) : value);
+                }
+            }
+            props = Collections.unmodifiableMap(safe);
+        }
+
+        private static List<String> cleanList(@Nullable List<String> values, int max, int maxLength) {
+            if (values == null || values.isEmpty()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (String value : values) {
+                if (out.size() >= max) {
+                    break;
+                }
+                if (value == null || value.isBlank()) {
+                    continue;
+                }
+                String v = value.trim();
+                out.add(v.length() > maxLength ? v.substring(0, maxLength) : v);
+            }
+            return List.copyOf(out);
+        }
+
+        /** Reads one slot; null when the entry is not an object or names an unknown kind. */
+        @Nullable
+        static SlotSpec parse(@Nullable JsonElement e) {
+            if (e == null || !e.isJsonObject()) {
+                return null;
+            }
+            JsonObject o = e.getAsJsonObject();
+            String kind = str(o, "kind");
+            kind = kind == null ? "body" : kind.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!KINDS.contains(kind)) {
+                return null;
+            }
+            List<String> exclude = new ArrayList<>();
+            JsonElement excludeJson = o.get("exclude");
+            if (excludeJson != null && excludeJson.isJsonArray()) {
+                for (JsonElement item : excludeJson.getAsJsonArray()) {
+                    if (item.isJsonPrimitive() && item.getAsJsonPrimitive().isString()) {
+                        exclude.add(item.getAsString());
+                    }
+                }
+            }
+            List<String> buttons = new ArrayList<>();
+            JsonElement buttonsJson = o.get("buttons");
+            if (buttonsJson != null && buttonsJson.isJsonArray()) {
+                for (JsonElement item : buttonsJson.getAsJsonArray()) {
+                    if (item.isJsonPrimitive() && item.getAsJsonPrimitive().isString()) {
+                        buttons.add(item.getAsString());
+                    }
+                }
+            }
+            Map<String, String> props = new LinkedHashMap<>();
+            JsonElement propsJson = o.get("props");
+            if (propsJson != null && propsJson.isJsonObject()) {
+                for (Map.Entry<String, JsonElement> entry : propsJson.getAsJsonObject().entrySet()) {
+                    JsonElement value = entry.getValue();
+                    if (value != null && value.isJsonPrimitive()) {
+                        props.put(entry.getKey(), value.getAsString());
+                    }
+                }
+            }
+            Integer index = integer(o, "index");
+            return new SlotSpec(
+                    str(o, "id"),
+                    kind,
+                    coordOr(o, "x"),
+                    coordOr(o, "y"),
+                    coordOr(o, "w"),
+                    coordOr(o, "h"),
+                    str(o, "anchor"),
+                    SurfaceSpec.parse(o.get("surface")),
+                    PaddingSpec.parse(o.get("padding")),
+                    exclude,
+                    str(o, "mode"),
+                    index == null ? 0 : index,
+                    str(o, "target"),
+                    buttons,
+                    props);
+        }
+
+        private static Coord coordOr(JsonObject o, String key) {
+            Coord c = Coord.parse(o.get(key));
+            return c == null ? Coord.ZERO : c;
+        }
+
+        /** The slot's rectangle inside {@code parent} (frame or screen), clamped to its bounds. */
+        public int[] rect(int parentX, int parentY, int parentW, int parentH) {
+            int px = parentX + Math.round(x.resolve(parentW));
+            int py = parentY + Math.round(y.resolve(parentH));
+            int pw = Math.round(w.resolve(parentW));
+            int ph = Math.round(h.resolve(parentH));
+            return new int[] {px, py, Math.max(0, pw), Math.max(0, ph)};
+        }
+
+        public String signature() {
+            return (id == null ? "" : id) + "/" + kind + "/" + x.signature() + "," + y.signature() + ","
+                    + w.signature() + "," + h.signature() + "/" + anchor + "/" + surface.signature()
+                    + "/" + padding.signature() + "/" + exclude + "/" + mode + "/" + index + "/" + target
+                    + "/" + buttons + "/" + new TreeMap<>(props);
+        }
+    }
+
+    /**
+     * The book's frame: its layout, its size on screen, its surface and stacked layers, which chrome it keeps,
+     * which renderer draws it, and (for {@code "canvas"}) the slots placed on it. A field left unset follows the
+     * screen's existing default.
      */
     public record FrameSpec(@Nullable String resource, @Nullable String layout, SizeSpec width, SizeSpec height,
                             @Nullable Float aspect, @Nullable Integer navWidth, @Nullable Float navShare,
                             PaddingSpec padding, SurfaceSpec surface, List<LayerSpec> layers, ChromeSpec chrome,
-                            @Nullable String renderer) {
+                            @Nullable String renderer, List<SlotSpec> slots) {
 
-        private static final Set<String> LAYOUTS = Set.of("single", "column", "spread", "split");
+        private static final Set<String> LAYOUTS = Set.of("single", "column", "spread", "split", "canvas");
 
         public static final FrameSpec EMPTY = new FrameSpec(null, null, SizeSpec.EMPTY, SizeSpec.EMPTY, null,
-                null, null, PaddingSpec.EMPTY, SurfaceSpec.EMPTY, List.of(), ChromeSpec.EMPTY, null);
+                null, null, PaddingSpec.EMPTY, SurfaceSpec.EMPTY, List.of(), ChromeSpec.EMPTY, null, List.of());
+
+        /** A frame written before canvas slots existed. */
+        public FrameSpec(@Nullable String resource, @Nullable String layout, SizeSpec width, SizeSpec height,
+                         @Nullable Float aspect, @Nullable Integer navWidth, @Nullable Float navShare,
+                         PaddingSpec padding, SurfaceSpec surface, List<LayerSpec> layers, ChromeSpec chrome,
+                         @Nullable String renderer) {
+            this(resource, layout, width, height, aspect, navWidth, navShare, padding, surface, layers, chrome,
+                    renderer, List.of());
+        }
 
         public FrameSpec {
             resource = resource == null ? null : resourceId(resource);
@@ -715,6 +969,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             layers = layers == null ? List.of() : List.copyOf(layers.subList(0, Math.min(MAX_LAYERS, layers.size())));
             chrome = chrome == null ? ChromeSpec.EMPTY : chrome;
             renderer = renderer == null ? null : resourceId(renderer);
+            slots = slots == null ? List.of() : List.copyOf(slots.subList(0, Math.min(MAX_SLOTS, slots.size())));
         }
 
         static FrameSpec parse(@Nullable JsonElement e) {
@@ -739,6 +994,16 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     }
                 }
             }
+            List<SlotSpec> slots = new ArrayList<>();
+            JsonElement slotJson = o.get("slots");
+            if (slotJson != null && slotJson.isJsonArray()) {
+                for (JsonElement item : slotJson.getAsJsonArray()) {
+                    SlotSpec slot = SlotSpec.parse(item);
+                    if (slot != null && slots.size() < MAX_SLOTS) {
+                        slots.add(slot);
+                    }
+                }
+            }
             return new FrameSpec(
                     resourceId(str(o, "resource")),
                     str(o, "layout"),
@@ -751,7 +1016,8 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     SurfaceSpec.parse(o.get("surface")),
                     layers,
                     ChromeSpec.parse(o.get("chrome")),
-                    str(o, "renderer"));
+                    str(o, "renderer"),
+                    slots);
         }
 
         /** The file's frame under the inline fields; the inline layers replace the file's when any are written. */
@@ -787,14 +1053,16 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     surface.overlay(inline.surface),
                     inline.layers.isEmpty() ? layers : inline.layers,
                     chrome.overlay(inline.chrome),
-                    inline.renderer != null ? inline.renderer : renderer);
+                    inline.renderer != null ? inline.renderer : renderer,
+                    inline.slots.isEmpty() ? slots : inline.slots);
         }
 
         public String signature() {
             return "frame|r=" + resource + "|l=" + layout + "|w=" + width.signature() + "|h=" + height.signature()
                     + "|a=" + aspect + "|nw=" + navWidth + "|ns=" + navShare + "|p=" + padding.signature()
                     + "|s=" + surface.signature() + "|c=" + chrome.signature() + "|rd=" + renderer
-                    + "|L=" + layers.stream().map(LayerSpec::signature).reduce("", (a, b) -> a + ";" + b);
+                    + "|L=" + layers.stream().map(LayerSpec::signature).reduce("", (a, b) -> a + ";" + b)
+                    + "|S=" + slots.stream().map(SlotSpec::signature).reduce("", (a, b) -> a + ";" + b);
         }
     }
 }

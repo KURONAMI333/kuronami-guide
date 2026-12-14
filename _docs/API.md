@@ -247,6 +247,30 @@ GuideClientApi.unregisterFrameRenderer(terminal.toString()); // back to the book
 
 Register once on the client before the book is opened; registering an id again replaces the renderer. The class is client-only: a dedicated server never loads it. When a renderer throws, that draw is dropped (the book draws its own frame), the first failure is logged once, and the renderer is not asked again for the rest of the session.
 
+## Book screens, headless pages and the data view (client)
+
+A book can hand its whole screen to an addon: write `"screen": "example:holo_screen"` in its settings and register a factory under that id. Every way into the book (item, guide key, library, index) then opens the factory's screen instead of the standard page.
+
+```java
+ResourceLocation holo = ResourceLocation.fromNamespaceAndPath("example", "holo_screen");
+
+GuideClientApi.registerBookScreen(holo, ctx -> new HoloScreen(ctx.parent(), ctx.bookId(), ctx.nodeKey()));
+GuideClientApi.unregisterBookScreen(holo); // back to the standard screens
+```
+
+`BookScreenFactory.Context` carries the parent screen (may be null), the book id, and the chapter and node the standard screen would have shown (either may be null). A factory that returns null keeps the standard screen. A factory that throws falls back to it, is logged once, and is not asked again for the session; registering the id again lets it retry. A factory that re-enters the standard opener gets the standard screen instead of recursing.
+
+The same screen can be built from the reusable pieces, each usable anywhere a `GuiGraphics` rectangle is:
+
+| Piece | What it is |
+|---|---|
+| `GuideDataView` (`GuideClientApi.books()`, `book`, `entry`, `search`, `openBook`, `openEntry`, `openLibrary`, `markRead`, `toggleBookmark`, `claimRewards`) | A read-only snapshot of the synced guide: books, chapters, entries and search hits as records, plus the few actions a foreign screen may take. With nothing synced every list is empty. |
+| `GuidePageWidget.forEntry(key)` | One entry's page, laid out by the page screen's own engine: `render`, `mouseClicked/Dragged/Released/Scrolled`, `excludeKinds` (take the scene or embed out of the text column), `showHeader/Tasks/Footer`, `setEntry`, `onNavigate(Consumer<String>)` for links to other entries. |
+| `GuideSceneWidget.forTarget(id)` / `forEntry(key, index)` | One 3D scene: `render`, `mouseClicked/Dragged/Released`, `resetView`, `isAvailable`. Dragging turns it; a layered scene gets its layer row; hovering shows the block's name. |
+| `GuideRecipeWidget.forSpec(spec)` / `forEntry(key, index)` | One recipe embed: the installed viewer's drawing with its `< 1/N >` carousel, `next`/`prev`/`count`/`index`, slot clicks and tooltips. |
+
+All of these are client-only, like the rest of `GuideClientApi`: a dedicated server never loads them. Widgets read their data lazily, so one made before the guide data arrives starts drawing once it has.
+
 ## KubeJS (NeoForge only)
 
 KubeJS 7 is NeoForge-only on 1.21.1, so the integration class lives only in `:neoforge`. KubeJS reads `kubejs.plugins.txt` from the jar; without KubeJS the classes are never loaded.

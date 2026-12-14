@@ -1,0 +1,129 @@
+package com.kuronami.guide.client;
+
+import com.kuronami.guide.api.client.BookScreenFactory;
+import com.kuronami.guide.api.client.GuideClientApi;
+import com.kuronami.guide.api.client.GuideDataView;
+import com.kuronami.guide.api.client.GuidePageWidget;
+import com.kuronami.guide.api.client.GuideRecipeWidget;
+import com.kuronami.guide.api.client.GuideSceneWidget;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The headless surface of the client API: a book screen registers, is called with its context, falls back after a
+ * failure once, and the data view answers safely before anything is synced.
+ */
+class HeadlessApiTest {
+
+    private static final BookScreenFactory.Context CONTEXT =
+            new BookScreenFactory.Context(null, "test:book", "test:chapter", "test:chapter/node");
+
+    private static Screen screen(String title) {
+        return new Screen(Component.literal(title)) {
+        };
+    }
+
+    @Test
+    void aBookScreenRegistersIsCalledAndUnregisters() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("test", "holo_screen");
+        List<BookScreenFactory.Context> seen = new ArrayList<>();
+        GuideClientApi.registerBookScreen(id, context -> {
+            seen.add(context);
+            return screen("holo");
+        });
+        assertTrue(GuideClientApi.hasBookScreen("test:holo_screen"));
+        Optional<Screen> made = GuideClientApi.createBookScreen("test:holo_screen", CONTEXT);
+        assertTrue(made.isPresent());
+        assertEquals(1, seen.size());
+        assertEquals("test:book", seen.get(0).bookId());
+        assertEquals("test:chapter", seen.get(0).chapterId());
+        assertEquals("test:chapter/node", seen.get(0).nodeKey());
+        assertTrue(GuideClientApi.unregisterBookScreen(id));
+        assertFalse(GuideClientApi.hasBookScreen("test:holo_screen"));
+        assertTrue(GuideClientApi.createBookScreen("test:holo_screen", CONTEXT).isEmpty());
+        assertFalse(GuideClientApi.unregisterBookScreen(id));
+    }
+
+    @Test
+    void aNullScreenKeepsTheStandardOne() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("test", "null_screen");
+        GuideClientApi.registerBookScreen(id, context -> null);
+        assertTrue(GuideClientApi.createBookScreen("test:null_screen", CONTEXT).isEmpty());
+        // returning null is not a failure: the id stays registered and is asked again
+        assertTrue(GuideClientApi.hasBookScreen("test:null_screen"));
+        GuideClientApi.unregisterBookScreen(id);
+    }
+
+    @Test
+    void aThrowingFactoryFallsBackOnceAndRegisteringAgainRetries() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("test", "boom_screen");
+        AtomicInteger calls = new AtomicInteger();
+        GuideClientApi.registerBookScreen(id, context -> {
+            calls.incrementAndGet();
+            throw new IllegalStateException("boom");
+        });
+        assertTrue(GuideClientApi.createBookScreen("test:boom_screen", CONTEXT).isEmpty());
+        assertEquals(1, calls.get());
+        assertFalse(GuideClientApi.hasBookScreen("test:boom_screen"));
+        assertTrue(GuideClientApi.createBookScreen("test:boom_screen", CONTEXT).isEmpty());
+        assertEquals(1, calls.get(), "a failed id is dropped for the session");
+        GuideClientApi.registerBookScreen(id, context -> screen("fixed"));
+        assertTrue(GuideClientApi.hasBookScreen("test:boom_screen"));
+        assertTrue(GuideClientApi.createBookScreen("test:boom_screen", CONTEXT).isPresent());
+        GuideClientApi.unregisterBookScreen(id);
+    }
+
+    @Test
+    void aFactoryThatReentersGetsTheStandardScreenInsteadOfRecursing() {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("test", "reenter_screen");
+        AtomicReference<Optional<Screen>> inner = new AtomicReference<>();
+        GuideClientApi.registerBookScreen(id, context -> {
+            inner.set(GuideClientApi.createBookScreen("test:reenter_screen", context));
+            return null;
+        });
+        assertTrue(GuideClientApi.createBookScreen("test:reenter_screen", CONTEXT).isEmpty());
+        assertNotNull(inner.get());
+        assertTrue(inner.get().isEmpty(), "the second dispatch is refused while the first runs");
+        GuideClientApi.unregisterBookScreen(id);
+    }
+
+    @Test
+    void theWidgetsStartEmptyAndSafe() {
+        GuideSceneWidget scene = GuideSceneWidget.forTarget(null);
+        assertFalse(scene.isAvailable());
+        GuideRecipeWidget recipe = GuideRecipeWidget.forSpec(null);
+        assertFalse(recipe.isAvailable());
+        assertEquals(0, recipe.count());
+        assertEquals(0, recipe.index());
+        recipe.next();
+        recipe.prev();
+        GuidePageWidget page = GuidePageWidget.forEntry(null);
+        assertFalse(page.isAvailable());
+    }
+
+    @Test
+    void theDataViewAnswersSafelyWithNothingSynced() {
+        List<GuideDataView.BookView> books = GuideClientApi.books();
+        assertNotNull(books);
+        assertTrue(books.isEmpty(), "a headless test has no guide data synced");
+        assertTrue(GuideClientApi.book(null).isEmpty());
+        assertTrue(GuideClientApi.book("").isEmpty());
+        assertTrue(GuideClientApi.entry(null).isEmpty());
+        assertTrue(GuideClientApi.search(null, "").isEmpty());
+        assertTrue(GuideClientApi.search(null, null).isEmpty());
+        assertTrue(GuideClientApi.search("test:book", "   ").isEmpty());
+    }
+}

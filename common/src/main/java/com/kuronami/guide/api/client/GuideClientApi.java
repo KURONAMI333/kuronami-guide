@@ -4,10 +4,12 @@ import com.google.gson.JsonObject;
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.PartClient;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -667,6 +669,136 @@ public final class GuideClientApi {
             Constants.LOG.warn("Frame renderer '{}' failed; the book draws its own frame from now on: {}",
                     key, ex.toString());
         }
+    }
+
+    // ------------------------------------------------------------------ book screens
+
+    private static final Map<String, BookScreenFactory> BOOK_SCREENS = new ConcurrentHashMap<>();
+    static final Set<String> BOOK_SCREEN_FAILURES = ConcurrentHashMap.newKeySet();
+    /** Set while a factory runs, so a factory that asks the standard opener again lands there instead of recursing. */
+    private static final ThreadLocal<Boolean> BOOK_SCREEN_DISPATCH = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /**
+     * Registers the screen one book asks for by id ({@code "screen"} in its settings). Registering an id again
+     * replaces the factory (and lets one whose failure was already logged be tried afresh). Client only.
+     */
+    public static void registerBookScreen(ResourceLocation id, BookScreenFactory factory) {
+        String key = id == null ? null : id.toString();
+        if (key == null || factory == null) {
+            Constants.LOG.warn("Book screen registration needs an id and a factory (id {}, factory {})", id, factory);
+            return;
+        }
+        BOOK_SCREENS.put(key, factory);
+        BOOK_SCREEN_FAILURES.remove(key);
+    }
+
+    /** Removes a book's screen, so the standard one opens again. Returns whether one was registered. */
+    public static boolean unregisterBookScreen(ResourceLocation id) {
+        String key = key(id == null ? null : id.toString());
+        if (key == null) {
+            return false;
+        }
+        BOOK_SCREEN_FAILURES.remove(key);
+        return BOOK_SCREENS.remove(key) != null;
+    }
+
+    /** Whether a book screen is registered under this id and has not failed. Called by the opening screens. */
+    public static boolean hasBookScreen(String id) {
+        return bookScreenFactoryOf(id) != null;
+    }
+
+    private static BookScreenFactory bookScreenFactoryOf(String id) {
+        String key = key(id);
+        if (key == null || BOOK_SCREEN_FAILURES.contains(key)) {
+            return null;
+        }
+        return BOOK_SCREENS.get(key);
+    }
+
+    /**
+     * Builds the screen a book's id names, or empty when none is registered (the caller opens the standard
+     * screen), the factory failed already, or it returned null. A throwing factory is logged once and dropped for
+     * the session; a factory that re-enters the standard opener gets the standard screen, not a second dispatch.
+     * Called by the screens; an addon does not need it.
+     */
+    public static java.util.Optional<Screen> createBookScreen(String id, BookScreenFactory.Context context) {
+        BookScreenFactory factory = bookScreenFactoryOf(id);
+        if (factory == null || context == null) {
+            return java.util.Optional.empty();
+        }
+        if (BOOK_SCREEN_DISPATCH.get()) {
+            return java.util.Optional.empty();
+        }
+        BOOK_SCREEN_DISPATCH.set(Boolean.TRUE);
+        try {
+            return java.util.Optional.ofNullable(factory.create(context));
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ex) {
+            failBookScreen(id, ex);
+            return java.util.Optional.empty();
+        } finally {
+            BOOK_SCREEN_DISPATCH.set(Boolean.FALSE);
+        }
+    }
+
+    private static void failBookScreen(String id, Throwable ex) {
+        String key = key(id);
+        if (key != null && BOOK_SCREEN_FAILURES.add(key)) {
+            Constants.LOG.warn("Book screen '{}' failed; the standard screen opens from now on: {}", key, ex.toString());
+        }
+    }
+
+    // ------------------------------------------------------------------ data view
+
+    /** Every book with a chapter, as the client currently holds it; empty before the guide data is synced. */
+    public static List<GuideDataView.BookView> books() {
+        return GuideDataView.books();
+    }
+
+    /** One book by id, or empty when it has no chapters or nothing is synced. */
+    public static java.util.Optional<GuideDataView.BookView> book(String bookId) {
+        return GuideDataView.book(bookId);
+    }
+
+    /** One entry by its global key, or empty when no such node is synced. */
+    public static java.util.Optional<GuideDataView.EntryView> entry(String nodeKey) {
+        return GuideDataView.entry(nodeKey);
+    }
+
+    /** Entries matching {@code query} in one book, or in every book when {@code bookId} is null. */
+    public static List<GuideDataView.SearchHitView> search(String bookId, String query) {
+        return GuideDataView.search(bookId, query);
+    }
+
+    /** Opens one book (null: the library, or the only book). */
+    public static void openBook(String bookId) {
+        GuideDataView.openBook(bookId);
+    }
+
+    /** Opens one entry as a page. */
+    public static void openEntry(String nodeKey) {
+        GuideDataView.openEntry(nodeKey);
+    }
+
+    /** Opens the book library (or the only book). */
+    public static void openLibrary() {
+        GuideDataView.openLibrary();
+    }
+
+    /** Marks one entry as read, as opening it would. */
+    public static void markRead(String nodeKey) {
+        GuideDataView.markRead(nodeKey);
+    }
+
+    /** Pins or unpins one entry in one book's bookmarks; whether it is pinned afterwards. */
+    public static boolean toggleBookmark(String bookId, String nodeKey) {
+        return GuideDataView.toggleBookmark(bookId, nodeKey);
+    }
+
+    /** Asks the server to pay what one finished entry owes. */
+    public static void claimRewards(String nodeKey) {
+        GuideDataView.claimRewards(nodeKey);
     }
 
     private static void failPart(String key, Throwable ex) {

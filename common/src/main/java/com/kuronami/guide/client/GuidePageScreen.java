@@ -1,6 +1,7 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.api.client.BookScreenFactory;
 import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.api.client.PartContext;
@@ -342,6 +343,15 @@ public final class GuidePageScreen extends Screen {
             ProgressFeedback.bookOpen(meta.openSound());
         } else {
             ProgressFeedback.click();
+        }
+        // a book that names its own screen opens that instead of the standard page
+        ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
+        java.util.Optional<Screen> bookScreen = GuideClientApi.createBookScreen(
+                meta == null ? null : meta.shell().screen(),
+                new BookScreenFactory.Context(parent, bid, chapter == null ? null : chapter.id, nodeKey));
+        if (bookScreen.isPresent()) {
+            Minecraft.getInstance().setScreen(bookScreen.get());
+            return;
         }
         Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin, section));
     }

@@ -1,5 +1,6 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.BookScreenFactory;
 import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.progress.ProgressRules.State;
@@ -92,6 +93,15 @@ public final class BookSpreadIndexScreen extends Screen {
             ProgressFeedback.bookOpen(book.openSound());
         } else {
             ProgressFeedback.click();
+        }
+        // a book that names its own screen opens that instead of the standard index
+        java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
+                book == null ? null : book.shell().screen(),
+                new BookScreenFactory.Context(parent, wanted,
+                        chapterId == null ? chapters.get(0).id : chapterId, null));
+        if (bookScreen.isPresent()) {
+            Minecraft.getInstance().setScreen(bookScreen.get());
+            return;
         }
         Minecraft.getInstance().setScreen(new BookSpreadIndexScreen(parent, bookId, chapterId));
     }

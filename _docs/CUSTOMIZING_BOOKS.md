@@ -65,6 +65,7 @@ Write these at the top level of the book JSON or inside `settings`. Colours are 
 | `backdrop.scrim` | The dimming colour over the world; `"none"` (or `"transparent"`) leaves the world fully visible. |
 | `sounds.open` / `close` / `flip` / `click` | Sound ids for opening, closing, turning a page and pressing anything on the book's screens. A missing sound keeps the screen's own. |
 | `recipe_panel`, `recipe_panel_edge` | The fill and hairline behind an embedded recipe. `"native"` keeps the viewer's panel, `"none"`/`"transparent"` draws no fill. `recipe_panel_texture` names a picture instead. |
+| `screen` | A Java book screen id registered by an addon (`"mymod:holo_screen"`). When it is registered, every way into the book opens that screen instead of the standard page; an unregistered id keeps the standard one. |
 
 The old top-level `open_sound` and `flip_sound` still work; `sounds.open` and `sounds.flip` win when both are written.
 
@@ -96,12 +97,12 @@ winning over the file. If a book's `features.page_layout` says `spread`, a frame
 
 | Key | Values | Meaning |
 |---|---|---|
-| `layout` | `single`, `column`, `spread`, `split` | One page, one scrolling column, two pages, or a navigation pane plus a page. |
+| `layout` | `single`, `column`, `spread`, `split`, `canvas` | One page, one scrolling column, two pages, a navigation pane plus a page, or a free canvas of slots. |
 | `width`, `height` | `{"min": int, "max": int, "share": 0..1}` | A share of the screen, kept between `min` and `max`. Unwritten fields keep the layout's defaults. |
 | `aspect` | number | The frame's width divided by its height. The box shrinks to this ratio and stays centred. |
 | `nav_width`, `nav_share` | int, 0..1 | The split view's navigation pane, fixed pixels or a share of the frame. |
 | `padding` | `{"top", "bottom", "left", "right"}` | Inner margins for the page, in GUI pixels. |
-| `surface.kind` | `solid`, `nine_slice`, `stretch`, `spread_sheet`, `none` | `solid` draws `fill` and `edge`; the others draw `texture` (`corner` is the nine-slice corner). `none` draws no frame at all. |
+| `surface.kind` | `solid`, `nine_slice`, `stretch`, `spread_sheet`, `none`, `brackets` | `solid` draws `fill` and `edge`; the texture kinds draw `texture` (`corner` is the nine-slice corner); `brackets` draws four corner marks (`corner` is their length, `fill` a wash inside, `edge` the line colour); `none` draws no frame at all. |
 | `layers` | array, at most 16 | Pictures stacked around the frame (see below). |
 | `chrome` | booleans | `bookmarks`, `page_numbers`, `arrows`, `header`, `search`, `size_toggle`, `library_button`, `back_button`. A written `false` hides that piece; an omitted key keeps the layout's default. |
 | `renderer` | id | A Java frame renderer registered under this id (Lv.3). |
@@ -116,6 +117,28 @@ One layer:
 `stage` is `before_frame`, `after_frame` or `after_content`; `mode` is `stretch`, `tile`, `center` or `nine_slice`;
 `scroll_x`/`scroll_y` drift a tiled layer in pixels per second; `pulse_*` breathes its alpha. A layer without a
 `texture` is skipped.
+
+### Canvas slots
+
+With `"layout": "canvas"` the frame's contents are its `slots` array (at most 32). Each slot says what it holds and
+where; both the frame and an external frame file may write them, and inline slots replace the file's.
+
+```json
+{"frame": {"layout": "canvas", "slots": [
+  {"id": "hero", "kind": "scene", "x": "4%", "y": 12, "w": "60%", "h": 180,
+   "anchor": "frame", "surface": {"kind": "brackets", "corner": 12, "edge": "#38F2FF"},
+   "padding": {"top": 2, "left": 4}, "target": "mymod:gear", "index": 0},
+  {"id": "text", "kind": "body", "x": 0.66, "w": 0.3, "h": "80%", "exclude": ["scene", "embed"]}
+]}}
+```
+
+A coordinate is a ratio when it is above 0 and at most 1 (or written `"50%"`), and GUI pixels when it is above 1
+(or written `"16px"`); `0` is zero either way. `anchor` is `frame` (default) or `screen`, which lets a slot float
+anywhere over the whole screen. `kind` is one of `body`, `scene`, `recipe`, `title`, `nav`, `tasks`, `related`,
+`search`, `controls`, `image`, `text`, `part`. Optional per kind: `exclude` (body: block kinds left out of the text),
+`mode` (nav and title), `index` (scene and recipe: which one on the page), `target` (an explicit target), `buttons`
+(controls: `back`, `library`, `search`, `close`, `prev`, `next`, `tree`) and `props` (a string map of further
+options such as `show_icon` or `scale`).
 
 ## Lv.3: a frame renderer in Java
 
