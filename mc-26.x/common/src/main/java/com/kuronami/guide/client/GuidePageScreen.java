@@ -584,18 +584,29 @@ public final class GuidePageScreen extends GuideScreen {
         g.disableScissor();
 
         if (current.footer() != null) {
-            int fy = current.footer().dividerY() + off;
-            int sheetBottom = glassSheet ? sheet.y() + sheet.h() - 1 : sheet.y() + sheet.h();
-            int footerBg = glassSheet ? Ui.GLASS_PAGE_FOOTER : Ui.PAGE_FOOTER;
-            if (fy < sheetBottom && (footerBg >>> 24) > 0) {
-                // the recessed footer band runs flush to the sheet's bottom edge (1px inside on Liquid Glass)
-                g.enableScissor(bx, current.contentTop(), bx + bw, sheetBottom);
-                Ui.band(g, bx, fy, bw, sheetBottom - fy, bandR, false, footerBg);
+            GuidePageLayout.Footer footer = current.footer();
+            // The footer is the last of the scroll content. While it enters, pull it up so a pill is never left
+            // half cut at the body's bottom edge, and draw nothing of it while it is still below the body: the
+            // band runs to the sheet's bottom, so a peeked divider would otherwise paint a strip with no pills.
+            int footerOff = off;
+            if (footer.dividerY() + off <= current.contentBottom()) {
+                footerOff += Math.min(0, current.contentBottom() - (footer.bottom() + off));
+                if (footer.dividerY() + footerOff < current.contentTop()) {
+                    footerOff = current.contentTop() - footer.dividerY();
+                }
+                int fy = footer.dividerY() + footerOff;
+                int sheetBottom = glassSheet ? sheet.y() + sheet.h() - 1 : sheet.y() + sheet.h();
+                int footerBg = glassSheet ? Ui.GLASS_PAGE_FOOTER : Ui.PAGE_FOOTER;
+                if (fy < sheetBottom && (footerBg >>> 24) > 0) {
+                    // the recessed footer band runs flush to the sheet's bottom edge (1px inside on Liquid Glass)
+                    g.enableScissor(bx, current.contentTop(), bx + bw, sheetBottom);
+                    Ui.band(g, bx, fy, bw, sheetBottom - fy, bandR, false, footerBg);
+                    g.disableScissor();
+                }
+                g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
+                drawFooter(g, footer, footerOff, m, mouseX, mouseY);
                 g.disableScissor();
             }
-            g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
-            drawFooter(g, current.footer(), off, m, mouseX, mouseY);
-            g.disableScissor();
         }
 
         // the bands run edge to edge, so the sheet's own 1px edge is drawn after them to keep the page's outline whole
@@ -1308,7 +1319,8 @@ public final class GuidePageScreen extends GuideScreen {
                 }, node.icon));
             }
         }
-        drawWrapped(g, title, h.titleX(), h.titleY(), h.titleW(), h.titleScale(), Ui.BRIGHT, 2);
+        drawWrapped(g, title == null ? "" : "§l" + title, h.titleX(), h.titleY(), h.titleW(), h.titleScale(),
+                Ui.BRIGHT, 2);
         if (h.subtitleH() > 0) {
             drawWrapped(g, subtitle, h.subtitleX(), h.subtitleY(), h.subtitleW(), 1f, Ui.MUTED, 2);
         }

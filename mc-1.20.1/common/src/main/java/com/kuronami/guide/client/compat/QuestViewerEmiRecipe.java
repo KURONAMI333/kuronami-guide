@@ -53,21 +53,29 @@ public final class QuestViewerEmiRecipe extends BasicEmiRecipe {
 
         widgets.add(new DrawableWidget(4, 4, 16, 16, (graphics, mouseX, mouseY, delta) ->
                 graphics.renderItem(recipe.icon(), 0, 0)));
-        widgets.add(new DrawableWidget(26, 4, titleWidth, 10, (graphics, mouseX, mouseY, delta) ->
-                graphics.drawString(font, Component.literal(trim(recipe.title(), titleWidth, font))
-                        .withStyle(ChatFormatting.UNDERLINE), 0, 0, QuestViewerStyle.textColor(), false)));
+        widgets.add(new DrawableWidget(26, 4, titleWidth, 10, (graphics, mouseX, mouseY, delta) -> {
+            // the widget's pose is translated to its corner, but the mouse arrives in recipe coordinates
+            boolean over = mouseX >= 26 && mouseX < 26 + titleWidth && mouseY >= 2 && mouseY < 13;
+            String title = trim(recipe.title(), titleWidth, font);
+            graphics.drawString(font,
+                    over ? Component.literal(title).withStyle(ChatFormatting.UNDERLINE) : Component.literal(title),
+                    0, 0, QuestViewerStyle.linkColor(over), false);
+        }));
         widgets.add(new ClickArea(26, 2, titleWidth, 11, recipe::open));
 
         widgets.add(new TextWidget(Component.literal(trim(recipe.chapter(), titleWidth, font)).getVisualOrderText(),
                 26, 14, QuestViewerStyle.dimColor(), false));
         widgets.add(new TextWidget(Component.literal(trim(needLabel(), 136, font)).getVisualOrderText(),
                 30, 35, QuestViewerStyle.textColor(), false));
+        widgets.add(new DrawableWidget(2, 24, QuestViewerRecipe.WIDTH - 4, 2,
+                (graphics, mouseX, mouseY, delta) ->
+                        QuestViewerStyle.groove(graphics, 0, 0, QuestViewerRecipe.WIDTH - 4)));
 
         widgets.add(new DrawableWidget(104, 3, 62, 11, (graphics, mouseX, mouseY, delta) -> {
             var state = recipe.state();
             String text = QuestViewerStyle.stateLabel(state).getString();
             QuestViewerStyle.mark(graphics, state, 2, 2, 7);
-            graphics.drawString(font, text, 62 - font.width(text), 1, QuestViewerStyle.textColor(), false);
+            graphics.drawString(font, text, 62 - font.width(text), 1, QuestViewerStyle.stateTextColor(state), false);
         }));
 
         widgets.addSlot(ingredient(recipe), 8, 30);

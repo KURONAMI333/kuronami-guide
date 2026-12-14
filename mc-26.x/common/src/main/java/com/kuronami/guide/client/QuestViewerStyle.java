@@ -1,15 +1,23 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.progress.ProgressRules;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
- * The state wording and mark the recipe viewers share. Colours come from the screen's tiles, so a resource pack that
- * restyles the book restyles these too.
+ * The state wording, colours and marks the recipe viewers share. A viewer entry is drawn on JEI's, EMI's or REI's own
+ * panel, so the text colours here are the standard light-panel greys rather than the book's palette: the book's light
+ * text vanished on those panels (2026-10-23), and a dark viewer theme is the viewer's own to colour.
  */
 public final class QuestViewerStyle {
+
+    /** Body text on a light viewer panel: vanilla/JEI's standard dark grey. */
+    private static final int TEXT = 0xFF404040;
+    /** Supporting text (a chapter, a table id, a remainder count), one step below {@link #TEXT}. */
+    private static final int DIM = 0xFF666666;
+    /** A title that opens something: a calm blue, darker while hovered so the press reads. */
+    private static final int LINK = 0xFF2B4C7E;
+    private static final int LINK_HOVER = 0xFF1A5296;
 
     private QuestViewerStyle() {
     }
@@ -31,17 +39,27 @@ public final class QuestViewerStyle {
         };
     }
 
-    /**
-     * The recipe viewers' body text, from the screen's palette so a pack restyles it too (2026-10-23, R6 L3). A viewer
-     * draws on JEI's or REI's own frame, which is why these used to be fixed greys that a dark theme could not read.
-     */
-    public static int textColor() {
-        return Ui.TEXT;
+    /** The state label's own colour: settled green, in-progress blue, quiet grey when closed, plain text otherwise. */
+    public static int stateTextColor(ProgressRules.State state) {
+        return switch (state) {
+            case DONE, CLAIM -> 0xFF2D6E32;
+            case PROGRESS -> 0xFF2B5B84;
+            case LOCKED, EXCLUDED -> 0xFF707070;
+            default -> TEXT;
+        };
     }
 
-    /** Supporting text (a chapter, a table id, a remainder count), one step below {@link #textColor()}. */
+    public static int textColor() {
+        return TEXT;
+    }
+
     public static int dimColor() {
-        return Ui.DIM;
+        return DIM;
+    }
+
+    /** A title that opens a screen: the resting link blue, or a darker one under the pointer. */
+    public static int linkColor(boolean hovered) {
+        return hovered ? LINK_HOVER : LINK;
     }
 
     /** A small tinted dot before the state label. */
@@ -49,11 +67,9 @@ public final class QuestViewerStyle {
         Tiles.icon(graphics, "dot", x, y, size, stateColor(state));
     }
 
-    /**
-     * The card a viewer entry is drawn on: the screen's panel fill and hairline, so the palette's text colours read
-     * on it. JEI and REI otherwise draw their own light frame, which the mod's light text vanishes on (2026-10-23).
-     */
-    public static void card(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
-        Ui.frame(graphics, x, y, w, h, Ui.R2, Ui.HAIRLINE, Ui.HAIRLINE, Ui.PANEL);
+    /** A vanilla-style 2px groove separator: a dark upper line and a light lower line on a light panel. */
+    public static void groove(GuiGraphicsExtractor graphics, int x, int y, int w) {
+        graphics.fill(x, y, x + w, y + 1, 0xFF9E9E9E);
+        graphics.fill(x, y + 1, x + w, y + 2, 0xFFE8E8E8);
     }
 }

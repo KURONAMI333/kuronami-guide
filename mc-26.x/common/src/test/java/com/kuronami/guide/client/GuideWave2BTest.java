@@ -382,14 +382,14 @@ class GuideWave2BTest {
     @Test
     void columnRowStacksWhenAColumnWouldBeTooNarrow() {
         List<List<PageDoc.Block>> columns = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 7; i++) {
             columns.add(List.of(paragraph("Column number " + i)));
         }
-        GuidePageLayout.Page page = column(List.of(new PageDoc.Row(columns, List.of(1, 1, 1, 1, 1))));
+        GuidePageLayout.Page page = column(List.of(new PageDoc.Row(columns, List.of(1, 1, 1, 1, 1, 1, 1))));
         GuidePageLayout.PlacedRow row = find(page.blocks(), GuidePageLayout.PlacedRow.class);
         assertNotNull(row);
         assertTrue(row.stacked());
-        assertEquals(5, row.columns().size());
+        assertEquals(7, row.columns().size());
         for (int i = 1; i < row.columns().size(); i++) {
             assertTrue(row.columns().get(i).y() > row.columns().get(i - 1).y(),
                     "the pile runs downward: " + row.columns());
