@@ -83,6 +83,12 @@ class RecipePanelStyleTest {
     }
 
     @Test
+    void aResourceReloadClearsTheTextureCacheSafely() {
+        RecipePanelStyle.onResourceReload();
+        RecipePanelStyle.onResourceReload();
+    }
+
+    @Test
     void theBookStackReturnsToTheOuterBook() {
         ClientModel.BookMeta outer = book("#111111", null, null);
         ClientModel.BookMeta inner = book("native", "#222222", "mypack:gui/panel");

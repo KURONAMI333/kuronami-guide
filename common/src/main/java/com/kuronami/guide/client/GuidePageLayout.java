@@ -696,7 +696,7 @@ final class GuidePageLayout {
                 : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
         Rect breadcrumb = new Rect(contentX, utilY, crumbW, UTIL_H);
 
-        int heroY = utilY + 15;
+        int heroY = utilY + 18;
         int titleX = contentX + (hasIcon ? HERO_ICON + HERO_GAP : 0);
         int titleW = Math.max(60, contentX + contentW - titleX);
         String head = title == null ? "" : title;

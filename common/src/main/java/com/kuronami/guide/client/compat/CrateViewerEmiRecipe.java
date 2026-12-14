@@ -7,7 +7,6 @@ import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.widget.DrawableWidget;
 import dev.emi.emi.api.widget.TextWidget;
 import dev.emi.emi.api.widget.WidgetHolder;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
@@ -39,7 +38,7 @@ public final class CrateViewerEmiRecipe extends BasicEmiRecipe {
         int right = WIDTH - 4;
         widgets.addSlot(EmiStack.of(recipe.crate()), 6, 4);
         widgets.add(new TextWidget(Component.literal(trim(recipe.crate().getHoverName().getString(), right - 30, font))
-                .withStyle(ChatFormatting.UNDERLINE).getVisualOrderText(), 30, 5, QuestViewerStyle.textColor(), false));
+                .getVisualOrderText(), 30, 5, QuestViewerStyle.textColor(), false));
         widgets.add(new TextWidget(Component.literal(trim(recipe.tableId(), right - 30, font)).getVisualOrderText(),
                 30, 16, QuestViewerStyle.dimColor(), false));
         widgets.add(new TextWidget(Component.literal(trim(Component.translatable(

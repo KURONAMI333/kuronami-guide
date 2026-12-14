@@ -459,6 +459,8 @@ public final class GuideJeiPlugin implements IModPlugin {
         private final int height;
         private IRecipeLayoutDrawable<?> nativeDrawable;
         private boolean nativeTried;
+        /** The layout the last frame drew, so a click or tick reaches exactly what the player saw. */
+        private IRecipeLayoutDrawable<?> lastShown;
 
         private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey, LayoutFactory nativeFactory) {
             this.drawable = drawable;
@@ -505,28 +507,28 @@ public final class GuideJeiPlugin implements IModPlugin {
 
         @Override
         public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
-            IRecipeLayoutDrawable<?> shown = shown();
-            var rect = shown.getRect();
-            var withBorder = shown.getRectWithBorder();
+            IRecipeLayoutDrawable<?> active = shown();
+            lastShown = active;
+            var rect = active.getRect();
+            var withBorder = active.getRectWithBorder();
             int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
             int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
-            shown.setPosition(x + offX, y + offY);
-            shown.drawRecipe(g, mouseX, mouseY);
-            shown.drawOverlays(g, mouseX, mouseY);
+            active.setPosition(x + offX, y + offY);
+            active.drawRecipe(g, mouseX, mouseY);
+            active.drawOverlays(g, mouseX, mouseY);
         }
 
         @Override
         public boolean mouseClicked(int mouseX, int mouseY, int button) {
             var input = new MouseInput(InputConstants.Type.MOUSE.getOrCreate(button));
-            return shown().getInputHandler().handleInput(mouseX, mouseY, input);
+            IRecipeLayoutDrawable<?> active = lastShown != null ? lastShown : shown();
+            return active.getInputHandler().handleInput(mouseX, mouseY, input);
         }
 
         @Override
         public void tick() {
-            drawable.tick();
-            if (nativeDrawable != null) {
-                nativeDrawable.tick();
-            }
+            IRecipeLayoutDrawable<?> active = lastShown != null ? lastShown : shown();
+            active.tick();
         }
     }
 

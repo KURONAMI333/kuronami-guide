@@ -11,7 +11,6 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -89,8 +88,8 @@ public final class CrateViewerJeiCategory implements IRecipeCategory<CrateViewer
                      double mouseX, double mouseY) {
         Font font = Minecraft.getInstance().font;
         int right = WIDTH - 4;
-        graphics.drawString(font, Component.literal(trim(recipe.crate().getHoverName().getString(), right - 30, font))
-                .withStyle(ChatFormatting.UNDERLINE), 30, 5, QuestViewerStyle.textColor(), false);
+        graphics.drawString(font, trim(recipe.crate().getHoverName().getString(), right - 30, font),
+                30, 5, QuestViewerStyle.textColor(), false);
         graphics.drawString(font, trim(recipe.tableId(), right - 30, font), 30, 16,
                 QuestViewerStyle.dimColor(), false);
         graphics.drawString(font, trim(Component.translatable("kuronami_guide.viewer.crate.rewards",

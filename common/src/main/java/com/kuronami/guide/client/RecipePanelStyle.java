@@ -6,7 +6,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * The panel behind an embedded recipe (2026-12-14): JEI, EMI and REI draw their recipe on a background of their own,
@@ -32,6 +35,9 @@ public final class RecipePanelStyle {
 
     private static final int NO_COLOR = 0x00000000;
     private static final int CORNER = 4;
+
+    /** Resolved panel textures by candidate id, cleared on a resource reload: the pack lookup runs once, not per frame. */
+    private static final Map<String, Optional<ResourceLocation>> TEXTURES = new HashMap<>();
 
     private static final ThreadLocal<List<ClientModel.BookMeta>> BOOKS =
             ThreadLocal.withInitial(ArrayList::new);
@@ -208,18 +214,40 @@ public final class RecipePanelStyle {
         }
     }
 
+    /** A resource reload replaced the packs: every resolved texture is looked up again on the next draw. */
+    public static void onResourceReload() {
+        TEXTURES.clear();
+    }
+
     private static ResourceLocation resolveTexture(String bookTexture) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getResourceManager() == null) {
             return null;
         }
         for (String candidate : textureCandidates(bookTexture, Ui.activeTheme())) {
-            ResourceLocation id = ResourceLocation.tryParse(candidate);
-            if (id != null && mc.getResourceManager().getResource(id).isPresent()) {
-                return id;
+            Optional<ResourceLocation> resolved = TEXTURES.computeIfAbsent(candidate, RecipePanelStyle::lookupTexture);
+            if (resolved.isPresent()) {
+                return resolved.get();
             }
         }
         return null;
+    }
+
+    /** A candidate's id when the packs have it and it reads at a usable size; a broken picture falls through to the next. */
+    private static Optional<ResourceLocation> lookupTexture(String candidate) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getResourceManager() == null) {
+            return Optional.empty();
+        }
+        ResourceLocation id = ResourceLocation.tryParse(candidate);
+        if (id == null || mc.getResourceManager().getResource(id).isEmpty()) {
+            return Optional.empty();
+        }
+        int[] size = Tiles.textureSize(id);
+        if (size == null || size.length < 2 || size[0] <= 0 || size[1] <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(id);
     }
 
     /** The texture as a nine-slice with 4px corners; false when it is too small to slice (the flat panel is drawn then). */

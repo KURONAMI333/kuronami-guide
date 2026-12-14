@@ -221,6 +221,20 @@ class GuidePageLayoutTest {
     }
 
     @Test
+    void theHeroIconClearsTheBreadcrumbRow() {
+        for (int[] size : new int[][]{{960, 540}, {427, 240}, {320, 240}}) {
+            GuidePageLayout.Page page = layout(size[0], size[1], List.of(), List.of(), 0);
+            GuidePageLayout.Header h = page.header();
+            if (h.heroIcon() == null) {
+                continue;
+            }
+            assertTrue(h.heroIcon().y() >= h.breadcrumb().y() + h.breadcrumb().h(),
+                    "the hero icon overlaps the breadcrumb row at " + size[0] + "x" + size[1] + ": "
+                            + h.heroIcon() + " / " + h.breadcrumb());
+        }
+    }
+
+    @Test
     void theBodyStaysInsideTheColumn() {
         GuidePageLayout.Page page = layout(960, 540, related("next", 3), related("req", 3), 0);
         int left = page.contentX();

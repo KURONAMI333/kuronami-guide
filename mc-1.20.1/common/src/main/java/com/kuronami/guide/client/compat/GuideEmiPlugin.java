@@ -262,7 +262,6 @@ public class GuideEmiPlugin implements EmiPlugin {
         }
     }
 
-    /** EMI's widgets for one recipe, drawn at the caller's place the way EMI's own recipe screen draws them. */
     /**
      * EMI's widgets for one recipe on EMI's own panel. EMI draws its recipes on the grey panel of its recipe screen
      * and its text assumes that ground, so a book that asks for the native look keeps it: the 9x9 nine-patch at the

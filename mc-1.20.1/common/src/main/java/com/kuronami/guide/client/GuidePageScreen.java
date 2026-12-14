@@ -587,11 +587,24 @@ public final class GuidePageScreen extends Screen {
             // band runs to the sheet's bottom, so a peeked divider would otherwise paint a strip with no pills.
             int footerOff = off;
             if (footer.dividerY() + off <= current.contentBottom()) {
-                footerOff += Math.min(0, current.contentBottom() - (footer.bottom() + off));
-                if (footer.dividerY() + footerOff < current.contentTop()) {
-                    footerOff = current.contentTop() - footer.dividerY();
+                // A footer taller than the body has no room to be pulled into: it scrolls like the rest.
+                int viewH = current.contentBottom() - current.contentTop();
+                if (footer.bottom() - footer.dividerY() <= viewH) {
+                    footerOff += Math.min(0, current.contentBottom() - (footer.bottom() + off));
+                    if (footer.dividerY() + footerOff < current.contentTop()) {
+                        footerOff = current.contentTop() - footer.dividerY();
+                    }
                 }
                 int fy = footer.dividerY() + footerOff;
+                // The pulled-up footer covers the body's lower part: cut the body hits at its top and drop the
+                // hover they set, so a press or tooltip in the footer's band belongs to the footer alone.
+                if (fy < current.contentBottom()) {
+                    trimHitsUnderFooter(fy);
+                    if (mouseY >= fy && mouseY < current.contentBottom()) {
+                        hoverStack = ItemStack.EMPTY;
+                        hoverTip = null;
+                    }
+                }
                 int sheetBottom = glassSheet ? sheet.y() + sheet.h() - 1 : sheet.y() + sheet.h();
                 int footerBg = glassSheet ? Ui.GLASS_PAGE_FOOTER : Ui.PAGE_FOOTER;
                 if (fy < sheetBottom && (footerBg >>> 24) > 0) {
@@ -621,6 +634,57 @@ public final class GuidePageScreen extends Screen {
         }
         drawLightbox(g, mouseX, mouseY);
         searchOverlay().render(g, width, height, mouseX, mouseY);
+    }
+
+    /**
+     * The pulled-up footer covers the body's lower part: body hits that start under it are dropped, and those that
+     * cross its top are cut there, so a press in the footer's band cannot reach the body behind it.
+     */
+    private void trimHitsUnderFooter(int fy) {
+        for (int i = clicks.size() - 1; i >= 0; i--) {
+            Click c = clicks.get(i);
+            if (c.y() >= fy) {
+                clicks.remove(i);
+            } else if (c.y() + c.h() > fy) {
+                clicks.set(i, new Click(c.x(), c.y(), c.w(), fy - c.y(), c.action(), c.stack()));
+            }
+        }
+        for (int i = embedHits.size() - 1; i >= 0; i--) {
+            EmbedHit e = embedHits.get(i);
+            if (e.hitY() >= fy) {
+                embedHits.remove(i);
+            } else if (e.hitY() + e.h() > fy) {
+                embedHits.set(i,
+                        new EmbedHit(e.recipe(), e.x(), e.hitY(), e.w(), fy - e.hitY(), e.originY(), e.scale()));
+            }
+        }
+        for (int i = partHits.size() - 1; i >= 0; i--) {
+            PartHit p = partHits.get(i);
+            if (p.hitY() >= fy) {
+                partHits.remove(i);
+            } else if (p.hitY() + p.h() > fy) {
+                partHits.set(i, new PartHit(p.row(), p.x(), p.hitY(), fy - p.hitY(), p.originY()));
+            }
+        }
+        for (int i = sceneHits.size() - 1; i >= 0; i--) {
+            SceneHit s = sceneHits.get(i);
+            GuidePageLayout.Rect r = s.rect();
+            if (r.y() >= fy) {
+                sceneHits.remove(i);
+            } else if (r.y() + r.h() > fy) {
+                sceneHits.set(i, new SceneHit(s.scene(), new GuidePageLayout.Rect(r.x(), r.y(), r.w(), fy - r.y())));
+            }
+        }
+        for (int i = entityHits.size() - 1; i >= 0; i--) {
+            EntityHit e = entityHits.get(i);
+            GuidePageLayout.Rect r = e.rect();
+            if (r.y() >= fy) {
+                entityHits.remove(i);
+            } else if (r.y() + r.h() > fy) {
+                entityHits.set(i,
+                        new EntityHit(e.view(), new GuidePageLayout.Rect(r.x(), r.y(), r.w(), fy - r.y())));
+            }
+        }
     }
 
     // ------------------------------------------------------------------ spread
@@ -1167,7 +1231,14 @@ public final class GuidePageScreen extends Screen {
                 if (hit(mx, my, region.x(), region.hitY(), region.w(), region.h())) {
                     int localX = GuidePageLayout.embedLocal(mx, region.x(), region.scale());
                     int localY = GuidePageLayout.embedLocal(my, region.originY(), region.scale());
-                    if (region.recipe().mouseClicked(localX, localY, button)) {
+                    boolean handled;
+                    RecipePanelStyle.pushBook(bookMeta);
+                    try {
+                        handled = region.recipe().mouseClicked(localX, localY, button);
+                    } finally {
+                        RecipePanelStyle.popBook();
+                    }
+                    if (handled) {
                         return true;
                     }
                 }
@@ -2948,7 +3019,14 @@ public final class GuidePageScreen extends Screen {
                 if (hit(mx, my, region.x(), region.hitY(), region.w(), region.h())) {
                     int localX = GuidePageLayout.embedLocal(mx, region.x(), region.scale());
                     int localY = GuidePageLayout.embedLocal(my, region.originY(), region.scale());
-                    if (region.recipe().mouseClicked(localX, localY, button)) {
+                    boolean handled;
+                    RecipePanelStyle.pushBook(bookMeta);
+                    try {
+                        handled = region.recipe().mouseClicked(localX, localY, button);
+                    } finally {
+                        RecipePanelStyle.popBook();
+                    }
+                    if (handled) {
                         return true;
                     }
                 }

@@ -10,7 +10,6 @@ import me.shedaniel.rei.api.client.gui.widgets.Widgets;
 import me.shedaniel.rei.api.client.registry.display.DisplayCategory;
 import me.shedaniel.rei.api.common.category.CategoryIdentifier;
 import me.shedaniel.rei.api.common.util.EntryStacks;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -69,8 +68,7 @@ public final class CrateViewerReiCategory implements DisplayCategory<CrateViewer
         widgets.add(Widgets.createSlot(new Point(bounds.x + 6, bounds.y + 4))
                 .entry(EntryStacks.of(recipe.crate())).markInput());
         widgets.add(Widgets.createLabel(new Point(bounds.x + 30, bounds.y + 4),
-                        Component.literal(trim(recipe.crate().getHoverName().getString(), textW, font))
-                                .withStyle(ChatFormatting.UNDERLINE))
+                        Component.literal(trim(recipe.crate().getHoverName().getString(), textW, font)))
                 .noShadow().color(TEXT_LIGHT, TEXT_DARK));
         widgets.add(Widgets.createLabel(new Point(bounds.x + 30, bounds.y + 16),
                         Component.literal(trim(recipe.tableId(), textW, font)))
