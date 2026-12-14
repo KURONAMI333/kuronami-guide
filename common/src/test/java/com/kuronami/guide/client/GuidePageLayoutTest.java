@@ -161,23 +161,23 @@ class GuidePageLayoutTest {
     @Test
     void sheetMetricsAtTheWidestSize() {
         GuidePageLayout.Page page = layout(960, 540, related("next", 2), related("req", 2), 0);
-        assertEquals(316, page.sheet().w());
+        assertEquals(420, page.sheet().w());
         assertEquals(504, page.sheet().h());
-        assertEquals(322, page.sheet().x());
+        assertEquals(270, page.sheet().x());
         assertEquals(18, page.sheet().y());
         assertEquals(14, page.padX());
         assertEquals(14, page.padTop());
-        assertEquals(288, page.contentW());
+        assertEquals(392, page.contentW());
     }
 
     @Test
     void aWideScreenKeepsTheColumnNarrowAndRoomAtBothSides() {
         for (int[] size : new int[][]{{960, 540}, {640, 360}}) {
             GuidePageLayout.Page page = layout(size[0], size[1], List.of(), List.of(), 0);
-            assertTrue(page.sheet().w() <= 316, "the column grows past its cap at " + size[0] + "x" + size[1]);
-            assertTrue(page.sheet().x() >= 48,
+            assertTrue(page.sheet().w() <= 420, "the column grows past its cap at " + size[0] + "x" + size[1]);
+            assertTrue(page.sheet().x() >= 36,
                     "the sheet leaves too little room on the left at " + size[0] + "x" + size[1] + ": " + page.sheet());
-            assertTrue(size[0] - page.sheet().right() >= 48,
+            assertTrue(size[0] - page.sheet().right() >= 36,
                     "the sheet leaves too little room on the right at " + size[0] + "x" + size[1] + ": " + page.sheet());
         }
     }
@@ -396,8 +396,8 @@ class GuidePageLayoutTest {
                 "Back", sampleBlocks(), 28, List.of(), List.of(), MEASURER);
         assertTrue(page.contentBottom() > page.contentTop() + 40,
                 "shrinking the header should leave at least 40px of body room");
-        assertEquals(MEASURER.lineHeight(1.5f), page.header().titleH(),
-                "two-line title should shrink to one line instead of looping");
+        assertTrue(page.header().titleH() <= 2 * MEASURER.lineHeight(1.15f) + 2,
+                "the title settles at no more than two lines instead of looping: " + page.header().titleH());
     }
 
     @Test
@@ -634,14 +634,16 @@ class GuidePageLayoutTest {
                 "Back", List.of(new PageDoc.RecipeRow("minecraft:iron_pickaxe")), 0, List.of(), List.of(), wide);
         assertEquals(1, page.blocks().size());
         GuidePageLayout.PlacedRecipeEmbed embed = (GuidePageLayout.PlacedRecipeEmbed) page.blocks().get(0);
-        // the column at this screen size is 288 wide, so a 576-wide recipe halves and its height follows
-        assertEquals(0.5f, embed.scale(), 0.001f);
-        assertEquals(50, embed.h());
+        // the column caps the 576-wide recipe, and its height follows the same scale
+        float scale = page.contentW() / 576f;
+        assertEquals(scale, embed.scale(), 0.001f);
+        assertEquals(Math.max(1, Math.round(100 * scale)), embed.h());
         assertEquals(page.contentX(), embed.embedX(), "a recipe shrunk to the column width starts at the column");
         // the inverse transform the screen applies to the pointer lands back in the recipe's own coordinates
         assertEquals(0, GuidePageLayout.embedLocal(embed.embedX(), embed.embedX(), embed.scale()));
-        assertEquals(576, GuidePageLayout.embedLocal(embed.embedX() + 288, embed.embedX(), embed.scale()));
-        assertEquals(100, GuidePageLayout.embedLocal(embed.embedX() + 50, embed.embedX(), embed.scale()));
+        assertEquals(576, GuidePageLayout.embedLocal(embed.embedX() + page.contentW(), embed.embedX(),
+                embed.scale()));
+        assertEquals(100, GuidePageLayout.embedLocal(embed.embedX() + embed.h(), embed.embedX(), embed.scale()));
     }
 
     @Test

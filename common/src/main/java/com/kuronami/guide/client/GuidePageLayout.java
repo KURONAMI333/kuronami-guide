@@ -17,28 +17,30 @@ import java.util.function.ToIntFunction;
  */
 final class GuidePageLayout {
 
-    /** The sheet is 316 wide at most: a text column that reads without tracking the eye across the screen. */
-    private static final int MAX_PAGE_W = 316;
+    /** The sheet is 420 wide at most: a text column that reads without tracking the eye across the screen. */
+    private static final int MAX_PAGE_W = 420;
     private static final int MAX_UTIL_W = 260;
     /** A page never falls below these, so the header and one line of body are always there. */
     private static final int MIN_PAGE_W = 160;
     private static final int MIN_PAGE_H = 140;
     /** A wide screen gives the sheet at most this share of its width, so the outside stays clickable. */
-    private static final float PAGE_W_SHARE = 0.60f;
+    private static final float PAGE_W_SHARE = 0.72f;
     /** Room kept at each side of the sheet, so a click beside it reaches the page's way out. */
-    private static final int SCREEN_MARGIN = 48;
+    private static final int SCREEN_MARGIN = 36;
 
     static final int UTIL_H = 18;
     static final int BTN = 18;
-    static final int HERO_ICON = 24;
+    /** The page title's size over body text: a heading, not a poster. */
+    private static final float TITLE_SCALE = 1.15f;
+    static final int HERO_ICON = 20;
     static final int HERO_GAP = 10;
-    static final int DIVIDER_GAP = 10;
+    static final int DIVIDER_GAP = 7;
     static final int PILL_H = 22;
     static final int PILL_ICON = 12;
     static final int PILL_STATUS = 8;
     static final int PILL_CHEVRON = 7;
     static final int PILL_PAD = 4;
-    static final int SCENE_GAP = 10;
+    static final int SCENE_GAP = 8;
     /** An action button's height; its width follows its label. */
     static final int BUTTON_H = 20;
     /** An item grid cell is 18px on a 20px pitch. */
@@ -539,8 +541,12 @@ final class GuidePageLayout {
     record Pill(String key, String title, int x, int y, int w, int h) {
     }
 
-    /** The end of the page: the divider after the body, then the two related sections. */
-    record Footer(int dividerY, int nextLabelY, List<Pill> next, int requiresLabelY, List<Pill> requires) {
+    /**
+     * The end of the page: the divider after the body, then the two related sections. {@code bottom} is under the
+     * last drawn row, so the screen can keep the whole footer inside the body's clip while it scrolls in.
+     */
+    record Footer(int dividerY, int nextLabelY, List<Pill> next, int requiresLabelY, List<Pill> requires,
+                  int bottom) {
     }
 
     /** One line of a page's data problems: the cause itself, or the file/path it was found at. */
@@ -690,12 +696,12 @@ final class GuidePageLayout {
                 : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
         Rect breadcrumb = new Rect(contentX, utilY, crumbW, UTIL_H);
 
-        int heroY = utilY + 18;
+        int heroY = utilY + 15;
         int titleX = contentX + (hasIcon ? HERO_ICON + HERO_GAP : 0);
         int titleW = Math.max(60, contentX + contentW - titleX);
         String head = title == null ? "" : title;
         String sub = subtitle == null ? "" : subtitle;
-        List<String> wrappedTitle = measurer.wrap(head, titleW, titleW, 1.5f);
+        List<String> wrappedTitle = measurer.wrap("§l" + head, titleW, titleW, TITLE_SCALE);
         int titleLines = Math.max(1, Math.min(2, wrappedTitle.size()));
         boolean showSubtitle = !sub.isBlank();
         int contentTop = 0;
@@ -706,9 +712,9 @@ final class GuidePageLayout {
         int heroBottom;
         int titleY = heroY;
         for (int attempt = 0; attempt < 4; attempt++) {
-            // two title lines at 1.5x are the widest the header may grow; a short screen drops to one and then the
+            // two title lines are the widest the header may grow; a short screen drops to one and then the
             // subtitle before the body would be squeezed to nothing
-            float ts = 1.5f;
+            float ts = TITLE_SCALE;
             int lineH = measurer.lineHeight(ts);
             int advance = lineH + 2;
             titleH = (titleLines - 1) * advance + lineH;
@@ -744,7 +750,7 @@ final class GuidePageLayout {
         int heroH = Math.max(hasIcon ? HERO_ICON : 0, titleH + (showSubtitle ? 3 + subtitleH : 0));
         Rect heroIcon = hasIcon ? new Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
         Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
-                titleX, titleY, titleW, titleH, 1.5f,
+                titleX, titleY, titleW, titleH, TITLE_SCALE,
                 titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0,
                 dividerY, ponder);
 
@@ -1044,7 +1050,7 @@ final class GuidePageLayout {
                 requiresPills = result.pills();
                 y = result.bottom();
             }
-            footer = new Footer(divider, nextLabel, nextPills, requiresLabel, requiresPills);
+            footer = new Footer(divider, nextLabel, nextPills, requiresLabel, requiresPills, y);
         }
 
         int totalHeight = Math.max(0, y - contentTop);
