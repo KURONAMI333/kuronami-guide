@@ -50,13 +50,20 @@ public final class GuidePageView {
     private int scroll;
     private GuidePageLayout.Page page;
     private String laidOutFor;
+    private long laidOutRevision = Long.MIN_VALUE;
     private int laidOutX = -1;
     private int laidOutY = -1;
     private int laidOutW = -1;
     private int laidOutH = -1;
     private boolean laidOutHeader = true;
+    private boolean laidOutViewer;
 
     private final Map<String, Optional<GuideScene>> scenes = new HashMap<>();
+    private long scenesRevision = Long.MIN_VALUE;
+    private final Map<String, GuideSceneWidget> sceneCache = new HashMap<>();
+    private final Map<String, GuideRecipeWidget> recipeCache = new HashMap<>();
+    private final Map<String, Integer> sceneOccurrences = new HashMap<>();
+    private final Map<String, Integer> recipeOccurrences = new HashMap<>();
     private final Map<List<String>, Integer> imageIndices = new LinkedHashMap<>();
     private final List<Click> clicks = new ArrayList<>();
     private final List<PartHit> partHits = new ArrayList<>();
@@ -64,6 +71,9 @@ public final class GuidePageView {
     private final List<GuideRecipeWidget> recipeWidgets = new ArrayList<>();
     private GuideSceneWidget dragScene;
     private boolean draggingScroll;
+    private boolean deferTooltips;
+    private boolean requestPartsItself = true;
+    private String partsRequestedFor;
 
     private ItemStack hoverStack = ItemStack.EMPTY;
     private List<Component> hoverTip;
@@ -85,14 +95,21 @@ public final class GuidePageView {
         return model != null && nodeKey != null && model.nodesByKey.containsKey(nodeKey);
     }
 
-    /** Points the view at another entry, dropping the old layout and scroll. */
+    /** Points the view at another entry, dropping the old layout, scroll and widget caches. */
     public void setEntry(@Nullable String nodeKey) {
         if (java.util.Objects.equals(this.nodeKey, nodeKey)) {
             return;
         }
+        if (this.nodeKey != null) {
+            PartClient.forgetPage(this.nodeKey);
+        }
         this.nodeKey = nodeKey;
         this.page = null;
         this.scroll = 0;
+        this.partsRequestedFor = null;
+        this.sceneCache.clear();
+        this.recipeCache.clear();
+        this.dragScene = null;
     }
 
     /** The entry this view shows. */
@@ -111,6 +128,8 @@ public final class GuidePageView {
             }
         }
         page = null;
+        sceneCache.clear();
+        recipeCache.clear();
         return this;
     }
 
@@ -119,13 +138,20 @@ public final class GuidePageView {
         if (showHeader != show) {
             showHeader = show;
             page = null;
+            sceneCache.clear();
+            recipeCache.clear();
         }
         return this;
     }
 
     /** Whether quest-card blocks (other entries' strips) are drawn. */
     public GuidePageView showTasks(boolean show) {
-        showTasks = show;
+        if (showTasks != show) {
+            showTasks = show;
+            page = null;
+            sceneCache.clear();
+            recipeCache.clear();
+        }
         return this;
     }
 
@@ -139,6 +165,36 @@ public final class GuidePageView {
     public GuidePageView onNavigate(@Nullable Consumer<String> consumer) {
         onNavigate = consumer == null ? key -> { } : consumer;
         return this;
+    }
+
+    /** Whether tooltips are held for {@link #renderTooltips} instead of drawn inside the scissored render pass. */
+    public GuidePageView setDeferTooltips(boolean defer) {
+        this.deferTooltips = defer;
+        return this;
+    }
+
+    /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
+    public void renderTooltips(GuiGraphics g, int mouseX, int mouseY) {
+        if (g == null) {
+            return;
+        }
+        for (int i = sceneWidgets.size() - 1; i >= 0; i--) {
+            sceneWidgets.get(i).renderTooltips(g, mouseX, mouseY);
+        }
+        for (int i = recipeWidgets.size() - 1; i >= 0; i--) {
+            recipeWidgets.get(i).renderTooltips(g, mouseX, mouseY);
+        }
+        Font font = Minecraft.getInstance().font;
+        if (!hoverStack.isEmpty()) {
+            g.renderTooltip(font, hoverStack, mouseX, mouseY);
+        } else if (hoverTip != null && !hoverTip.isEmpty()) {
+            g.renderComponentTooltip(font, hoverTip, mouseX, mouseY);
+        }
+    }
+
+    /** Whether this view asks for its page's part data itself (a canvas host aggregates every slot instead). */
+    public void requestPartsItself(boolean request) {
+        this.requestPartsItself = request;
     }
 
     // ------------------------------------------------------------------ layout
@@ -157,8 +213,11 @@ public final class GuidePageView {
     }
 
     private void ensureLayout(int width, int height) {
+        long revision = ClientProgress.revision();
+        boolean viewerReady = RecipeViewer.Holder.get() != null;
         if (page != null && java.util.Objects.equals(laidOutFor, nodeKey) && laidOutX == x && laidOutY == y
-                && laidOutW == width && laidOutH == height && laidOutHeader == showHeader) {
+                && laidOutW == width && laidOutH == height && laidOutHeader == showHeader
+                && laidOutRevision == revision && laidOutViewer == viewerReady) {
             return;
         }
         ClientModel.Node node = node();
@@ -170,32 +229,72 @@ public final class GuidePageView {
             laidOutW = width;
             laidOutH = height;
             laidOutHeader = showHeader;
+            laidOutRevision = revision;
             return;
         }
         ClientModel model = ClientProgress.model();
-        ClientModel.Chapter chapter = chapterId() == null ? null : model.chapterOf.get(chapterId());
+        ClientModel.Chapter chapter = chapterById(model, chapterId());
         List<PageDoc.Block> blocks = PageTargets.blocks(nodeKey);
         if (!excludeKinds.isEmpty()) {
             blocks = filter(blocks);
         }
         boolean hasIcon = !node.icon.isEmpty();
-        boolean hasViewer = RecipeViewer.Holder.get() != null;
+        boolean hasViewer = viewerReady;
         String chapterTitle = chapter == null || chapter.title == null ? "" : chapter.title.getString();
         String title = node.title == null ? "" : node.title.getString();
         String subtitle = node.subtitle == null ? "" : node.subtitle.getString();
         String flavor = node.flavor == null ? null : node.flavor.getString();
         String flavorBy = node.flavorBy == null ? null : node.flavorBy.getString();
         GuidePageLayout.Rect sheet = new GuidePageLayout.Rect(x, y, Math.max(1, width), Math.max(1, height));
-        page = GuidePageLayout.layoutIn(sheet, BookShell.PaddingSpec.EMPTY, hasIcon, hasViewer, chapterTitle,
-                title, subtitle, "", blocks, 0, List.of(), List.of(), new WidgetMeasurer(), false, List.of(),
-                flavor, flavorBy, showHeader);
+        page = GuidePageLayout.layoutIn(sheet, new BookShell.PaddingSpec(0, 0, 0, 0), hasIcon, hasViewer,
+                chapterTitle, title, subtitle, "", blocks, 0, List.of(), List.of(), new WidgetMeasurer(), false,
+                List.of(), flavor, flavorBy, showHeader);
         laidOutFor = nodeKey;
         laidOutX = x;
         laidOutY = y;
         laidOutW = width;
         laidOutH = height;
         laidOutHeader = showHeader;
+        laidOutRevision = revision;
+        laidOutViewer = viewerReady;
         scroll = Math.max(0, Math.min(scroll, page.maxScroll()));
+        if (requestPartsItself && !java.util.Objects.equals(partsRequestedFor, nodeKey)) {
+            partsRequestedFor = nodeKey;
+            List<PageDoc.PartRow> parts = new ArrayList<>();
+            collectParts(blocks, parts);
+            if (!parts.isEmpty()) {
+                PartClient.requestPage(nodeKey, parts, null);
+            }
+        }
+    }
+
+    /** Every {@code {part:...}} piece in these blocks, including those inside rows and conditionals. */
+    static void collectParts(List<PageDoc.Block> blocks, List<PageDoc.PartRow> out) {
+        for (PageDoc.Block block : blocks) {
+            if (block instanceof PageDoc.PartRow part) {
+                out.add(part);
+            } else if (block instanceof PageDoc.Row row) {
+                for (List<PageDoc.Block> column : row.columns()) {
+                    collectParts(column, out);
+                }
+            } else if (block instanceof PageDoc.Conditional conditional) {
+                collectParts(conditional.thenBlocks(), out);
+                collectParts(conditional.elseBlocks(), out);
+            }
+        }
+    }
+
+    @Nullable
+    private static ClientModel.Chapter chapterById(@Nullable ClientModel model, @Nullable String id) {
+        if (model == null || id == null || id.isEmpty()) {
+            return null;
+        }
+        for (ClientModel.Chapter c : model.chapters) {
+            if (id.equals(c.id)) {
+                return c;
+            }
+        }
+        return null;
     }
 
     /** The page's blocks with the excluded kinds dropped, rows keeping their remaining columns. */
@@ -266,6 +365,8 @@ public final class GuidePageView {
         partHits.clear();
         sceneWidgets.clear();
         recipeWidgets.clear();
+        sceneOccurrences.clear();
+        recipeOccurrences.clear();
         ensureLayout(this.w, this.h);
         if (page == null || g == null) {
             return;
@@ -284,8 +385,7 @@ public final class GuidePageView {
                 g.pose().popPose();
             }
             if (header.breadcrumb() != null && header.breadcrumb().w() > 0) {
-                ClientModel.Chapter chapter = chapterId() == null || ClientProgress.model() == null
-                        ? null : ClientProgress.model().chapterOf.get(chapterId());
+                ClientModel.Chapter chapter = chapterById(ClientProgress.model(), chapterId());
                 String crumb = chapter == null || chapter.title == null ? "" : chapter.title.getString();
                 while (!crumb.isEmpty() && Ui.textWidth(font, crumb + "…") > header.breadcrumb().w()) {
                     crumb = crumb.substring(0, crumb.length() - 1);
@@ -300,8 +400,12 @@ public final class GuidePageView {
         }
         int top = page.contentTop();
         int bottom = page.contentBottom();
-        if (bottom > top) {
-            g.enableScissor(page.contentX() - 1, top, page.contentX() + page.contentW() + 1, bottom);
+        int scissorX1 = Math.max(this.x, page.contentX() - 1);
+        int scissorY1 = Math.max(this.y, top);
+        int scissorX2 = Math.min(this.x + this.w, page.contentX() + page.contentW() + 1);
+        int scissorY2 = Math.min(this.y + this.h, bottom);
+        if (bottom > top && scissorX2 > scissorX1 && scissorY2 > scissorY1) {
+            g.enableScissor(scissorX1, scissorY1, scissorX2, scissorY2);
             try {
                 int off = -scroll;
                 for (GuidePageLayout.Placed placed : page.blocks()) {
@@ -321,10 +425,12 @@ public final class GuidePageView {
             }
             drawScrollbar(g, mouseX, mouseY);
         }
-        if (!hoverStack.isEmpty()) {
-            g.renderTooltip(font, hoverStack, mouseX, mouseY);
-        } else if (hoverTip != null && !hoverTip.isEmpty()) {
-            g.renderComponentTooltip(font, hoverTip, mouseX, mouseY);
+        if (!deferTooltips) {
+            if (!hoverStack.isEmpty()) {
+                g.renderTooltip(font, hoverStack, mouseX, mouseY);
+            } else if (hoverTip != null && !hoverTip.isEmpty()) {
+                g.renderComponentTooltip(font, hoverTip, mouseX, mouseY);
+            }
         }
     }
 
@@ -494,23 +600,31 @@ public final class GuidePageView {
     }
 
     private void drawScene(GuiGraphics g, GuidePageLayout.PlacedScene s, int off, int mouseX, int mouseY) {
+        String target = String.valueOf(s.target());
+        int occurrence = sceneOccurrences.merge(target, 1, Integer::sum) - 1;
         int sy = s.y() + off;
         if (sy + s.h() < page.contentTop() || sy > page.contentBottom()) {
             return;
         }
-        GuideSceneWidget widget = GuideSceneWidget.forTarget(s.target());
+        GuideSceneWidget widget = sceneCache.computeIfAbsent(target + "#" + occurrence,
+                key -> GuideSceneWidget.forTarget(s.target()));
+        widget.setDeferTooltips(deferTooltips);
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }
 
     private void drawRecipe(GuiGraphics g, GuidePageLayout.PlacedRecipeEmbed row, int off, int mouseX, int mouseY) {
+        String target = String.valueOf(row.target());
+        int occurrence = recipeOccurrences.merge(target, 1, Integer::sum) - 1;
         int ry = row.y() + off;
         if (ry + row.h() < page.contentTop() || ry > page.contentBottom()) {
             return;
         }
-        GuideRecipeWidget widget = GuideRecipeWidget.forSpec(row.target());
+        GuideRecipeWidget widget = recipeCache.computeIfAbsent(target + "#" + occurrence,
+                key -> GuideRecipeWidget.forSpec(row.target()));
+        widget.setDeferTooltips(deferTooltips);
         ClientModel model = ClientProgress.model();
-        ClientModel.Chapter chapter = model == null || chapterId() == null ? null : model.chapterOf.get(chapterId());
+        ClientModel.Chapter chapter = chapterById(model, chapterId());
         RecipePanelStyle.pushBook(chapter == null || model == null ? null : model.bookMeta(chapter.bookId));
         try {
             widget.render(g, row.x(), ry, row.w(), row.h(), mouseX, mouseY, 0f);
@@ -734,7 +848,16 @@ public final class GuidePageView {
     }
 
     private void addClick(int x, int y, int w, int h, Runnable action) {
-        clicks.add(new Click(x, y, w, h, action));
+        int y1 = y;
+        int y2 = y + h;
+        if (page != null) {
+            y1 = Math.max(y1, page.contentTop());
+            y2 = Math.min(y2, page.contentBottom());
+        }
+        if (w <= 0 || y2 <= y1) {
+            return;
+        }
+        clicks.add(new Click(x, y1, w, y2 - y1, action));
     }
 
     // ------------------------------------------------------------------ actions
@@ -863,7 +986,7 @@ public final class GuidePageView {
             return false;
         }
         if (page.maxScroll() <= 0) {
-            return true;
+            return false;
         }
         scroll = (int) Math.max(0, Math.min(page.maxScroll(), scroll - deltaY * 18));
         return true;
@@ -985,7 +1108,7 @@ public final class GuidePageView {
                     && current.indexOf(':') >= 0) {
                 id = current.substring(0, current.indexOf(':')) + ":" + id;
             }
-            ClientModel.Chapter chapter = id == null ? null : model.chapterOf.get(id);
+            ClientModel.Chapter chapter = chapterById(model, id);
             if (chapter == null) {
                 return List.of();
             }
@@ -1003,6 +1126,9 @@ public final class GuidePageView {
         public int questCardHeight(String target, String title, int width) {
             // the widget shows a quest card as its title row (a link to that entry); the full strip is the
             // standard screen's quest band, which a headless page does not own
+            if (!showTasks) {
+                return 0;
+            }
             ClientModel model = ClientProgress.model();
             if (model == null || target == null || target.isBlank()) {
                 return 0;
@@ -1037,10 +1163,17 @@ public final class GuidePageView {
     }
 
     private Optional<GuideScene> scene(String target) {
+        long revision = ClientProgress.revision();
+        if (revision != scenesRevision) {
+            scenesRevision = revision;
+            scenes.clear();
+        }
         return scenes.computeIfAbsent(target, PageTargets::scene);
     }
 
-    private static boolean hit(int mouseX, int mouseY, int x, int y, int w, int h) {
-        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+    /** A hit inside the rectangle, and inside the body band so a block scrolled under the header is not hovered. */
+    private boolean hit(int mouseX, int mouseY, int x, int y, int w, int h) {
+        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h
+                && (page == null || (mouseY >= page.contentTop() && mouseY < page.contentBottom()));
     }
 }

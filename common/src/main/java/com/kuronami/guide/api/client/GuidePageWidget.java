@@ -87,6 +87,23 @@ public final class GuidePageWidget {
         view.render(g, x, y, w, h, mouseX, mouseY, partialTick);
     }
 
+    /** Whether tooltips are held for {@link #renderTooltips} (a host drawing under a scissor) instead of drawn now. */
+    public GuidePageWidget setDeferTooltips(boolean defer) {
+        view.setDeferTooltips(defer);
+        return this;
+    }
+
+    /** Whether the widget asks for its page's part data itself; a host that aggregates every slot turns this off. */
+    public GuidePageWidget requestPartsItself(boolean request) {
+        view.requestPartsItself(request);
+        return this;
+    }
+
+    /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
+    public void renderTooltips(GuiGraphics g, int mouseX, int mouseY) {
+        view.renderTooltips(g, mouseX, mouseY);
+    }
+
     /** Offers a press inside the page; whether it was taken (link, scene, recipe, piece, scrollbar). */
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         return view.mouseClicked(mouseX, mouseY, button);

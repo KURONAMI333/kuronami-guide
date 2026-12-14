@@ -101,6 +101,27 @@ class HeadlessApiTest {
     }
 
     @Test
+    void aFactoryCanOpenAnotherBookButNotItself() {
+        ResourceLocation outer = ResourceLocation.fromNamespaceAndPath("test", "nested_outer");
+        ResourceLocation inner = ResourceLocation.fromNamespaceAndPath("test", "nested_inner");
+        AtomicReference<Optional<Screen>> other = new AtomicReference<>();
+        AtomicReference<Optional<Screen>> self = new AtomicReference<>();
+        GuideClientApi.registerBookScreen(inner, context -> screen("inner"));
+        GuideClientApi.registerBookScreen(outer, context -> {
+            other.set(GuideClientApi.createBookScreen("test:nested_inner", context));
+            self.set(GuideClientApi.createBookScreen("test:nested_outer", context));
+            return screen("outer");
+        });
+        assertTrue(GuideClientApi.createBookScreen("test:nested_outer", CONTEXT).isPresent());
+        assertNotNull(other.get());
+        assertTrue(other.get().isPresent(), "another registered book opens from inside a factory");
+        assertNotNull(self.get());
+        assertTrue(self.get().isEmpty(), "the same book does not re-enter while its factory runs");
+        GuideClientApi.unregisterBookScreen(outer);
+        GuideClientApi.unregisterBookScreen(inner);
+    }
+
+    @Test
     void theWidgetsStartEmptyAndSafe() {
         GuideSceneWidget scene = GuideSceneWidget.forTarget(null);
         assertFalse(scene.isAvailable());

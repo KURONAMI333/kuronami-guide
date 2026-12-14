@@ -39,6 +39,9 @@ public final class ClientProgress {
             GLFW.GLFW_KEY_J, "key.categories.kuronami_guide");
 
     private static SyncState<ClientModel, ProgressRules> sync = SyncState.empty();
+    /** Bumped whenever the synced book or the player's progress is replaced, so caches keyed on it can retry. */
+    private static final java.util.concurrent.atomic.AtomicLong REVISION =
+            new java.util.concurrent.atomic.AtomicLong();
     /** Everything the screens read, decoded from the server's progress packet. */
     private static GuideClientView view = GuideClientView.EMPTY;
     /** The JSON {@link #view} was decoded from: a packet carrying it again replaces nothing, so identity-keyed
@@ -135,6 +138,7 @@ public final class ClientProgress {
                 // a filter's items come from the tags this server sent, so items worked out for another world are dropped
                 com.kuronami.guide.progress.ItemFilter.clearCache();
                 sync = new SyncState<>(nextModel, nextRules, nextChapters, nextTables, nextDeleted);
+                REVISION.incrementAndGet();
                 // page answers measured from the old book must not carry over to this one by node key
                 NodeQuickCard.clearPageContent();
                 restrictions = nextRestrictions;
@@ -175,6 +179,8 @@ public final class ClientProgress {
             index.onHotReload();
         } else if (screen instanceof ProgressScreen progress) {
             progress.onHotReload();
+        } else if (screen instanceof CanvasBookScreen canvas) {
+            canvas.onHotReload();
         }
     }
 
@@ -216,6 +222,9 @@ public final class ClientProgress {
         }
         GuideClientView old = view;
         view = next;
+        if (!same) {
+            REVISION.incrementAndGet();
+        }
         Map<String, String> hints = new HashMap<>();
         for (String raw : p.hints()) {
             int cut = raw.indexOf('|');
@@ -269,6 +278,11 @@ public final class ClientProgress {
 
     public static ClientModel model() {
         return sync.model();
+    }
+
+    /** A value that changes whenever the synced book or the player's progress is replaced. */
+    public static long revision() {
+        return REVISION.get();
     }
 
     /** One node's raw chapter JSON, or null; editing copies this so a paste keeps fields the display model drops. */
@@ -553,6 +567,7 @@ public final class ClientProgress {
     public static void onLogout() {
         sync = SyncState.empty();
         view = GuideClientView.EMPTY;
+        REVISION.incrementAndGet();
         viewJson = null;
         lockedHints = Map.of();
         haveProgress = false;

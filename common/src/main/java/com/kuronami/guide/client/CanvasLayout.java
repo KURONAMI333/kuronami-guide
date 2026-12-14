@@ -33,9 +33,17 @@ final class CanvasLayout {
         int py = base.y() + Math.round(y.resolve(base.h()));
         int pw = Math.max(0, Math.round(w.resolve(base.w())));
         int ph = Math.max(0, Math.round(h.resolve(base.h())));
-        // a slot that starts off the screen is pulled to the edge; its size gives way so the right/bottom stays inside
-        px = Math.max(0, Math.min(sw, px));
-        py = Math.max(0, Math.min(sh, py));
+        // a slot that starts off the screen is cut at the edge: the size gives way, the visible part stays
+        if (px < 0) {
+            pw += px;
+            px = 0;
+        }
+        if (py < 0) {
+            ph += py;
+            py = 0;
+        }
+        px = Math.min(sw, px);
+        py = Math.min(sh, py);
         pw = Math.max(0, Math.min(pw, sw - px));
         ph = Math.max(0, Math.min(ph, sh - py));
         return new GuidePageLayout.Rect(px, py, pw, ph);

@@ -106,7 +106,7 @@ public final class GuideDataView {
         }
         Map<String, List<ClientModel.Chapter>> byBook = new LinkedHashMap<>();
         for (ClientModel.Chapter chapter : model.chapters) {
-            if (chapter == null || chapter.bookId == null) {
+            if (chapter == null || chapter.bookId == null || !chapterShown(chapter)) {
                 continue;
             }
             byBook.computeIfAbsent(chapter.bookId, id -> new ArrayList<>()).add(chapter);
@@ -129,7 +129,7 @@ public final class GuideDataView {
         }
         List<ClientModel.Chapter> chapters = new ArrayList<>();
         for (ClientModel.Chapter chapter : model.chapters) {
-            if (chapter != null && bookId.equals(chapter.bookId)) {
+            if (chapter != null && bookId.equals(chapter.bookId) && chapterShown(chapter)) {
                 chapters.add(chapter);
             }
         }
@@ -140,7 +140,8 @@ public final class GuideDataView {
     public static Optional<EntryView> entry(@Nullable String nodeKey) {
         ClientModel model = ClientProgress.model();
         ClientModel.Node node = model == null || nodeKey == null ? null : model.nodesByKey.get(nodeKey);
-        if (node == null) {
+        ClientModel.Chapter chapter = node == null ? null : model.chapterOf.get(nodeKey);
+        if (node == null || (chapter != null && !chapterShown(chapter)) || !ClientProgress.visible(nodeKey)) {
             return Optional.empty();
         }
         return Optional.of(entryView(model, node));
@@ -164,6 +165,9 @@ public final class GuideDataView {
             }
             ClientModel.Node node = e.getValue();
             ClientModel.Chapter chapter = model.chapterOf.get(e.getKey());
+            if ((chapter != null && !chapterShown(chapter)) || !ClientProgress.visible(e.getKey())) {
+                continue;
+            }
             String nodeBook = chapter == null ? null : chapter.bookId;
             if (bookId != null && !bookId.isEmpty() && !bookId.equals(nodeBook)) {
                 continue;
@@ -222,7 +226,9 @@ public final class GuideDataView {
         for (ClientModel.Chapter chapter : chapters) {
             List<EntryView> entries = new ArrayList<>(chapter.nodes.size());
             for (ClientModel.Node node : chapter.nodes.values()) {
-                entries.add(entryView(model, node));
+                if (ClientProgress.visible(node.key)) {
+                    entries.add(entryView(model, node));
+                }
             }
             chapterViews.add(new ChapterView(chapter.id, chapter.bookId,
                     chapter.title == null ? chapter.id : chapter.title.getString(),
@@ -247,12 +253,16 @@ public final class GuideDataView {
                 bookId,
                 node.title == null ? node.id : node.title.getString(),
                 node.subtitle == null ? null : node.subtitle.getString(),
-                node.icon,
+                node.icon.copy(),
                 state == null ? "" : state.name().toLowerCase(Locale.ROOT),
                 ClientProgress.visible(node.key),
                 BookReadState.get().isRead(node.key, readByDefault),
                 bookId != null && BookBookmarks.get().contains(bookId, node.key),
                 node.descriptionText);
+    }
+
+    private static boolean chapterShown(ClientModel.Chapter chapter) {
+        return chapter != null && !ClientProgress.chapterAlwaysHidden(chapter.id);
     }
 
     /** A window of {@code text} around the first match of {@code needle} (already lower case), or null. */

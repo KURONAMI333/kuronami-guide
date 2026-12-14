@@ -1,5 +1,6 @@
 package com.kuronami.guide.api.client;
 
+import com.kuronami.guide.client.ClientProgress;
 import com.kuronami.guide.client.PageTargets;
 import com.kuronami.guide.scene.GuideScene;
 import net.minecraft.client.Minecraft;
@@ -35,6 +36,7 @@ public final class GuideSceneWidget {
 
     private final Supplier<String> target;
     private String loadedTarget;
+    private long loadedRevision = Long.MIN_VALUE;
     private Optional<GuideScene> loaded = Optional.empty();
 
     private int x;
@@ -42,6 +44,11 @@ public final class GuideSceneWidget {
     private int w;
     private int h;
     private boolean dragging;
+    private boolean deferTooltips;
+    private ItemStack pendingStack = ItemStack.EMPTY;
+    private List<Component> pendingTip;
+    private int pendingMouseX;
+    private int pendingMouseY;
     private final List<int[]> buttonRects = new ArrayList<>();
     private final List<Runnable> buttonActions = new ArrayList<>();
 
@@ -64,16 +71,19 @@ public final class GuideSceneWidget {
         });
     }
 
-    /** The scene this widget would draw now, loaded once per target. */
+    /** The scene this widget would draw now, loaded once per target and guide-data generation. */
     private Optional<GuideScene> scene() {
         String wanted = target.get();
         if (wanted == null || wanted.isBlank()) {
             loadedTarget = null;
+            loadedRevision = Long.MIN_VALUE;
             loaded = Optional.empty();
             return loaded;
         }
-        if (!wanted.equals(loadedTarget)) {
+        long revision = ClientProgress.revision();
+        if (!wanted.equals(loadedTarget) || revision != loadedRevision) {
             loadedTarget = wanted;
+            loadedRevision = revision;
             loaded = PageTargets.scene(wanted);
         }
         return loaded;
@@ -93,6 +103,8 @@ public final class GuideSceneWidget {
         this.y = y;
         this.w = Math.max(1, w);
         this.h = Math.max(1, h);
+        pendingStack = ItemStack.EMPTY;
+        pendingTip = null;
         buttonRects.clear();
         buttonActions.clear();
         Optional<GuideScene> loadedScene = scene();
@@ -113,13 +125,48 @@ public final class GuideSceneWidget {
         if (mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
             String annotation = scene.hoverAnnotation(mouseX, mouseY);
             if (annotation != null && !annotation.isEmpty()) {
-                g.renderComponentTooltip(font, List.of(Component.literal(annotation)), mouseX, mouseY);
+                List<Component> tip = List.of(Component.literal(annotation));
+                if (deferTooltips) {
+                    pendingTip = tip;
+                    pendingMouseX = mouseX;
+                    pendingMouseY = mouseY;
+                } else {
+                    g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                }
             } else {
                 BlockState hovered = scene.pick(mouseX, mouseY);
                 if (hovered != null && !hovered.isAir() && hovered.getBlock().asItem() != net.minecraft.world.item.Items.AIR) {
-                    g.renderTooltip(font, new ItemStack(hovered.getBlock().asItem()), mouseX, mouseY);
+                    ItemStack stack = new ItemStack(hovered.getBlock().asItem());
+                    if (deferTooltips) {
+                        pendingStack = stack;
+                        pendingMouseX = mouseX;
+                        pendingMouseY = mouseY;
+                    } else {
+                        g.renderTooltip(font, stack, mouseX, mouseY);
+                    }
                 }
             }
+        }
+    }
+
+    /** Whether tooltips are held for {@link #renderTooltips} (a host drawing under a scissor) instead of drawn now. */
+    public GuideSceneWidget setDeferTooltips(boolean defer) {
+        this.deferTooltips = defer;
+        return this;
+    }
+
+    /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
+    public void renderTooltips(GuiGraphics g, int mouseX, int mouseY) {
+        if (g == null) {
+            return;
+        }
+        Font font = Minecraft.getInstance().font;
+        int tx = pendingMouseX == 0 && pendingMouseY == 0 ? mouseX : pendingMouseX;
+        int ty = pendingMouseX == 0 && pendingMouseY == 0 ? mouseY : pendingMouseY;
+        if (!pendingStack.isEmpty()) {
+            g.renderTooltip(font, pendingStack, tx, ty);
+        } else if (pendingTip != null && !pendingTip.isEmpty()) {
+            g.renderComponentTooltip(font, pendingTip, tx, ty);
         }
     }
 

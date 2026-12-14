@@ -675,8 +675,9 @@ public final class GuideClientApi {
 
     private static final Map<String, BookScreenFactory> BOOK_SCREENS = new ConcurrentHashMap<>();
     static final Set<String> BOOK_SCREEN_FAILURES = ConcurrentHashMap.newKeySet();
-    /** Set while a factory runs, so a factory that asks the standard opener again lands there instead of recursing. */
-    private static final ThreadLocal<Boolean> BOOK_SCREEN_DISPATCH = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    /** The book ids whose factory is running on this thread, so one factory can open another book but not itself. */
+    private static final ThreadLocal<Set<String>> BOOK_SCREEN_DISPATCH =
+            ThreadLocal.withInitial(java.util.HashSet::new);
 
     /**
      * Registers the screen one book asks for by id ({@code "screen"} in its settings). Registering an id again
@@ -726,10 +727,11 @@ public final class GuideClientApi {
         if (factory == null || context == null) {
             return java.util.Optional.empty();
         }
-        if (BOOK_SCREEN_DISPATCH.get()) {
+        String dispatchKey = key(id);
+        Set<String> running = BOOK_SCREEN_DISPATCH.get();
+        if (dispatchKey == null || !running.add(dispatchKey)) {
             return java.util.Optional.empty();
         }
-        BOOK_SCREEN_DISPATCH.set(Boolean.TRUE);
         try {
             return java.util.Optional.ofNullable(factory.create(context));
         } catch (VirtualMachineError ex) {
@@ -738,7 +740,10 @@ public final class GuideClientApi {
             failBookScreen(id, ex);
             return java.util.Optional.empty();
         } finally {
-            BOOK_SCREEN_DISPATCH.set(Boolean.FALSE);
+            running.remove(dispatchKey);
+            if (running.isEmpty()) {
+                BOOK_SCREEN_DISPATCH.remove();
+            }
         }
     }
 

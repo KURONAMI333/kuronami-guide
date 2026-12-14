@@ -66,6 +66,15 @@ class CanvasLayoutTest {
     }
 
     @Test
+    void aSlotStartingOffTheLeftEdgeKeepsItsVisibleWidth() {
+        GuidePageLayout.Rect frame = new GuidePageLayout.Rect(-10, -5, 200, 100);
+        GuidePageLayout.Rect r = CanvasLayout.resolveSlot(slot("frame",
+                BookShell.Coord.ZERO, BookShell.Coord.ZERO,
+                new BookShell.Coord(100f, false), new BookShell.Coord(50f, false)), frame, 400, 300);
+        assertEquals(new GuidePageLayout.Rect(0, 0, 90, 45), r);
+    }
+
+    @Test
     void everyResolvedSlotStaysInsideTheScreenWithNoNegativeSize() {
         for (BookShell.Coord c : List.of(BookShell.Coord.ZERO, new BookShell.Coord(0.5f, true),
                 new BookShell.Coord(999f, false))) {

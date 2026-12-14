@@ -35,9 +35,15 @@ public final class GuideRecipeWidget {
 
     private final Supplier<String> spec;
     private String loadedSpec;
+    private long loadedRevision = Long.MIN_VALUE;
+    private com.kuronami.guide.client.RecipeViewer loadedViewer;
     private List<EmbeddedRecipe> loaded = List.of();
     private int index;
     private long lastTickAt;
+    private boolean deferTooltips;
+    private List<Component> pendingTip;
+    private int pendingMouseX;
+    private int pendingMouseY;
 
     private int x;
     private int y;
@@ -72,13 +78,19 @@ public final class GuideRecipeWidget {
 
     private List<EmbeddedRecipe> recipes() {
         String wanted = spec.get();
+        com.kuronami.guide.client.RecipeViewer viewer = com.kuronami.guide.client.RecipeViewer.Holder.get();
+        long revision = com.kuronami.guide.client.ClientProgress.revision();
         if (wanted == null || wanted.isBlank()) {
             loadedSpec = null;
+            loadedRevision = revision;
+            loadedViewer = viewer;
             loaded = List.of();
             return loaded;
         }
-        if (!wanted.equals(loadedSpec)) {
+        if (!wanted.equals(loadedSpec) || revision != loadedRevision || viewer != loadedViewer) {
             loadedSpec = wanted;
+            loadedRevision = revision;
+            loadedViewer = viewer;
             loaded = PageTargets.embedAll(wanted);
             index = 0;
         }
@@ -126,6 +138,7 @@ public final class GuideRecipeWidget {
         this.y = y;
         this.w = Math.max(1, w);
         this.h = Math.max(1, h);
+        pendingTip = null;
         prevRect = null;
         nextRect = null;
         List<EmbeddedRecipe> all = recipes();
@@ -164,7 +177,13 @@ public final class GuideRecipeWidget {
         if (mouseX >= drawnX && mouseX < drawnX + drawnW && mouseY >= drawnY && mouseY < drawnY + drawnH) {
             List<Component> tip = recipe.tooltip(localX, localY);
             if (tip != null && !tip.isEmpty()) {
-                g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                if (deferTooltips) {
+                    pendingTip = tip;
+                    pendingMouseX = mouseX;
+                    pendingMouseY = mouseY;
+                } else {
+                    g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                }
             }
         }
         if (all.size() >= 2) {
@@ -175,6 +194,22 @@ public final class GuideRecipeWidget {
                 nextRect = pager[1];
             }
         }
+    }
+
+    /** Whether tooltips are held for {@link #renderTooltips} (a host drawing under a scissor) instead of drawn now. */
+    public GuideRecipeWidget setDeferTooltips(boolean defer) {
+        this.deferTooltips = defer;
+        return this;
+    }
+
+    /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
+    public void renderTooltips(GuiGraphics g, int mouseX, int mouseY) {
+        if (g == null || pendingTip == null || pendingTip.isEmpty()) {
+            return;
+        }
+        int tx = pendingMouseX == 0 && pendingMouseY == 0 ? mouseX : pendingMouseX;
+        int ty = pendingMouseX == 0 && pendingMouseY == 0 ? mouseY : pendingMouseY;
+        g.renderComponentTooltip(Minecraft.getInstance().font, pendingTip, tx, ty);
     }
 
     /**

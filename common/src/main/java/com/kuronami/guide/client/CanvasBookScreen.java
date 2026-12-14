@@ -169,6 +169,18 @@ final class CanvasBookScreen extends Screen {
         return model != null && bookId != null && model.fileSettingsFor(bookId).pauseGame;
     }
 
+    /** A live bundle or resource change: re-read the entry, rebuild the slots and their widgets, keep the scroll. */
+    void onHotReload() {
+        builtFor = null;
+        search = null;
+        resolveEntry();
+        applyBookContext();
+        ensureSlots();
+        if (node == null) {
+            onClose();
+        }
+    }
+
     // ------------------------------------------------------------------ entry resolution and switching
 
     private void resolveEntry() {
@@ -241,6 +253,13 @@ final class CanvasBookScreen extends Screen {
         if (target == null || !ClientProgress.visible(targetKey)) {
             return;
         }
+        if (ProgressScreen.refused()) {
+            return;
+        }
+        if (ProgressScreen.refusesDetails(target)) {
+            ProgressFeedback.locked();
+            return;
+        }
         // a link may cross into another book: when that book is not a canvas, the standard page draws it
         ClientModel.Chapter targetChapter = m.chapterOf.get(targetKey);
         String targetBook = BookIndexLogic.effectiveBookId(targetChapter);
@@ -251,6 +270,9 @@ final class CanvasBookScreen extends Screen {
         if (!isCanvas(targetMeta, targetShell)) {
             GuidePageScreen.open(parent, targetKey);
             return;
+        }
+        if (nodeKey != null) {
+            PartClient.forgetPage(nodeKey);
         }
         nodeKey = targetKey;
         node = target;
@@ -335,26 +357,46 @@ final class CanvasBookScreen extends Screen {
                         .showHeader(false)
                         .showTasks(false)
                         .showFooter(false)
+                        .requestPartsItself(false)
+                        .setDeferTooltips(true)
                         .onNavigate(this::switchEntry);
-                case "scene" -> slot.scene = spec.target() != null
-                        ? GuideSceneWidget.forTarget(spec.target())
-                        : GuideSceneWidget.forEntry(nodeKey, spec.index());
-                case "recipe" -> slot.recipe = spec.target() != null
-                        ? GuideRecipeWidget.forSpec(spec.target())
-                        : GuideRecipeWidget.forEntry(nodeKey, spec.index());
-                case "part" -> requestPart(spec);
+                case "scene" -> {
+                    slot.scene = spec.target() != null
+                            ? GuideSceneWidget.forTarget(spec.target())
+                            : GuideSceneWidget.forEntry(nodeKey, spec.index());
+                    slot.scene.setDeferTooltips(true);
+                }
+                case "recipe" -> {
+                    slot.recipe = spec.target() != null
+                            ? GuideRecipeWidget.forSpec(spec.target())
+                            : GuideRecipeWidget.forEntry(nodeKey, spec.index());
+                    slot.recipe.setDeferTooltips(true);
+                }
                 default -> {
                 }
             }
             slots.add(slot);
         }
+        requestAllParts();
     }
 
-    private void requestPart(BookShell.SlotSpec spec) {
-        if (nodeKey == null || spec.target() == null) {
+    /** Asks once for every page piece: the part slots and the {@code {part:}} rows inside the body. */
+    private void requestAllParts() {
+        if (nodeKey == null) {
             return;
         }
-        PartClient.requestPage(nodeKey, List.of(new PageDoc.PartRow(spec.target(), spec.props())), null);
+        List<PageDoc.PartRow> parts = new ArrayList<>();
+        for (Slot slot : slots) {
+            if ("part".equals(slot.spec.kind()) && slot.spec.target() != null) {
+                parts.add(new PageDoc.PartRow(slot.spec.target(), slot.spec.props()));
+            }
+        }
+        if (node != null && node.description != null) {
+            GuidePageView.collectParts(PageDoc.parse(node.description), parts);
+        }
+        if (!parts.isEmpty()) {
+            PartClient.requestPage(nodeKey, parts, null);
+        }
     }
 
     @Nullable
@@ -398,21 +440,40 @@ final class CanvasBookScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         tips.clear();
+        boolean searchOpen = searchOverlay().isOpen();
+        int slotMouseX = searchOpen ? -1 : mouseX;
+        int slotMouseY = searchOpen ? -1 : mouseY;
         FrameRenderContext ctx = frameContext(g, mouseX, mouseY, partialTick);
         FrameDraw.drawBackdrop(g, width, height, shell, ctx, () -> renderBlurredBackground(partialTick));
         // the frame is the book's own: with no surface written nothing is drawn around the slots
         FrameDraw.drawFrame(g, frameSpec, ctx, null);
         for (Slot slot : slots) {
-            drawSlot(g, slot, mouseX, mouseY, partialTick);
+            drawSlot(g, slot, slotMouseX, slotMouseY, partialTick);
         }
         FrameDraw.drawForeground(g, frameSpec, ctx);
-        if (!searchOverlay().isOpen()) {
+        if (!searchOpen) {
+            // deferred widget tooltips go last: above every slot's scissor and surface, front slot first
+            for (int i = slots.size() - 1; i >= 0; i--) {
+                drawWidgetTooltips(slots.get(i), g, mouseX, mouseY);
+            }
             for (Tip tip : tips) {
                 Ui.tooltip(g, font, tip.lines(), tip.x(), tip.y());
             }
         }
-        if (searchOverlay().isOpen()) {
+        if (searchOpen) {
             searchOverlay().render(g, width, height, mouseX, mouseY);
+        }
+    }
+
+    private static void drawWidgetTooltips(Slot slot, GuiGraphics g, int mouseX, int mouseY) {
+        if (slot.body != null) {
+            slot.body.renderTooltips(g, mouseX, mouseY);
+        }
+        if (slot.scene != null) {
+            slot.scene.renderTooltips(g, mouseX, mouseY);
+        }
+        if (slot.recipe != null) {
+            slot.recipe.renderTooltips(g, mouseX, mouseY);
         }
     }
 
@@ -512,20 +573,28 @@ final class CanvasBookScreen extends Screen {
         int rows = 1 + (showSubtitle && !subtitle.isEmpty() ? 1 : 0) + (showChapter && !chapterName.isEmpty() ? 1 : 0);
         int totalH = titleH + (rows - 1) * 11;
         int y = r.y() + Math.max(0, (r.h() - totalH) / 2);
-        int textX = r.x();
-        if (showIcon && !node.icon.isEmpty() && r.h() >= 16) {
-            g.renderItem(node.icon, r.x(), r.y() + Math.max(0, (r.h() - 16) / 2));
-            textX = r.x() + 20;
+        boolean icon = showIcon && !node.icon.isEmpty() && r.h() >= 16;
+        int iconW = icon ? 20 : 0;
+        int titleW = Ui.textWidthScaled(font, title, scale);
+        int subtitleW = showSubtitle && !subtitle.isEmpty() ? font.width(subtitle) : 0;
+        int chapterW = showChapter && !chapterName.isEmpty() ? font.width(chapterName) : 0;
+        int textW = Math.max(4, Math.min(Math.max(4, r.w() - iconW), Math.max(titleW, Math.max(subtitleW, chapterW))));
+        int blockW = iconW + textW;
+        int blockX = center ? r.x() + Math.max(0, (r.w() - blockW) / 2) : r.x();
+        if (icon) {
+            g.renderItem(node.icon, blockX, r.y() + Math.max(0, (r.h() - 16) / 2));
         }
-        int textW = Math.max(4, r.right() - textX);
-        drawFitted(g, title, textX, y, textW, scale, Ui.TEXT, center, r);
+        int textX = blockX + iconW;
+        GuidePageLayout.Rect textBounds = center
+                ? new GuidePageLayout.Rect(textX, r.y(), textW, r.h()) : r;
+        drawFitted(g, title, textX, y, Math.max(4, r.right() - textX), scale, Ui.TEXT, center, textBounds);
         y += titleH + 1;
         if (showSubtitle && !subtitle.isEmpty()) {
-            drawFitted(g, subtitle, textX, y, textW, 1f, Ui.MUTED, center, r);
+            drawFitted(g, subtitle, textX, y, Math.max(4, r.right() - textX), 1f, Ui.MUTED, center, textBounds);
             y += 10;
         }
         if (showChapter && !chapterName.isEmpty()) {
-            drawFitted(g, chapterName, textX, y, textW, 1f, Ui.DIM, center, r);
+            drawFitted(g, chapterName, textX, y, Math.max(4, r.right() - textX), 1f, Ui.DIM, center, textBounds);
         }
     }
 
@@ -535,10 +604,23 @@ final class CanvasBookScreen extends Screen {
             return;
         }
         int scaledMax = Math.max(1, Math.round(maxW / Math.max(0.01f, scale)));
-        String shown = font.plainSubstrByWidth(text, scaledMax);
+        String shown = trimToWidth(text, scaledMax);
         int drawn = Ui.textWidthScaled(font, shown, scale);
         int dx = center ? bounds.x() + Math.max(0, (bounds.w() - drawn) / 2) : x;
         Ui.textScaled(g, font, shown, dx, y, scale, color);
+    }
+
+    /** {@code text} cut to {@code maxPx} (unscaled font pixels), ending in an ellipsis when something was dropped. */
+    private String trimToWidth(String text, int maxPx) {
+        if (text == null || text.isEmpty() || font.width(text) <= maxPx) {
+            return text == null ? "" : text;
+        }
+        String ellipsis = "…";
+        int ellipsisW = font.width(ellipsis);
+        if (ellipsisW >= maxPx) {
+            return font.plainSubstrByWidth(text, maxPx);
+        }
+        return font.plainSubstrByWidth(text, maxPx - ellipsisW) + ellipsis;
     }
 
     // ------------------------------------------------------------------ navigation
@@ -598,11 +680,25 @@ final class CanvasBookScreen extends Screen {
     private void drawNavTree(GuiGraphics g, Slot slot, int mouseX, int mouseY) {
         int x = slot.inner.x();
         int w = slot.inner.w();
-        int rowY = slot.inner.y() - slot.scroll;
+        List<ClientModel.Chapter> chapters = navChapters();
         int contentH = 0;
-        for (ClientModel.Chapter c : navChapters()) {
-            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + contentH, w, ROW_H);
+        for (ClientModel.Chapter c : chapters) {
             contentH += ROW_H;
+            if (expandedChapters.contains(c.id)) {
+                for (ClientModel.Node n : c.nodes.values()) {
+                    if (ClientProgress.visible(n.key)) {
+                        contentH += ENTRY_H;
+                    }
+                }
+            }
+        }
+        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
+        slot.scroll = Math.max(0, Math.min(slot.scroll, slot.maxScroll));
+        int rowY = slot.inner.y() - slot.scroll;
+        int cursor = 0;
+        for (ClientModel.Chapter c : chapters) {
+            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + cursor, w, ROW_H);
+            cursor += ROW_H;
             boolean open = expandedChapters.contains(c.id);
             drawRowBase(g, slot, row, mouseX, mouseY, false);
             Tiles.icon(g, open ? "fold" : "chevron_right", row.x() + 3, row.y() + (ROW_H - 11) / 2f, 11, Ui.MUTED);
@@ -623,9 +719,9 @@ final class CanvasBookScreen extends Screen {
                 if (!ClientProgress.visible(n.key)) {
                     continue;
                 }
-                GuidePageLayout.Rect row2 = new GuidePageLayout.Rect(x + 12, rowY + contentH,
+                GuidePageLayout.Rect row2 = new GuidePageLayout.Rect(x + 12, rowY + cursor,
                         Math.max(1, w - 12), ENTRY_H);
-                contentH += ENTRY_H;
+                cursor += ENTRY_H;
                 boolean selected = n.key.equals(nodeKey);
                 drawRowBase(g, slot, row2, mouseX, mouseY, selected);
                 String label = entryName(n);
@@ -634,17 +730,20 @@ final class CanvasBookScreen extends Screen {
                 addRowHit(slot, row2, () -> switchEntry(n.key));
             }
         }
-        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
     }
 
     private void drawNavChapters(GuiGraphics g, Slot slot, int mouseX, int mouseY) {
         int x = slot.inner.x();
         int w = slot.inner.w();
+        List<ClientModel.Chapter> chapters = navChapters();
+        int contentH = chapters.size() * 20;
+        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
+        slot.scroll = Math.max(0, Math.min(slot.scroll, slot.maxScroll));
         int rowY = slot.inner.y() - slot.scroll;
-        int contentH = 0;
-        for (ClientModel.Chapter c : navChapters()) {
-            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + contentH, w, 20);
-            contentH += 20;
+        int cursor = 0;
+        for (ClientModel.Chapter c : chapters) {
+            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + cursor, w, 20);
+            cursor += 20;
             boolean selected = c.id.equals(chapterId);
             drawRowBase(g, slot, row, mouseX, mouseY, selected);
             drawChapterIcon(g, c, row.x() + 3, row.y() + 2);
@@ -652,17 +751,20 @@ final class CanvasBookScreen extends Screen {
                     row.y() + 6, selected ? Ui.ACCENT : Ui.TEXT);
             addRowHit(slot, row, () -> openChapter(c));
         }
-        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
     }
 
     private void drawNavEntries(GuiGraphics g, Slot slot, int mouseX, int mouseY) {
         int x = slot.inner.x();
         int w = slot.inner.w();
+        List<ClientModel.Node> entries = navEntries();
+        int contentH = entries.size() * ROW_H;
+        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
+        slot.scroll = Math.max(0, Math.min(slot.scroll, slot.maxScroll));
         int rowY = slot.inner.y() - slot.scroll;
-        int contentH = 0;
-        for (ClientModel.Node n : navEntries()) {
-            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + contentH, w, ROW_H);
-            contentH += ROW_H;
+        int cursor = 0;
+        for (ClientModel.Node n : entries) {
+            GuidePageLayout.Rect row = new GuidePageLayout.Rect(x, rowY + cursor, w, ROW_H);
+            cursor += ROW_H;
             boolean selected = n.key.equals(nodeKey);
             drawRowBase(g, slot, row, mouseX, mouseY, selected);
             drawNodeIcon(g, n, row.x() + 3, row.y() + 1);
@@ -670,7 +772,6 @@ final class CanvasBookScreen extends Screen {
                     row.y() + 5, selected ? Ui.ACCENT : Ui.TEXT);
             addRowHit(slot, row, () -> switchEntry(n.key));
         }
-        slot.maxScroll = Math.max(0, contentH - slot.inner.h());
     }
 
     private void drawNavGrid(GuiGraphics g, Slot slot, int mouseX, int mouseY) {
@@ -712,7 +813,7 @@ final class CanvasBookScreen extends Screen {
                 drawNodeIcon(g, n, cell.x() + (cell.w() - 16) / 2, cell.y() + 6);
                 label = entryName(n);
             }
-            String shown = font.plainSubstrByWidth(label, Math.max(1, cell.w() - 4));
+            String shown = trimToWidth(label, Math.max(1, cell.w() - 4));
             Ui.textCenter(g, font, shown, cell.x() + cell.w() / 2, cell.y() + 26,
                     selected ? Ui.ACCENT : Ui.MUTED);
             if (over && !shown.equals(label)) {
@@ -767,7 +868,7 @@ final class CanvasBookScreen extends Screen {
                 label = entryName(n);
             }
             if (height >= 28) {
-                String shown = font.plainSubstrByWidth(label, Math.max(1, tab.w() - 4));
+                String shown = trimToWidth(label, Math.max(1, tab.w() - 4));
                 Ui.textCenter(g, font, shown, tab.x() + tab.w() / 2, tab.y() + 21,
                         selected ? Ui.ACCENT : Ui.MUTED);
                 if (over && !shown.equals(label)) {
@@ -975,8 +1076,9 @@ final class CanvasBookScreen extends Screen {
             return;
         }
         GuidePageLayout.Rect r = slot.inner;
-        int size = Math.max(10, Math.min(18, Math.min(r.h(), r.w() / buttons.size())));
         int gap = 2;
+        int maxByWidth = (r.w() - (buttons.size() - 1) * gap) / buttons.size();
+        int size = Math.max(1, Math.min(r.h(), Math.min(18, maxByWidth)));
         int totalW = buttons.size() * size + (buttons.size() - 1) * gap;
         int x = r.x() + Math.max(0, (r.w() - totalW) / 2);
         int y = r.y() + Math.max(0, (r.h() - size) / 2);
