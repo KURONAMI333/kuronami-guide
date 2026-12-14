@@ -19,6 +19,8 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -275,11 +277,42 @@ public class ProgressScreen extends Screen {
             }
         }
         String wanted = BookIndexLogic.effectiveBookId(entry);
+        ClientModel.BookMeta meta = m.bookMeta(wanted);
+        BookShell shell = meta == null ? BookShell.EMPTY
+                : meta.shell().resolved(net.minecraft.client.Minecraft.getInstance().getResourceManager());
+        boolean split = meta != null && ("split".equals(meta.pageLayout())
+                || "split".equals(shell.frame().layout()));
+        if (split) {
+            // a split book opens straight on its two panes, at the first node it can show
+            String first = firstDisplayableNode(m, entry, wanted);
+            if (first != null) {
+                GuidePageScreen.open(null, first);
+                return;
+            }
+        }
         if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
             BookSpreadIndexScreen.open(null, wanted, entry.id);
         } else {
             openTree(wanted, entry.id);
         }
+    }
+
+    /** The first visible node of a chapter, else of the book, for a book that opens straight on a page. */
+    @Nullable
+    private static String firstDisplayableNode(ClientModel m, ClientModel.Chapter entry, String bookId) {
+        for (ClientModel.Node node : entry.nodes.values()) {
+            if (ClientProgress.visible(node.key)) {
+                return node.key;
+            }
+        }
+        for (ClientModel.Chapter chapter : BookIndexLogic.chaptersOf(m, bookId, entry.id)) {
+            for (ClientModel.Node node : chapter.nodes.values()) {
+                if (ClientProgress.visible(node.key)) {
+                    return node.key;
+                }
+            }
+        }
+        return null;
     }
 
     /** {@code disable_gui}: the pack turned the book off; every route in (item, key, sidebar) stays closed. */

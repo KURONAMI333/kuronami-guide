@@ -666,14 +666,44 @@ final class GuidePageLayout {
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
         int pageY = (screenH - pageH) / 2;
-        int padX = 14;
-        int padTop = screenH >= 300 ? 14 : 10;
+        return layoutIn(new Rect(pageX, pageY, pageW, pageH), BookShell.PaddingSpec.EMPTY,
+                hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks, questStripHeight,
+                next, requires, measurer, hasPonder, problems, flavor, flavorBy, true);
+    }
+
+    /**
+     * A sheet at least this tall keeps the roomier 14px top and bottom margins. The old rule read the screen height
+     * ({@code screenH >= 300}); the default sheet is {@code screenH - 36} tall, so 264 is the same cutoff there, and
+     * an arbitrary sheet (a split view's right pane, say) gets margins that match its own size.
+     */
+    static final int TALL_SHEET_H = 264;
+
+    /**
+     * Works out a page inside a given sheet rectangle and optional inner margins: exactly the page
+     * {@link #layout(int, int, boolean, boolean, String, String, String, String, List, int, List, List, Measurer,
+     * boolean, List, String, String)} works out, but on the rectangle the caller hands it. A margin left unset keeps
+     * the standard 14px sides and the 14px (tall sheet) or 10px top and bottom.
+     */
+    static Page layoutIn(Rect sheet, BookShell.PaddingSpec padding, boolean hasIcon, boolean hasViewer,
+                         String chapterTitle, String title, String subtitle, String backLabel,
+                         List<PageDoc.Block> blocks, int questStripHeight,
+                         List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                         List<GuideClientView.Problem> problems, String flavor, String flavorBy,
+                         boolean showHeader) {
+        BookShell.PaddingSpec pad = padding == null ? BookShell.PaddingSpec.EMPTY : padding;
+        int pageX = sheet.x();
+        int pageY = sheet.y();
+        int pageW = Math.max(1, sheet.w());
+        int pageH = Math.max(1, sheet.h());
+        boolean tall = pageH >= TALL_SHEET_H;
+        int padX = pad.left() != null ? pad.left() : 14;
+        int padRight = pad.right() != null ? pad.right() : 14;
+        int padTop = pad.top() != null ? pad.top() : (tall ? 14 : 10);
         int contentX = pageX + padX;
-        int contentW = Math.max(100, pageW - 2 * padX);
+        int contentW = Math.max(100, pageW - padX - padRight);
         int scrollbarX = pageX + pageW - 6;
 
-        Rect sheet = new Rect(pageX, pageY, pageW, pageH);
-        int contentBottom = pageY + pageH - (screenH >= 300 ? 14 : 10);
+        int contentBottom = pageY + pageH - (pad.bottom() != null ? pad.bottom() : (tall ? 14 : 10));
 
         int utilY = pageY + padTop;
         int right = contentX + contentW;
@@ -749,9 +779,16 @@ final class GuidePageLayout {
 
         int heroH = Math.max(hasIcon ? HERO_ICON : 0, titleH + (showSubtitle ? 3 + subtitleH : 0));
         Rect heroIcon = hasIcon ? new Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
+        if (!showHeader) {
+            // no header band: the body starts where the header would have, so a book can open straight on its text
+            contentTop = pageY + padTop;
+            dividerY = contentTop;
+            titleY = contentTop;
+            heroY = contentTop;
+        }
         Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
-                titleX, titleY, titleW, titleH, TITLE_SCALE,
-                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0,
+                titleX, titleY, titleW, showHeader ? titleH : 0, TITLE_SCALE,
+                titleX, showHeader && showSubtitle ? subtitleY : 0, titleW, showHeader && showSubtitle ? subtitleH : 0,
                 dividerY, ponder);
 
         int y = contentTop;

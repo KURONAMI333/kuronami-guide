@@ -538,10 +538,10 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         public SurfaceSpec {
             kind = kind == null || !KINDS.contains(kind) ? "solid" : kind;
             texture = trimmed(texture);
-            corner = clamp(corner, 0, 64);
-            tint = colorText(tint);
-            fill = colorText(fill);
-            edge = colorText(edge);
+            corner = Math.max(0, Math.min(64, corner));
+            tint = tint == null ? null : colorText(tint);
+            fill = fill == null ? null : colorText(fill);
+            edge = edge == null ? null : colorText(edge);
         }
 
         @Nullable
@@ -696,7 +696,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                 null, null, PaddingSpec.EMPTY, SurfaceSpec.EMPTY, List.of(), ChromeSpec.EMPTY, null);
 
         public FrameSpec {
-            resource = resourceId(resource);
+            resource = resource == null ? null : resourceId(resource);
             layout = layout == null || !LAYOUTS.contains(layout.trim().toLowerCase(java.util.Locale.ROOT))
                     ? null : layout.trim().toLowerCase(java.util.Locale.ROOT);
             width = width == null ? SizeSpec.EMPTY : width;
@@ -708,7 +708,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             surface = surface == null ? SurfaceSpec.EMPTY : surface;
             layers = layers == null ? List.of() : List.copyOf(layers.subList(0, Math.min(MAX_LAYERS, layers.size())));
             chrome = chrome == null ? ChromeSpec.EMPTY : chrome;
-            renderer = resourceId(renderer);
+            renderer = renderer == null ? null : resourceId(renderer);
         }
 
         static FrameSpec parse(@Nullable JsonElement e) {

@@ -1,5 +1,6 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.progress.ProgressRules.State;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -202,14 +203,23 @@ public final class BookSpreadIndexScreen extends Screen {
 
     // ------------------------------------------------------------------ render
 
+    private static boolean chromeOn(@Nullable Boolean value) {
+        return value == null || value;
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         clicks.clear();
         hoverStack = ItemStack.EMPTY;
         hoverTip = null;
         ClientModel m = ClientProgress.model();
-        renderBlurredBackground(partialTick);
-        Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        BookShell shell = meta == null ? BookShell.EMPTY
+                : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+        BookShell.FrameSpec frame = shell.frame();
+        FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
+                0, 0, width, height, mouseX, mouseY, partialTick, 0);
+        FrameDraw.drawBackdrop(g, width, height, shell, frameCtx, () -> renderBlurredBackground(partialTick));
+        FrameDraw.drawFrame(g, frame, frameCtx, () -> { });
         if (m == null || resolved == null) {
             return;
         }
@@ -248,9 +258,14 @@ public final class BookSpreadIndexScreen extends Screen {
             drawSpreadLeft(g, m, mt, umx, umy);
             drawSpreadRight(g, m, mt, umx, umy);
         }
-        drawBookmarks(g, m, mt, umx, umy);
-        drawSizeToggle(g, mt, umx, umy);
+        if (chromeOn(frame.chrome().bookmarks())) {
+            drawBookmarks(g, m, mt, umx, umy);
+        }
+        if (chromeOn(frame.chrome().sizeToggle())) {
+            drawSizeToggle(g, mt, umx, umy);
+        }
         g.pose().popPose();
+        FrameDraw.drawForeground(g, frame, frameCtx);
         if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
                 g.renderTooltip(font, hoverStack, mouseX, mouseY);
@@ -444,11 +459,16 @@ public final class BookSpreadIndexScreen extends Screen {
     private int drawBookHeader(GuiGraphics g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int mouseX,
                                int mouseY, boolean switches) {
         int y = c.y();
-        iconButton(g, "back", Ui.MUTED, c.x(), y, 18, 9,
-                List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY, this::close);
+        BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
+        if (chromeOn(frame.chrome().backButton())) {
+            iconButton(g, "back", Ui.MUTED, c.x(), y, 18, 9,
+                    List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY,
+                    this::close);
+        }
         // with several books, the way back to the library sits beside the back button
         ClientModel headerModel = ClientProgress.model();
-        boolean showLibrary = headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
+        boolean showLibrary = chromeOn(frame.chrome().libraryButton())
+                && headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
         if (showLibrary) {
             iconButton(g, "book", Ui.MUTED, c.x() + 22, y, 18, 11,
                     List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
@@ -645,16 +665,21 @@ public final class BookSpreadIndexScreen extends Screen {
     private void drawPager(GuiGraphics g, BookAppearance.Metrics mt, int x, int y, int w, int page, int pages,
                            Runnable prev, int mouseX, int mouseY, Runnable next) {
         int count = Math.max(1, pages);
+        BookShell.ChromeSpec chrome = meta == null ? BookShell.ChromeSpec.EMPTY : meta.shell().frame().chrome();
         boolean canPrev = page > 0;
         boolean canNext = page + 1 < count;
-        if (canPrev) {
-            pagerArrow(g, mt, mt.arrowLeft(), x, y, mouseX, mouseY, prev);
+        if (chromeOn(chrome.arrows())) {
+            if (canPrev) {
+                pagerArrow(g, mt, mt.arrowLeft(), x, y, mouseX, mouseY, prev);
+            }
+            if (canNext) {
+                pagerArrow(g, mt, mt.arrowRight(), x + w - 14, y, mouseX, mouseY, next);
+            }
         }
-        if (canNext) {
-            pagerArrow(g, mt, mt.arrowRight(), x + w - 14, y, mouseX, mouseY, next);
+        if (chromeOn(chrome.pageNumbers())) {
+            int shown = Math.min(Math.max(1, page + 1), count);
+            Ui.textCenter(g, font, shown + " / " + count, x + w / 2, y + 3, Ui.MUTED);
         }
-        int shown = Math.min(Math.max(1, page + 1), count);
-        Ui.textCenter(g, font, shown + " / " + count, x + w / 2, y + 3, Ui.MUTED);
     }
 
     /** One pager arrow: the sheet's picture where the sheet carries it, else the painted chevron. */

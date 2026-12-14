@@ -1,6 +1,7 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
 import com.kuronami.guide.api.client.PartContext;
 import com.kuronami.guide.api.client.PageRenderContext;
@@ -48,7 +49,7 @@ public final class GuidePageScreen extends Screen {
     /** The unread mark's blue, the same the spread index draws its diamonds in. */
     private static final int UNREAD_BLUE = 0xFF5599EE;
 
-    private final String nodeKey;
+    private String nodeKey;
     /** The block the guide key opened this page from; null when it was opened any other way. */
     @Nullable
     private final BlockPos origin;
@@ -98,6 +99,26 @@ public final class GuidePageScreen extends Screen {
     private ClientModel.BookMeta bookMeta;
     private BookAppearance.Resolved spreadAppearance;
     private boolean spreadMode;
+    /** The book's frame layout is the split one: a navigation pane on the left, the page on the right. */
+    private boolean splitMode;
+    /** The book's frame, resolved from its shell; EMPTY when it writes none. */
+    private BookShell.FrameSpec frameSpec = BookShell.FrameSpec.EMPTY;
+    /** The sheet the page is laid out in when a frame decides it (split's right pane, a sized single page). */
+    private GuidePageLayout.Rect forcedSheet;
+    private BookShell.PaddingSpec forcedPadding = BookShell.PaddingSpec.EMPTY;
+    /** True when the frame's own drawing replaced the screen's blur, ground and sheet. */
+    private boolean suppressOwnBackdrop;
+    /** When the screen opened, for decoration drift and pulse. */
+    private long openedAtNanos;
+    private boolean playedOpenSound;
+    /** The split view's navigation: its scrolled offset, the chapters left open, its hits and its pane. */
+    private int navScroll;
+    private int maxNavScroll;
+    private final java.util.Set<String> expandedChapters = new java.util.LinkedHashSet<>();
+    private final List<NavHit> navHits = new ArrayList<>();
+    private GuidePageLayout.Rect navPaneRect;
+    /** The frame handed to renderers this frame, so a press hands back the same geometry. */
+    private FrameRenderContext lastFrameContext;
     private int spreadIndex;
     /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
     private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
@@ -202,6 +223,10 @@ public final class GuidePageScreen extends Screen {
 
     /** A page piece's clickable rect on screen; {@code originY} is its unclipped top, so a press converts to part-local coordinates. */
     private record PartHit(GuidePageLayout.PlacedPart row, int x, int hitY, int h, int originY) {
+    }
+
+    /** One pressable row of the split view's navigation: a chapter, an entry, or one of its buttons. */
+    private record NavHit(GuidePageLayout.Rect rect, String kind, String key) {
     }
 
     /** Everything {@link GuidePageLayout#layout} reads for this page, as one comparable key (2026-12-09 review C2).
@@ -356,8 +381,47 @@ public final class GuidePageScreen extends Screen {
                     ? BookAppearance.resolve(bookMeta.bookTexture(), BookIndexLogic.effectiveTheme(bookMeta))
                     : null;
             Ui.applyBookLook(bookMeta);
+            Minecraft frameMc = Minecraft.getInstance();
+            BookShell shell = bookMeta == null ? BookShell.EMPTY
+                    : bookMeta.shell().resolved(frameMc == null ? null : frameMc.getResourceManager());
+            frameSpec = shell.frame();
+            String layout = frameSpec.layout() != null ? frameSpec.layout()
+                    : (bookMeta == null ? null : bookMeta.pageLayout());
+            splitMode = "split".equals(layout);
+            if (!"spread".equals(layout)) {
+                // a frame layout wins over the book's own form: spread only when it says spread
+                spreadMode = false;
+                spreadAppearance = null;
+            }
+            forcedSheet = null;
+            forcedPadding = BookShell.PaddingSpec.EMPTY;
+            suppressOwnBackdrop = false;
+            navHits.clear();
+            navScroll = 0;
+            if (splitMode) {
+                GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(width, height, frameSpec, true);
+                int navW = FrameDraw.splitNavWidth(frameRect.w(), frameSpec);
+                forcedSheet = new GuidePageLayout.Rect(frameRect.x() + navW + 1, frameRect.y(),
+                        Math.max(1, frameRect.w() - navW - 1), frameRect.h());
+                forcedPadding = frameSpec.padding();
+                suppressOwnBackdrop = true;
+            } else if (!"spread".equals(layout) && frameConfigured(frameSpec)) {
+                forcedSheet = FrameDraw.computeFrameRect(width, height, frameSpec, false);
+                forcedPadding = frameSpec.padding();
+                suppressOwnBackdrop = true;
+            }
+            if (openedAtNanos == 0) {
+                openedAtNanos = System.nanoTime();
+            }
+            if (!playedOpenSound && bookMeta != null && bookMeta.openSound() != null) {
+                ProgressFeedback.bookOpen(bookMeta.openSound());
+                playedOpenSound = true;
+            }
             chapterTitle = chapter == null ? "" : chapter.title.getString();
             chapterId = chapter == null ? "" : chapter.id;
+            if (splitMode && !chapterId.isEmpty()) {
+                expandedChapters.add(chapterId);
+            }
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
             resolveCustomPage();
@@ -422,7 +486,12 @@ public final class GuidePageScreen extends Screen {
                 PendingToasts.suspendOnce();
             }
             if (sound) {
-                ProgressFeedback.click();
+                String close = bookMeta == null ? null : bookMeta.shell().sounds().close();
+                if (close != null) {
+                    ProgressFeedback.bookOpen(close);
+                } else {
+                    ProgressFeedback.click();
+                }
             }
             Minecraft.getInstance().setScreen(parent);
         } else if (ProgressScreen.refused()) {
@@ -438,6 +507,193 @@ public final class GuidePageScreen extends Screen {
             PendingToasts.suspendOnce();
             ProgressScreen.openAt(GuideLinks.pageTarget(nodeKey), sound);
         }
+    }
+
+
+    // ------------------------------------------------------------------ book frame (BookShell)
+
+    private BookShell resolvedShell() {
+        return bookMeta == null ? BookShell.EMPTY : bookMeta.shell();
+    }
+
+    private boolean headerShown() {
+        return frameSpec.chrome().header() == null || frameSpec.chrome().header();
+    }
+
+    private boolean backShown() {
+        return frameSpec.chrome().backButton() == null || frameSpec.chrome().backButton();
+    }
+
+    private static boolean chromeOn(@Nullable Boolean value) {
+        return value == null || value;
+    }
+
+    /** Whether the frame asks for anything beyond the layout name: a size, ratio, surface, padding, layers or renderer. */
+    private static boolean frameConfigured(BookShell.FrameSpec f) {
+        return f.width() != BookShell.SizeSpec.EMPTY || f.height() != BookShell.SizeSpec.EMPTY
+                || f.aspect() != null || !f.surface().equals(BookShell.SurfaceSpec.EMPTY)
+                || !f.padding().equals(BookShell.PaddingSpec.EMPTY) || !f.layers().isEmpty()
+                || f.renderer() != null;
+    }
+
+    private double elapsedSeconds() {
+        return openedAtNanos == 0 ? 0 : (System.nanoTime() - openedAtNanos) / 1e9;
+    }
+
+    /** The frame's geometry for this frame's draw or press; {@code g} is null on a press. */
+    private FrameRenderContext frameContext(@Nullable GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
+        return new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page", width, height,
+                frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(), mouseX, mouseY, partialTick,
+                elapsedSeconds());
+    }
+
+    /** The frame's own drawing (backdrop, surface, layers), then the split view's navigation pane. */
+    private void renderFrameChrome(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FrameRenderContext ctx = frameContext(g, mouseX, mouseY, partialTick);
+        lastFrameContext = ctx;
+        FrameDraw.drawBackdrop(g, width, height, resolvedShell(), ctx, () -> renderBlurredBackground(partialTick));
+        FrameDraw.drawFrame(g, frameSpec, ctx, () -> {
+            Ui.surface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), Ui.R4, Ui.PANEL);
+            Ui.outline(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), Ui.R4, Ui.HAIRLINE);
+        });
+        if (splitMode) {
+            drawSplitNav(g, ctx, mouseX, mouseY);
+        }
+    }
+
+    /** The split view's left pane: the book's title and buttons, then the chapter and entry list, scrolled. */
+    private void drawSplitNav(GuiGraphics g, FrameRenderContext ctx, int mouseX, int mouseY) {
+        ClientModel m = ClientProgress.model();
+        int x = ctx.frameX();
+        int y = ctx.frameY();
+        int w = Math.max(1, forcedSheet == null ? ctx.frameW() / 3 : forcedSheet.x() - x - 1);
+        int h = ctx.frameH();
+        navPaneRect = new GuidePageLayout.Rect(x, y, w, h);
+        navHits.clear();
+        g.fill(x + w, y, x + w + 1, y + h, Ui.HAIRLINE);
+
+        int pad = 10;
+        int top = y + 10;
+        String title = bookMeta == null || bookMeta.title() == null ? "" : bookMeta.title();
+        Ui.text(g, font, font.plainSubstrByWidth(title, Math.max(10, w - 2 * pad - 40)), x + pad, top, Ui.TEXT);
+        if (chromeOn(frameSpec.chrome().search())) {
+            GuidePageLayout.Rect searchRect = new GuidePageLayout.Rect(x + w - pad - 14, top - 4, 14, 14);
+            drawNavButton(g, "search", searchRect, mouseX, mouseY);
+            navHits.add(new NavHit(searchRect, "search", ""));
+        }
+        if (m != null && BookIndexLogic.visibleBooks(m).size() > 1
+                && chromeOn(frameSpec.chrome().libraryButton())) {
+            GuidePageLayout.Rect libRect = new GuidePageLayout.Rect(x + w - pad - 32, top - 4, 14, 14);
+            drawNavButton(g, "book", libRect, mouseX, mouseY);
+            navHits.add(new NavHit(libRect, "library", ""));
+        }
+
+        int listTop = top + 18;
+        int listBottom = y + h - 6;
+        int rowH = 18;
+        int rowY = listTop - navScroll;
+        g.enableScissor(x, listTop, x + w, listBottom);
+        try {
+            if (m != null) {
+                for (ClientModel.Chapter c : BookIndexLogic.chaptersOf(m, bookId, chapterId)) {
+                    boolean open = expandedChapters.contains(c.id);
+                    GuidePageLayout.Rect row = new GuidePageLayout.Rect(x + 4, rowY, Math.max(1, w - 8), rowH);
+                    if (row.bottom() > listTop && row.y() < listBottom) {
+                        drawNavRow(g, row, c.title.getString(), open ? "fold" : "chevron_right", false,
+                                mouseX, mouseY);
+                        navHits.add(new NavHit(row, "chapter", c.id));
+                    }
+                    rowY += rowH;
+                    if (!open) {
+                        continue;
+                    }
+                    for (ClientModel.Node n : c.nodes.values()) {
+                        if (!ClientProgress.visible(n.key)) {
+                            continue;
+                        }
+                        GuidePageLayout.Rect entry = new GuidePageLayout.Rect(x + 16, rowY,
+                                Math.max(1, w - 20), rowH - 2);
+                        if (entry.bottom() > listTop && entry.y() < listBottom) {
+                            drawNavRow(g, entry, n.title.getString(), null, n.key.equals(nodeKey),
+                                    mouseX, mouseY);
+                            navHits.add(new NavHit(entry, "entry", n.key));
+                        }
+                        rowY += rowH - 2;
+                    }
+                }
+            }
+        } finally {
+            g.disableScissor();
+        }
+        maxNavScroll = Math.max(0, rowY - listTop - (listBottom - listTop));
+        navScroll = Math.max(0, Math.min(navScroll, maxNavScroll));
+    }
+
+    private void drawNavButton(GuiGraphics g, String icon, GuidePageLayout.Rect rect, int mouseX, int mouseY) {
+        boolean over = rect.contains(mouseX, mouseY);
+        if (over) {
+            Ui.surface(g, rect.x(), rect.y(), rect.w(), rect.h(), Ui.R2, Ui.OVERLAY_1);
+        }
+        Tiles.icon(g, icon, rect.x() + 2.5f, rect.y() + 2.5f, 9, over ? Ui.BRIGHT : Ui.MUTED);
+    }
+
+    private void drawNavRow(GuiGraphics g, GuidePageLayout.Rect row, String label, @Nullable String icon,
+                            boolean current, int mouseX, int mouseY) {
+        boolean over = row.contains(mouseX, mouseY);
+        if (current || over) {
+            Ui.surface(g, row.x(), row.y(), row.w(), row.h(), Ui.R2, Ui.OVERLAY_1);
+        }
+        if (current) {
+            g.fill(row.x() - 3, row.y() + 2, row.x() - 1, row.bottom() - 2, Ui.ACCENT);
+        }
+        int textX = row.x() + 3;
+        if (icon != null) {
+            Tiles.icon(g, icon, row.x() + 1, row.y() + (row.h() - 9) / 2f, 9, current ? Ui.ACCENT : Ui.MUTED);
+            textX += 11;
+        }
+        String shown = font.plainSubstrByWidth(label == null ? "" : label,
+                Math.max(10, row.x() + row.w() - textX - 3));
+        Ui.text(g, font, shown, textX, row.y() + (row.h() - 8) / 2,
+                current ? Ui.BRIGHT : over ? Ui.TEXT : Ui.MUTED);
+    }
+
+    /** A press in the split view's navigation. */
+    private void navClick(NavHit navHit) {
+        switch (navHit.kind()) {
+            case "chapter" -> {
+                ProgressFeedback.click();
+                if (!expandedChapters.remove(navHit.key())) {
+                    expandedChapters.add(navHit.key());
+                }
+            }
+            case "entry" -> switchNode(navHit.key());
+            case "search" -> {
+                ProgressFeedback.click();
+                searchOverlay().open(this);
+            }
+            case "library" -> {
+                ProgressFeedback.click();
+                if (bookId != null) {
+                    BookSpreadIndexScreen.open(parent, bookId, chapterId);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Shows another node in the same split screen, keeping the navigation where it is. */
+    private void switchNode(String key) {
+        ClientModel m = ClientProgress.model();
+        if (m == null || m.nodesByKey.get(key) == null || !ClientProgress.visible(key)) {
+            return;
+        }
+        ProgressFeedback.click();
+        nodeKey = key;
+        scroll = 0;
+        smoothScroll.jumpTo(0);
+        init();
     }
 
     @Override
@@ -457,6 +713,9 @@ public final class GuidePageScreen extends Screen {
         embedOccurrences.clear();
         embedKeys.clear();
         customDrawnThisFrame = false;
+        if (suppressOwnBackdrop) {
+            renderFrameChrome(g, mouseX, mouseY, partialTick);
+        }
         if (spreadMode && node != null && spreadAppearance != null) {
             renderSpread(g, mouseX, mouseY, partialTick);
             return;
@@ -487,7 +746,8 @@ public final class GuidePageScreen extends Screen {
                 }
             }
             if (QuestBand.has(node, m.chapterOf.get(nodeKey))) {
-                stripH = QuestBand.measureStrip(m, node, GuidePageLayout.contentWidth(width));
+                stripH = QuestBand.measureStrip(m, node, forcedSheet != null
+                        ? Math.max(100, forcedSheet.w() - 28) : GuidePageLayout.contentWidth(width));
             }
         }
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
@@ -506,9 +766,13 @@ public final class GuidePageScreen extends Screen {
         if (key.equals(layoutKey)) {
             current = layoutPage;
         } else {
-            current = GuidePageLayout.layout(width, height, hasIcon, hasViewer,
-                    chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                    measurer, hasPonder, pageProblems, flavorText, flavorByText);
+            current = forcedSheet != null
+                    ? GuidePageLayout.layoutIn(forcedSheet, forcedPadding, hasIcon, hasViewer,
+                            chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown())
+                    : GuidePageLayout.layout(width, height, hasIcon, hasViewer,
+                            chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText);
             layoutKey = key;
             layoutPage = current;
         }
@@ -518,14 +782,16 @@ public final class GuidePageScreen extends Screen {
         applyPendingSection();
 
         // the book's blur, ground and one sheet, so the page reads as part of the book (and follows its theme and packs)
-        renderBlurredBackground(partialTick);
-        Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        if (!suppressOwnBackdrop) {
+            renderBlurredBackground(partialTick);
+            Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        }
         GuidePageLayout.Rect sheet = current.sheet();
-        boolean glassSheet = ClientConfig.glass() && GlassPanel.on();
+        boolean glassSheet = !suppressOwnBackdrop && ClientConfig.glass() && GlassPanel.on();
         if (glassSheet) {
             GlassPanel.render(g, GlassPanel.SHEET, GlassPanel.Kind.REGULAR, sheet.x(), sheet.y(), sheet.w(),
                     sheet.h(), Ui.R4, mouseX, mouseY);
-        } else {
+        } else if (!suppressOwnBackdrop) {
             Ui.surface(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.PANEL);
         }
 
@@ -537,10 +803,12 @@ public final class GuidePageScreen extends Screen {
         int headerBg = glassSheet ? Ui.GLASS_PAGE_HEADER : Ui.PAGE_HEADER;
         int headerTop = glassSheet ? sheet.y() + 1 : sheet.y();
         GuidePageLayout.Header head = current.header();
-        if (head.dividerY() > headerTop && (headerBg >>> 24) > 0) {
+        if (headerShown() && head.dividerY() > headerTop && (headerBg >>> 24) > 0) {
             Ui.band(g, bx, headerTop, bw, head.dividerY() - headerTop, bandR, true, headerBg);
         }
-        drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+        if (headerShown()) {
+            drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+        }
 
         // the body scissor spans the band width so the strip runs flush edge to edge while text keeps the content column
         g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
@@ -637,6 +905,9 @@ public final class GuidePageScreen extends Screen {
         }
         drawLightbox(g, mouseX, mouseY);
         searchOverlay().render(g, width, height, mouseX, mouseY);
+        if (suppressOwnBackdrop) {
+            FrameDraw.drawForeground(g, frameSpec, frameContext(g, mouseX, mouseY, partialTick));
+        }
     }
 
     /**
@@ -756,8 +1027,12 @@ public final class GuidePageScreen extends Screen {
         int umy = spreadScale == 1f ? mouseY
                 : Math.round(height / 2f + (mouseY - height / 2f) / spreadScale);
 
-        renderBlurredBackground(partialTick);
-        Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "page", width, height,
+                0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+        lastFrameContext = frameCtx;
+        FrameDraw.drawBackdrop(g, width, height, resolvedShell(), frameCtx,
+                () -> renderBlurredBackground(partialTick));
+        FrameDraw.drawFrame(g, frameSpec, frameCtx, () -> { });
         g.pose().pushPose();
         if (spreadScale != 1f) {
             g.pose().translate(width / 2f, height / 2f, 0);
@@ -770,9 +1045,14 @@ public final class GuidePageScreen extends Screen {
             drawSpreadSide(g, spread.left(), true, m, title, subtitle, hasIcon, hasViewer, umx, umy);
             drawSpreadSide(g, spread.right(), false, m, title, subtitle, hasIcon, hasViewer, umx, umy);
         }
-        drawSpreadBookmarks(g, m, umx, umy);
-        drawSizeToggle(g, umx, umy);
+        if (chromeOn(frameSpec.chrome().bookmarks())) {
+            drawSpreadBookmarks(g, m, umx, umy);
+        }
+        if (chromeOn(frameSpec.chrome().sizeToggle())) {
+            drawSizeToggle(g, umx, umy);
+        }
         g.pose().popPose();
+        FrameDraw.drawForeground(g, frameSpec, frameCtx);
 
         if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
@@ -893,15 +1173,17 @@ public final class GuidePageScreen extends Screen {
                     () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
         }
         GuidePageLayout.Rect backRect = h.back();
-        boolean overBack = backRect.contains(mouseX, mouseY);
+        boolean overBack = backShown() && backRect.contains(mouseX, mouseY);
         if (overBack) {
             Ui.surface(g, backRect.x(), backRect.y(), backRect.w(), backRect.h(), Ui.R2, Ui.OVERLAY_1);
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
         }
+        if (backShown()) {
         Tiles.icon(g, "back", backRect.x() + (backRect.w() - 9) / 2f, backRect.y() + (backRect.h() - 9) / 2f,
                 9, overBack ? Ui.BRIGHT : Ui.MUTED);
         headerClicks.add(new Click(backRect.x(), backRect.y(), backRect.w(), backRect.h(), this::back,
                 ItemStack.EMPTY));
+        }
         int dividerLeft = crumb != null ? crumb.x() : backRect.x();
         int dividerW = (backRect.x() + backRect.w()) - dividerLeft;
         if (dividerW > 0) {
@@ -1020,17 +1302,23 @@ public final class GuidePageScreen extends Screen {
         BookAppearance.Metrics mt = spreadMetrics();
         String number = side.pageNumber() + " / " + spreadDoc.totalPages();
         int textY = f.y() + (f.h() - 8) / 2;
+        boolean arrows = chromeOn(frameSpec.chrome().arrows());
+        boolean numbers = chromeOn(frameSpec.chrome().pageNumbers());
         if (left) {
-            if (spreadIndex > 0) {
+            if (arrows && spreadIndex > 0) {
                 drawTurnArrow(g, mt.arrowLeft(), f.x(), f.y(), true, -1, mouseX, mouseY);
             }
-            Ui.text(g, font, number, f.x() + mt.arrowLeft().w() + 6, textY, Ui.MUTED);
+            if (numbers) {
+                Ui.text(g, font, number, f.x() + mt.arrowLeft().w() + 6, textY, Ui.MUTED);
+            }
         } else {
-            if (spreadIndex + 1 < spreadDoc.spreads().size()) {
+            if (arrows && spreadIndex + 1 < spreadDoc.spreads().size()) {
                 drawTurnArrow(g, mt.arrowRight(), f.x() + f.w() - mt.arrowRight().w(), f.y(), true, 1,
                         mouseX, mouseY);
             }
-            Ui.textRight(g, font, number, f.x() + f.w() - mt.arrowRight().w() - 6, textY, Ui.MUTED);
+            if (numbers) {
+                Ui.textRight(g, font, number, f.x() + f.w() - mt.arrowRight().w() - 6, textY, Ui.MUTED);
+            }
         }
     }
 
@@ -1368,16 +1656,18 @@ public final class GuidePageScreen extends Screen {
                     () -> PonderBridge.open(node.icon));
         }
         GuidePageLayout.Rect back = h.back();
-        boolean overBack = back.contains(mouseX, mouseY);
-        if (overBack) {
-            Ui.surface(g, back.x(), back.y(), back.w(), back.h(), Ui.R2, Ui.OVERLAY_1);
+        if (backShown()) {
+            boolean overBack = back.contains(mouseX, mouseY);
+            if (overBack) {
+                Ui.surface(g, back.x(), back.y(), back.w(), back.h(), Ui.R2, Ui.OVERLAY_1);
+            }
+            Tiles.icon(g, "back", back.x() + 4, back.y() + (back.h() - 9) / 2f, 9, overBack ? Ui.BRIGHT : Ui.MUTED);
+            Ui.text(g, font, backLabel, back.x() + 16, back.y() + (back.h() - 8) / 2, overBack ? Ui.BRIGHT : Ui.MUTED);
+            if (overBack) {
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
+            }
+            headerClicks.add(new Click(back.x(), back.y(), back.w(), back.h(), this::back, ItemStack.EMPTY));
         }
-        Tiles.icon(g, "back", back.x() + 4, back.y() + (back.h() - 9) / 2f, 9, overBack ? Ui.BRIGHT : Ui.MUTED);
-        Ui.text(g, font, backLabel, back.x() + 16, back.y() + (back.h() - 8) / 2, overBack ? Ui.BRIGHT : Ui.MUTED);
-        if (overBack) {
-            hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
-        }
-        headerClicks.add(new Click(back.x(), back.y(), back.w(), back.h(), this::back, ItemStack.EMPTY));
 
         if (hasIcon && h.heroIcon() != null) {
             GuidePageLayout.Rect hero = h.heroIcon();
@@ -2995,6 +3285,23 @@ public final class GuidePageScreen extends Screen {
             }
             return true;
         }
+        if (suppressOwnBackdrop) {
+            FrameRenderContext frameCtx = frameContext(
+                    lastFrameContext == null ? null : lastFrameContext.graphics(),
+                    (int) mouseX, (int) mouseY, partialTick);
+            if (GuideClientApi.clickFrame(frameSpec.renderer(), frameCtx, mouseX, mouseY, button)) {
+                return true;
+            }
+        }
+        if (splitMode) {
+            for (NavHit navHit : navHits) {
+                if (hit((int) mouseX, (int) mouseY, navHit.rect().x(), navHit.rect().y(),
+                        navHit.rect().w(), navHit.rect().h())) {
+                    navClick(navHit);
+                    return true;
+                }
+            }
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -3075,7 +3382,7 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
-        if (button == 0 && page != null && !page.sheet().contains(mx, my)) {
+        if (button == 0 && page != null && !splitMode && !page.sheet().contains(mx, my)) {
             // the header, the body, the scrollbar and the scenes above took their presses first; anything beside the
             // sheet is this page's way back, so the outside works as a button the size of the screen
             back();
@@ -3178,6 +3485,11 @@ public final class GuidePageScreen extends Screen {
         if (lightboxTargets != null) {
             return true;
         }
+        if (splitMode && navPaneRect != null && navPaneRect.contains((int) mouseX, (int) mouseY)) {
+            navScroll = Math.max(0, Math.min(maxNavScroll,
+                    navScroll - (int) Math.round(deltaY * 18)));
+            return true;
+        }
         if (spreadMode && customContext != null) {
             int mx = spreadMouseX(mouseX);
             int my = spreadMouseY(mouseY);
@@ -3231,7 +3543,8 @@ public final class GuidePageScreen extends Screen {
             }
             return true;
         }
-        if (BookKeys.ctrl(BookKeys.FULL_SEARCH, keyCode, scanCode)) {
+        if (BookKeys.ctrl(BookKeys.FULL_SEARCH, keyCode, scanCode)
+                && (searchOverlay().isOpen() || chromeOn(frameSpec.chrome().search()))) {
             // checked before the overlay's own routing, so the same press that opens it also closes it
             ProgressFeedback.click();
             if (searchOverlay().isOpen()) {
