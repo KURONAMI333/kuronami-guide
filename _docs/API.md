@@ -217,6 +217,36 @@ Page parts are API v2 (`GuideApi.apiVersion()` returns 3, `GuideApi.supports(Gui
 
 Whole-page renderers are API v3 (`GuideApi.supports(GuideApi.Feature.CUSTOM_PAGES)`). Register one on the client with `GuideClientApi.registerPageRenderer(ResourceLocation id, GuidePageRenderer renderer)` and remove it with `GuideClientApi.unregisterPageRenderer(String id)`; a node then names the id in its `page_type` (or a page head writes `{page_type:<ns:id> key=value}`), and the page screen draws, presses and keys through that renderer while keeping its header and close button. The renderer receives a `PageRenderContext` on every call: the page id, the renderer id, the written arguments (`arg(key)`, empty string when none), whether the book opened on spreads, the body rectangle in screen coordinates, the right page's edge and width in spread mode, the block the guide key opened the page from (null when opened another way), and the page data tag (empty when the node carried none; every read is a copy). `GuidePageRenderer.render` draws the body; `mouseClicked`, `mouseDragged`, `mouseReleased`, `mouseScrolled` and `keyPressed` return whether they took the input. When no renderer is registered under the id, or a renderer throws, the page draws its ordinary body text and the renderer is asked again next frame; the first failure of one renderer type is logged once.
 
+## Book frames (client)
+
+A book frame renderer draws the vessel a book sits in: a backdrop under everything, a frame instead of the book's surface, decoration over the content, and presses on that decoration. It is the Lv.3 step of [_docs/CUSTOMIZING_BOOKS.md](CUSTOMIZING_BOOKS.md); a book names the id in its `frame.renderer` (or `"frame": "mymod:guide/frame.json"` for the JSON steps).
+
+```java
+ResourceLocation terminal = ResourceLocation.fromNamespaceAndPath("example", "terminal");
+
+GuideClientApi.registerFrameRenderer(terminal, new BookFrameRenderer() {
+    @Override public boolean renderFrame(FrameRenderContext ctx) {
+        ctx.graphics().fill(ctx.frameX(), ctx.frameY(), ctx.frameRight(), ctx.frameBottom(), 0xCC061018);
+        return true; // the book skips its own surface
+    }
+});
+
+GuideClientApi.unregisterFrameRenderer(terminal.toString()); // back to the book's own frame
+```
+
+`BookFrameRenderer` has four optional methods, each a no-op by default:
+
+| Method | When | Contract |
+|---|---|---|
+| `renderBackdrop(FrameRenderContext)` | after the world blur and scrim, before the frame and page | draw under the book |
+| `renderFrame(FrameRenderContext)` | where the book's surface would be drawn | return true when it drew a frame; false (or a throw) lets the book draw its own |
+| `renderForeground(FrameRenderContext)` | over the page content, clipped to the frame | decoration that must sit above the text |
+| `mouseClicked(FrameRenderContext, double mouseX, double mouseY, int button)` | a press inside the screen | return true when it took the press |
+
+`FrameRenderContext` is one draw, in screen (GUI) coordinates: `graphics()` (the drawing surface), `bookId()` (empty when the page is not inside a book), `layout()` (`single`, `spread` or `split`), `screenKind()` (`page`, `index` or `progress`), `screenWidth()` / `screenHeight()`, `frameX()` / `frameY()` / `frameW()` / `frameH()` (with `frameRight()`, `frameBottom()` and `insideFrame(x, y)`), `mouseX()` / `mouseY()`, `partialTick()`, and `elapsedSeconds()` since the screen opened (for drift and pulse).
+
+Register once on the client before the book is opened; registering an id again replaces the renderer. The class is client-only: a dedicated server never loads it. When a renderer throws, that draw is dropped (the book draws its own frame), the first failure is logged once, and the renderer is not asked again for the rest of the session.
+
 ## KubeJS (NeoForge only)
 
 KubeJS 7 is NeoForge-only on 1.21.1, so the integration class lives only in `:neoforge`. KubeJS reads `kubejs.plugins.txt` from the jar; without KubeJS the classes are never loaded.

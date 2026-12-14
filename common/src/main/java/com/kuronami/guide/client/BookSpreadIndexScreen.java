@@ -112,6 +112,8 @@ public final class BookSpreadIndexScreen extends Screen {
             bookId = bookIdParam;
         }
         meta = metaOf(m, bookId);
+        // the book's own click sound, for every press on the index; cleared with the screen
+        ProgressFeedback.setClickSoundOverride(resolvedShell().sounds().click());
         indexMode = meta != null && "index".equals(meta.indexLayout());
         // a resize or a hot reload re-runs init on this same screen: keep the chapter and the page the player
         // was on, when they are still here and openable
@@ -207,14 +209,18 @@ public final class BookSpreadIndexScreen extends Screen {
         return value == null || value;
     }
 
+    private BookShell resolvedShell() {
+        return meta == null ? BookShell.EMPTY
+                : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         clicks.clear();
         hoverStack = ItemStack.EMPTY;
         hoverTip = null;
         ClientModel m = ClientProgress.model();
-        BookShell shell = meta == null ? BookShell.EMPTY
-                : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+        BookShell shell = resolvedShell();
         BookShell.FrameSpec frame = shell.frame();
         FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, 0);
@@ -993,6 +999,7 @@ public final class BookSpreadIndexScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        ProgressFeedback.setClickSoundOverride(null);
         PendingToasts.flushIfNotSuspended(() -> {
             Ui.applyBookLook((ClientModel.BookMeta) null);
             QuestToast.flushPending();

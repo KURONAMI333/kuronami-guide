@@ -429,11 +429,14 @@ public final class GuidePageScreen extends Screen {
             List<PageDoc.PartRow> parts = new ArrayList<>();
             collectParts(blocks, parts);
             PartClient.requestPage(nodeKey, parts, effectiveOrigin());
+            // this book's own click sound, for every press on the page; cleared with the book
+            ProgressFeedback.setClickSoundOverride(shell.sounds().click());
         } else {
             bookId = null;
             bookMeta = null;
             spreadAppearance = null;
             spreadMode = false;
+            ProgressFeedback.setClickSoundOverride(null);
             Ui.applyBookLook((ClientModel.BookMeta) null);
             chapterTitle = "";
             chapterId = "";
@@ -3633,6 +3636,7 @@ public final class GuidePageScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        ProgressFeedback.setClickSoundOverride(null);
         // the book is closed for good only when no transition suspended the flush (see PendingToasts)
         PendingToasts.flushIfNotSuspended(() -> {
             Ui.applyBookLook((ClientModel.BookMeta) null);
