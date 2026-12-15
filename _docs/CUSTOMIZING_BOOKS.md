@@ -104,7 +104,7 @@ winning over the file. If a book's `features.page_layout` says `spread`, a frame
 | `padding` | `{"top", "bottom", "left", "right"}` | Inner margins for the page, in GUI pixels. |
 | `surface.kind` | `solid`, `nine_slice`, `stretch`, `spread_sheet`, `none`, `brackets` | `solid` draws `fill` and `edge`; the texture kinds draw `texture` (`corner` is the nine-slice corner); `brackets` draws four corner marks (`corner` is their length, `fill` a wash inside, `edge` the line colour); `none` draws no frame at all. |
 | `layers` | array, at most 16 | Pictures stacked around the frame (see below). |
-| `chrome` | booleans | `bookmarks`, `page_numbers`, `arrows`, `header`, `search`, `size_toggle`, `library_button`, `back_button`. A written `false` hides that piece; an omitted key keeps the layout's default. |
+| `chrome` | booleans | `bookmarks`, `page_numbers`, `arrows`, `header`, `search`, `size_toggle`, `library_button`, `back_button`, `breadcrumb`, `tree_button`, `settings_button`, `viewer_buttons`. A written `false` hides that piece and gives its room back; an omitted key keeps the layout's default. `viewer_buttons` covers the recipe, uses and Ponder buttons. |
 | `renderer` | id | A Java frame renderer registered under this id (Lv.3). |
 
 One layer:
@@ -249,6 +249,26 @@ is in GUI coordinates, so drawing and presses agree. Register once from your cli
 `GuideClientApi.unregisterFrameRenderer(id)` removes it for a reload.
 
 A renderer that throws is dropped for the session after one warning, and the book draws its own frame again.
+
+## On/off switches
+
+Three switch sets, smallest scope last. A preset (`quest_tree`, `guidebook`, `minimal`) in the book JSON picks the
+base `features` values; individual keys always win over it. Materials (`scene_materials`) are off in every preset;
+everything else follows the table in [DATA_MODEL.md](DATA_MODEL.md) §Books.
+
+- `features` (25 keys): `open_without_book`, `book_item`, `lookup_key`, `sign`, `hud`, `quest_with_text`, `reveal`,
+  `auto_claim`, `tasks`, `rewards`, `points`, `item_tooltips`, `viewer_tabs`, `progress_bar`, `recipe_embeds`,
+  `scene_controls`, `scene_materials`, `scene_layers`, `scene_reset`, `scene_tooltip`, `scene_rotate`,
+  `scene_expand`, `unread_marks`, `page_layout`, `index_layout`. `progress_bar: false` hides the progress bars and counts on the
+  library, index and progress screens; `recipe_embeds: false` reserves no room for embedded recipes.
+- `frame.chrome` (12 keys): `bookmarks`, `page_numbers`, `arrows`, `header`, `search`, `size_toggle`,
+  `library_button`, `back_button`, `breadcrumb`, `tree_button`, `settings_button`, `viewer_buttons`. Snake_case
+  and camelCase spellings both read. Each `false` takes its piece out of the layout, not just the drawing.
+- A scene file's own keys (7): `controls`, `materials`, `layers`, `reset`, `tooltip`, `rotate`, `expand`. A written
+  value wins over the book's `features.scene_*`; omitted keys fall through to the book, then to the defaults
+  (materials off, the rest on). `controls: false` draws no control row at all, and a scene with nothing for the row
+  to draw reserves no empty row (a lone reset chip sits in the frame corner). `expand: false` turns off the
+  full-screen scene view.
 
 ## Recipes from one mechanism
 

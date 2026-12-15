@@ -216,10 +216,25 @@ public final class ClientModel {
                                boolean itemTooltips, boolean viewerTabs, boolean progressBar,
                                boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                                boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
-                               boolean sceneRotate, String pageLayout, String indexLayout) {
+                               boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                               String indexLayout) {
         public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
-                "same_tier", true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, "column", "tree");
+                "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
+                true, true, true, true, "column", "tree");
+
+        /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
+        public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                            boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                            boolean tasks, boolean rewards, boolean points,
+                            boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                            boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                            boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                            boolean sceneRotate, String pageLayout, String indexLayout) {
+            this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                    tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                    sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                    true, true, pageLayout, indexLayout);
+        }
 
         public BookFeatures {
             if ("single".equals(pageLayout)) {
@@ -243,14 +258,14 @@ public final class ClientModel {
                     f.questWithText(), f.reveal(), f.autoClaim(), f.tasks(), f.rewards(), f.points(),
                     f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
                     f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
-                    f.pageLayout(), f.indexLayout());
+                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout());
         }
 
         public com.kuronami.guide.data.Features toFeatures() {
             return new com.kuronami.guide.data.Features(openWithoutBook, bookItem, lookupKey, sign, hud,
                     questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
                     progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
-                    sceneTooltip, sceneRotate, pageLayout, indexLayout);
+                    sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout);
         }
 
         /** These switches with another features object's named keys (and its preset, if any) laid over them. */
@@ -410,6 +425,14 @@ public final class ClientModel {
         public boolean sceneRotate() {
             return features.sceneRotate();
         }
+
+        public boolean sceneExpand() {
+            return features.sceneExpand();
+        }
+
+        public boolean unreadMarks() {
+            return features.unreadMarks();
+        }
     }
 
     /** Per-book views of {@link #file}, so two books on one client keep their own settings. */
@@ -475,9 +498,15 @@ public final class ClientModel {
         return bookMeta(bookId).features();
     }
 
-    /** The features in force for a chapter: its book's switches (all on when the chapter names no book). */
+    /**
+     * The features in force for a chapter: its book's switches with the chapter's own {@code features} object
+     * laid over them, exactly as the server resolves them (all on when the chapter names no book).
+     */
     public BookFeatures featuresForChapter(Chapter chapter) {
-        return chapter == null ? BookFeatures.DEFAULT : bookFeatures(chapter.bookId);
+        if (chapter == null) {
+            return BookFeatures.DEFAULT;
+        }
+        return chapter.features != null ? chapter.features : bookFeatures(chapter.bookId);
     }
 
     /** The features in force for a node: its chapter's book's switches; an unassigned node keeps every switch on. */
@@ -694,11 +723,16 @@ public final class ClientModel {
         public final String preset;
         /** {@code defaults.detail_width} (FTB Quests' {@code default_min_width}); 0 = no minimum. */
         public final int defaultDetailWidth;
+        /** The chapter's {@code features} over its book's switches, resolved as the server resolves them. */
+        public final BookFeatures features;
 
         Chapter(ClientModel m, String id, JsonObject o, Map<String, Integer> groupOrder) {
             this.id = id;
             String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
             this.bookId = book == null || book.isBlank() ? null : book;
+            JsonObject chapterFeatures = o.has("features") && o.get("features").isJsonObject()
+                    ? o.getAsJsonObject("features") : null;
+            this.features = m.bookFeatures(this.bookId).overlay(chapterFeatures);
             int colon = id.indexOf(':');
             this.namespace = id.substring(0, colon);
             this.path = id.substring(colon + 1);

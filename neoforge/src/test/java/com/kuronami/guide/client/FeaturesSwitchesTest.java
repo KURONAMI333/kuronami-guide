@@ -72,9 +72,9 @@ class FeaturesSwitchesTest {
         assertFalse(ItemTooltips.lookupAllowed(featuresOff("lookup_key")));
         assertTrue(ItemTooltips.lookupAllowed(null));
         assertTrue(ItemTooltips.lookupAllowed(ClientModel.BookFeatures.DEFAULT));
-        assertFalse(ItemTooltips.itemTooltipsAllowed(featuresOff("item_tooltips")));
-        assertTrue(ItemTooltips.itemTooltipsAllowed(null));
-        assertTrue(ItemTooltips.itemTooltipsAllowed(ClientModel.BookFeatures.DEFAULT));
+        // item tooltips read the switch directly where the index is built (no separate helper)
+        assertFalse(featuresOff("item_tooltips").itemTooltips());
+        assertTrue(ClientModel.BookFeatures.DEFAULT.itemTooltips());
     }
 
     // quest_with_text / rewards (client rows) -----------------------------------

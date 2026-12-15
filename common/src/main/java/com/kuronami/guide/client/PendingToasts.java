@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
  * call {@link #suspendOnce()} first, so the {@code removed()} that runs as the old screen leaves does not flush,
  * and the next screen keeps suppressing normally.
  */
-final class PendingToasts {
+public final class PendingToasts {
 
     /** Set while the queue is released, so releasing does not just queue the toasts again (a book screen is still current). */
     private static boolean flushing;
@@ -28,11 +28,11 @@ final class PendingToasts {
         }
         Screen screen = Minecraft.getInstance().screen;
         return screen instanceof ProgressScreen || screen instanceof GuidePageScreen
-                || screen instanceof BookSpreadIndexScreen;
+                || screen instanceof BookSpreadIndexScreen || screen instanceof GuideSceneScreen;
     }
 
     /** The next {@code removed()} skips its flush (once). Call immediately before leaving for another book screen. */
-    static void suspendOnce() {
+    public static void suspendOnce() {
         suspendedOnce = true;
     }
 

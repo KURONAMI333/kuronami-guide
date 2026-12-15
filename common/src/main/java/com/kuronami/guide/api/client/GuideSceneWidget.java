@@ -4,7 +4,11 @@ import com.kuronami.guide.client.ClientProgress;
 import com.kuronami.guide.client.PageTargets;
 import com.kuronami.guide.client.SceneControlsDraw;
 import com.kuronami.guide.scene.GuideScene;
+import com.kuronami.guide.scene.SceneOptions;
+import com.kuronami.guide.scene.SceneSpec;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -58,6 +62,17 @@ public final class GuideSceneWidget {
     private boolean cardShown;
     private final List<int[]> buttonRects = new ArrayList<>();
     private final List<Runnable> buttonActions = new ArrayList<>();
+    private @Nullable Boolean bookControls;
+    private @Nullable Boolean bookMaterials;
+    private @Nullable Boolean bookLayers;
+    private @Nullable Boolean bookReset;
+    private @Nullable Boolean bookTooltip;
+    private @Nullable Boolean bookRotate;
+    private @Nullable Boolean bookExpand;
+    /** The host's own full-screen opener, replacing the built-in viewer when set. */
+    private @Nullable Runnable expandHandler;
+    /** Whether the pointer sat over a corner chip in the last render: the 3D hover behind it rests. */
+    private boolean overCornerChip;
 
     private GuideSceneWidget(Supplier<String> target) {
         this.target = target;
@@ -102,6 +117,87 @@ public final class GuideSceneWidget {
     }
 
     /**
+     * Sets the host book's scene switches (its {@code features.scene_*} values); {@code null} leaves that switch to
+     * the scene file or the default. The scene file's own written value still wins over these.
+     */
+    public GuideSceneWidget setBookSceneSwitches(@Nullable Boolean controls, @Nullable Boolean materials,
+                                                 @Nullable Boolean layers, @Nullable Boolean reset,
+                                                 @Nullable Boolean tooltip, @Nullable Boolean rotate,
+                                                 @Nullable Boolean expand) {
+        this.bookControls = controls;
+        this.bookMaterials = materials;
+        this.bookLayers = layers;
+        this.bookReset = reset;
+        this.bookTooltip = tooltip;
+        this.bookRotate = rotate;
+        this.bookExpand = expand;
+        return this;
+    }
+
+    /**
+     * Replaces the built-in full-screen viewer with the host's own opener: the {@code Runnable} runs instead
+     * of opening the scene full-screen. With a handler, the corner chip stays available even inside a
+     * container screen, where the built-in viewer would fight the container's own slots; without one, the
+     * chip hides there. {@code null} restores the built-in viewer.
+     */
+    public GuideSceneWidget setExpandHandler(@Nullable Runnable handler) {
+        this.expandHandler = handler;
+        return this;
+    }
+
+    /** Whether the corner expand chip may show: a host handler always may; the built-in viewer never inside a container. */
+    private boolean expandAvailable() {
+        if (expandHandler != null) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc == null || !(mc.screen instanceof AbstractContainerScreen<?>);
+    }
+
+    /** The switches in force: the scene file's written value, else the host book's, else the default. */
+    private SceneOptions resolvedOptions() {
+        GuideScene current = scene().orElse(null);
+        SceneSpec spec = current == null ? null : current.spec();
+        return new SceneOptions(
+                pick(spec != null ? spec.controls() : null, bookControls, true),
+                pick(spec != null ? spec.materials() : null, bookMaterials, false),
+                pick(spec != null ? spec.layers() : null, bookLayers, true),
+                pick(spec != null ? spec.reset() : null, bookReset, true),
+                pick(spec != null ? spec.tooltip() : null, bookTooltip, true),
+                pick(spec != null ? spec.rotate() : null, bookRotate, true),
+                pick(spec != null ? spec.expand() : null, bookExpand, true));
+    }
+
+    private static boolean pick(@Nullable Boolean sceneValue, @Nullable Boolean bookValue, boolean fallback) {
+        if (sceneValue != null) {
+            return sceneValue;
+        }
+        return bookValue != null ? bookValue : fallback;
+    }
+
+    private void openExpanded(GuideScene scene) {
+        SceneOptions options = resolvedOptions();
+        if (!options.expand()) {
+            return;
+        }
+        if (expandHandler != null) {
+            expandHandler.run();
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.screen instanceof AbstractContainerScreen<?>) {
+            return;
+        }
+        if (mc.screen instanceof ExpandedSceneParent parent) {
+            parent.markOpeningExpandedScene();
+        }
+        com.kuronami.guide.client.PendingToasts.suspendOnce();
+        String heading = scene.spec() == null || scene.spec().title() == null ? "" : scene.spec().title();
+        mc.setScreen(
+                new com.kuronami.guide.client.GuideSceneScreen(mc.screen, scene, options, heading));
+    }
+
+    /**
      * Draws the scene into {@code x, y, w, h}, centred when the scene keeps a smaller frame, with the layer row under
      * a layered scene. {@code mouseX, mouseY} are screen coordinates, used for the hover tooltip and the layer buttons.
      */
@@ -112,6 +208,7 @@ public final class GuideSceneWidget {
         this.h = Math.max(1, h);
         pendingTip = null;
         cardShown = false;
+        overCornerChip = false;
         buttonRects.clear();
         buttonActions.clear();
         Optional<GuideScene> loadedScene = scene();
@@ -119,15 +216,16 @@ public final class GuideSceneWidget {
             return;
         }
         GuideScene scene = loadedScene.get();
+        SceneOptions options = resolvedOptions();
         Font font = Minecraft.getInstance().font;
-        int controls = scene.hasControls() ? GuideScene.CONTROLS : 0;
-        scene.fitTo(this.h, this.h);
+        int controls = options.controlsRowShown(scene.hasLayers()) ? GuideScene.CONTROLS : 0;
+        scene.fitTo(this.h, this.h, controls > 0);
         int frameH = scene.frameHeight();
         int totalH = frameH + controls;
         int drawY = this.y + Math.max(0, (this.h - totalH) / 2);
         scene.renderView(g, font, this.x, drawY, this.w, partialTick, true);
         SceneControlsDraw.MaterialsLayout card = null;
-        if (scene.materialsVisible()) {
+        if (options.materials() && scene.materialsVisible()) {
             card = SceneControlsDraw.materialsLayout(scene.blockCounts().size(), this.x, drawY, this.w, frameH);
             if (card.fits() && card.show() + card.extra() > 0) {
                 cardX = card.cardX();
@@ -140,11 +238,13 @@ public final class GuideSceneWidget {
         if (cardShown) {
             drawMaterialsCard(g, font, scene, card);
         }
-        if (scene.hasControls()) {
+        drawCornerChips(g, font, scene, options, drawY, mouseX, mouseY);
+        if (options.controlsRowShown(scene.hasLayers())) {
             drawLayerRow(g, font, scene, drawY + frameH, mouseX, mouseY);
         }
         boolean overCard = cardShown && SceneControlsDraw.contains(mouseX, mouseY, cardX, cardY, cardW, cardH);
-        if (!overCard && mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
+        if (!overCard && !overCornerChip && options.tooltip()
+                && mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
             String annotation = scene.hoverAnnotation(mouseX, mouseY);
             if (annotation != null && !annotation.isEmpty()) {
                 List<Component> tip = List.of(Component.literal(annotation));
@@ -158,7 +258,7 @@ public final class GuideSceneWidget {
             } else {
                 BlockState hovered = scene.pick(mouseX, mouseY);
                 if (hovered != null && !hovered.isAir()) {
-                    List<Component> tip = sceneHoverTip(scene, hovered);
+                    List<Component> tip = sceneHoverTip(scene, hovered, options.materials());
                     if (deferTooltips) {
                         pendingTip = tip;
                         pendingMouseX = mouseX;
@@ -190,16 +290,57 @@ public final class GuideSceneWidget {
         }
     }
 
+    /** Corner chips over the frame: the expand opener, and the reset when the control row has no room for it. */
+    private void drawCornerChips(GuiGraphics g, Font font, GuideScene scene, SceneOptions options, int drawY,
+                                 int mouseX, int mouseY) {
+        int chip = 18;
+        int cx = x + w - chip - 4;
+        int cy = drawY + 4;
+        if (options.expand() && expandAvailable()) {
+            boolean over = mouseX >= cx && mouseX < cx + chip && mouseY >= cy && mouseY < cy + chip;
+            iconChipButton(g, cx, cy, chip, "plus", mouseX, mouseY, () -> openExpanded(scene));
+            if (over) {
+                List<Component> tip = List.of(
+                        Component.translatable("screen.kuronami_guide.page.scene_expand"));
+                if (deferTooltips) {
+                    pendingTip = tip;
+                    pendingMouseX = mouseX;
+                    pendingMouseY = mouseY;
+                } else {
+                    g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                }
+            }
+            cy += chip + 4;
+        }
+        if (options.resetEscapesToCorner(scene.hasLayers())) {
+            iconChipButton(g, cx, cy, chip, "scene_replay", mouseX, mouseY, scene::resetView);
+        }
+    }
+
+    /** One corner icon chip: the shared chip frame with a tile icon centred in it, pressable like the text chips. */
+    private void iconChipButton(GuiGraphics g, int bx, int by, int size, String icon, int mouseX, int mouseY,
+                                Runnable action) {
+        boolean over = bx <= mouseX && mouseX < bx + size && by <= mouseY && mouseY < by + size;
+        SceneControlsDraw.chipFrame(g, bx, by, size, size, SceneControlsDraw.chipFill(false, over));
+        SceneControlsDraw.iconChip(g, bx, by, size, icon, SceneControlsDraw.chipText(false, over, false));
+        if (over) {
+            overCornerChip = true;
+        }
+        buttonRects.add(new int[] {bx, by, size, size});
+        buttonActions.add(action);
+    }
+
     /** The quiet row under a scene: minus, the layer shown, plus and the single/cumulative switch for a layered
      *  scene, and at the far end the materials toggle and the view reset. The two groups never overlap: as the
      *  width runs out the mode chip goes first, then the all-layers words shorten to {@code Y: N/N}, then the
      *  materials chip, the reset and last the layer words. */
     private void drawLayerRow(GuiGraphics g, Font font, GuideScene scene, int rowY, int mouseX, int mouseY) {
+        SceneOptions options = resolvedOptions();
         int rowH = GuideScene.CONTROLS;
         int textY = rowY + (rowH - 8) / 2;
         int gap = 4;
         int btnW = Math.min(18, Math.max(0, w));
-        boolean layered = scene.hasLayers();
+        boolean layered = scene.hasLayers() && options.layers();
         int totalLayers = scene.maxY() - scene.minY() + 1;
         boolean allCumulative = layered && !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY();
         String label = "";
@@ -220,8 +361,8 @@ public final class GuideSceneWidget {
         boolean showLabel = layered;
         boolean showPlus = layered;
         boolean showMode = layered;
-        boolean showBlocks = true;
-        boolean showReset = true;
+        boolean showBlocks = options.materials();
+        boolean showReset = options.reset();
         String shortLabel = allCumulative ? "Y: " + totalLayers + "/" + totalLayers : label;
         int shortLabelW = font.width(shortLabel);
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
@@ -332,9 +473,13 @@ public final class GuideSceneWidget {
 
     /** A scene block's clean tooltip: its name, how many of it this scene shows, and its mod when it has one. */
     private static List<Component> sceneHoverTip(GuideScene scene, BlockState state) {
+        return sceneHoverTip(scene, state, true);
+    }
+
+    private static List<Component> sceneHoverTip(GuideScene scene, BlockState state, boolean withCount) {
         List<Component> tip = new ArrayList<>();
         tip.add(state.getBlock().getName());
-        int count = scene.countOf(state.getBlock());
+        int count = withCount ? scene.countOf(state.getBlock()) : 0;
         if (count > 0) {
             tip.add(Component.literal("×" + count));
         }
@@ -413,7 +558,8 @@ public final class GuideSceneWidget {
                 return true;
             }
         }
-        dragging = scene().isPresent();
+        GuideScene current = scene().orElse(null);
+        dragging = current != null;
         return dragging;
     }
 
@@ -422,7 +568,26 @@ public final class GuideSceneWidget {
         if (!dragging || button != 0) {
             return false;
         }
-        scene().ifPresent(scene -> scene.drag(dragX, dragY));
+        if (resolvedOptions().rotate()) {
+            scene().ifPresent(scene -> scene.drag(dragX, dragY));
+        }
+        return true;
+    }
+
+    /** Zooms with Ctrl+wheel over the widget; a plain wheel is the host's to scroll with. */
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaY) {
+        if (!Screen.hasControlDown() || mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + h) {
+            return false;
+        }
+        GuideScene current = scene().orElse(null);
+        if (current == null) {
+            return false;
+        }
+        SceneOptions options = resolvedOptions();
+        if (!options.rotate() && !options.controls()) {
+            return false;
+        }
+        current.zoomBy(-deltaY);
         return true;
     }
 

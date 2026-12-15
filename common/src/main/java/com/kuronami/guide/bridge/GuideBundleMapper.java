@@ -344,6 +344,8 @@ public final class GuideBundleMapper {
         out.addProperty("scene_reset", f.sceneReset());
         out.addProperty("scene_tooltip", f.sceneTooltip());
         out.addProperty("scene_rotate", f.sceneRotate());
+        out.addProperty("scene_expand", f.sceneExpand());
+        out.addProperty("unread_marks", f.unreadMarks());
         out.addProperty("page_layout", f.pageLayout());
         out.addProperty("index_layout", f.indexLayout());
         return out;

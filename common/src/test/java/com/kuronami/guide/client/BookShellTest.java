@@ -106,6 +106,30 @@ class BookShellTest {
     }
 
     @Test
+    void headerChromeSwitchesParseSnakeAndCamel() {
+        BookShell shell = BookShell.fromJson(json("""
+                {"frame": {"chrome": {"breadcrumb": false, "tree_button": false,
+                                       "settingsButton": false, "viewer_buttons": true}}}
+                """));
+        BookShell.ChromeSpec chrome = shell.frame().chrome();
+        assertEquals(Boolean.FALSE, chrome.breadcrumb());
+        assertEquals(Boolean.FALSE, chrome.treeButton());
+        assertEquals(Boolean.FALSE, chrome.settingsButton());
+        assertEquals(Boolean.TRUE, chrome.viewerButtons());
+        assertNull(chrome.bookmarks());
+        // the eight-argument form keeps working and leaves the header pieces unset
+        BookShell.ChromeSpec legacy = new BookShell.ChromeSpec(true, null, null, null, null, null, null, null);
+        assertEquals(Boolean.TRUE, legacy.bookmarks());
+        assertNull(legacy.breadcrumb());
+        assertNull(legacy.viewerButtons());
+        assertNotEquals(BookShell.ChromeSpec.EMPTY.signature(), chrome.signature());
+        BookShell.ChromeSpec merged = legacy.overlay(chrome);
+        assertEquals(Boolean.TRUE, merged.bookmarks(), "an unset inline switch keeps the file's value");
+        assertEquals(Boolean.FALSE, merged.breadcrumb());
+        assertEquals(Boolean.FALSE, merged.treeButton());
+    }
+
+    @Test
     void settingsInsideTheSettingsObjectAreRead() {
         BookShell shell = BookShell.fromJson(json("""
                 {"settings": {"palette": {"colors": {"panel": "#010203"}},

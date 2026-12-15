@@ -29,7 +29,6 @@ public final class BookSpreadIndexScreen extends Screen {
     private static final int ROW_H = 16;
     private static final int ROW_GAP = 2;
     private static final int FOOTER_H = 16;
-    private static final int BLUE = 0xFF5599EE;
 
     private final Screen parent;
     private final String bookIdParam;
@@ -148,6 +147,9 @@ public final class BookSpreadIndexScreen extends Screen {
             }
         }
         selectedChapterId = previousKept ? previousSelected : pickChapter(m);
+        if (bookId != null && selectedChapterId != null) {
+            ProgressScreen.rememberChapter(bookId, selectedChapterId);
+        }
         boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
         introMode = previousSelected == null ? hasLanding && pureReading(m) : previousIntro && hasLanding;
         resolved = m == null ? null
@@ -231,6 +233,13 @@ public final class BookSpreadIndexScreen extends Screen {
         return value == null || value;
     }
 
+    /** The frame without its surface: the index fills only the book's own rectangle, never the whole screen. */
+    private static BookShell.FrameSpec noSurfaceCopy(BookShell.FrameSpec frame) {
+        return new BookShell.FrameSpec(frame.resource(), frame.layout(), frame.width(), frame.height(),
+                frame.aspect(), frame.navWidth(), frame.navShare(), frame.padding(),
+                BookShell.SurfaceSpec.EMPTY, frame.layers(), frame.chrome(), frame.renderer(), frame.slots());
+    }
+
     private BookShell resolvedShell() {
         return meta == null ? BookShell.EMPTY
                 : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
@@ -244,11 +253,11 @@ public final class BookSpreadIndexScreen extends Screen {
         ClientModel m = ClientProgress.model();
         BookShell shell = resolvedShell();
         BookShell.FrameSpec frame = shell.frame();
-        FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
+        FrameRenderContext backdropCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
-        FrameDraw.drawBackdrop(g, width, height, shell, frameCtx, () -> renderBlurredBackground(partialTick));
-        FrameDraw.drawFrame(g, frame, frameCtx, () -> { });
+        FrameDraw.drawBackdrop(g, width, height, shell, backdropCtx, () -> renderBlurredBackground(partialTick));
         if (m == null || resolved == null) {
+            FrameDraw.drawFrame(g, noSurfaceCopy(frame), backdropCtx, () -> { });
             return;
         }
         BookAppearance.Metrics baseMt = resolved.metrics();
@@ -258,6 +267,9 @@ public final class BookSpreadIndexScreen extends Screen {
         lastBookW = mt.bookW();
         lastBookH = mt.bookH();
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
+        FrameRenderContext bookCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
+                lastBookX, lastBookY, lastBookW, lastBookH, mouseX, mouseY, partialTick, elapsedSeconds());
+        FrameDraw.drawFrame(g, noSurfaceCopy(frame), bookCtx, () -> { });
         // the same responsive size the page spread uses, around the same centre, so this book is exactly as
         // large there as on a page; every press converts back through spreadScale
         spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
@@ -293,7 +305,7 @@ public final class BookSpreadIndexScreen extends Screen {
             drawSizeToggle(g, mt, umx, umy);
         }
         g.pose().popPose();
-        FrameDraw.drawForeground(g, frame, frameCtx);
+        FrameDraw.drawForeground(g, frame, bookCtx);
         if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
                 g.renderTooltip(font, hoverStack, mouseX, mouseY);
@@ -322,8 +334,10 @@ public final class BookSpreadIndexScreen extends Screen {
             drawBookProgress(g, m, c.x(), footerY - 22, c.w());
             return;
         }
-        drawBookProgress(g, m, c.x(), y, c.w());
-        y += 22;
+        if (progressBarShown()) {
+            drawBookProgress(g, m, c.x(), y, c.w());
+            y += 22;
+        }
         Ui.text(g, font, boldLabel("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
@@ -379,12 +393,7 @@ public final class BookSpreadIndexScreen extends Screen {
         drawPager(g, mt, c.x() + 20, footerY + 1, c.w() - 20, entryPage, pageCount(entries.size(), cap),
                 () -> entryPage = clampPage(entryPage - 1, entries.size(), cap), mouseX, mouseY,
                 () -> entryPage = clampPage(entryPage + 1, entries.size(), cap));
-        iconButton(g, "tick", tilesColor(), c.x(), footerY + 1, 14, 10,
-                List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
-                () -> {
-                    BookReadState.get().markAllRead(keys, readByDefault);
-                    ProgressFeedback.click();
-                });
+        markAllReadButton(g, c.x(), footerY + 1, mouseX, mouseY, keys, readByDefault);
     }
 
     /** The flat list ({@code index}): every entry of the book in one flow over the two pages. */
@@ -438,16 +447,13 @@ public final class BookSpreadIndexScreen extends Screen {
             drawPager(g, mt, right.x() + 20, footerY + 1, right.w() - 20, flatPage, pageCount(filtered.size(), cap),
                     () -> flatPage = clampPage(flatPage - 1, filtered.size(), cap), mouseX, mouseY,
                     () -> flatPage = clampPage(flatPage + 1, filtered.size(), cap));
-            iconButton(g, "tick", tilesColor(), right.x(), footerY + 1, 14, 10,
-                    List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
-                    () -> {
-                        BookReadState.get().markAllRead(keys, readByDefault);
-                        ProgressFeedback.click();
-                    });
+            markAllReadButton(g, right.x(), footerY + 1, mouseX, mouseY, keys, readByDefault);
             return;
         }
-        drawBookProgress(g, m, left.x(), y, left.w());
-        y += 22;
+        if (progressBarShown()) {
+            drawBookProgress(g, m, left.x(), y, left.w());
+            y += 22;
+        }
         Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), left.x(), y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
         y += 19;
@@ -475,12 +481,7 @@ public final class BookSpreadIndexScreen extends Screen {
         drawPager(g, mt, left.x(), footerY + 1, left.w(), flatPage, pageCount(filtered.size(), perSpread),
                 () -> flatPage = clampPage(flatPage - 1, filtered.size(), perSpread), mouseX, mouseY,
                 () -> flatPage = clampPage(flatPage + 1, filtered.size(), perSpread));
-        iconButton(g, "tick", tilesColor(), right.x(), footerY + 1, 14, 10,
-                List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read")), mouseX, mouseY,
-                () -> {
-                    BookReadState.get().markAllRead(keys, readByDefault);
-                    ProgressFeedback.click();
-                });
+        markAllReadButton(g, right.x(), footerY + 1, mouseX, mouseY, keys, readByDefault);
     }
 
     /** The shared head row: back, the book's title, and (in the spread index) the intro and tree switches. */
@@ -505,7 +506,9 @@ public final class BookSpreadIndexScreen extends Screen {
         String title = meta == null || meta.title() == null || meta.title().isBlank()
                 ? Component.translatable("screen.kuronami_guide.book_index").getString() : meta.title();
         int right = c.x() + c.w();
-        int treeW = switches ? 22 : 0;
+        boolean showTree = switches && chromeOn(frame.chrome().treeButton())
+                && !(meta != null && !meta.openWithoutBook() && pureReading(headerModel));
+        int treeW = showTree ? 22 : 0;
         int introW = switches && meta != null && meta.landingText() != null && !meta.landingText().isBlank() ? 22 : 0;
         if (switches && introW > 0) {
             int bx = right - treeW - introW;
@@ -520,7 +523,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 ProgressFeedback.click();
             }));
         }
-        if (switches) {
+        if (showTree) {
             int bx = right - 18;
             boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
             if (over) {
@@ -530,15 +533,25 @@ public final class BookSpreadIndexScreen extends Screen {
             Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
         }
-        int bannerY = y + 18;
-        g.fill(c.x(), bannerY, c.x() + c.w(), bannerY + 18, Ui.PAGE_HEADER);
-        g.fill(c.x(), bannerY, c.x() + 2, bannerY + 18, Ui.ACCENT);
-        Ui.text(g, font, boldFit(title, Math.max(20, c.w() - 10)), c.x() + 6, bannerY + 5, Ui.BRIGHT);
-        return bannerY + 20;
+        int titleY = y + 18;
+        Ui.text(g, font, boldFit(title, Math.max(20, c.w() - 10)), c.x() + 6, titleY + 1, Ui.BRIGHT);
+        BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, titleY + 10, c.w());
+        return titleY + 20;
+    }
+
+    private boolean unreadMarksShown() {
+        return meta == null || meta.features() == null || meta.features().unreadMarks();
+    }
+
+    private boolean progressBarShown() {
+        return meta == null || meta.features() == null || meta.features().progressBar();
     }
 
     /** The book's progress: its label and value over the bar. */
     private void drawBookProgress(GuiGraphics g, ClientModel m, int x, int y, int w) {
+        if (!progressBarShown()) {
+            return;
+        }
         int total = 0;
         int done = 0;
         for (ClientModel.Chapter chapter : bookChapters) {
@@ -591,6 +604,7 @@ public final class BookSpreadIndexScreen extends Screen {
         drawChapterBadge(g, badge, stats, x + w - badgeW, y + 3, badgeW);
         clicks.add(new Click(x, y, w, ROW_H, () -> {
             selectedChapterId = chapter.id;
+            ProgressScreen.rememberChapter(bookId, chapter.id);
             entryPage = 0;
             introMode = false;
             Ui.applyBookLook(m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
@@ -619,12 +633,19 @@ public final class BookSpreadIndexScreen extends Screen {
             if (ProgressScreen.refusesDetails(node)) {
                 ProgressFeedback.locked();
             } else {
+                ClientModel.Chapter owner = m.chapterOf.get(node.key);
+                if (owner != null) {
+                    ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
+                }
                 GuidePageScreen.open(this, node.key);
             }
         }));
     }
 
     private int badgeWidth(GuiGraphics g, ChapterBadge badge, Stats stats) {
+        if (badge == ChapterBadge.UNREAD && !unreadMarksShown()) {
+            return 0;
+        }
         return switch (badge) {
             case CLAIM -> Ui.textWidth(font, String.valueOf(Math.max(1, stats.claim())));
             case UNREAD -> 8 + 2 + Ui.textWidth(font, String.valueOf(Math.max(1, stats.unread())));
@@ -634,11 +655,14 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private void drawChapterBadge(GuiGraphics g, ChapterBadge badge, Stats stats, int x, int y, int w) {
+        if (badge == ChapterBadge.UNREAD && !unreadMarksShown()) {
+            return;
+        }
         switch (badge) {
             case CLAIM -> Ui.text(g, font, String.valueOf(stats.claim()), x + w - Ui.textWidth(font, String.valueOf(stats.claim())),
                     y + 1, Ui.BADGE);
             case UNREAD -> {
-                diamond(g, x + 4, y + 5, 8, BLUE);
+                diamond(g, x + 4, y + 5, 5, Ui.ACCENT);
                 Ui.text(g, font, String.valueOf(stats.unread()), x + 10, y + 1, Ui.ACCENT);
             }
             case DONE -> Tiles.icon(g, "tick", x + w - 10, y, 10, Tiles.GREEN_TEXT);
@@ -647,6 +671,9 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private int entryBadgeWidth(GuiGraphics g, EntryBadge badge) {
+        if (badge == EntryBadge.UNREAD && !unreadMarksShown()) {
+            return 0;
+        }
         return switch (badge) {
             case CLAIM -> Ui.textWidth(font, Component.translatable("screen.kuronami_guide.book_claim").getString()) + 10;
             case DONE, LOCKED -> 10;
@@ -656,6 +683,9 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private void drawEntryBadge(GuiGraphics g, EntryBadge badge, ClientModel.Node node, int x, int y, int w) {
+        if (badge == EntryBadge.UNREAD && !unreadMarksShown()) {
+            return;
+        }
         switch (badge) {
             case CLAIM -> {
                 String label = Component.translatable("screen.kuronami_guide.book_claim").getString();
@@ -664,7 +694,7 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             case DONE -> Tiles.icon(g, "tick", x + w - 10, y + 1, 10, Tiles.GREEN_TEXT);
             case LOCKED -> Tiles.icon(g, "lock", x + w - 10, y + 1, 10, Ui.DIM);
-            case UNREAD -> diamond(g, x + 4, y + 6, 8, BLUE);
+            case UNREAD -> diamond(g, x + 4, y + 6, 5, Ui.ACCENT);
             case NONE -> {
             }
         }
@@ -726,7 +756,39 @@ public final class BookSpreadIndexScreen extends Screen {
             String icon = arrow == mt.arrowLeft() ? "back" : "chevron_right";
             Tiles.icon(g, icon, x + (14 - 11) / 2f, y + (14 - 11) / 2f, 11f, over ? Ui.BRIGHT : Ui.MUTED);
         }
-        clicks.add(new Click(x, y, 14, 14, action));
+        clicks.add(new Click(x, y, 14, 14, () -> {
+            ProgressFeedback.click();
+            action.run();
+        }));
+    }
+
+    /** The mark-all-read tick: a quiet framed chip at the foot, shown only while something is still unread. */
+    private void markAllReadButton(GuiGraphics g, int x, int y, int mouseX, int mouseY,
+                                   List<String> keys, java.util.Set<String> readByDefault) {
+        if (!unreadMarksShown()) {
+            return;
+        }
+        boolean anyUnread = false;
+        for (String key : keys) {
+            if (!BookReadState.get().isRead(key, readByDefault.contains(key))) {
+                anyUnread = true;
+                break;
+            }
+        }
+        if (!anyUnread) {
+            return;
+        }
+        boolean over = mouseX >= x && mouseX < x + 14 && mouseY >= y && mouseY < y + 14;
+        Ui.surface(g, x, y, 14, 14, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, x, y, 14, 14, Ui.R2, Ui.HAIRLINE);
+        Tiles.icon(g, "tick", x + (14 - 10) / 2f, y + (14 - 10) / 2f, 10, over ? Ui.BRIGHT : tilesColor());
+        if (over) {
+            hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_mark_all_read"));
+        }
+        clicks.add(new Click(x, y, 14, 14, () -> {
+            BookReadState.get().markAllRead(keys, readByDefault);
+            ProgressFeedback.click();
+        }));
     }
 
     /** A small icon button with a tooltip; the action plays its own sound where it has one. */
@@ -818,18 +880,34 @@ public final class BookSpreadIndexScreen extends Screen {
 
     /** Bold text trimmed to a pixel width measured with the bold code on, so it never spills its row. */
     private String boldFit(String text, int availPx) {
-        String t = trim(text, availPx);
-        while (!t.isEmpty() && Ui.textWidth(font, "§l" + t) > availPx) {
-            t = trim(t.substring(0, t.length() - 1), availPx);
+        if (text == null || availPx <= 0) {
+            return "§l";
         }
-        return "§l" + t;
+        if (Ui.textWidth(font, "§l" + text) <= availPx) {
+            return "§l" + text;
+        }
+        String t = font.plainSubstrByWidth(text,
+                Math.max(0, Ui.textRoom(availPx) - font.width("…")));
+        while (!t.isEmpty() && Ui.textWidth(font, "§l" + t + "…") > availPx) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return "§l" + t + "…";
     }
 
+    /** Text cut to a pixel width, with an ellipsis standing in for whatever falls off the end. */
     private String trim(String text, int width) {
         if (text == null || width <= 0) {
             return "";
         }
-        return font.plainSubstrByWidth(text, Ui.textRoom(width));
+        int room = Ui.textRoom(width);
+        if (font.width(text) <= room) {
+            return text;
+        }
+        String cut = font.plainSubstrByWidth(text, Math.max(0, room - font.width("…")));
+        while (!cut.isEmpty() && font.width(cut + "…") > room) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut + "…";
     }
 
     private static void drawItem(GuiGraphics g, ItemStack stack, int x, int y, int size) {

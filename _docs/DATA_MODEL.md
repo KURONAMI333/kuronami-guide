@@ -111,6 +111,71 @@ A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name
 - `chapters` lists the book's chapters by file name. Chapters that name the book join it too.
 - `theme` (a theme id) and `accent` (`"#RRGGBB"` or `"#AARRGGBB"`) restyle this book's screens.
 - `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread` or `index`. The other feature keys (for example `hud`, `tasks`, `rewards`) work as on the pack-wide settings screen.
+
+### On/off switches
+
+A `preset` in the book JSON (top level, or inside `features`) picks the base values; individual keys in `features` always win over it. An unknown preset name is ignored (the defaults stay). `quest_tree` is the default preset.
+
+| `features` key | `quest_tree` (default) | `guidebook` | `minimal` |
+|---|---|---|---|
+| `open_without_book` | true | false | false |
+| `book_item` | true | true | true |
+| `lookup_key` | true | true | false |
+| `sign` | true | true | false |
+| `hud` | true | false | false |
+| `quest_with_text` | true | false | false |
+| `reveal` | `same_tier` | `same_tier` | `same_tier` |
+| `auto_claim` | true | false | false |
+| `tasks` | true | false | false |
+| `rewards` | true | false | false |
+| `points` | true | false | false |
+| `item_tooltips` | true | false | false |
+| `viewer_tabs` | true | false | false |
+| `progress_bar` | true | false | false |
+| `recipe_embeds` | true | true | true |
+| `scene_controls` | true | true | false |
+| `scene_materials` | false | false | false |
+| `scene_layers` | true | true | false |
+| `scene_reset` | true | true | false |
+| `scene_tooltip` | true | true | false |
+| `scene_rotate` | true | true | false |
+| `scene_expand` | true | true | false |
+| `unread_marks` | true | true | false |
+| `page_layout` | `column` | `spread` | `spread` |
+| `index_layout` | `tree` | `spread` | `spread` |
+
+`progress_bar: false` also hides the book progress bar and counts on the library, index and progress screens. `recipe_embeds: false` reserves no height for embedded recipes. The `scene_*` keys are the book-level defaults for 3D scenes (below).
+
+`frame.chrome` (see [CUSTOMIZING_BOOKS.md](CUSTOMIZING_BOOKS.md)): each key is optional; an omitted key keeps the layout's default, a written `false` hides that piece and gives its room back.
+
+| `frame.chrome` key | Hides when `false` |
+|---|---|
+| `bookmarks` | the bookmark toggles |
+| `page_numbers` | the page numbers |
+| `arrows` | the page turn arrows |
+| `header` | the whole header band |
+| `search` | the search box |
+| `size_toggle` | the sheet size toggle |
+| `library_button` | the library button |
+| `back_button` | the back button |
+| `breadcrumb` | the chapter breadcrumb text |
+| `tree_button` | the tree button |
+| `settings_button` | the settings button |
+| `viewer_buttons` | the recipe, uses and Ponder buttons |
+
+A scene file (`scenes/<scene>.json`) may carry the same switches for that one scene. Each is optional (`true`/`false`; anything else is ignored): a written value wins, otherwise the book's `features.scene_*` applies, otherwise the default — materials off, the other six on.
+
+| Scene key | Book key | Default |
+|---|---|---|
+| `controls` | `scene_controls` | true |
+| `materials` | `scene_materials` | false |
+| `layers` | `scene_layers` | true |
+| `reset` | `scene_reset` | true |
+| `tooltip` | `scene_tooltip` | true |
+| `rotate` | `scene_rotate` | true |
+| `expand` | `scene_expand` | true |
+
+`controls: false` hides the whole control row. With controls on but nothing for the row to draw (a single-layer scene with materials off), no empty row is reserved and the reset chip moves to the frame corner. `expand` gates the full-screen scene view (the corner expand button).
 - `book_texture` names the book's own spread sheet; its layout sidecar is a `gui/book_spread.json` beside the picture (see RESOURCE_PACK.md). `filler_texture` is the sheet a blank filler page draws on.
 - `open_sound` and `flip_sound` are sound ids played when the book opens and a page turns.
 - `landing_text` shows on the book's first page.

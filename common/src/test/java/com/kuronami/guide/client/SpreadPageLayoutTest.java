@@ -417,6 +417,34 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void chromeSwitchesDropHeaderPiecesButKeepTheIndex() {
+        java.util.function.Function<BookShell.ChromeSpec, SpreadPageLayout.Input> make = chrome ->
+                new SpreadPageLayout.Input("Chapter", "Title", null, true, true, true, true, true,
+                        false, 0, 0, List.of(lines(2)), null, null, List.of(), List.of(), 1f, chrome);
+        SpreadPageLayout.Header on = layout(MEASURER, make.apply(BookShell.ChromeSpec.EMPTY))
+                .spreads().get(0).left().header();
+        assertNotNull(on.recipe());
+        assertNotNull(on.uses());
+        assertNotNull(on.ponder());
+        assertNotNull(on.tree());
+        assertNotNull(on.settings());
+        assertNotNull(on.index());
+        assertTrue(on.breadcrumb().w() > 0);
+
+        BookShell.ChromeSpec allOff = new BookShell.ChromeSpec(null, null, null, null, null, null, null, null,
+                false, false, false, false);
+        SpreadPageLayout.Header off = layout(MEASURER, make.apply(allOff)).spreads().get(0).left().header();
+        assertNull(off.recipe(), "viewer_buttons off drops the recipe button");
+        assertNull(off.uses());
+        assertNull(off.ponder());
+        assertNull(off.tree());
+        assertNull(off.settings());
+        assertNotNull(off.index(), "the index button is separate from tree_button and stays");
+        assertEquals(0, off.breadcrumb().w(), "breadcrumb off leaves no crumb width");
+        assertEquals(on.back().x(), off.back().x(), "back stays anchored at the right edge");
+    }
+
+    @Test
     void theEnlargedScissorGrowsAroundTheCentre() {
         assertArrayEquals(new int[] {300, 200, 500, 400},
                 SpreadPageLayout.scaledScissor(800, 600, 1f, 300, 200, 500, 400));

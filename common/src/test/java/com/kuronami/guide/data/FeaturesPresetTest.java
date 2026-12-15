@@ -25,6 +25,8 @@ class FeaturesPresetTest {
         assertEquals(Features.DEFAULT, f);
         assertTrue(f.bookItem());
         assertTrue(f.viewerTabs());
+        assertFalse(f.sceneMaterials(), "materials is off by default in every preset");
+        assertTrue(f.sceneExpand());
         assertEquals("column", f.pageLayout());
         assertEquals("tree", f.indexLayout());
     }
@@ -48,11 +50,12 @@ class FeaturesPresetTest {
         assertFalse(f.progressBar());
         assertTrue(f.recipeEmbeds());
         assertTrue(f.sceneControls());
-        assertTrue(f.sceneMaterials());
+        assertFalse(f.sceneMaterials(), "materials is off by default in every preset");
         assertTrue(f.sceneLayers());
         assertTrue(f.sceneReset());
         assertTrue(f.sceneTooltip());
         assertTrue(f.sceneRotate());
+        assertTrue(f.sceneExpand());
         assertEquals("spread", f.pageLayout());
         assertEquals("spread", f.indexLayout());
     }
@@ -69,6 +72,7 @@ class FeaturesPresetTest {
         assertFalse(f.sceneReset());
         assertFalse(f.sceneTooltip());
         assertFalse(f.sceneRotate());
+        assertFalse(f.sceneExpand());
         assertTrue(f.recipeEmbeds());
         assertTrue(f.bookItem());
     }
@@ -87,6 +91,18 @@ class FeaturesPresetTest {
         assertTrue(g.lookupKey());
         assertFalse(g.sign());
         assertFalse(g.sceneControls());
+    }
+
+    @Test
+    void sceneExpandAndMaterialsIndividualKeysWin() {
+        Features f = Features.of(json("""
+                {"preset": "minimal", "scene_expand": true, "scene_materials": true}
+                """));
+        assertTrue(f.sceneExpand());
+        assertTrue(f.sceneMaterials());
+        Features g = Features.of(json("{\"scene_expand\": false, \"scene_materials\": false}"));
+        assertFalse(g.sceneExpand());
+        assertFalse(g.sceneMaterials());
     }
 
     @Test
@@ -144,12 +160,15 @@ class FeaturesPresetTest {
                 .getAsJsonObject("test:main").getAsJsonObject("features");
         for (String key : new String[] {"item_tooltips", "viewer_tabs", "progress_bar", "recipe_embeds",
                 "scene_controls", "scene_materials", "scene_layers", "scene_reset", "scene_tooltip",
-                "scene_rotate"}) {
+                "scene_rotate", "scene_expand", "unread_marks"}) {
             assertTrue(features.has(key), "bundle features must carry " + key);
         }
         assertFalse(features.get("viewer_tabs").getAsBoolean());
         assertFalse(features.get("rewards").getAsBoolean());
         assertTrue(features.get("scene_controls").getAsBoolean());
+        assertFalse(features.get("scene_materials").getAsBoolean());
+        assertTrue(features.get("scene_expand").getAsBoolean());
+        assertTrue(features.get("unread_marks").getAsBoolean());
         assertEquals("spread", features.get("page_layout").getAsString());
 
         // the client reads the same object into BookFeatures (ClientModel.bookMeta's factory path)
@@ -158,6 +177,8 @@ class FeaturesPresetTest {
         assertFalse(client.viewerTabs());
         assertFalse(client.itemTooltips());
         assertTrue(client.sceneRotate());
+        assertFalse(client.sceneMaterials());
+        assertTrue(client.sceneExpand());
 
         // and the v1/server model resolves the book's switches for its nodes
         ProgressModel model = ProgressModel.of(mapped.bundle());
@@ -165,6 +186,32 @@ class FeaturesPresetTest {
         assertFalse(model.featuresForNode("test:p1/press").rewards());
         assertTrue(model.featuresForNode("test:p1/press").sceneControls());
         assertEquals(Features.DEFAULT, model.featuresForNode("test:p1/unknown"),
-                "an unassigned node keeps every switch on");
+                "an unassigned node keeps the default switches (materials off, the rest on)");
+    }
+
+    @Test
+    void unreadMarksFollowThePresetsAndIndividualKeys() {
+        assertTrue(Features.DEFAULT.unreadMarks());
+        assertTrue(Features.GUIDEBOOK.unreadMarks());
+        assertFalse(Features.MINIMAL.unreadMarks());
+        assertFalse(Features.of(json("{\"unread_marks\": false}")).unreadMarks());
+        assertTrue(Features.of(json("{\"preset\": \"minimal\", \"unread_marks\": true}")).unreadMarks());
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(json("{\"unread_marks\": false}"));
+        assertFalse(client.unreadMarks());
+        assertFalse(ClientModel.BookFeatures.fromFeatures(Features.MINIMAL).unreadMarks());
+        assertTrue(ClientModel.BookFeatures.fromFeatures(Features.GUIDEBOOK).unreadMarks());
+    }
+
+    @Test
+    void chapterFeaturesOverlayMatchesTheServerResolution() {
+        JsonObject chapterJson = json("{\"scene_materials\": true, \"unread_marks\": false, \"hud\": true}");
+        Features server = Features.GUIDEBOOK.overlay(chapterJson);
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.fromFeatures(Features.GUIDEBOOK)
+                .overlay(chapterJson);
+        assertEquals(ClientModel.BookFeatures.fromFeatures(server), client);
+        assertTrue(client.sceneMaterials());
+        assertFalse(client.unreadMarks());
+        assertTrue(client.hud());
+        assertEquals(server, client.toFeatures());
     }
 }

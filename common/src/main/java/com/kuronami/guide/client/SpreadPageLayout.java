@@ -82,7 +82,20 @@ final class SpreadPageLayout {
     record Input(String chapterTitle, String title, String subtitle, boolean hasIcon, boolean hasRecipeViewer,
                  boolean hasPonder, boolean hasTree, boolean hasIndex, boolean hasQuest,
                  int stripH, int miniStripH, List<PageDoc.Block> blocks, String flavorText, String flavorBy,
-                 List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale) {
+                 List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale,
+                 BookShell.ChromeSpec chrome) {
+        Input(String chapterTitle, String title, String subtitle, boolean hasIcon, boolean hasRecipeViewer,
+              boolean hasPonder, boolean hasTree, boolean hasIndex, boolean hasQuest,
+              int stripH, int miniStripH, List<PageDoc.Block> blocks, String flavorText, String flavorBy,
+              List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale) {
+            this(chapterTitle, title, subtitle, hasIcon, hasRecipeViewer, hasPonder, hasTree, hasIndex, hasQuest,
+                    stripH, miniStripH, blocks, flavorText, flavorBy, next, requires, textScale,
+                    BookShell.ChromeSpec.EMPTY);
+        }
+
+        public Input {
+            chrome = chrome == null ? BookShell.ChromeSpec.EMPTY : chrome;
+        }
     }
 
     /** One side of one spread, with everything on it already placed. */
@@ -278,9 +291,14 @@ final class SpreadPageLayout {
     private static Header makeHeader(GuidePageLayout.Measurer measurer, Input input, float scale,
                                      int contentX, int contentW, int contentTop) {
         int right = contentX + contentW;
-        boolean viewer = input.hasRecipeViewer() && input.hasIcon();
+        BookShell.ChromeSpec chrome = input.chrome();
+        boolean viewerOn = chrome.viewerButtons() == null || chrome.viewerButtons();
+        boolean viewer = viewerOn && input.hasRecipeViewer() && input.hasIcon();
+        boolean treeOn = chrome.treeButton() == null || chrome.treeButton();
+        boolean settingsOn = chrome.settingsButton() == null || chrome.settingsButton();
         // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, settings, then back last
-        boolean[] present = {viewer, viewer, input.hasPonder(), input.hasTree(), input.hasIndex(), true, true};
+        boolean[] present = {viewer, viewer, viewerOn && input.hasPonder(), treeOn && input.hasTree(),
+                input.hasIndex(), settingsOn, true};
         String[] slots = {"recipe", "uses", "ponder", "tree", "index", "settings", "back"};
         GuidePageLayout.Rect[] rects = new GuidePageLayout.Rect[slots.length];
         // On a narrow page the row would cross the column's left edge: drop the lowest-priority buttons first
@@ -311,7 +329,8 @@ final class SpreadPageLayout {
             }
         }
         int crumbRoom = Math.max(0, buttonsStart - 8 - contentX - 8);
-        int crumbW = input.chapterTitle() == null || input.chapterTitle().isBlank() ? 0
+        boolean breadcrumbOn = chrome.breadcrumb() == null || chrome.breadcrumb();
+        int crumbW = !breadcrumbOn || input.chapterTitle() == null || input.chapterTitle().isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(input.chapterTitle(), scale));
         GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(contentX, contentTop, crumbW, UTIL_H);
 

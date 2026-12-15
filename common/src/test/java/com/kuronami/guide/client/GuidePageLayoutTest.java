@@ -776,4 +776,44 @@ class GuidePageLayoutTest {
         // an H2 is followed by 9px (not the usual 6) for its 1px rule, then the paragraph's own 4px gap
         assertEquals(heading.y() + heading.h() + 9 + 4, page.blocks().get(1).y());
     }
+
+    @Test
+    void chromeSwitchesDropHeaderPiecesAndGiveTheirRoomBack() {
+        BookShell.ChromeSpec allOff = new BookShell.ChromeSpec(null, null, null, null, null, null, null, null,
+                false, false, false, false);
+        GuidePageLayout.Page on = GuidePageLayout.layout(960, 540, true, true, "Machines", "The Steam Press",
+                "A press that steams", "Back (Esc)", sampleBlocks(), 0, List.of(), List.of(), MEASURER,
+                true, List.of(), null, null, BookShell.ChromeSpec.EMPTY);
+        assertNotNull(on.header().recipe());
+        assertNotNull(on.header().uses());
+        assertNotNull(on.header().ponder());
+        assertNotNull(on.header().tree());
+        assertNotNull(on.header().settings());
+        assertTrue(on.header().breadcrumb().w() > 0);
+
+        GuidePageLayout.Page off = GuidePageLayout.layout(960, 540, true, true, "Machines", "The Steam Press",
+                "A press that steams", "Back (Esc)", sampleBlocks(), 0, List.of(), List.of(), MEASURER,
+                true, List.of(), null, null, allOff);
+        assertNull(off.header().recipe(), "viewer_buttons off drops the recipe button");
+        assertNull(off.header().uses(), "viewer_buttons off drops the uses button");
+        assertNull(off.header().ponder(), "viewer_buttons off drops the ponder button");
+        assertNull(off.header().tree(), "tree_button off drops the tree button");
+        assertNull(off.header().settings(), "settings_button off drops the settings button");
+        assertEquals(0, off.header().breadcrumb().w(), "breadcrumb off leaves no crumb width");
+        assertEquals(on.header().back(), off.header().back(), "the back button never moves");
+
+        // with the buttons gone but the breadcrumb on, the crumb reclaims their room
+        BookShell.ChromeSpec buttonsOff = new BookShell.ChromeSpec(null, null, null, null, null, null, null, null,
+                null, false, false, false);
+        String longChapter = "A very long chapter name that keeps going and going";
+        GuidePageLayout.Page cramped = GuidePageLayout.layout(960, 540, true, true, longChapter, "T", "",
+                "Back (Esc)", sampleBlocks(), 0, List.of(), List.of(), MEASURER, true, List.of(), null, null,
+                BookShell.ChromeSpec.EMPTY);
+        GuidePageLayout.Page roomy = GuidePageLayout.layout(960, 540, true, true, longChapter, "T", "",
+                "Back (Esc)", sampleBlocks(), 0, List.of(), List.of(), MEASURER, true, List.of(), null, null,
+                buttonsOff);
+        assertTrue(roomy.header().breadcrumb().w() >= cramped.header().breadcrumb().w(),
+                "the crumb grows into the room the hidden buttons used: "
+                        + cramped.header().breadcrumb().w() + " -> " + roomy.header().breadcrumb().w());
+    }
 }

@@ -2018,17 +2018,21 @@ public class ProgressScreen extends Screen {
         }
         Ui.text(g, font, lv, x, y, Ui.TEXT);
         int bx = x + lw + Ui.S1;
-        if (bx + 60 > open) {
+        ClientModel.BookFeatures chapterFeatures = model == null ? null : model.featuresForChapter(ch);
+        boolean showProgressBar = chapterFeatures == null || chapterFeatures.progressBar();
+        if (showProgressBar && bx + 60 > open) {
             return;
         }
         var rules = ClientProgress.rules();
         var mc = rules == null ? null : rules.model().chapters.get(ch.id);
-        double need = mc == null ? 0 : rules.experienceForLevel(mc, level);
-        double frac = need <= 0 ? 0 : Mth.clamp(p.xp.getOrDefault(key, 0.0) / need, 0, 1);
-        Ui.surface(g, bx, y + 2, 60, 4, Ui.CORNER, Ui.OVERLAY_2);
-        Ui.surface(g, bx, y + 2, frac <= 0 ? 0 : Math.max(1, (int) (60 * frac)), 4, Ui.CORNER, Tiles.GREEN_TEXT);
+        if (showProgressBar) {
+            double need = mc == null ? 0 : rules.experienceForLevel(mc, level);
+            double frac = need <= 0 ? 0 : Mth.clamp(p.xp.getOrDefault(key, 0.0) / need, 0, 1);
+            Ui.surface(g, bx, y + 2, 60, 4, Ui.CORNER, Ui.OVERLAY_2);
+            Ui.surface(g, bx, y + 2, frac <= 0 ? 0 : Math.max(1, (int) (60 * frac)), 4, Ui.CORNER, Tiles.GREEN_TEXT);
+        }
         int pts = ClientProgress.points(ch.id);
-        int next = bx + 68;
+        int next = showProgressBar ? bx + 68 : bx;
         if (pts > 0) {
             Component t = pointsLabel(pts);
             int tw = Ui.textWidth(font, t);
@@ -2993,10 +2997,17 @@ public class ProgressScreen extends Screen {
 
     /** Keeps the open chapter by id, and per book, so another MOD's chapters never shift ours. */
     private static void rememberChapter(ClientModel.Chapter ch) {
-        lastChapterKey = ch.id;
-        String book = BookIndexLogic.effectiveBookId(ch);
-        if (book != null) {
-            lastChapterByBook.put(book, ch.id);
+        rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
+    }
+
+    /** Keeps a chapter by book and chapter id, for screens that open a chapter without a tree-selected chapter. */
+    static void rememberChapter(String bookId, String chapterId) {
+        if (chapterId == null || chapterId.isEmpty()) {
+            return;
+        }
+        lastChapterKey = chapterId;
+        if (bookId != null && !bookId.isEmpty()) {
+            lastChapterByBook.put(bookId, chapterId);
         }
     }
 

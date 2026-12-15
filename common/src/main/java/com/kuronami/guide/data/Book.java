@@ -63,12 +63,12 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
         }
         Features mergedFeatures = features == null ? Features.DEFAULT : features;
         JsonObject extraFeatures = JsonHelp.obj(extra.raw, "features");
-        Features extraPreset = extra.raw != null && extra.raw.has("preset")
-                ? Features.presetFeatures(JsonHelp.str(extra.raw, "preset")) : null;
-        if (extraPreset != null) {
-            mergedFeatures = extraPreset.overlay(extraFeatures);
-        } else if (extraFeatures != null) {
-            mergedFeatures = mergedFeatures.overlay(extraFeatures);
+        if (extraFeatures != null) {
+            // an extending book's preset (top-level or inside its features object) never replaces the target
+            // book's features: only the keys it wrote explicitly overlay them
+            JsonObject explicit = extraFeatures.deepCopy();
+            explicit.remove("preset");
+            mergedFeatures = mergedFeatures.overlay(explicit);
         }
         JsonObject mergedRaw = raw == null ? new JsonObject() : raw.deepCopy();
         if (extra.settings != null && !extra.settings.isEmpty()) {

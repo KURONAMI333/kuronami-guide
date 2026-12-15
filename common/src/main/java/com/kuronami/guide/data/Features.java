@@ -9,10 +9,11 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                        boolean itemTooltips, boolean viewerTabs, boolean progressBar,
                        boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                        boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
-                       boolean sceneRotate, String pageLayout, String indexLayout) {
+                       boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                       String indexLayout) {
 
     public static final Features DEFAULT = new Features(true, true, true, true, true, true, "same_tier", true,
-            true, true, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, false, true, true, true, true, true, true,
             "column", "tree");
 
     /** 既定のプリセットとして対外に公開する名。 */
@@ -23,12 +24,12 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
     /** ガイドブック型プリセットのベース値（個別キーが上書きする）。 */
     public static final Features GUIDEBOOK = new Features(
             false, true, true, true, false, false, "same_tier", false, false, false, false,
-            false, false, false, true, true, true, true, true, true, true,
+            false, false, false, true, true, false, true, true, true, true, true, true,
             "spread", "spread");
     /** 最小構成プリセットのベース値（個別キーが上書きする）。 */
     public static final Features MINIMAL = new Features(
             false, true, false, false, false, false, "same_tier", false, false, false, false,
-            false, false, false, true, false, false, false, false, false, false,
+            false, false, false, true, false, false, false, false, false, false, false, false,
             "spread", "spread");
 
     /** The form before page and index layouts existed: a plain column page and a tree index. */
@@ -36,8 +37,8 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                     boolean hud, boolean questWithText, String reveal, boolean autoClaim,
                     boolean tasks, boolean rewards, boolean points) {
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
-                tasks, rewards, points, true, true, true, true, true, true, true, true, true,
-                true, "column", "tree");
+                tasks, rewards, points, true, true, true, true, true, false, true, true, true, true,
+                true, true, "column", "tree");
     }
 
     /** The form before the feature switches existed: the new switches default on. */
@@ -46,8 +47,22 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                     boolean tasks, boolean rewards, boolean points, String pageLayout,
                     String indexLayout) {
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
-                tasks, rewards, points, true, true, true, true, true, true, true, true, true,
-                true, pageLayout, indexLayout);
+                tasks, rewards, points, true, true, true, true, true, false, true, true, true, true,
+                true, true, pageLayout, indexLayout);
+    }
+
+    /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
+    public Features(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                    boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                    boolean tasks, boolean rewards, boolean points,
+                    boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                    boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                    boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                    boolean sceneRotate, String pageLayout, String indexLayout) {
+        this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                true, true, pageLayout, indexLayout);
     }
 
     public Features {
@@ -110,6 +125,8 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 JsonHelp.boolOr(json, "scene_reset", effective.sceneReset),
                 JsonHelp.boolOr(json, "scene_tooltip", effective.sceneTooltip),
                 JsonHelp.boolOr(json, "scene_rotate", effective.sceneRotate),
+                JsonHelp.boolOr(json, "scene_expand", effective.sceneExpand),
+                JsonHelp.boolOr(json, "unread_marks", effective.unreadMarks),
                 layoutOr(json, "page_layout", effective.pageLayout, "column", "spread", "split", "single", "canvas"),
                 layoutOr(json, "index_layout", effective.indexLayout, "tree", "spread", "index"));
     }

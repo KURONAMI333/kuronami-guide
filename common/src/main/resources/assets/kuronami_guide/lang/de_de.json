@@ -761,5 +761,7 @@
   "screen.kuronami_guide.command.cancel": "Abbrechen",
   "screen.kuronami_guide.page.scene_single": "Einzeln",
   "screen.kuronami_guide.page.scene_stack": "Stapel",
-  "screen.kuronami_guide.page.scene_blocks": "Materialien"
+  "screen.kuronami_guide.page.scene_blocks": "Materialien",
+  "screen.kuronami_guide.page.scene_expand": "Vergrößern",
+  "screen.kuronami_guide.page.scene_back": "Zurück"
 }
