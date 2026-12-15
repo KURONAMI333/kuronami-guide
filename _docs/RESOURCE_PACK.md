@@ -2,7 +2,7 @@
 
 Everything the progression screen draws comes from files a resource pack can replace. Nothing visual is fixed in code.
 
-Quest text is different: a pack's titles and descriptions live in its data pack under `data/<namespace>/progression/lang/`, not in a resource pack. See `DATA_MODEL.md`, "Translating a guide book".
+Quest text is different: a pack's titles and descriptions live in its data pack under `data/<namespace>/kuronami_guide/lang/`, not in a resource pack. See `DATA_MODEL.md`, "Translating a guide book".
 
 ## Colours: `assets/kuronami_guide/gui/palette.json`
 

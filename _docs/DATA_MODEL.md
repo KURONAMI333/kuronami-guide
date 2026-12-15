@@ -5,7 +5,7 @@ description: The JSON shape of a progression data pack. One model for quests and
 
 # Progression data model
 
-A pack lives in `data/<namespace>/progression/` of a data pack. The server reads it and sends the result to clients. Display text lives in the pack's own language files (`data/<namespace>/progression/lang/<locale>.json`), not in the JSON below.
+A pack lives in `data/<namespace>/kuronami_guide/` of a data pack. The server reads it and sends the result to clients. Display text lives in the pack's own language files (`data/<namespace>/kuronami_guide/lang/<locale>.json`), not in the JSON below.
 
 ## One shape for quests and skills
 
@@ -27,7 +27,7 @@ A node opens by finishing all of its tasks, by paying points, or by both. Quests
 ## Files
 
 ```
-data/<ns>/progression/
+data/<ns>/kuronami_guide/
   settings.json                 pack-wide defaults (automatic rewards, team rewards, lock hint, emergency items and more)
   groups.json                   chapter groups (order and icon)
   books/<book>.json             one book (the chapters it holds, its look and its layout features)
@@ -67,7 +67,7 @@ For compatibility, `items` and `cooldown_seconds` directly under the root are al
 
 Pack text is stored in the data pack's own language files, separate from the mod's UI language files (`assets/kuronami_guide/lang/<locale>.json`).
 
-- Location: `data/<namespace>/progression/lang/<locale>.json`. One flat JSON object per locale; the importers write here too.
+- Location: `data/<namespace>/kuronami_guide/lang/<locale>.json`. One flat JSON object per locale; the importers write here too.
 - Locale names match Minecraft: `en_us`, `ja_jp`, `de_de`, `fr_fr`, `es_es`, `zh_cn`, `ru_ru`, `pt_br`, `ko_kr`. A player receives the selected locale plus `en_us`; a missing key falls back to `en_us`.
 - Key shapes (`<ns>` is the data pack namespace, `<chapter>` is the file name under `chapters/`):
   - chapter: `progression.<ns>.<chapter>.title`

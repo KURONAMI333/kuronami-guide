@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0
+
+The feature set below is the same on every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Book layouts: besides one scrolling column, a book can open as a two-page spread or as a navigation pane beside the page, and a book can lay its page out on a free canvas — text, scene, recipe, title, navigation, task, related-entry, search, control, image and text slots placed by the frame, with surfaces (solid, nine-slice, stretch, bracket corners, none), stacked layers and per-slot options.
+- Per-book customization: palette, backdrop blur and scrim, sounds, frame shape and layout live in the book's own JSON or in files under the book's own namespace. Several mods' books share one world and one install unchanged — one book's frame, palette or pictures never restyle another book. See `_docs/CUSTOMIZING_BOOKS.md`.
+- Headless parts API: an addon can register its own whole book screen (`BookScreenFactory`), read the synced books as records through `GuideDataView`, and draw one entry's page, scene or recipe into its own rectangle (`GuidePageWidget`, `GuideSceneWidget`, `GuideRecipeWidget`), turning and clicking included.
+- Recipe embeds page through every matching recipe with a `< 1/N >` carousel instead of showing only the first.
+- 3D page scenes render block entities, so machines and containers with their own renderer appear as they do in the world.
+- The quest and loot-crate tabs in JEI, REI and EMI follow each viewer's own tab style.
+
 ## 2.0.0
 
 Kuronami's Quest Tree is now Kuronami's Guide (mod id `kuronami_guide`, command `/kguide`). Books and saved progress from 1.x are not read; FTB Quests and Pufferfish's Skills books come in through `/kguide import`.

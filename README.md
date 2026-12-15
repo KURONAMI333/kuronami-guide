@@ -2,12 +2,14 @@
 
 Guide pages, quests and skill trees in one book, defined by data packs. Imports existing FTB Quests, Pufferfish's Skills, Patchouli, Modonomicon and GuideME books with one command.
 
-- Minecraft 1.21.1, NeoForge and Fabric
-- Status: 2.0.0. Progress is shared with the team you are in and saved with the world; each player claims their own rewards.
+- Minecraft 1.20.1 (Forge, Fabric), 1.21.1 (NeoForge, Fabric) and 26.1.2–26.4 (NeoForge, Fabric)
+- Status: 2.1.0. Progress is shared with the team you are in and saved with the world; each player claims their own rewards.
 
 ## Addons
 
 Task, reward and condition types can be registered from another mod, and progression events are available. See [_docs/API.md](_docs/API.md). KubeJS scripts can register the same handlers on NeoForge.
+
+A book's own palette, backdrop, sounds, frame and layout (one column, a two-page spread, a navigation pane, or a free canvas of slots) are written in the book's JSON or in files under its own namespace, so several mods' books share one world without restyling each other. See [_docs/CUSTOMIZING_BOOKS.md](_docs/CUSTOMIZING_BOOKS.md).
 
 A data pack can read progress too. The loot/predicate condition `kuronami_guide:progress` judges a guide condition for the player in the loot context (no player in the context means false; wrap it in `minecraft:inverted` to pass there):
 
@@ -35,6 +37,9 @@ Most commands need permission level 2. `migrate` needs level 4 (or the server co
 |---|---|
 | `/kguide import ftbquests [namespace]` | Convert `config/ftbquests/quests` into the world data pack `kguide_import` and reload |
 | `/kguide import puffish [namespace]` | Convert every Pufferfish's Skills category found in data packs and `config/puffish_skills` |
+| `/kguide import patchouli [namespace]` | Convert every Patchouli book found in data packs into the world data pack `kguide_import` and reload |
+| `/kguide import modonomicon [namespace]` | Convert every Modonomicon book found in data packs into the world data pack `kguide_import` and reload |
+| `/kguide import guideme [namespace]` | Convert every GuideME book found in data packs into the world data pack `kguide_import` and reload |
 | `/kguide status` | Number of loaded chapters |
 | `/kguide validate` | Errors, warnings and content this pack cannot complete, grouped by chapter |
 | `/kguide reset <players> [chapter or node]` | Forget progress (everything, one chapter, or one node) |
@@ -86,7 +91,7 @@ Team progress is saved in `<world>/data/kuronami_guide.dat`.
 
 ## Data
 
-`data/<namespace>/progression/`:
+`data/<namespace>/kuronami_guide/`:
 
 | Path | |
 |---|---|
