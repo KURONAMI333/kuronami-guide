@@ -117,7 +117,7 @@ final class AdminCommands {
             return playerOnly(c);
         }
         String target = ResourceLocationArgument.getId(c, "target").toString();
-        if (!GiverService.open(player, target)) {
+        if (!GiverService.openUngated(player, target)) {
             src.sendFailure(Component.translatable("commands.kuronami_guide.giver.unknown", target));
             return 0;
         }

@@ -813,7 +813,7 @@ public final class GuidePageScreen extends Screen {
                     }
                 }
             }
-            if (QuestBand.has(node, m.chapterOf.get(nodeKey))) {
+            if (QuestBand.has(m, node, m.chapterOf.get(nodeKey))) {
                 stripH = QuestBand.measureStrip(m, node, forcedSheet != null
                         ? Math.max(100, forcedSheet.w() - 28) : GuidePageLayout.contentWidth(width));
             }
@@ -1069,7 +1069,7 @@ public final class GuidePageScreen extends Screen {
                 }
             }
         }
-        boolean hasQuest = m != null && node != null && QuestBand.has(node, m.chapterOf.get(nodeKey));
+        boolean hasQuest = m != null && node != null && QuestBand.has(m, node, m.chapterOf.get(nodeKey));
         int contentW = Math.max(1, mt.leftPage().w() - mt.padOuter() - mt.padInner());
         int stripH = hasQuest ? QuestBand.measureStrip(m, node, contentW) : 0;
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
@@ -1967,8 +1967,10 @@ public final class GuidePageScreen extends Screen {
         bodyClick(card.x(), y, card.w(), titleH, () -> open(GuidePageScreen.this, resolved));
         int clipTop = page == null ? y : page.contentTop();
         int clipBottom = page == null ? y + card.h() : page.contentBottom();
-        band.renderStrip(g, bandHost, m, target, card.x(), y + titleH + 4, card.w(), mouseX, mouseY,
-                clipTop, clipBottom);
+        if (QuestBand.has(m, target, m.chapterOf.get(resolved))) {
+            band.renderStrip(g, bandHost, m, target, card.x(), y + titleH + 4, card.w(), mouseX, mouseY,
+                    clipTop, clipBottom);
+        }
     }
 
     /** A {@code {button:...}} block: pressing it fires the named event; once its {@code when} holds it shows the
@@ -3396,6 +3398,10 @@ public final class GuidePageScreen extends Screen {
                 return 0;
             }
             if (!ClientProgress.visible(resolved)) {
+                return 0;
+            }
+            // a book with quest text off ({@code features.quest_with_text}) shows no quest band on its pages
+            if (!QuestBand.has(m, found, ch)) {
                 return 0;
             }
             int strip = QuestBand.measureStrip(m, found, width);

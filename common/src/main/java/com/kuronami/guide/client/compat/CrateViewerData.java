@@ -57,12 +57,29 @@ public final class CrateViewerData {
         }
     }
 
+    /** True when a book with these switches may appear in recipe-viewer tabs; null keeps every switch on. */
+    public static boolean viewerTabsAllowed(com.kuronami.guide.client.ClientModel.BookFeatures features) {
+        return features == null || features.viewerTabs();
+    }
+
+    /**
+     * A crate table stays visible unless every quest that rolls it sits in a {@code viewer_tabs=false} book:
+     * unreferenced tables and tables also rolled by a tabs-on book keep their tab.
+     */
+    public static boolean tableVisible(boolean referencedByTabsOffBook, boolean referencedByTabsOnBook) {
+        return !referencedByTabsOffBook || referencedByTabsOnBook;
+    }
+
     /** Every crate in the synced bundle, in table order. Called when a viewer asks, not on every packet. */
     public static List<Recipe> all() {
         JsonObject tables = ClientProgress.rawTables();
+        java.util.Set<String> tabsOffOnly = tableIdsRolledByTabsOffBooksOnly();
         List<Recipe> out = new ArrayList<>();
         for (var e : tables.entrySet()) {
             if (!e.getValue().isJsonObject()) {
+                continue;
+            }
+            if (tabsOffOnly.contains(e.getKey())) {
                 continue;
             }
             JsonObject table = e.getValue().getAsJsonObject();
@@ -101,6 +118,53 @@ public final class CrateViewerData {
             }
         }
         return Double.NaN;
+    }
+
+    /**
+     * Tables rolled only by quests in {@code viewer_tabs=false} books. The references come from the raw chapters
+     * the client already holds; a chapter the model does not know keeps tabs on, so nothing is hidden by accident.
+     */
+    private static java.util.Set<String> tableIdsRolledByTabsOffBooksOnly() {
+        com.kuronami.guide.client.ClientModel model = ClientProgress.model();
+        if (model == null) {
+            return java.util.Set.of();
+        }
+        java.util.Map<String, com.kuronami.guide.client.ClientModel.BookFeatures> byChapter = new java.util.HashMap<>();
+        for (com.kuronami.guide.client.ClientModel.Chapter chapter : model.chapters) {
+            byChapter.put(chapter.id, model.featuresForChapter(chapter));
+        }
+        java.util.Set<String> off = new java.util.HashSet<>();
+        java.util.Set<String> on = new java.util.HashSet<>();
+        JsonObject chapters = ClientProgress.rawChapters();
+        for (var chapterEntry : chapters.entrySet()) {
+            if (!chapterEntry.getValue().isJsonObject()) {
+                continue;
+            }
+            boolean tabsOn = viewerTabsAllowed(byChapter.get(chapterEntry.getKey()));
+            JsonElement nodes = chapterEntry.getValue().getAsJsonObject().get("nodes");
+            if (nodes == null || !nodes.isJsonObject()) {
+                continue;
+            }
+            for (var nodeEntry : nodes.getAsJsonObject().entrySet()) {
+                if (!nodeEntry.getValue().isJsonObject()) {
+                    continue;
+                }
+                JsonElement rewards = nodeEntry.getValue().getAsJsonObject().get("rewards");
+                if (rewards == null || !rewards.isJsonArray()) {
+                    continue;
+                }
+                for (JsonElement reward : rewards.getAsJsonArray()) {
+                    if (reward.isJsonObject() && reward.getAsJsonObject().has("table")
+                            && reward.getAsJsonObject().get("table").isJsonPrimitive()) {
+                        String tableId = reward.getAsJsonObject().get("table").getAsString();
+                        (tabsOn ? on : off).add(tableId);
+                    }
+                }
+            }
+        }
+        java.util.Set<String> out = new java.util.HashSet<>(off);
+        out.removeAll(on);
+        return out;
     }
 
     private static List<Content> contentsOf(JsonObject table) {

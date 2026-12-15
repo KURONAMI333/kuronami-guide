@@ -473,7 +473,9 @@ public class ProgressScreen extends Screen {
         if (refuseLocked()) {
             return;
         }
-        GiverTarget target = GiverTarget.decode(encoded);
+        // an admin-forced open carries the direct prefix and bypasses the sign switch (GiverService.openUngated)
+        boolean direct = encoded != null && encoded.startsWith("direct|");
+        GiverTarget target = GiverTarget.decode(direct ? encoded.substring("direct|".length()) : encoded);
         ClientModel m = ClientProgress.model();
         if (target == null || m == null) {
             return;
@@ -489,8 +491,11 @@ public class ProgressScreen extends Screen {
         // shown opens its page directly instead of stopping at the index
         String bookId = BookIndexLogic.effectiveBookId(chapter);
         boolean indexed = BookIndexLogic.indexLayoutOf(m, bookId) != null;
+        // a book that turned its givers off ({@code features.sign}) shows nothing for a giver click
+        ClientModel.BookFeatures features = target.chapter()
+                ? m.featuresForChapter(chapter) : m.featuresForNode(target.id());
         switch (GiverOpen.mode(target, ClientProgress.chapterAlwaysHidden(chapter.id),
-                !ClientProgress.chapterLocked(chapter.id), visible)) {
+                !ClientProgress.chapterLocked(chapter.id), visible, direct || features.sign())) {
             case NODE -> {
                 if (indexed) {
                     ClientModel.Node n = m.nodesByKey.get(target.id());
@@ -1998,6 +2003,11 @@ public class ProgressScreen extends Screen {
      * first element that does not fit ends it.
      */
     private void renderSkillHeader(GuiGraphics g, ClientModel.Chapter ch, int x, int y, int mouseX, int mouseY, int open) {
+        // points off ({@code features.points}): no level, no experience bar and no points for this book's chapters
+        ClientModel model = ClientProgress.model();
+        if (!BookIndexLogic.pointsHeaderShown(model == null ? null : model.featuresForChapter(ch))) {
+            return;
+        }
         PlayerProgress p = ClientProgress.progress();
         String key = ProgressRules.key(ch.id, ch.pool);
         int level = p.level.getOrDefault(key, 0);

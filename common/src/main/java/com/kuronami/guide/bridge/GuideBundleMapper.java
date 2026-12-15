@@ -334,6 +334,16 @@ public final class GuideBundleMapper {
         out.addProperty("tasks", f.tasks());
         out.addProperty("rewards", f.rewards());
         out.addProperty("points", f.points());
+        out.addProperty("item_tooltips", f.itemTooltips());
+        out.addProperty("viewer_tabs", f.viewerTabs());
+        out.addProperty("progress_bar", f.progressBar());
+        out.addProperty("recipe_embeds", f.recipeEmbeds());
+        out.addProperty("scene_controls", f.sceneControls());
+        out.addProperty("scene_materials", f.sceneMaterials());
+        out.addProperty("scene_layers", f.sceneLayers());
+        out.addProperty("scene_reset", f.sceneReset());
+        out.addProperty("scene_tooltip", f.sceneTooltip());
+        out.addProperty("scene_rotate", f.sceneRotate());
         out.addProperty("page_layout", f.pageLayout());
         out.addProperty("index_layout", f.indexLayout());
         return out;

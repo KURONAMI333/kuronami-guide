@@ -25,9 +25,17 @@ public final class ProgressModel {
     public final Map<String, JsonObject> rewardTables = new LinkedHashMap<>();
     /** The pack's file settings (from the same bundle), for defaults that are not the chapter's business. */
     public final FileSettings file;
+    /** Each book's feature switches by book id ({@code book_settings.<id>.features}); absent books default all-on. */
+    public final Map<String, Features> bookFeatures = new LinkedHashMap<>();
 
     public static ProgressModel of(JsonObject bundle) {
         ProgressModel m = new ProgressModel(FileSettings.of(obj(bundle, "settings")));
+        for (Map.Entry<String, JsonElement> e : obj(bundle, "book_settings").entrySet()) {
+            if (e.getValue().isJsonObject()) {
+                JsonObject book = e.getValue().getAsJsonObject();
+                m.bookFeatures.put(e.getKey(), Features.of(featuresObject(book)));
+            }
+        }
         JsonObject chapters = obj(bundle, "chapters");
         for (Map.Entry<String, JsonElement> e : chapters.entrySet()) {
             if (e.getValue().isJsonObject()) {
@@ -135,6 +143,34 @@ public final class ProgressModel {
         this.file = file;
     }
 
+    /** The {@code features} object of a bundle entry, or null when it wrote none. */
+    static JsonObject featuresObject(JsonObject o) {
+        return o != null && o.has("features") && o.get("features").isJsonObject()
+                ? o.getAsJsonObject("features") : null;
+    }
+
+    /** One book's feature switches; a book the bundle never named keeps every switch on. */
+    public Features bookFeatures(String bookId) {
+        Features f = bookId == null ? null : bookFeatures.get(bookId);
+        return f == null ? Features.DEFAULT : f;
+    }
+
+    /** The features in force for a chapter: its book's switches with the chapter's own laid over. */
+    public Features featuresForChapter(Chapter chapter) {
+        return chapter == null ? Features.DEFAULT : chapter.features;
+    }
+
+    /** The features in force for a node: book, then chapter, then the node's own switches. */
+    public Features featuresForNode(Node node) {
+        return node == null ? Features.DEFAULT : node.features;
+    }
+
+    /** The features in force for the node with this global key; an unknown key keeps every switch on. */
+    public Features featuresForNode(String nodeKey) {
+        Node node = nodeKey == null ? null : nodes.get(nodeKey);
+        return node == null ? Features.DEFAULT : node.features;
+    }
+
     public static final class Chapter {
         public final ProgressModel model;
         public final String id;
@@ -152,12 +188,19 @@ public final class ProgressModel {
         public final boolean defaultConsume;
         /** The whole chapter is hidden from the list (FTB Quests "always invisible"). */
         public final boolean alwaysHidden;
+        /** The book this chapter belongs to (the bundle's {@code book}), or null when the bundle names none. */
+        public final String bookId;
+        /** Feature switches in force for this chapter: its book's, with its own laid over. */
+        public final Features features;
         Chapter(ProgressModel model, String id, JsonObject o) {
             this.model = model;
             this.id = id;
             int colon = id.indexOf(':');
             this.namespace = id.substring(0, colon);
             this.path = id.substring(colon + 1);
+            this.bookId = o.has("book") && o.get("book").isJsonPrimitive() && !o.get("book").getAsString().isBlank()
+                    ? o.get("book").getAsString() : null;
+            this.features = model.bookFeatures(bookId).overlay(featuresObject(o));
             this.points = o.has("points") && o.get("points").isJsonObject() ? o.getAsJsonObject("points") : null;
             this.defaults = obj(o, "defaults");
             this.defaultConsume = boolOf(defaults, "consume_items") || model.file.consumeItems;
@@ -215,12 +258,15 @@ public final class ProgressModel {
         final List<String> exclusiveWithRaw = new ArrayList<>();
         public final List<String> requires = new ArrayList<>();
         public final List<String> exclusiveWith = new ArrayList<>();
+        /** Feature switches in force for this node: book, then chapter, then its own. */
+        public final Features features;
 
         Node(Chapter chapter, String id, JsonObject o) {
             this.chapter = chapter;
             this.id = id;
             this.key = chapter.id + "/" + id;
             this.json = o;
+            this.features = chapter.features.overlay(featuresObject(o));
             List<JsonObject> t = new ArrayList<>();
             for (JsonElement e : arr(o, "tasks")) {
                 if (e.isJsonObject()) {

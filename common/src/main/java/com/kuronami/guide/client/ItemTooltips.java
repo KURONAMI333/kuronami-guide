@@ -45,6 +45,16 @@ public final class ItemTooltips {
     private ItemTooltips() {
     }
 
+    /** Whether the guide key may look a book up ({@code features.lookup_key}); no features means the old behaviour. */
+    static boolean lookupAllowed(ClientModel.BookFeatures features) {
+        return features == null || features.lookupKey();
+    }
+
+    /** Whether a book speaks on item tooltips ({@code features.item_tooltips}); no features means the old behaviour. */
+    static boolean itemTooltipsAllowed(ClientModel.BookFeatures features) {
+        return features == null || features.itemTooltips();
+    }
+
     /** Runs {@code action} with the quest tooltip lines suppressed (a scene's own clean tooltip is drawn instead). */
     public static void withoutTooltips(Runnable action) {
         boolean previous = suppressInScene;
@@ -91,6 +101,8 @@ public final class ItemTooltips {
                 wants.add(w);
             }
         }
+        // a book that turned its item tooltips off ({@code features.item_tooltips}) never speaks on the item
+        wants.removeIf(w -> !itemTooltipsAllowed(model.featuresForNode(w.node)));
         int shown = 0;
         for (Want w : wants) {
             if (shown == 2) {
@@ -211,8 +223,11 @@ public final class ItemTooltips {
                 }
             }
         }
+        ClientModel model = ClientProgress.model();
+        // the guide key stays out of books that turned it off ({@code features.lookup_key})
         return GuideIndex.pickFor(id, wants, tags, GUIDE_BY_ITEM,
-                ref -> !ClientProgress.chapterHidden(ref.chapter()) && ClientProgress.visible(ref.key()), preferGuide);
+                ref -> !ClientProgress.chapterHidden(ref.chapter()) && ClientProgress.visible(ref.key()), preferGuide,
+                key -> model == null || lookupAllowed(model.featuresForNode(key)));
     }
 
     /**
@@ -305,6 +320,10 @@ public final class ItemTooltips {
             boolean wanted = Pins.has(n.key) ? s != State.DONE && s != State.CLAIM
                     : (s == State.OPEN || s == State.PROGRESS);
             if (!wanted || !ClientProgress.visible(n.key)) {
+                continue;
+            }
+            // a book that turned its item tooltips off contributes no "needed for" lines ({@code features.item_tooltips})
+            if (!rules.model().featuresForNode(n).itemTooltips()) {
                 continue;
             }
             for (int i = 0; i < n.tasks.size(); i++) {
