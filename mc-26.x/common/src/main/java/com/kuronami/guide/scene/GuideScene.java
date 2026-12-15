@@ -468,24 +468,47 @@ public final class GuideScene {
         setZoom(zoom * (float) Math.pow(1.15, -scrollDelta));
     }
 
+    /** A cell whose block itself draws (any visible render shape, waterlogged blocks included): picked first. */
+    static boolean isSolidCell(RenderShape shape) {
+        return shape != RenderShape.INVISIBLE;
+    }
+
+    /** A cell that is nothing but its fluid (an invisible block state carrying one): picked only on a solid miss. */
+    static boolean isPureFluidCell(RenderShape shape, boolean fluidEmpty) {
+        return shape == RenderShape.INVISIBLE && !fluidEmpty;
+    }
+
+    /**
+     * The pick over two cell sets: solids first, fluids only when no solid is under the point — a fluid in front
+     * of its block must not steal the block's own hit.
+     */
+    static Optional<ScenePicker.Cell> pickPriority(List<ScenePicker.Cell> solids, List<ScenePicker.Cell> fluids,
+                                                   int visibleMaxY, int mouseX, int mouseY, ScenePicker.View view) {
+        Optional<ScenePicker.Cell> hit = ScenePicker.pick(solids, visibleMaxY, mouseX, mouseY, view);
+        return hit.isPresent() ? hit : ScenePicker.pick(fluids, visibleMaxY, mouseX, mouseY, view);
+    }
+
     /** The block under a screen point in the last draw, or null when the point is off the blocks. */
     public BlockState pick(int mouseX, int mouseY) {
         if (entries.isEmpty() || lastW <= 0 || lastH <= 0) {
             return null;
         }
         var view = new ScenePicker.View(centerX, centerY, centerZ, yaw, pitch, lastScale, lastX, lastY, lastW, lastH);
-        var cells = new ArrayList<ScenePicker.Cell>(entries.size());
+        var solids = new ArrayList<ScenePicker.Cell>(entries.size());
+        var fluids = new ArrayList<ScenePicker.Cell>();
         for (Entry entry : entries) {
-            if (entry.state().getRenderShape() == RenderShape.INVISIBLE && entry.fluid().isEmpty()) {
-                continue;
-            }
             BlockPos pos = entry.pos();
             if (!inRange(pos.getY())) {
                 continue;
             }
-            cells.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            RenderShape shape = entry.state().getRenderShape();
+            if (isSolidCell(shape)) {
+                solids.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            } else if (isPureFluidCell(shape, entry.fluid().isEmpty())) {
+                fluids.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            }
         }
-        return ScenePicker.pick(cells, visibleMaxY, mouseX, mouseY, view)
+        return pickPriority(solids, fluids, visibleMaxY, mouseX, mouseY, view)
                 .map(cell -> level.blocks().get(new BlockPos(cell.x(), cell.y(), cell.z()))).orElse(null);
     }
 
@@ -878,20 +901,29 @@ public final class GuideScene {
             return rotated[2];
         }));
         float blockPx = (float) scale;
+        // Blocks and their fluids paint in one back-to-front pass: a fluid drawn in a separate pass over every
+        // block would wash over nearer blocks it sits behind. On 26.x each block goes through its item model
+        // (GuiGraphicsExtractor.item, a per-item PictureInPicture), which submits the item model's own layers
+        // itself, so no render-type batching is needed here; a block-entity block is drawn once by that same
+        // item path (26.x RenderShape has no ENTITYBLOCK_ANIMATED value, and this pipeline has no
+        // block-entity renderer pass that could double-draw it).
         for (Entry entry : visible) {
             drawBlock(g, view, entry, blockPx);
-        }
-        for (Entry entry : visible) {
             if (!entry.fluid().isEmpty()) {
-                double[] at = ScenePicker.forwardProject(entry.pos().getX() + 0.5, entry.pos().getY() + 0.5,
-                        entry.pos().getZ() + 0.5, view);
-                int half = Math.max(1, (int) Math.round(blockPx * 0.45));
-                int px = (int) Math.round(at[0]);
-                int py = (int) Math.round(at[1]);
-                int color = (entry.fallbackColor() & 0x00FFFFFF) | 0xB3000000;
-                g.fill(px - half, py - half, px + half, py + half, color);
+                drawFluidCell(g, view, entry, blockPx);
             }
         }
+    }
+
+    /** The translucent cell a fluid stands as, painted at its block's projected centre. */
+    private void drawFluidCell(GuiGraphicsExtractor g, ScenePicker.View view, Entry entry, float blockPx) {
+        double[] at = ScenePicker.forwardProject(entry.pos().getX() + 0.5, entry.pos().getY() + 0.5,
+                entry.pos().getZ() + 0.5, view);
+        int half = Math.max(1, (int) Math.round(blockPx * 0.45));
+        int px = (int) Math.round(at[0]);
+        int py = (int) Math.round(at[1]);
+        int color = (entry.fallbackColor() & 0x00FFFFFF) | 0xB3000000;
+        g.fill(px - half, py - half, px + half, py + half, color);
     }
 
     private void drawBlock(GuiGraphicsExtractor g, ScenePicker.View view, Entry entry, float blockPx) {

@@ -523,8 +523,9 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
     }
 
     /**
-     * The tree button and Escape both return the way the page was opened, keeping the tree's search word. The click is
-     * played here for a screen hop; the no-parent route opens the tree, which plays its own click.
+     * The tree button and Backspace both return the way the page was opened, keeping the tree's search word. The click is
+     * played here for a screen hop; the no-parent route opens the tree, which plays its own click. Escape closes the
+     * book to the game instead (see {@link #closeToGame()}).
      */
     private void back() {
         back(true);
@@ -561,6 +562,17 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         }
     }
 
+
+    /** Escape on the page itself closes the book straight to the game; one level back is the back button (or Backspace). */
+    private void closeToGame() {
+        String close = bookMeta == null ? null : bookMeta.shell().sounds().close();
+        if (close != null) {
+            ProgressFeedback.bookOpen(close);
+        } else {
+            ProgressFeedback.click();
+        }
+        GuiCompat.setScreen(Minecraft.getInstance(), null);
+    }
 
     // ------------------------------------------------------------------ book frame (BookShell)
 
@@ -4007,6 +4019,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             return true;
         }
         if (keyCode == InputConstants.KEY_ESCAPE) {
+            closeToGame();
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_BACKSPACE) {
             back();
             return true;
         }

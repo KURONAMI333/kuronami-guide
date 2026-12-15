@@ -340,7 +340,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             drawBookProgress(g, m, c.x(), y, c.w());
             y += 22;
         }
-        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_chapters"), c.x(), y, Ui.BRIGHT);
+        Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_chapters"), c.x() + c.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
@@ -374,7 +374,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int footerY = c.y() + c.h() - FOOTER_H;
         drawSearchField(g, c, mouseX, mouseY);
         int y = c.y() + 18;
-        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), c.x(), y, Ui.BRIGHT);
+        Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), c.x() + c.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
@@ -436,7 +436,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             drawBookProgress(g, m, left.x(), footerY - 22, left.w());
             drawSearchField(g, right, mouseX, mouseY);
             int rightY = right.y() + 18;
-            Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x(), rightY, Ui.BRIGHT);
+            Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x() + right.w() / 2, rightY, Ui.BRIGHT);
             BookAppearance.drawSeparator(g, resolved, right.x() + right.w() / 2, rightY + 9, right.w());
             rightY += 19;
             int cap = rowCapacity(rightY, footerY, ROW_H, ROW_GAP);
@@ -456,7 +456,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             drawBookProgress(g, m, left.x(), y, left.w());
             y += 22;
         }
-        Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), left.x(), y, Ui.BRIGHT);
+        Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), left.x() + left.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
         y += 19;
         int leftCap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
@@ -472,7 +472,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int rightY = right.y() + 18;
         boolean rightHas = from + leftCap < filtered.size();
         if (rightHas) {
-            Ui.text(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x(), rightY, Ui.BRIGHT);
+            Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x() + right.w() / 2, rightY, Ui.BRIGHT);
             BookAppearance.drawSeparator(g, resolved, right.x() + right.w() / 2, rightY + 9, right.w());
             rightY += 19;
         }
@@ -938,6 +938,17 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         return search;
     }
 
+    /** Escape on the index itself closes the book straight to the game; one level back is Backspace (or the back button). */
+    private void closeToGame() {
+        String close = resolvedShell().sounds().close();
+        if (close != null) {
+            ProgressFeedback.bookOpen(close);
+        } else {
+            ProgressFeedback.click();
+        }
+        GuiCompat.setScreen(Minecraft.getInstance(), null);
+    }
+
     private void close() {
         if (parent != null) {
             if (parent instanceof ProgressScreen || parent instanceof GuidePageScreen
@@ -1088,6 +1099,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             return true;
         }
         if (keyCode == InputConstants.KEY_ESCAPE) {
+            closeToGame();
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_BACKSPACE && (field == null || !field.isFocused())) {
             close();
             return true;
         }
