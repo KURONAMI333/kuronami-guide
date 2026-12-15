@@ -7,7 +7,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                        boolean hud, boolean questWithText, String reveal, boolean autoClaim,
                        boolean tasks, boolean rewards, boolean points, String pageLayout, String indexLayout) {
 
-    public static final Features DEFAULT = new Features(true, true, true, true, false, true, "same_tier", true,
+    public static final Features DEFAULT = new Features(true, true, true, true, true, true, "same_tier", true,
             true, true, true, "column", "tree");
 
     /** The form before page and index layouts existed: a plain column page and a tree index. */

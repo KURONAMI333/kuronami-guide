@@ -156,7 +156,7 @@ class BookSpreadIndexTest {
 
     private static ClientModel.BookMeta meta(String id, boolean openWithoutBook) {
         return new ClientModel.BookMeta(id, id, null, null, "column", "tree", null, null, null, null,
-                null, null, Map.of(), null, null, null, BookShell.EMPTY, openWithoutBook, null);
+                null, null, Map.of(), null, null, null, BookShell.EMPTY, openWithoutBook, null, true);
     }
 
     @Test

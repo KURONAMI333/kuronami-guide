@@ -330,6 +330,46 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void aNarrowPageDropsTheLowestPriorityHeaderButtonsFirst() {
+        BookAppearance.Metrics narrow = new BookAppearance.Metrics(240, 200, 240, 200,
+                new GuidePageLayout.Rect(0, 0, 120, 200), new GuidePageLayout.Rect(120, 0, 120, 200),
+                14, 14, 10, 10, 0, 0, 0, null, null, null, null);
+        SpreadPageLayout.Input input = new SpreadPageLayout.Input("Chapter", "Title", null,
+                true, true, true, true, true, false, 0, 0, List.of(lines(1)), null, null,
+                List.of(), List.of(), 1f);
+        SpreadPageLayout.Document doc = SpreadPageLayout.layout(narrow, MEASURER, SCREEN_W, SCREEN_H, input);
+        SpreadPageLayout.PageSide left = doc.spreads().get(0).left();
+        SpreadPageLayout.Header header = left.header();
+        assertNotNull(header.back(), "back never drops");
+        assertNull(header.settings(), "settings is the first button a narrow page gives up");
+        assertNull(header.tree());
+        assertNotNull(header.ponder());
+        List<GuidePageLayout.Rect> util = new ArrayList<>();
+        util.add(header.breadcrumb());
+        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.recipe(), header.uses(),
+                header.ponder(), header.tree(), header.index(), header.settings(), header.back()}) {
+            if (rect != null) {
+                util.add(rect);
+            }
+        }
+        for (GuidePageLayout.Rect rect : util) {
+            assertTrue(rect.x() >= left.contentRect().x(),
+                    "a header rect starts left of the column: " + rect + " contentX " + left.contentRect().x());
+            assertTrue(rect.right() <= left.contentRect().right(),
+                    "a header rect ends right of the column: " + rect);
+        }
+        for (int i = 0; i < util.size(); i++) {
+            for (int j = i + 1; j < util.size(); j++) {
+                GuidePageLayout.Rect a = util.get(i);
+                GuidePageLayout.Rect b = util.get(j);
+                boolean overlap = a.x() < b.right() && b.x() < a.right()
+                        && a.y() < b.bottom() && b.y() < a.bottom();
+                assertTrue(!overlap, "header rects overlap on a narrow page: " + a + " / " + b);
+            }
+        }
+    }
+
+    @Test
     void aCalloutThatMissesThePageFootMovesWholeToTheNextPage() {
         // five paragraph lines leave room for only the first of the callout's three lines on the first page;
         // the box must not be torn in two there, it goes whole onto the facing page

@@ -759,5 +759,8 @@
   "screen.kuronami_guide.book_search": "검색",
   "screen.kuronami_guide.command.title": "명령 실행",
   "screen.kuronami_guide.command.run": "실행",
-  "screen.kuronami_guide.command.cancel": "취소"
+  "screen.kuronami_guide.command.cancel": "취소",
+  "screen.kuronami_guide.page.scene_single": "단일",
+  "screen.kuronami_guide.page.scene_stack": "누적",
+  "screen.kuronami_guide.page.scene_blocks": "재료"
 }

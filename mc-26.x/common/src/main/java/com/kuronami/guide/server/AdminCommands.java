@@ -375,10 +375,9 @@ final class AdminCommands {
         return removed;
     }
 
-    /** {@code .../data/<ns>/progression/lang/<locale>.json}. */
-    private static boolean isLangFile(Path file) {
-        String normalized = file.toString().replace('\\', '/');
-        return normalized.contains("/progression/lang/") && normalized.endsWith(".json");
+    /** {@code .../data/<ns>/kuronami_guide/lang/<locale>.json} (v2), plus the legacy {@code progression/lang/} path. */
+    static boolean isLangFile(Path file) {
+        return LangFilePaths.isLangFile(file);
     }
 
     private static String localeKey(Path file, String key) {

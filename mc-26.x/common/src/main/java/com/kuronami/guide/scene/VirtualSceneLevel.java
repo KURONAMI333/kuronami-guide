@@ -53,6 +53,7 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
 
     private final Map<BlockPos, BlockState> blocks = new HashMap<>();
     private int visibleMaxY = Integer.MAX_VALUE;
+    private int visibleMinY = Integer.MIN_VALUE;
     private Holder<Biome> plains;
 
     /** Puts a state on the stage; air (or null) clears the cell. */
@@ -78,18 +79,36 @@ public final class VirtualSceneLevel implements BlockAndTintGetter {
         this.visibleMaxY = visibleMaxY;
     }
 
+    /** The lowest layer the renderer may show; everything below reads as air (the single-layer view). */
+    public int visibleMinY() {
+        return visibleMinY;
+    }
+
+    public void setVisibleYRange(int visibleMinY, int visibleMaxY) {
+        this.visibleMinY = visibleMinY;
+        this.visibleMaxY = visibleMaxY;
+    }
+
     public void showAllLayers() {
         this.visibleMaxY = Integer.MAX_VALUE;
+        this.visibleMinY = Integer.MIN_VALUE;
+    }
+
+    private boolean outsideRange(int y) {
+        return y < visibleMinY || y > visibleMaxY;
     }
 
     @Override
     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+        if (outsideRange(pos.getY())) {
+            return null;
+        }
         return null;
     }
 
     @Override
     public BlockState getBlockState(BlockPos pos) {
-        if (pos.getY() > visibleMaxY) {
+        if (outsideRange(pos.getY())) {
             return Blocks.AIR.defaultBlockState();
         }
         return blocks.getOrDefault(pos, Blocks.AIR.defaultBlockState());

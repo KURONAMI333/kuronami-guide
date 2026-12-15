@@ -176,7 +176,13 @@ public final class ProgressCommands {
                     "%s is not a valid resource namespace", requested));
             return 0;
         }
-        ImportOutput out = ProgressExport.collect(ns, ProgressData.mergedBundle(), ProgressData.langs(),
+        // markdown bodies never travel in the bundle clients receive; the export copy carries them so the
+        // written pack keeps its pages (ProgressExport filters them to this namespace)
+        com.google.gson.JsonObject exportBundle = ProgressData.mergedBundle();
+        com.google.gson.JsonObject exportPages = new com.google.gson.JsonObject();
+        ProgressData.pages().forEach(exportPages::addProperty);
+        exportBundle.add("pages", exportPages);
+        ImportOutput out = ProgressExport.collect(ns, exportBundle, ProgressData.langs(),
                 ProgressData.droppedNodes());
         int nodeCount = out.counts.getOrDefault("nodes", 0);
         int dropped = out.counts.getOrDefault("dropped_nodes", 0);

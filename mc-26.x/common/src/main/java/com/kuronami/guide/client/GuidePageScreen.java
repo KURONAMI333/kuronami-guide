@@ -88,6 +88,8 @@ public final class GuidePageScreen extends GuideScreen {
     private final Map<EmbedTickKey, Long> embedTickedAt = new LinkedHashMap<>();
     private float partialTick;
     private ItemStack hoverStack = ItemStack.EMPTY;
+    /** The block under the pointer in a 3D scene this frame, for the recipe/uses keys; cleared with hoverStack. */
+    private ItemStack sceneHoverStack = ItemStack.EMPTY;
     private List<Component> hoverTip;
     private boolean draggingScroll;
     private int scrollThumbH;
@@ -101,6 +103,10 @@ public final class GuidePageScreen extends GuideScreen {
     /** The book this page belongs to and whether it opens on spreads; set by {@link #init()}. */
     private String bookId;
     private ClientModel.BookMeta bookMeta;
+    /** A guidebook: it must be carried to open, or it opens on an index; its tree nav becomes the index. */
+    private boolean guideBookType;
+    /** A spread guidebook with no quest work in it: the tree switch gives way to the index alone. */
+    private boolean pureGuideBookType;
     private BookAppearance.Resolved spreadAppearance;
     private boolean spreadMode;
     /** The book's frame layout is the split one: a navigation pane on the left, the page on the right. */
@@ -391,6 +397,23 @@ public final class GuidePageScreen extends GuideScreen {
             ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
             bookId = BookIndexLogic.effectiveBookId(chapter);
             bookMeta = bookId == null ? null : m.bookMeta(bookId);
+            guideBookType = bookMeta != null
+                    && (!bookMeta.openWithoutBook() || BookIndexLogic.indexLayoutOf(m, bookId) != null);
+            pureGuideBookType = false;
+            if (bookMeta != null && !bookMeta.openWithoutBook()) {
+                boolean tasked = false;
+                for (Map.Entry<String, ClientModel.Node> entry : m.nodesByKey.entrySet()) {
+                    ClientModel.Node candidate = entry.getValue();
+                    ClientModel.Chapter owner = m.chapterOf.get(entry.getKey());
+                    if (candidate != null && owner != null
+                            && bookId != null && bookId.equals(BookIndexLogic.effectiveBookId(owner))
+                            && candidate.tasks != null && !candidate.tasks.isEmpty()) {
+                        tasked = true;
+                        break;
+                    }
+                }
+                pureGuideBookType = !tasked;
+            }
             Ui.applyBookLook(bookMeta);
             Minecraft frameMc = Minecraft.getInstance();
             BookShell shell = bookMeta == null ? BookShell.EMPTY
@@ -453,6 +476,8 @@ public final class GuidePageScreen extends GuideScreen {
         } else {
             bookId = null;
             bookMeta = null;
+            guideBookType = false;
+            pureGuideBookType = false;
             spreadAppearance = null;
             spreadMode = false;
             ProgressFeedback.setClickSoundOverride(null);
@@ -746,6 +771,7 @@ public final class GuidePageScreen extends GuideScreen {
         this.partialTick = partialTick;
         partMemo.clear();
         hoverStack = ItemStack.EMPTY;
+        sceneHoverStack = ItemStack.EMPTY;
         hoverTip = null;
         headerClicks.clear();
         clicks.clear();
@@ -918,6 +944,7 @@ public final class GuidePageScreen extends GuideScreen {
                     trimHitsUnderFooter(fy);
                     if (mouseY >= fy && mouseY < current.contentBottom()) {
                         hoverStack = ItemStack.EMPTY;
+                        sceneHoverStack = ItemStack.EMPTY;
                         hoverTip = null;
                     }
                 }
@@ -1188,8 +1215,11 @@ public final class GuidePageScreen extends GuideScreen {
             boolean over = crumb.contains(mouseX, mouseY);
             Ui.text(g, font, QuestBand.trim(font, chapterTitle, crumb.w()), crumb.x(),
                     crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
+            Runnable crumbAction = pureGuideBookType
+                    ? () -> BookSpreadIndexScreen.open(this, bookId, chapterId)
+                    : () -> ProgressScreen.openChapterAt(this, chapterId);
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
-                    () -> ProgressScreen.openChapterAt(this, chapterId), ItemStack.EMPTY));
+                    crumbAction, ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
@@ -1206,7 +1236,7 @@ public final class GuidePageScreen extends GuideScreen {
                     Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
         }
-        if (h.tree() != null) {
+        if (h.tree() != null && !pureGuideBookType) {
             spreadIconButton(g, "tree", h.tree(),
                     Component.translatable("screen.kuronami_guide.page_tree"), mouseX, mouseY,
                     () -> ProgressScreen.openTreeAt(nodeKey));
@@ -1215,6 +1245,14 @@ public final class GuidePageScreen extends GuideScreen {
             spreadIconButton(g, "book", h.index(),
                     Component.translatable("screen.kuronami_guide.book_index"), mouseX, mouseY,
                     () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
+        }
+        if (h.settings() != null) {
+            spreadIconButton(g, "gear", h.settings(),
+                    Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
+                    () -> {
+                        ProgressFeedback.click();
+                        GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this));
+                    });
         }
         GuidePageLayout.Rect backRect = h.back();
         boolean overBack = backShown() && backRect.contains(mouseX, mouseY);
@@ -1677,10 +1715,19 @@ public final class GuidePageScreen extends GuideScreen {
         GuidePageLayout.Rect crumb = h.breadcrumb();
         if (crumb != null && crumb.w() > 0) {
             boolean over = crumb.contains(mouseX, mouseY);
+            if (over) {
+                Ui.surface(g, crumb.x(), crumb.y(), crumb.w(), crumb.h(), Ui.R2, Ui.OVERLAY_1);
+                hoverTip = List.of(Component.translatable(guideBookType
+                        ? "screen.kuronami_guide.book_index" : "screen.kuronami_guide.page_tree"));
+            }
             Ui.text(g, font, chapterTitle, crumb.x(), crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
+            // openChapterAt suspends the toasts itself once the book is known not to refuse the hop; a guidebook
+            // opens its index instead, which suspends its own toasts the same way
+            Runnable crumbAction = guideBookType
+                    ? () -> BookSpreadIndexScreen.open(this, bookId, chapterId)
+                    : () -> ProgressScreen.openChapterAt(this, chapterId);
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
-                    // openChapterAt suspends the toasts itself once the book is known not to refuse the hop
-                    () -> ProgressScreen.openChapterAt(this, chapterId), ItemStack.EMPTY));
+                    crumbAction, ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
@@ -1696,6 +1743,22 @@ public final class GuidePageScreen extends GuideScreen {
             headerButton(g, "scene_replay", h.ponder(),
                     Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
+        }
+        if (h.tree() != null) {
+            if (guideBookType) {
+                spreadIconButton(g, "book", h.tree(),
+                        Component.translatable("screen.kuronami_guide.book_index"), mouseX, mouseY,
+                        () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
+            } else {
+                spreadIconButton(g, "tree", h.tree(),
+                        Component.translatable("screen.kuronami_guide.page_tree"), mouseX, mouseY,
+                        () -> ProgressScreen.openTreeAt(nodeKey));
+            }
+        }
+        if (h.settings() != null) {
+            headerButton(g, "gear", h.settings(),
+                    Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
+                    () -> GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this)));
         }
         GuidePageLayout.Rect back = h.back();
         if (backShown()) {
@@ -1746,6 +1809,18 @@ public final class GuidePageScreen extends GuideScreen {
             ProgressFeedback.click();
             action.run();
         }, ItemStack.EMPTY));
+    }
+
+    /** The stack the recipe/uses keys look up: what the pointer is over, then the scene block under it, then the
+     *  entry's own icon. */
+    private ItemStack recipeKeyStack() {
+        if (!hoverStack.isEmpty()) {
+            return hoverStack;
+        }
+        if (!sceneHoverStack.isEmpty()) {
+            return sceneHoverStack;
+        }
+        return node != null && !genericBook(node.icon) ? node.icon : ItemStack.EMPTY;
     }
 
     /** A plain book is the icon the page falls back to when a quest has none; it has no recipe or uses to look up. */
@@ -2793,74 +2868,268 @@ public final class GuidePageScreen extends GuideScreen {
                 sceneHits.add(new SceneHit(scene, new GuidePageLayout.Rect(s.x(), top, s.w(), bottom - top)));
             }
         }
-        if (shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
+        SceneControlsDraw.MaterialsLayout card = null;
+        if (shown && scene.materialsVisible()) {
+            SceneControlsDraw.MaterialsLayout laid = SceneControlsDraw.materialsLayout(
+                    scene.blockCounts().size(), s.x(), y, s.w(), fh);
+            if (laid.fits() && laid.show() + laid.extra() > 0) {
+                card = laid;
+            }
+        }
+        boolean overCard = card != null && hit(mouseX, mouseY, card.cardX(), card.cardY(), card.cardW(), card.cardH());
+        if (!overCard && shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
             String annotation = scene.hoverAnnotation(mouseX, mouseY);
             if (annotation != null && !annotation.isEmpty()) {
                 hoverTip = List.of(Component.literal(annotation));
             } else {
-            BlockState hovered = scene.pick(mouseX, mouseY);
-            if (hovered != null && !hovered.isAir()) {
-                var item = hovered.getBlock().asItem();
-                if (item != Items.AIR) {
-                    hoverStack = new ItemStack(item);
-                } else {
-                    hoverTip = List.of(hovered.getBlock().getName());
+                BlockState hovered = scene.pick(mouseX, mouseY);
+                if (hovered != null && !hovered.isAir()) {
+                    hoverTip = sceneHoverTip(scene, hovered);
+                    sceneHoverStack = sceneStackFor(scene, hovered);
                 }
             }
-            }
         }
-        if (scene.hasLayers()) {
+        if (card != null) {
+            drawMaterialsCard(g, scene, card);
+        }
+        if (scene.hasControls()) {
             drawLayerRow(g, scene, s.x(), y + fh, s.w(), mouseX, mouseY);
         }
     }
 
-    /** The quiet row under a layered diagram: minus, the layer shown, plus, and the view reset at the far end. */
+    /** A scene block's clean tooltip: its name, how many of it this scene shows, and its mod when it has one. */
+    private static List<Component> sceneHoverTip(GuideScene scene, BlockState state) {
+        List<Component> tip = new ArrayList<>();
+        tip.add(state.getBlock().getName());
+        int count = scene.countOf(state.getBlock());
+        if (count > 0) {
+            tip.add(Component.literal("×" + count));
+        }
+        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (id != null && !"minecraft".equals(id.getNamespace())) {
+            tip.add(Component.literal(id.getNamespace()));
+        }
+        return tip;
+    }
+
+    /** A stack naming a hovered scene block, for the recipe keys: its counted stack, else the block's own item. */
+    private static ItemStack sceneStackFor(GuideScene scene, BlockState hovered) {
+        for (GuideScene.BlockCount counted : scene.blockCounts()) {
+            if (counted.block() == hovered.getBlock() && !counted.stack().isEmpty()) {
+                return counted.stack();
+            }
+        }
+        return hovered.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(hovered.getBlock().asItem());
+    }
+
+    /** The materials card over the frame's foot, at the layout {@link #drawScene} worked out before the hover pick:
+     *  what the shown range needs, held stock in green. Clicking it closes it. */
+    private void drawMaterialsCard(GuiGraphicsExtractor g, GuideScene scene, SceneControlsDraw.MaterialsLayout layout) {
+        List<GuideScene.BlockCount> counts = scene.blockCounts();
+        int cols = layout.cols();
+        int pad = SceneControlsDraw.CARD_PAD;
+        int rowH = SceneControlsDraw.CARD_ROW_H;
+        int cardX = layout.cardX();
+        int cardY = layout.cardY();
+        int cellW = layout.cellW();
+        Ui.surface(g, cardX, cardY, layout.cardW(), layout.cardH(), Ui.R2, Ui.PANEL);
+        Ui.outline(g, cardX, cardY, layout.cardW(), layout.cardH(), Ui.R2, Ui.HAIRLINE);
+        for (int i = 0; i < layout.show() && i < counts.size(); i++) {
+            GuideScene.BlockCount entry = counts.get(i);
+            int cx = cardX + pad + (i % cols) * cellW;
+            int cy = cardY + pad + (i / cols) * rowH;
+            if (!entry.stack().isEmpty()) {
+                drawItem(g, entry.stack(), cx, cy, 12);
+            }
+            String countText = "×" + entry.count();
+            int countColor = SceneControlsDraw.heldCount(entry.stack()) >= entry.count()
+                    ? Tiles.GREEN_TEXT : Ui.MUTED;
+            int nameRoom = cellW - 16 - Ui.textWidth(font, countText) - 4;
+            String name = entry.block().getName().getString();
+            Ui.text(g, font, QuestBand.trim(font, name, Math.max(10, nameRoom)), cx + 15, cy + 2, Ui.TEXT);
+            Ui.text(g, font, countText, cx + cellW - Ui.textWidth(font, countText) - 2, cy + 2, countColor);
+        }
+        if (layout.extraRow() && layout.extra() > 0) {
+            Ui.text(g, font, "+" + layout.extra(), cardX + pad,
+                    cardY + pad + (layout.rows() - 1) * rowH + 2, Ui.MUTED);
+        }
+        bodyClick(cardX, cardY, layout.cardW(), layout.cardH(), () -> scene.setMaterialsVisible(false));
+    }
+
+    /** The row under a scene: the layer stepper and the single/cumulative switch for a layered scene, and at the
+     *  far end the materials card toggle and the view reset. Every chip sits on the shared chip fill and hairline.
+     *  The two groups never overlap: as the width runs out the mode chip goes first, then the all-layers words
+     *  shorten to {@code Y: N/N}, then the materials chip, the reset and last the layer words. */
     private void drawLayerRow(GuiGraphicsExtractor g, GuideScene scene, int x, int rowY, int w, int mouseX, int mouseY) {
         int h = GuideScene.CONTROLS;
         int textY = rowY + (h - 8) / 2;
-        boolean minusDown = scene.visibleMaxY() <= scene.minY();
-        boolean plusDown = scene.visibleMaxY() >= scene.maxY();
-        layerButton(g, "−", x, rowY, 18, h, mouseX, mouseY, !minusDown);
-        if (!minusDown) {
-            bodyClick(x, rowY, 18, h, () -> {
-                ProgressFeedback.click();
-                scene.setVisibleMaxY(scene.visibleMaxY() - 1);
-            });
+        int gap = 4;
+        int btnW = Math.min(18, Math.max(0, w));
+        boolean layered = scene.hasLayers();
+        int totalLayers = scene.maxY() - scene.minY() + 1;
+        boolean allCumulative = layered && !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY();
+        String label = "";
+        int labelW = 0;
+        if (layered) {
+            label = allCumulative
+                    ? Component.translatable("screen.kuronami_guide.page.layers_all").getString()
+                    : "Y: " + (scene.visibleMaxY() - scene.minY() + 1) + "/" + totalLayers;
+            labelW = Ui.textWidth(font, label);
+        }
+        String mode = layered ? Component.translatable(scene.singleLayer()
+                ? "screen.kuronami_guide.page.scene_single"
+                : "screen.kuronami_guide.page.scene_stack").getString() : "";
+        int modeW = layered ? Ui.textWidth(font, mode) + 10 : 0;
+        String blocks = Component.translatable("screen.kuronami_guide.page.scene_blocks").getString();
+        int blocksW = Ui.textWidth(font, blocks) + 10;
+
+        boolean showLabel = layered;
+        boolean showPlus = layered;
+        boolean showMode = layered;
+        boolean showBlocks = true;
+        boolean showReset = true;
+        String shortLabel = allCumulative ? "Y: " + totalLayers + "/" + totalLayers : label;
+        int shortLabelW = Ui.textWidth(font, shortLabel);
+        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && showMode) {
+            showMode = false;
+        }
+        if (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && allCumulative && shortLabelW < labelW) {
+            label = shortLabel;
+            labelW = shortLabelW;
+        }
+        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && showBlocks) {
+            showBlocks = false;
+        }
+        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && showReset) {
+            showReset = false;
+        }
+        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && showLabel) {
+            showLabel = false;
+        }
+        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, gap) > w && showPlus) {
+            showPlus = false;
         }
 
-        String label = scene.visibleMaxY() >= scene.maxY()
-                ? Component.translatable("screen.kuronami_guide.page.layers_all").getString()
-                : "Y: " + (scene.visibleMaxY() - scene.minY() + 1) + "/" + (scene.maxY() - scene.minY() + 1);
-        int labelX = x + 22;
-        Ui.text(g, font, label, labelX, textY, Ui.MUTED);
-        int plusX = labelX + Ui.textWidth(font, label) + 4;
-        int plusW = 18;
-        layerButton(g, "+", plusX, rowY, plusW, h, mouseX, mouseY, !plusDown);
-        if (!plusDown) {
-            bodyClick(plusX, rowY, plusW, h, () -> {
-                ProgressFeedback.click();
-                scene.setVisibleMaxY(scene.visibleMaxY() + 1);
-            });
+        int cursor = x;
+        if (layered) {
+            boolean minusDown = scene.visibleMaxY() <= scene.minY();
+            boolean plusDown = scene.visibleMaxY() >= scene.maxY();
+            layerButton(g, "−", cursor, rowY, btnW, h, mouseX, mouseY, !minusDown);
+            if (!minusDown) {
+                int minusX = cursor;
+                bodyClick(minusX, rowY, btnW, h, () -> {
+                    ProgressFeedback.click();
+                    scene.setVisibleMaxY(scene.visibleMaxY() - 1);
+                });
+            }
+            cursor += btnW;
+            if (showLabel) {
+                cursor += gap;
+                Ui.text(g, font, label, cursor, textY, Ui.MUTED);
+                cursor += labelW;
+            }
+            if (showPlus) {
+                cursor += gap;
+                int plusX = cursor;
+                layerButton(g, "+", plusX, rowY, btnW, h, mouseX, mouseY, !plusDown);
+                if (!plusDown) {
+                    bodyClick(plusX, rowY, btnW, h, () -> {
+                        ProgressFeedback.click();
+                        scene.setVisibleMaxY(scene.visibleMaxY() + 1);
+                    });
+                }
+                cursor += btnW;
+            }
+            if (showMode) {
+                cursor += gap;
+                int modeX = cursor;
+                textChip(g, mode, modeX, rowY, modeW, h, mouseX, mouseY, scene.singleLayer(), () -> {
+                    ProgressFeedback.click();
+                    if (!scene.singleLayer()) {
+                        scene.setSingleLayer(true);
+                        scene.setVisibleMaxY(scene.minY());
+                    } else {
+                        scene.toggleSingleLayer();
+                    }
+                });
+                cursor += modeW;
+            }
         }
 
-        int resetX = x + Math.max(0, w - 18);
-        boolean overReset = hit(mouseX, mouseY, resetX, rowY, 18, h) && inBody(rowY, h);
-        if (overReset) {
-            Ui.surface(g, resetX, rowY, 18, h, Ui.R2, Ui.OVERLAY_1);
+        int rightCursor = x + w;
+        if (showReset) {
+            rightCursor -= btnW;
+            int resetX = rightCursor;
+            int resetW = btnW;
+            boolean overReset = resetW > 0 && hit(mouseX, mouseY, resetX, rowY, resetW, h) && inBody(rowY, h);
+            Ui.surface(g, resetX, rowY, resetW, h, Ui.R2, overReset ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, resetX, rowY, resetW, h, Ui.R2, Ui.HAIRLINE);
+            Tiles.icon(g, "scene_replay", resetX + (resetW - 11) / 2f, rowY + (h - 11) / 2, 11,
+                    overReset ? Ui.BRIGHT : Ui.MUTED);
+            bodyClick(resetX, rowY, resetW, h, () -> {
+                ProgressFeedback.click();
+                scene.resetView();
+            });
         }
-        Tiles.icon(g, "scene_replay", resetX + 3, rowY + (h - 11) / 2, 11, overReset ? Ui.BRIGHT : Ui.MUTED);
-        bodyClick(resetX, rowY, 18, h, () -> {
-            ProgressFeedback.click();
-            scene.resetView();
-        });
+        if (showBlocks) {
+            if (showReset) {
+                rightCursor -= gap;
+            }
+            rightCursor -= blocksW;
+            int blocksX = rightCursor;
+            textChip(g, blocks, blocksX, rowY, blocksW, h, mouseX, mouseY, scene.materialsVisible(), () -> {
+                ProgressFeedback.click();
+                scene.toggleMaterialsVisible();
+            });
+        }
+    }
+
+    /** The scene row's full width with the given pieces shown, gaps included. */
+    private static int sceneRowWidth(boolean layered, int btnW, boolean showLabel, int labelW, boolean showPlus,
+                                     boolean showMode, int modeW, boolean showBlocks, int blocksW,
+                                     boolean showReset, int gap) {
+        int leftW = 0;
+        if (layered) {
+            leftW = btnW;
+            if (showLabel) {
+                leftW += gap + labelW;
+            }
+            if (showPlus) {
+                leftW += gap + btnW;
+            }
+            if (showMode) {
+                leftW += gap + modeW;
+            }
+        }
+        int rightW = (showReset ? btnW : 0) + (showBlocks ? blocksW + (showReset ? gap : 0) : 0);
+        return leftW + rightW + (leftW > 0 && rightW > 0 ? gap : 0);
+    }
+
+    /** A labelled chip in the scene row: shared fill and hairline, brighter on hover, selected while its card is open. */
+    private void textChip(GuiGraphicsExtractor g, String label, int x, int y, int w, int h, int mouseX, int mouseY,
+                          boolean active, Runnable action) {
+        if (w <= 0) {
+            return;
+        }
+        boolean over = hit(mouseX, mouseY, x, y, w, h) && inBody(y, h);
+        Ui.surface(g, x, y, w, h, Ui.R2, active ? Ui.OVERLAY_2 : over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, x, y, w, h, Ui.R2, Ui.HAIRLINE);
+        int color = active || over ? Ui.BRIGHT : Ui.MUTED;
+        Ui.text(g, font, label, x + (w - Ui.textWidth(font, label)) / 2, y + (h - 8) / 2, color);
+        bodyClick(x, y, w, h, action);
     }
 
     private void layerButton(GuiGraphicsExtractor g, String glyph, int x, int y, int w, int h, int mouseX, int mouseY,
                              boolean enabled) {
         boolean over = enabled && hit(mouseX, mouseY, x, y, w, h) && inBody(y, h);
-        if (over) {
-            Ui.surface(g, x, y, w, h, Ui.R2, Ui.OVERLAY_1);
-        }
+        Ui.surface(g, x, y, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, x, y, w, h, Ui.R2, Ui.HAIRLINE);
         int color = !enabled ? Ui.DIM : (over ? Ui.BRIGHT : Ui.MUTED);
         int gw = Ui.textWidth(font, glyph);
         Ui.text(g, font, glyph, x + (w - gw) / 2, y + (h - 8) / 2, color);
@@ -3001,7 +3270,7 @@ public final class GuidePageScreen extends GuideScreen {
                 return 0;
             }
             GuideScene scene = loaded.get();
-            return scene.frameHeight() + (scene.hasLayers() ? GuideScene.CONTROLS : 0);
+            return scene.frameHeight() + (scene.hasControls() ? GuideScene.CONTROLS : 0);
         }
 
         @Override
@@ -3623,16 +3892,14 @@ public final class GuidePageScreen extends GuideScreen {
         RecipeViewer viewer = RecipeViewer.Holder.get();
         boolean plainMod = !GuiCompat.controlDown() && !GuiCompat.altDown();
         if (viewer != null && plainMod && keyCode == InputConstants.KEY_R) {
-            ItemStack stack = !hoverStack.isEmpty() ? hoverStack
-                    : node != null && !genericBook(node.icon) ? node.icon : ItemStack.EMPTY;
+            ItemStack stack = recipeKeyStack();
             if (!stack.isEmpty()) {
                 viewer.showRecipes(stack.copy());
                 return true;
             }
         }
         if (viewer != null && plainMod && keyCode == InputConstants.KEY_U) {
-            ItemStack stack = !hoverStack.isEmpty() ? hoverStack
-                    : node != null && !genericBook(node.icon) ? node.icon : ItemStack.EMPTY;
+            ItemStack stack = recipeKeyStack();
             if (!stack.isEmpty()) {
                 viewer.showUses(stack.copy());
                 return true;

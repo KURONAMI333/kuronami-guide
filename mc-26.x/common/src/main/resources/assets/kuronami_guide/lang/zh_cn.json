@@ -759,5 +759,8 @@
   "screen.kuronami_guide.book_search": "搜索",
   "screen.kuronami_guide.command.title": "运行命令",
   "screen.kuronami_guide.command.run": "运行",
-  "screen.kuronami_guide.command.cancel": "取消"
+  "screen.kuronami_guide.command.cancel": "取消",
+  "screen.kuronami_guide.page.scene_single": "单层",
+  "screen.kuronami_guide.page.scene_stack": "累积",
+  "screen.kuronami_guide.page.scene_blocks": "材料"
 }

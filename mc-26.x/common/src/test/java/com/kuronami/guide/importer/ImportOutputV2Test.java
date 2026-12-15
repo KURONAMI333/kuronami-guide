@@ -51,6 +51,7 @@ class ImportOutputV2Test {
     @Test
     void readingFeaturesTurnTasksRewardsAndPointsOff() {
         JsonObject features = ImportOutput.readingFeatures();
+        assertFalse(features.get("hud").getAsBoolean());
         assertFalse(features.get("tasks").getAsBoolean());
         assertFalse(features.get("rewards").getAsBoolean());
         assertFalse(features.get("points").getAsBoolean());
@@ -60,6 +61,7 @@ class ImportOutputV2Test {
     @Test
     void defaultFeaturesKeepTasksRewardsAndPointsOn() {
         JsonObject features = ImportOutput.defaultFeatures();
+        assertTrue(features.get("hud").getAsBoolean());
         assertTrue(features.get("tasks").getAsBoolean());
         assertTrue(features.get("rewards").getAsBoolean());
         assertTrue(features.get("points").getAsBoolean());

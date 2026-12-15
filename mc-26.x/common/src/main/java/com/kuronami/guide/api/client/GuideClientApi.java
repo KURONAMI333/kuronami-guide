@@ -2,7 +2,9 @@ package com.kuronami.guide.api.client;
 
 import com.google.gson.JsonObject;
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.client.GuidePageScreen;
 import com.kuronami.guide.client.PartClient;
+import com.kuronami.guide.client.ProgressScreen;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -778,14 +780,17 @@ public final class GuideClientApi {
         return GuideDataView.search(bookId, query);
     }
 
-    /** Opens one book (null: the library, or the only book). */
+    /** Opens one book at its first chapter (null or blank: the library, or the only book). */
     public static void openBook(String bookId) {
-        GuideDataView.openBook(bookId);
+        ProgressScreen.openBook(bookId == null || bookId.isBlank() ? null : bookId);
     }
 
-    /** Opens one entry as a page. */
+    /** Opens one entry as a page; a null or blank key opens nothing. */
     public static void openEntry(String nodeKey) {
-        GuideDataView.openEntry(nodeKey);
+        if (nodeKey == null || nodeKey.isBlank()) {
+            return;
+        }
+        GuidePageScreen.open(null, nodeKey);
     }
 
     /** Opens the book library (or the only book). */
