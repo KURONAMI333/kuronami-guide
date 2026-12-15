@@ -98,18 +98,35 @@ final class GuideIndex {
     /** The guide key reads the explanation first; the open key keeps the old wants-first order. */
     static String pickFor(String id, List<String> wants, List<String> tags, Map<String, List<Ref>> byItem,
             Predicate<Ref> openable, boolean preferGuide) {
+        return pickFor(id, wants, tags, byItem, openable, preferGuide, key -> true);
+    }
+
+    /**
+     * The same pick with a per-node gate for the guide path ({@code features.lookup_key}): on the guide key a node
+     * whose book turned lookup off is never picked — not from the wants, the tags, or the explanation index. The
+     * open key ({@code preferGuide} false) keeps its old wants-first behaviour.
+     */
+    static String pickFor(String id, List<String> wants, List<String> tags, Map<String, List<Ref>> byItem,
+            Predicate<Ref> openable, boolean preferGuide, Predicate<String> lookupAllowed) {
+        Predicate<Ref> gate = preferGuide && lookupAllowed != null
+                ? ref -> openable.test(ref) && lookupAllowed.test(ref.key())
+                : openable;
         if (preferGuide) {
-            String page = firstOpenable(id, byItem, openable);
+            String page = firstOpenable(id, byItem, gate);
             if (page != null) {
                 return page;
             }
         }
-        if (!wants.isEmpty()) {
-            return wants.get(0);
+        List<String> keptWants = preferGuide && lookupAllowed != null
+                ? wants.stream().filter(lookupAllowed).toList() : wants;
+        if (!keptWants.isEmpty()) {
+            return keptWants.get(0);
         }
-        if (!tags.isEmpty()) {
-            return tags.get(0);
+        List<String> keptTags = preferGuide && lookupAllowed != null
+                ? tags.stream().filter(lookupAllowed).toList() : tags;
+        if (!keptTags.isEmpty()) {
+            return keptTags.get(0);
         }
-        return firstOpenable(id, byItem, openable);
+        return firstOpenable(id, byItem, gate);
     }
 }

@@ -22,7 +22,7 @@ import java.util.function.Predicate;
 /** Mutations on GuideState. Game-side rewards that this pure layer cannot run are returned to the caller. */
 public final class GuideOps {
 
-    public enum RespecRefusal { ALLOWED, CHAPTER_LOCKED, NOT_A_POINT_VALUE, NOTHING_TAKEN, NOT_ENOUGH_POINTS }
+    public enum RespecRefusal { ALLOWED, CHAPTER_LOCKED, NOT_A_POINT_VALUE, NOTHING_TAKEN, NOT_ENOUGH_POINTS, POINTS_OFF }
 
     /** {@code pool} names the pool that cannot pay when a respec is refused; it is empty when one is allowed. */
     public record RespecPlan(RespecRefusal refusal, String pool, int refund, int cost, Map<String, Integer> revoke) {
@@ -79,7 +79,7 @@ public final class GuideOps {
                                    String itemKey, int stage, Predicate<JsonObject> autoClaim,
                                    Predicate<JsonObject> gameConditions) {
         Item item = data.item(itemKey);
-        if (item == null || stage < 0 || stage >= item.stages().size()) {
+        if (item == null || stage < 0 || stage >= item.stages().size() || !GuideRules.rewardsOn(item)) {
             return List.of();
         }
         List<PayOut> out = new ArrayList<>();
@@ -143,6 +143,10 @@ public final class GuideOps {
                                         boolean blocked, Predicate<JsonObject> gameConditions) {
         List<PayOut> out = new ArrayList<>();
         for (Item item : data.items().values()) {
+            // rewards off ({@code features.rewards}): no debt is ever owed for this item
+            if (!GuideRules.rewardsOn(item)) {
+                continue;
+            }
             for (Stage stage : item.stages()) {
                 for (int i = 0; i < stage.rewards().size(); i++) {
                     JsonObject reward = stage.rewards().get(i);
@@ -207,6 +211,10 @@ public final class GuideOps {
         if (decl == null) {
             return 0;
         }
+        // points off ({@code features.points}) in every chapter declaring this value: the delta does not land
+        if (decl.isPoints() && !rules.pointsEnabled(decl)) {
+            return rules.availablePoints(state, actor, decl);
+        }
         GuideState.Scope scope = GuideRules.scope(decl.owner());
         String pool = decl.name();
         if (decl.isPoints()) {
@@ -248,13 +256,21 @@ public final class GuideOps {
         }
         boolean declares = false;
         boolean chapterLeft = false;
+        boolean pointsOn = false;
         for (Chapter chapter : data.chapters().values()) {
             if (decl.name().equals(GuideRules.chapterValueName(chapter))) {
                 declares = true;
+                if (chapter.features() == null || chapter.features().points()) {
+                    pointsOn = true;
+                }
                 if (!rules.nothingLeft(state, actor, chapter.id(), now)) {
                     chapterLeft = true;
                 }
             }
+        }
+        // points off ({@code features.points}) in every declaring chapter: no experience is taken
+        if (declares && !pointsOn) {
+            return 0;
         }
         if (declares && !chapterLeft) {
             return 0;
@@ -313,6 +329,10 @@ public final class GuideOps {
         Item item = data.item(itemKey);
         if (decl == null || !decl.isPoints() || item == null) {
             return new RespecPlan(RespecRefusal.NOT_A_POINT_VALUE, "", 0, 0, Map.of());
+        }
+        // points off ({@code features.points}): there is nothing to respec
+        if (!GuideRules.pointsOn(item) || !rules.pointsEnabled(decl)) {
+            return new RespecPlan(RespecRefusal.POINTS_OFF, name, 0, 0, Map.of());
         }
         Chapter chapter = data.chapters().get(item.chapterId());
         if (chapter != null && !rules.chapterUnlocked(state, actor, chapter)) {
@@ -545,7 +565,7 @@ public final class GuideOps {
     /** Claim-click rewards of one stage that are still unclaimed. A debt keeps its claim click open. */
     public int claimableLeft(GuideState state, GuideState.Actor actor, String itemKey, int stage) {
         Item item = data.item(itemKey);
-        if (item == null || stage < 0 || stage >= item.stages().size()) {
+        if (item == null || stage < 0 || stage >= item.stages().size() || !GuideRules.rewardsOn(item)) {
             return 0;
         }
         int left = 0;
@@ -640,14 +660,21 @@ public final class GuideOps {
         if (costs.containsKey("\u0000unpayable")) {
             return List.of();
         }
+        boolean rewardsOn = GuideRules.rewardsOn(item);
+        boolean pointsOn = GuideRules.pointsOn(item);
         for (Map.Entry<String, Long> cost : costs.entrySet()) {
+            // points off ({@code features.points}): a points cost is not charged
+            ValueDecl costDecl = rules.declaration(cost.getKey());
+            if (!pointsOn && costDecl != null && costDecl.isPoints()) {
+                continue;
+            }
             applyValueDelta(state, actor, cost.getKey(), -cost.getValue());
         }
 
         List<PayOut> external = new ArrayList<>();
         // the new round owes its own rewards, so the debts of the finished one no longer mark it as owed
         state.clearOwedRewards(actor, item.key(), index);
-        for (int i = 0; i < stage.rewards().size(); i++) {
+        for (int i = 0; rewardsOn && i < stage.rewards().size(); i++) {
             JsonObject reward = stage.rewards().get(i);
             String type = str(reward, "type");
             if ("value".equals(type) || isPoints(type)) {
@@ -665,8 +692,9 @@ public final class GuideOps {
 
         state.markStageDone(actor, item.key(), scope, index, now);
         // only a stage with a claim click waits for that click to repeat. A stage whose rewards are all value/points
-        // has no click, so its completion starts the next round here (v1's repeatAfterCompletion).
-        if (!hasClaimable(stage)) {
+        // has no click, so its completion starts the next round here (v1's repeatAfterCompletion). With rewards
+        // off there is no claim click to wait for either.
+        if (!rewardsOn || !hasClaimable(stage)) {
             startNextRound(state, actor, item, stage, index, now);
         }
         return List.copyOf(external);
@@ -725,7 +753,10 @@ public final class GuideOps {
     public boolean payReward(GuideState state, GuideState.Actor actor, String itemKey,
                              JsonObject reward, Random random, GuideState.Time now) {
         Item item = data.item(itemKey);
-        if (item == null || !rules.conditionsMet(reward, state, actor, now)
+        // rewards off ({@code features.rewards}) pays nothing; points rewards also stop when points are off
+        if (item == null || !GuideRules.rewardsOn(item)
+                || (isPoints(str(reward, "type")) && !GuideRules.pointsOn(item))
+                || !rules.conditionsMet(reward, state, actor, now)
                 || rules.rewardBlocked(state, actor, reward)) {
             return false;
         }
@@ -780,6 +811,9 @@ public final class GuideOps {
 
     private boolean payReward(GuideState state, GuideState.Actor actor, Item item,
                               JsonObject reward, Random random) {
+        if (!GuideRules.rewardsOn(item)) {
+            return false;
+        }
         String type = str(reward, "type");
         if ("value".equals(type)) {
             String name = str(reward, "value");
@@ -790,6 +824,9 @@ public final class GuideOps {
             return true;
         }
         if (isPoints(type)) {
+            if (!GuideRules.pointsOn(item)) {
+                return false;
+            }
             int amount = pointsAmount(reward);
             if (amount <= 0) {
                 return false;

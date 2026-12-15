@@ -136,6 +136,38 @@ final class BookIndexLogic {
         return openable;
     }
 
+    /**
+     * Whether this book may be opened from its item ({@code features.book_item}, on unless the author turned it
+     * off). A book with no known form keeps the old behaviour and may open.
+     */
+    static boolean allowsBookItem(@Nullable ClientModel.BookMeta meta) {
+        return meta == null || meta.bookItem();
+    }
+
+    /** Whether the book with this id may be opened from its item; without a model the item still opens. */
+    static boolean allowsBookItem(@Nullable ClientModel m, @Nullable String bookId) {
+        return m == null || allowsBookItem(m.bookMeta(bookId));
+    }
+
+    /** The books that may open from an item ({@code features.book_item}): the item-library filter. */
+    static List<VisibleBook> itemOpenableBooks(List<VisibleBook> books, Function<String, ClientModel.BookMeta> metaOf) {
+        List<VisibleBook> openable = new ArrayList<>();
+        for (VisibleBook book : books) {
+            if (allowsBookItem(metaOf.apply(book.bookId()))) {
+                openable.add(book);
+            }
+        }
+        return openable;
+    }
+
+    /**
+     * Whether a chapter's skill header (level, experience bar, points, respec/exchange) may draw at all
+     * ({@code features.points}): a book with points off shows no XP bar and no points for its chapters.
+     */
+    static boolean pointsHeaderShown(@Nullable ClientModel.BookFeatures features) {
+        return features == null || features.points();
+    }
+
     /** The items whose id the predicate does not hide, in order. */
     static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
                                            @Nullable Predicate<String> alwaysHidden) {

@@ -144,13 +144,17 @@ public final class BookLibraryScreen extends Screen {
             }
             Tiles.icon(g, "book", cx + 28, cy + 24, 11, Ui.MUTED);
             Ui.text(g, font, String.valueOf(book.chapters().size()), cx + 28 + 14, cy + 26, Ui.MUTED);
-            Ui.textRight(g, font, done + "/" + total, cx + CARD_W - 8, cy + 26, Ui.MUTED);
-            int barY = cy + 40;
-            int barW = CARD_W - 16;
-            Ui.surface(g, cx + 8, barY, barW, 6, 3, Ui.OVERLAY_1);
-            int filled = total == 0 ? 0 : Math.max(0, Math.min(barW, Math.round(barW * done / (float) total)));
-            if (filled > 0) {
-                g.fill(cx + 8, barY, cx + 8 + filled, barY + 6, Tiles.GREEN_TEXT);
+            ClientModel.BookFeatures cardFeatures = m == null ? null : m.bookFeatures(book.bookId());
+            boolean showProgress = cardFeatures == null || cardFeatures.progressBar();
+            if (showProgress) {
+                Ui.textRight(g, font, done + "/" + total, cx + CARD_W - 8, cy + 26, Ui.MUTED);
+                int barY = cy + 40;
+                int barW = CARD_W - 16;
+                Ui.surface(g, cx + 8, barY, barW, 6, 3, Ui.OVERLAY_1);
+                int filled = total == 0 ? 0 : Math.max(0, Math.min(barW, Math.round(barW * done / (float) total)));
+                if (filled > 0) {
+                    g.fill(cx + 8, barY, cx + 8 + filled, barY + 6, Tiles.GREEN_TEXT);
+                }
             }
             String bookId = book.bookId();
             // only the part inside the scrolled view answers clicks: a card cut off by the scissor must not

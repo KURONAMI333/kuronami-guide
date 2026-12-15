@@ -662,13 +662,24 @@ final class GuidePageLayout {
                        List<PageDoc.Block> blocks, int questStripHeight,
                        List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                        List<GuideClientView.Problem> problems, String flavor, String flavorBy) {
+        return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, problems, flavor, flavorBy,
+                BookShell.ChromeSpec.EMPTY);
+    }
+
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                       List<GuideClientView.Problem> problems, String flavor, String flavorBy,
+                       BookShell.ChromeSpec chrome) {
         int pageW = pageWidth(screenW);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
         int pageY = (screenH - pageH) / 2;
         return layoutIn(new Rect(pageX, pageY, pageW, pageH), BookShell.PaddingSpec.EMPTY,
                 hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks, questStripHeight,
-                next, requires, measurer, hasPonder, problems, flavor, flavorBy, true);
+                next, requires, measurer, hasPonder, problems, flavor, flavorBy, true, chrome);
     }
 
     /**
@@ -690,6 +701,18 @@ final class GuidePageLayout {
                          List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                          List<GuideClientView.Problem> problems, String flavor, String flavorBy,
                          boolean showHeader) {
+        return layoutIn(sheet, padding, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, problems, flavor, flavorBy, showHeader,
+                BookShell.ChromeSpec.EMPTY);
+    }
+
+    static Page layoutIn(Rect sheet, BookShell.PaddingSpec padding, boolean hasIcon, boolean hasViewer,
+                         String chapterTitle, String title, String subtitle, String backLabel,
+                         List<PageDoc.Block> blocks, int questStripHeight,
+                         List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                         List<GuideClientView.Problem> problems, String flavor, String flavorBy,
+                         boolean showHeader, BookShell.ChromeSpec chrome) {
+        BookShell.ChromeSpec chromeSpec = chrome == null ? BookShell.ChromeSpec.EMPTY : chrome;
         BookShell.PaddingSpec pad = padding == null ? BookShell.PaddingSpec.EMPTY : padding;
         int pageX = sheet.x();
         int pageY = sheet.y();
@@ -712,11 +735,12 @@ final class GuidePageLayout {
         // The right-hand buttons chain leftwards from back. On a narrow sheet the chain would cross the
         // column's left edge, so the lowest-priority buttons drop first (settings, then tree, ponder, uses,
         // recipe); back never drops, and at any width that fits the chain nothing moves.
-        boolean showUses = hasViewer && hasIcon;
-        boolean showRecipe = hasViewer && hasIcon;
-        boolean showPonder = hasPonder;
-        boolean showSettings = true;
-        boolean showTree = true;
+        boolean viewerOn = chromeSpec.viewerButtons() == null || chromeSpec.viewerButtons();
+        boolean showUses = viewerOn && hasViewer && hasIcon;
+        boolean showRecipe = viewerOn && hasViewer && hasIcon;
+        boolean showPonder = viewerOn && hasPonder;
+        boolean showSettings = chromeSpec.settingsButton() == null || chromeSpec.settingsButton();
+        boolean showTree = chromeSpec.treeButton() == null || chromeSpec.treeButton();
         Rect uses = null;
         Rect recipe = null;
         Rect ponder = null;
@@ -770,7 +794,8 @@ final class GuidePageLayout {
         }
         int leftOfButtons = leftmost - 8;
         int crumbRoom = Math.max(0, leftOfButtons - contentX - 8);
-        int crumbW = chapterTitle == null || chapterTitle.isBlank() ? 0
+        boolean breadcrumbOn = chromeSpec.breadcrumb() == null || chromeSpec.breadcrumb();
+        int crumbW = !breadcrumbOn || chapterTitle == null || chapterTitle.isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
         Rect breadcrumb = new Rect(contentX, utilY, crumbW, UTIL_H);
 

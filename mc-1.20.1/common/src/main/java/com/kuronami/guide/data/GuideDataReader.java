@@ -70,7 +70,7 @@ public final class GuideDataReader {
 
         Map<String, Features> bookFeatures = new LinkedHashMap<>();
         for (Map.Entry<String, JsonObject> e : bookJson.entrySet()) {
-            bookFeatures.put(e.getKey(), Features.of(JsonHelp.obj(e.getValue(), "features")));
+            bookFeatures.put(e.getKey(), Features.ofBookJson(e.getValue()));
         }
 
         Map<String, Chapter> chapterModels = new LinkedHashMap<>();
@@ -160,7 +160,7 @@ public final class GuideDataReader {
             bookModels.put(id, new Book(id, namespace, name,
                     JsonHelp.obj(raw, "icon") == null ? new JsonObject() : JsonHelp.obj(raw, "icon"),
                     JsonHelp.strOr(raw, "order", "free"), Collections.unmodifiableMap(values),
-                    Features.of(JsonHelp.obj(raw, "features")),
+                    Features.ofBookJson(raw),
                     JsonHelp.obj(raw, "settings") == null ? new JsonObject() : JsonHelp.obj(raw, "settings"),
                     List.copyOf(bookChapters), implicit, raw, macrosOf(raw), extendTarget(namespace, raw)));
             if (implicit) {

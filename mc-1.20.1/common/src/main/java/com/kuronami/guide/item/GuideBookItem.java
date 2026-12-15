@@ -93,11 +93,28 @@ public class GuideBookItem extends Item {
     }
 
 
+    /**
+     * Whether using this item may open a book at all ({@code features.book_item}): a bound copy opens only its own
+     * book, a plain copy only when some book in the pack may open from an item. Without a synced model the item
+     * still opens, as it did before the switch existed. Explicit opens (the client API, admin commands) never
+     * come through here and are not gated.
+     */
+    public static boolean allowsItemOpen(@Nullable String boundBookId) {
+        try {
+            return Services.PLATFORM.allowsBookItemOpen(boundBookId);
+        } catch (LinkageError | RuntimeException ignored) {
+            return true;
+        }
+    }
+
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide) {
-            Services.PLATFORM.openBookScreen(bookIdOf(stack));
+            String bookId = bookIdOf(stack);
+            if (allowsItemOpen(bookId)) {
+                Services.PLATFORM.openBookScreen(bookId);
+            }
         }
         return InteractionResultHolder.success(stack);
     }

@@ -212,6 +212,30 @@ public final class GuidePageView {
         return slash < 0 ? null : nodeKey.substring(0, slash);
     }
 
+    private @Nullable ClientModel.BookMeta bookMeta() {
+        ClientModel model = ClientProgress.model();
+        if (model == null) {
+            return null;
+        }
+        ClientModel.Chapter chapter = chapterById(model, chapterId());
+        return chapter == null ? null : model.bookMeta(chapter.bookId);
+    }
+
+    private @Nullable ClientModel.BookFeatures bookFeatures() {
+        ClientModel.BookMeta meta = bookMeta();
+        return meta == null ? null : meta.features();
+    }
+
+    private BookShell.ChromeSpec chromeSpec() {
+        ClientModel.BookMeta meta = bookMeta();
+        return meta == null ? BookShell.ChromeSpec.EMPTY : meta.shell().frame().chrome();
+    }
+
+    private boolean recipeEmbedsOn() {
+        ClientModel.BookFeatures features = bookFeatures();
+        return features == null || features.recipeEmbeds();
+    }
+
     private void ensureLayout(int width, int height) {
         long revision = ClientProgress.revision();
         boolean viewerReady = RecipeViewer.Holder.get() != null;
@@ -248,7 +272,7 @@ public final class GuidePageView {
         GuidePageLayout.Rect sheet = new GuidePageLayout.Rect(x, y, Math.max(1, width), Math.max(1, height));
         page = GuidePageLayout.layoutIn(sheet, new BookShell.PaddingSpec(0, 0, 0, 0), hasIcon, hasViewer,
                 chapterTitle, title, subtitle, "", blocks, 0, List.of(), List.of(), new WidgetMeasurer(), false,
-                List.of(), flavor, flavorBy, showHeader);
+                List.of(), flavor, flavorBy, showHeader, chromeSpec());
         laidOutFor = nodeKey;
         laidOutX = x;
         laidOutY = y;
@@ -625,12 +649,21 @@ public final class GuidePageView {
         }
         GuideSceneWidget widget = sceneCache.computeIfAbsent(target + "#" + occurrence,
                 key -> GuideSceneWidget.forTarget(s.target()));
+        ClientModel.BookFeatures bf = bookFeatures();
+        widget.setBookSceneSwitches(
+                bf == null ? null : bf.sceneControls(), bf == null ? null : bf.sceneMaterials(),
+                bf == null ? null : bf.sceneLayers(), bf == null ? null : bf.sceneReset(),
+                bf == null ? null : bf.sceneTooltip(), bf == null ? null : bf.sceneRotate(),
+                bf == null ? null : bf.sceneExpand());
         widget.setDeferTooltips(deferTooltips);
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }
 
     private void drawRecipe(GuiGraphics g, GuidePageLayout.PlacedRecipeEmbed row, int off, int mouseX, int mouseY) {
+        if (!recipeEmbedsOn()) {
+            return;
+        }
         String target = String.valueOf(row.target());
         int occurrence = recipeOccurrences.merge(target, 1, Integer::sum) - 1;
         int ry = row.y() + off;
@@ -1002,6 +1035,13 @@ public final class GuidePageView {
         if (mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + h || page == null) {
             return false;
         }
+        if (net.minecraft.client.gui.screens.Screen.hasControlDown()) {
+            for (GuideSceneWidget widget : sceneWidgets) {
+                if (widget.mouseScrolled(mouseX, mouseY, deltaY)) {
+                    return true;
+                }
+            }
+        }
         if (page.maxScroll() <= 0) {
             return false;
         }
@@ -1054,7 +1094,9 @@ public final class GuidePageView {
                 return 0;
             }
             GuideScene scene = loaded.get();
-            return scene.frameHeight() + (scene.hasControls() ? GuideScene.CONTROLS : 0);
+            boolean row = com.kuronami.guide.scene.SceneOptions.resolve(scene.spec(), bookFeatures())
+                    .controlsRowShown(scene.hasLayers());
+            return scene.frameHeight() + (row ? GuideScene.CONTROLS : 0);
         }
 
         @Override
@@ -1075,6 +1117,9 @@ public final class GuidePageView {
 
         @Override
         public GuidePageLayout.Size recipeSize(String target) {
+            if (!recipeEmbedsOn()) {
+                return new GuidePageLayout.Size(0, 0);
+            }
             List<EmbeddedRecipe> all = PageTargets.embedAll(target);
             return all.isEmpty() ? new GuidePageLayout.Size(0, 0)
                     : new GuidePageLayout.Size(all.get(0).width(), all.get(0).height());
@@ -1082,6 +1127,9 @@ public final class GuidePageView {
 
         @Override
         public GuidePageLayout.EmbedLayout embedLayout(String target) {
+            if (!recipeEmbedsOn()) {
+                return new GuidePageLayout.EmbedLayout(0, 0, 0);
+            }
             List<EmbeddedRecipe> all = PageTargets.embedAll(target);
             if (all.isEmpty()) {
                 return new GuidePageLayout.EmbedLayout(0, 0, 0);

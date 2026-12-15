@@ -33,7 +33,8 @@ import java.util.Set;
  */
 public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
                         boolean staticView, float yaw, float pitch, String structure, String projection,
-                        List<Annotation> annotations) {
+                        List<Annotation> annotations, Boolean controls, Boolean materials, Boolean layers,
+                        Boolean reset, Boolean tooltip, Boolean rotate, Boolean expand) {
 
     public SceneSpec {
         projection = projection == null || projection.isBlank() ? "default" : projection;
@@ -43,13 +44,23 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
     /** A scene without a {@code structure} key, as every scene written before that key existed. */
     public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
                      boolean staticView, float yaw, float pitch) {
-        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, "", "default", List.of());
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, "", "default", List.of(),
+                null, null, null, null, null, null, null);
     }
 
     /** A scene without a {@code projection} or {@code annotations} key, as every scene before they existed. */
     public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
                      boolean staticView, float yaw, float pitch, String structure) {
-        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, structure, "default", List.of());
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, structure, "default", List.of(),
+                null, null, null, null, null, null, null);
+    }
+
+    /** A scene without the per-scene switch keys, as every scene before they existed. */
+    public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
+                     boolean staticView, float yaw, float pitch, String structure, String projection,
+                     List<Annotation> annotations) {
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, structure, projection,
+                annotations, null, null, null, null, null, null, null);
     }
 
     /** Whether this scene asks for the isometric opening view (yaw -45, pitch -35.264 before the written offsets). */
@@ -344,7 +355,10 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
             }
         }
         return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps),
-                staticView, yaw, pitch, structure, projection, annotations), errors);
+                staticView, yaw, pitch, structure, projection, annotations,
+                boolOrNull(o, "controls"), boolOrNull(o, "materials"), boolOrNull(o, "layers"),
+                boolOrNull(o, "reset"), boolOrNull(o, "tooltip"), boolOrNull(o, "rotate"),
+                boolOrNull(o, "expand")), errors);
     }
 
     /**
@@ -574,5 +588,13 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
 
     private static int clampInt(JsonObject o, String key, int fallback, int min, int max) {
         return (int) Math.max(min, Math.min(max, Math.round(number(o, key, fallback))));
+    }
+
+    private static Boolean boolOrNull(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean()) {
+            return null;
+        }
+        return e.getAsBoolean();
     }
 }

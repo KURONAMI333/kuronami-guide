@@ -23,12 +23,44 @@ public final class GiverService {
     }
 
     /**
+     * Prefix an admin-forced open carries so the client knows the click did not come from a giver: an admin command
+     * opens even a book that turned its givers off ({@code features.sign}).
+     */
+    private static final String DIRECT_PREFIX = "direct|";
+
+    /**
      * Opens the book on a quest or chapter for this player. Returns false when the id is not in the loaded book, so a
-     * caller can tell a bad id from a delivered request.
+     * caller can tell a bad id from a delivered request. A book that turned its givers off
+     * ({@code features.sign}) is not opened from here.
      */
     public static boolean open(ServerPlayer player, String target) {
+        com.kuronami.guide.data.ProgressModel model = ProgressService.rules().model();
+        GiverTarget resolved = target == null ? null : GiverTarget.resolve(target, model);
+        if (resolved == null || !signAllowed(resolved, model)) {
+            return false;
+        }
+        return send(player, resolved);
+    }
+
+    /** Opens a target bypassing the sign switch: admin commands only, never a giver or a block. */
+    public static boolean openUngated(ServerPlayer player, String target) {
         GiverTarget resolved = target == null ? null : GiverTarget.resolve(target, ProgressService.rules().model());
-        return resolved != null && send(player, resolved);
+        if (resolved == null || player == null || player.connection == null) {
+            return false;
+        }
+        Services.PLATFORM.sendToPlayer(player, new OpenPayload(DIRECT_PREFIX + resolved.encode()));
+        return true;
+    }
+
+    /** Whether a giver may open this target: the target's book keeps every switch on it did not turn off. */
+    public static boolean signAllowed(GiverTarget target, com.kuronami.guide.data.ProgressModel model) {
+        if (target == null || model == null) {
+            return true;
+        }
+        com.kuronami.guide.data.Features features = target.chapter()
+                ? model.featuresForChapter(model.chapters.get(target.id()))
+                : model.featuresForNode(target.id());
+        return features == null || features.sign();
     }
 
     /**
@@ -40,8 +72,9 @@ public final class GiverService {
         if (target == null) {
             return false;
         }
-        GiverTarget resolved = GiverTarget.resolve(target.id(), ProgressService.rules().model());
-        if (resolved == null || resolved.chapter() != target.chapter()) {
+        com.kuronami.guide.data.ProgressModel model = ProgressService.rules().model();
+        GiverTarget resolved = GiverTarget.resolve(target.id(), model);
+        if (resolved == null || resolved.chapter() != target.chapter() || !signAllowed(resolved, model)) {
             Cues.denied(player);
             return false;
         }

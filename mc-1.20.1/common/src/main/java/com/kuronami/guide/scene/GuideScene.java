@@ -72,6 +72,11 @@ public final class GuideScene {
     /** Share of the frame the scene's silhouette may claim; the rest is breathing room. */
     private static final double FRAME_FILL = 0.90;
 
+    /** Smallest user zoom: the fitted silhouette at 40%. */
+    public static final float MIN_ZOOM = 0.4f;
+    /** Largest user zoom: the fitted silhouette at 300%. */
+    public static final float MAX_ZOOM = 3.0f;
+
     private record Entry(BlockPos pos, BlockState state, FluidState fluid, RenderType type) {
     }
 
@@ -102,6 +107,8 @@ public final class GuideScene {
     private boolean singleLayer;
     /** Whether the materials card is laid over the frame's foot. */
     private boolean materialsVisible;
+    /** User zoom over the fitted silhouette; 1 is the fit. */
+    private float zoom = 1.0f;
     /** Block entities whose renderer already failed once; skipped (and warned about only on that first failure). */
     private final Set<BlockPos> failedBlockEntities = new HashSet<>();
     /** {@link #blockCounts()} memo, keyed by (visibleMaxY, singleLayer); null until first use. */
@@ -180,8 +187,16 @@ public final class GuideScene {
 
     /** Fits the frame (and the layer row, when there is one) to the room under it, as before. */
     public void fitTo(int below, int view) {
+        fitTo(below, view, hasControls());
+    }
+
+    /**
+     * Fits the frame to the room under it, reserving the control-row height only when {@code reserveControls}
+     * says a row will actually be drawn, so a scene drawn without its row keeps the full height.
+     */
+    public void fitTo(int below, int view, boolean reserveControls) {
         int room = below * 2 >= view ? below : view;
-        shownHeight = Math.max(MIN_FRAME, Math.min(requestedHeight, room - (hasControls() ? CONTROLS : 0)));
+        shownHeight = Math.max(MIN_FRAME, Math.min(requestedHeight, room - (reserveControls ? CONTROLS : 0)));
     }
 
     /** The scene's id as written in the page ({@code ns:path}). */
@@ -439,7 +454,26 @@ public final class GuideScene {
         yaw = initialYaw;
         pitch = initialPitch;
         singleLayer = false;
+        zoom = 1.0f;
         syncLevelRange();
+    }
+
+    /** The current user zoom over the fitted silhouette; 1 is the fit. */
+    public float zoom() {
+        return zoom;
+    }
+
+    /** Sets the user zoom, held inside [{@link #MIN_ZOOM}, {@link #MAX_ZOOM}]. */
+    public void setZoom(float zoom) {
+        if (!Float.isFinite(zoom)) {
+            return;
+        }
+        this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+    }
+
+    /** Scales the user zoom by a wheel step: a notch up (negative delta) zooms in. */
+    public void zoomBy(double scrollDelta) {
+        setZoom(zoom * (float) Math.pow(1.15, -scrollDelta));
     }
 
     /** The block under a screen point in the last draw, or null when the point is off the blocks. */
@@ -564,6 +598,31 @@ public final class GuideScene {
         }
     }
 
+    /**
+     * Draws the scene into an explicit rectangle with no scissor, for the full-screen viewer: the caller owns
+     * the rectangle (a wide area above the control bar), so the silhouette is fitted into it and never cut
+     * at a frame edge. Picking reads back the same geometry as {@link #renderView}.
+     */
+    public void renderFullscreen(GuiGraphics g, Font font, int x, int y, int w, int h, float partialTicks) {
+        lastX = x;
+        lastY = y;
+        lastW = w;
+        lastH = h;
+        lastScale = fitScale(w, h);
+        if (w <= 0 || h <= 0 || entries.isEmpty()) {
+            return;
+        }
+        g.flush();
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        try {
+            drawScene(g, x, y, w, h, lastScale, partialTicks);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            drawAnnotations(g, x, y, w, h, lastScale);
+        } finally {
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        }
+    }
+
     /** The scale that fits the whole scene's silhouette (at the opening angles) into the frame with room to spare. */
     private double fitScale(int w, int h) {
         double minSX = Double.POSITIVE_INFINITY;
@@ -593,7 +652,7 @@ public final class GuideScene {
         if (!Double.isFinite(scale) || scale <= 0) {
             scale = Math.min(w, h) * FRAME_FILL;
         }
-        return scale * specScale;
+        return scale * specScale * zoom;
     }
 
     /** The draw rotation (flip Y, then yaw, then pitch) applied to a scene-space vector. */

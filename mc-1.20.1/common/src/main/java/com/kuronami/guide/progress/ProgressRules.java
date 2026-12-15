@@ -85,12 +85,23 @@ public final class ProgressRules {
             return State.LOCKED;
         }
         if (p.completed.contains(n.key)) {
-            return !n.rewards.isEmpty() && !p.claimed.contains(n.key) && !allRewardsClaimed(p, n) ? State.CLAIM : State.DONE;
+            // rewards off ({@code features.rewards}): no claim waits, a finished node is simply done
+            return rewardsOn(n) && !n.rewards.isEmpty() && !p.claimed.contains(n.key) && !allRewardsClaimed(p, n) ? State.CLAIM : State.DONE;
         }
         if (!unlocked(p, n) && !flexible(n)) {
             return State.LOCKED;
         }
         return fraction(p, n) > 0 ? State.PROGRESS : State.OPEN;
+    }
+
+    /** Whether rewards are in force for a node ({@code features.rewards}); no features means the old behaviour. */
+    public static boolean rewardsOn(ProgressModel.Node n) {
+        return n == null || n.features == null || n.features.rewards();
+    }
+
+    /** Whether points are in force for a node ({@code features.points}); no features means the old behaviour. */
+    public static boolean pointsOn(ProgressModel.Node n) {
+        return n == null || n.features == null || n.features.points();
     }
 
     /** Whether every reward of a node was claimed one by one (2026-10-20). */
@@ -105,6 +116,10 @@ public final class ProgressRules {
      */
     public static boolean allRewardsClaimed(PlayerProgress p, ProgressModel.Node n,
                                             java.util.function.IntPredicate skip) {
+        // rewards off ({@code features.rewards}): nothing is owed, so nothing holds the node open
+        if (!rewardsOn(n)) {
+            return true;
+        }
         for (int i = 0; i < n.rewards.size(); i++) {
             if (skip.test(i) || UnmappedTypes.rewardSkipped(n.rewards.get(i))) {
                 continue;

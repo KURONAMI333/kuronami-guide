@@ -69,6 +69,14 @@ public class ForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public boolean allowsBookItemOpen(String boundBookId) {
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist != net.minecraftforge.api.distmarker.Dist.CLIENT) {
+            return true;
+        }
+        return ClientOnly.allowsItemOpen(boundBookId);
+    }
+
+    @Override
     public Map<String, String> readClientAssets(String folder, String suffix) {
         if (net.minecraftforge.fml.loading.FMLEnvironment.dist != net.minecraftforge.api.distmarker.Dist.CLIENT) {
             return Map.of();
@@ -94,6 +102,29 @@ public class ForgePlatformHelper implements IPlatformHelper {
             com.kuronami.guide.client.ClientModel m = com.kuronami.guide.client.ClientProgress.model();
             com.kuronami.guide.client.ClientModel.BookMeta meta = m == null ? null : m.bookMeta(bookId);
             return meta != null && meta.title() != null && !meta.title().isBlank() ? meta.title() : bookId;
+        }
+
+        static boolean allowsItemOpen(String boundBookId) {
+            com.kuronami.guide.client.ClientModel model = com.kuronami.guide.client.ClientProgress.model();
+            if (model == null) {
+                return true;
+            }
+            if (boundBookId != null) {
+                com.kuronami.guide.client.ClientModel.BookMeta meta = model.bookMeta(boundBookId);
+                return meta == null || meta.bookItem();
+            }
+            boolean seen = false;
+            for (com.kuronami.guide.client.ClientModel.Chapter chapter : model.chapters) {
+                if (chapter.bookId == null) {
+                    continue;
+                }
+                seen = true;
+                com.kuronami.guide.client.ClientModel.BookMeta meta = model.bookMeta(chapter.bookId);
+                if (meta == null || meta.bookItem()) {
+                    return true;
+                }
+            }
+            return !seen;
         }
 
         /** The books a client mod ships live in the client's resource manager, not in the server's data packs. */

@@ -42,6 +42,15 @@ public interface IPlatformHelper {
     }
 
     /**
+     * Whether using the guide book may open a book at all ({@code features.book_item}), read from the synced
+     * client model. A bound copy opens only its own book, a plain copy only when some book in the pack may open
+     * from an item. Without a synced model the item still opens. Default (dedicated server): always allowed.
+     */
+    default boolean allowsBookItemOpen(String boundBookId) {
+        return true;
+    }
+
+    /**
      * Reads files of a client resource pack folder into memory, keyed by {@code assets/<namespace>/<path>}.
      * <p>
      * Import commands need the books a client mod ships (Patchouli, Modonomicon, GuideME), which exist only in the
