@@ -9,6 +9,7 @@ import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -33,19 +34,22 @@ public final class InventoryQuestButton extends ImageButton {
     private static final ResourceLocation WIDGETS = new ResourceLocation("minecraft", "textures/gui/widgets.png");
     private static final ResourceLocation BOOK = new ResourceLocation(Constants.MOD_ID, "guide_book");
     private final AbstractContainerScreen<?> screen;
+    private final boolean creative;
 
     private InventoryQuestButton(AbstractContainerScreen<?> screen) {
         super(0, 0, InventoryButtonLayout.WIDTH, InventoryButtonLayout.HEIGHT, 0, 46, 20, WIDGETS, 256, 256,
                 button -> ProgressScreen.open(),
                 Component.translatable("item.kuronami_guide.guide_book"));
         this.screen = screen;
+        this.creative = screen instanceof CreativeModeInventoryScreen;
         setTooltip(Tooltip.create(Component.translatable("item.kuronami_guide.guide_book")));
         followPanel();
     }
 
-    /** Adds the button to the survival inventory, once. Other screens and creative are left alone. */
+    /** Adds the button to the survival and creative inventories, once. Other screens are left alone. */
     public static void add(Screen screen, Consumer<AbstractButton> add) {
-        if (!(screen instanceof InventoryScreen) || !ClientConfig.inventoryButton()) {
+        if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
+                || !ClientConfig.inventoryButton()) {
             return;
         }
         add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen));
@@ -66,9 +70,17 @@ public final class InventoryQuestButton extends ImageButton {
 
     private void followPanel() {
         AbstractContainerScreenAccessor a = (AbstractContainerScreenAccessor) screen;
-        setX(InventoryButtonLayout.x(a.kGuide$leftPos()));
-        setY(InventoryButtonLayout.y(a.kGuide$topPos()));
-        visible = InventoryButtonLayout.fits(a.kGuide$topPos());
+        int leftPos = a.kGuide$leftPos();
+        int topPos = a.kGuide$topPos();
+        if (creative) {
+            setX(InventoryButtonLayout.creativeX(leftPos, topPos));
+            setY(InventoryButtonLayout.creativeY(leftPos, topPos));
+            visible = InventoryButtonLayout.creativeFits(leftPos, topPos);
+        } else {
+            setX(InventoryButtonLayout.x(leftPos));
+            setY(InventoryButtonLayout.y(topPos));
+            visible = InventoryButtonLayout.fits(topPos);
+        }
     }
 
     @Override

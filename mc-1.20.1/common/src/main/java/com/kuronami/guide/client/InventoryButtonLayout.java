@@ -30,4 +30,22 @@ final class InventoryButtonLayout {
     static boolean fits(int topPos) {
         return TOP + HEIGHT + TABS <= topPos;
     }
+
+    // Creative inventory: the preview-centred spot is taken by the item list, so the button goes at the
+    // panel's top-left corner when the tab room is free, else just left of the panel.
+
+    static int creativeX(int leftPos, int topPos) {
+        // NeoForge's creative arrows occupy leftPos..leftPos+20 at the top; with less room the button
+        // steps right of them, and with almost none it hides (creativeFits) instead of covering a tab
+        return topPos >= 70 ? leftPos + 4 : leftPos + 24;
+    }
+
+    static int creativeY(int leftPos, int topPos) {
+        return TOP;
+    }
+
+    /** False below 48px of top room: the button would sit on the panel's tabs, so it hides. */
+    static boolean creativeFits(int leftPos, int topPos) {
+        return topPos >= 48;
+    }
 }

@@ -108,6 +108,20 @@ public final class ProgressHud {
         shownKeys.clear();
     }
 
+    /** Whether the HUD may show this quest on its own: a book that wrote {@code features.hud: false} opts its quests
+     *  out of the automatic rows (an explicit pin still shows them). No chapter or book means the default: shown. */
+    static boolean hudEnabledForNode(ClientModel m, ClientModel.Node node) {
+        if (m == null || node == null) {
+            return true;
+        }
+        ClientModel.Chapter chapter = m.chapterOf.get(node.key);
+        if (chapter == null || chapter.bookId == null) {
+            return true;
+        }
+        ClientModel.BookMeta meta = m.bookMeta(chapter.bookId);
+        return HudGate.enabled(chapter.bookId, meta == null ? null : meta.hud());
+    }
+
     /**
      * The current chapter's next open quest: one already in progress first, then a reward waiting, then one that can be
      * started. Hidden quests and locked chapters are skipped, as everywhere else.
@@ -128,7 +142,7 @@ public final class ProgressHud {
         }
         ClientModel.Node fallback = null;
         for (ClientModel.Node n : c.nodes.values()) {
-            if (!ClientProgress.visible(n.key)) {
+            if (!hudEnabledForNode(m, n) || !ClientProgress.visible(n.key)) {
                 continue;
             }
             State s = ClientProgress.state(n.key);
@@ -317,7 +331,8 @@ public final class ProgressHud {
                 autoFor = cache;
                 AUTO = autoQuest(m);
             }
-            if (AUTO != null && ClientProgress.state(AUTO.key) != State.DONE && ClientProgress.visible(AUTO.key)) {
+            if (AUTO != null && hudEnabledForNode(m, AUTO)
+                    && ClientProgress.state(AUTO.key) != State.DONE && ClientProgress.visible(AUTO.key)) {
                 rows.add(AUTO);
                 shownKeys.add(AUTO.key);
             }
@@ -335,7 +350,7 @@ public final class ProgressHud {
                 closestFor = closest;
                 CLOSEST.clear();
                 m.nodesByKey.values().stream()
-                        .filter(n -> !n.tasks.isEmpty() && ClientProgress.state(n.key) == State.PROGRESS && ClientProgress.visible(n.key))
+                        .filter(n -> hudEnabledForNode(m, n) && !n.tasks.isEmpty() && ClientProgress.state(n.key) == State.PROGRESS && ClientProgress.visible(n.key))
                         .sorted(Comparator.comparingDouble((ClientModel.Node n) -> -ClientProgress.fraction(n.key)))
                         .limit(3).forEach(CLOSEST::add);
             }

@@ -209,14 +209,14 @@ final class GuidePageLayout {
     record Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
                   int subtitleX, int subtitleY, int subtitleW, int subtitleH,
-                  int dividerY, Rect ponder) {
+                  int dividerY, Rect ponder, Rect tree, Rect settings) {
         /** A header with no external Ponder button, as every header before that button existed. */
         Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
                int titleX, int titleY, int titleW, int titleH, float titleScale,
                int subtitleX, int subtitleY, int subtitleW, int subtitleH,
                int dividerY) {
             this(breadcrumb, recipe, uses, back, heroIcon, titleX, titleY, titleW, titleH, titleScale,
-                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null);
+                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null, null);
         }
     }
 
@@ -707,20 +707,68 @@ final class GuidePageLayout {
 
         int utilY = pageY + padTop;
         int right = contentX + contentW;
-        int backW = Math.max(24, measurer.width(backLabel, 1f) + 16);
+        int backW = Math.min(Math.max(24, measurer.width(backLabel, 1f) + 16), contentW);
         Rect back = new Rect(right - backW, utilY, backW, UTIL_H);
+        // The right-hand buttons chain leftwards from back. On a narrow sheet the chain would cross the
+        // column's left edge, so the lowest-priority buttons drop first (settings, then tree, ponder, uses,
+        // recipe); back never drops, and at any width that fits the chain nothing moves.
+        boolean showUses = hasViewer && hasIcon;
+        boolean showRecipe = hasViewer && hasIcon;
+        boolean showPonder = hasPonder;
+        boolean showSettings = true;
+        boolean showTree = true;
         Rect uses = null;
         Rect recipe = null;
-        if (hasViewer && hasIcon) {
-            uses = new Rect(back.x - 4 - BTN, utilY, BTN, UTIL_H);
-            recipe = new Rect(uses.x - 4 - BTN, utilY, BTN, UTIL_H);
-        }
         Rect ponder = null;
-        if (hasPonder) {
-            int buttonsLeft = recipe != null ? recipe.x : back.x;
-            ponder = new Rect(buttonsLeft - 4 - BTN, utilY, BTN, UTIL_H);
+        Rect settings = null;
+        Rect tree = null;
+        int leftmost = back.x;
+        while (true) {
+            uses = null;
+            recipe = null;
+            ponder = null;
+            settings = null;
+            tree = null;
+            int cursor = back.x;
+            if (showUses) {
+                cursor -= 4 + BTN;
+                uses = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
+            if (showRecipe) {
+                cursor -= 4 + BTN;
+                recipe = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
+            if (showPonder) {
+                cursor -= 4 + BTN;
+                ponder = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
+            if (showSettings) {
+                cursor -= 4 + BTN;
+                settings = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
+            if (showTree) {
+                cursor -= 4 + BTN;
+                tree = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
+            leftmost = cursor;
+            if (leftmost >= contentX) {
+                break;
+            }
+            if (showSettings) {
+                showSettings = false;
+            } else if (showTree) {
+                showTree = false;
+            } else if (showPonder) {
+                showPonder = false;
+            } else if (showUses) {
+                showUses = false;
+            } else if (showRecipe) {
+                showRecipe = false;
+            } else {
+                break;
+            }
         }
-        int leftOfButtons = (ponder != null ? ponder.x : (recipe != null ? recipe.x : back.x)) - 8;
+        int leftOfButtons = leftmost - 8;
         int crumbRoom = Math.max(0, leftOfButtons - contentX - 8);
         int crumbW = chapterTitle == null || chapterTitle.isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(chapterTitle, 1f));
@@ -789,7 +837,7 @@ final class GuidePageLayout {
         Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
                 titleX, titleY, titleW, showHeader ? titleH : 0, TITLE_SCALE,
                 titleX, showHeader && showSubtitle ? subtitleY : 0, titleW, showHeader && showSubtitle ? subtitleH : 0,
-                dividerY, ponder);
+                dividerY, ponder, tree, settings);
 
         int y = contentTop;
         ProblemCard problemCard = null;

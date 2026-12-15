@@ -758,5 +758,8 @@
   "screen.kuronami_guide.book_search": "検索",
   "screen.kuronami_guide.command.title": "コマンドを実行",
   "screen.kuronami_guide.command.run": "実行",
-  "screen.kuronami_guide.command.cancel": "キャンセル"
+  "screen.kuronami_guide.command.cancel": "キャンセル",
+  "screen.kuronami_guide.page.scene_single": "単層",
+  "screen.kuronami_guide.page.scene_stack": "累積",
+  "screen.kuronami_guide.page.scene_blocks": "材料"
 }

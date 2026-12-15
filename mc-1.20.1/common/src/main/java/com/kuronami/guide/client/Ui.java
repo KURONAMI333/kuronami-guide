@@ -62,6 +62,7 @@ final class Ui {
     static int BADGE_TEXT = 0xFF1A1A1A;
 
     /** Overlays laid on whatever is behind them: rows, hover and selection. */
+    static int OVERLAY_0 = 0x14FFFFFF;
     static int OVERLAY_1 = 0x22FFFFFF;
     static int OVERLAY_2 = 0x38FFFFFF;
     static int OVERLAY_3 = 0x4FFFFFFF;
@@ -291,6 +292,7 @@ final class Ui {
         ACCENT = color(o, "accent", ACCENT);
         BADGE = color(o, "badge", BADGE);
         BADGE_TEXT = color(o, "badge_text", BADGE_TEXT);
+        OVERLAY_0 = color(o, "overlay", OVERLAY_0);
         OVERLAY_1 = color(o, "overlay_hover", OVERLAY_1);
         OVERLAY_2 = color(o, "overlay_selected", OVERLAY_2);
         OVERLAY_3 = color(o, "overlay_pressed", OVERLAY_3);
@@ -596,6 +598,7 @@ final class Ui {
             slot("ACCENT", () -> ACCENT, v -> ACCENT = v),
             slot("BADGE", () -> BADGE, v -> BADGE = v),
             slot("BADGE_TEXT", () -> BADGE_TEXT, v -> BADGE_TEXT = v),
+            slot("OVERLAY_0", () -> OVERLAY_0, v -> OVERLAY_0 = v),
             slot("OVERLAY_1", () -> OVERLAY_1, v -> OVERLAY_1 = v),
             slot("OVERLAY_2", () -> OVERLAY_2, v -> OVERLAY_2 = v),
             slot("OVERLAY_3", () -> OVERLAY_3, v -> OVERLAY_3 = v),

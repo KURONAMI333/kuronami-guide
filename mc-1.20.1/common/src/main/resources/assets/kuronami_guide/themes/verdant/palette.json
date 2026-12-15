@@ -12,6 +12,7 @@
   "accent": "#FF6DC984",
   "badge": "#FFE8B64A",
   "badge_text": "#FF1A1A1A",
+  "overlay": "#148CE0A4",
   "overlay_hover": "#228CE0A4",
   "overlay_selected": "#386FC488",
   "overlay_pressed": "#4FFFFFFF",

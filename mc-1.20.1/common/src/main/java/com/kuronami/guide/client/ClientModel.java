@@ -210,14 +210,15 @@ public final class ClientModel {
      * One book's own form: how its pages and its index are laid out, and the sheet and sounds it carries. A field the
      * book never set stays null (the layouts read as the defaults), so a plain book needs nothing written. The
      * {@code shell} is the book's vessel (palette, backdrop, sounds, frame), {@code openWithoutBook} its
-     * {@code features.open_without_book}, and {@code pauseGameOverride} its own {@code pause_game} when it wrote one.
+     * {@code features.open_without_book}, {@code hud} its {@code features.hud} (default true), and
+     * {@code pauseGameOverride} its own {@code pause_game} when it wrote one.
      */
     public record BookMeta(String id, String title, String theme, String accent, String pageLayout,
                            String indexLayout, String bookTexture, String fillerTexture, String openSound,
                            String flipSound, String landingText, String bookModel,
                            Map<String, String> macros, String recipePanel, String recipePanelEdge,
                            String recipePanelTexture, BookShell shell, boolean openWithoutBook,
-                           Boolean pauseGameOverride) {
+                           Boolean pauseGameOverride, boolean hud) {
         public BookMeta {
             if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
@@ -259,7 +260,7 @@ public final class ClientModel {
                         String recipePanel, String recipePanelEdge, String recipePanelTexture) {
             this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
                     flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
-                    recipePanelTexture, BookShell.EMPTY, true, null);
+                    recipePanelTexture, BookShell.EMPTY, true, null, true);
         }
     }
 
@@ -297,7 +298,7 @@ public final class ClientModel {
         return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
                 meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
-                meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride());
+                meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride(), meta.hud());
     }
 
     /**
@@ -313,7 +314,8 @@ public final class ClientModel {
                 str(book, "flip_sound"), str(book, "landing_text"), str(book, "book_model"),
                 macrosOf(book), str(book, "recipe_panel"), str(book, "recipe_panel_edge"),
                 str(book, "recipe_panel_texture"), BookShell.fromJson(book),
-                boolOr(features, book, "open_without_book", true), pauseGameOf(book));
+                boolOr(features, book, "open_without_book", true), pauseGameOf(book),
+                HudGate.hudFlag(features, book));
     }
 
     /** The book's own {@code pause_game} when it wrote one, else null (the pack-wide setting applies). */

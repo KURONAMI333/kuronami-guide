@@ -57,7 +57,16 @@ final class SpreadPageLayout {
                   GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
                   GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
-                  int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY) {
+                  int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
+                  GuidePageLayout.Rect settings) {
+        Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
+               GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
+               GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
+               int titleX, int titleY, int titleW, int titleH, float titleScale,
+               int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY) {
+            this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null);
+        }
     }
 
     /** The one-line band at the top of a later spread's left page: the item's title (and its state beside it). */
@@ -283,16 +292,30 @@ final class SpreadPageLayout {
                                      int contentX, int contentW, int contentTop) {
         int right = contentX + contentW;
         boolean viewer = input.hasRecipeViewer() && input.hasIcon();
-        // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, then back last
-        boolean[] present = {viewer, viewer, input.hasPonder(), input.hasTree(), input.hasIndex(), true};
-        String[] slots = {"recipe", "uses", "ponder", "tree", "index", "back"};
+        // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, settings, then back last
+        boolean[] present = {viewer, viewer, input.hasPonder(), input.hasTree(), input.hasIndex(), true, true};
+        String[] slots = {"recipe", "uses", "ponder", "tree", "index", "settings", "back"};
         GuidePageLayout.Rect[] rects = new GuidePageLayout.Rect[slots.length];
+        // On a narrow page the row would cross the column's left edge: drop the lowest-priority buttons first
+        // (settings, tree, ponder, uses, recipe, then the index); back never drops. A row that fits is unmoved.
+        int[] dropOrder = {5, 3, 2, 1, 0, 4};
         int count = 0;
         for (boolean p : present) {
             count += p ? 1 : 0;
         }
         int buttonsW = count * BTN + Math.max(0, count - 1) * BTN_GAP;
         int buttonsStart = right - buttonsW;
+        for (int slot : dropOrder) {
+            if (buttonsStart >= contentX) {
+                break;
+            }
+            if (present[slot]) {
+                present[slot] = false;
+                count--;
+                buttonsW = count * BTN + Math.max(0, count - 1) * BTN_GAP;
+                buttonsStart = right - buttonsW;
+            }
+        }
         int bx = buttonsStart;
         for (int i = 0; i < slots.length; i++) {
             if (present[i]) {
@@ -328,9 +351,9 @@ final class SpreadPageLayout {
         int dividerY = heroY + heroH + DIVIDER_GAP;
         GuidePageLayout.Rect heroIcon = input.hasIcon()
                 ? new GuidePageLayout.Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
-        return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[5], heroIcon,
+        return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[6], heroIcon,
                 titleX, titleY, titleW, titleH, titleScale,
-                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY);
+                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY, rects[5]);
     }
 
     // ------------------------------------------------------------------------------------------------ block placement

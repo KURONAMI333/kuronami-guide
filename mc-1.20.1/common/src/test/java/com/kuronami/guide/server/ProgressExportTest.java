@@ -2,6 +2,9 @@ package com.kuronami.guide.server;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.kuronami.guide.bridge.GuideBundleMapper;
+import com.kuronami.guide.data.GuideData;
+import com.kuronami.guide.data.GuideDataReader;
 import com.kuronami.guide.importer.ImportOutput;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -103,10 +106,65 @@ class ProgressExportTest {
         assertTrue(Files.exists(root.resolve("keep.txt")));
 
         ProgressExport.write(out, root, true);
-        Path chapter = root.resolve("data/my-pack/progression/chapters/start.json");
+        Path chapter = root.resolve("data/my-pack/kuronami_guide/chapters/start.json");
         assertTrue(Files.exists(chapter));
         assertEquals("Start", JsonParser.parseString(Files.readString(chapter, StandardCharsets.UTF_8))
                 .getAsJsonObject().get("title").getAsString());
-        assertTrue(Files.exists(root.resolve("data/my-pack/progression/reward_tables/reward.json")));
+        assertTrue(Files.exists(root.resolve("data/my-pack/kuronami_guide/reward_tables/reward.json")));
+    }
+
+    /** The export writes books, pages and scenes back out, and what it wrote reads back as the same guide. */
+    @Test
+    void exportedBooksPagesAndScenesReadBackIntact() throws Exception {
+        Map<String, String> books = Map.of("books/main.json",
+                "{\"title\":\"Main\",\"theme\":\"paper\",\"features\":{\"hud\":false},"
+                        + "\"settings\":{\"wiki_url\":\"https://example.invalid/wiki\"}}");
+        Map<String, String> chapters = Map.of("chapters/start.json",
+                "{\"title\":\"Start\",\"book\":\"main\",\"items\":{\"a\":{\"title\":\"A\"}}}");
+        Map<String, String> pages = Map.of("start/a", "Hello page\n");
+        GuideData data = GuideDataReader.readWithPages("my-pack", books, chapters, pages).data();
+        JsonObject bundle = GuideBundleMapper.map(data, new JsonObject()).bundle();
+        // the export command adds the markdown bodies itself; scenes already travel in the bundle
+        JsonObject bundlePages = new JsonObject();
+        bundlePages.addProperty("my-pack:start/a", "Hello page\n");
+        bundle.add("pages", bundlePages);
+        JsonObject scenes = new JsonObject();
+        scenes.add("my-pack:demo", JsonParser.parseString("{\"blocks\":[]}"));
+        bundle.add("scenes", scenes);
+
+        ImportOutput out = ProgressExport.collect("my-pack", bundle, Map.of(), Set.of());
+        assertEquals(Set.of("main"), out.books.keySet());
+        assertEquals("Hello page\n", out.pages.get("start/a"));
+        assertTrue(out.scenes.containsKey("demo"));
+        assertEquals(1, out.counts.get("books"));
+        assertEquals(1, out.counts.get("pages"));
+        assertEquals(1, out.counts.get("scenes"));
+
+        Path root = temp.resolve("pack");
+        out.writeV2To(root);
+        Map<String, String> written = ImportOutput.readFiles(
+                root.resolve("data/my-pack/kuronami_guide"));
+        assertTrue(written.containsKey("books/main.json"), written.keySet().toString());
+        assertTrue(written.containsKey("pages/start/a.md"), written.keySet().toString());
+        assertTrue(written.containsKey("scenes/demo.json"), written.keySet().toString());
+        JsonObject bookJson = JsonParser.parseString(written.get("books/main.json")).getAsJsonObject();
+        assertEquals("Main", bookJson.get("title").getAsString());
+        assertEquals("paper", bookJson.get("theme").getAsString());
+        assertFalse(bookJson.getAsJsonObject("features").get("hud").getAsBoolean());
+        assertEquals("https://example.invalid/wiki",
+                bookJson.getAsJsonObject("settings").get("wiki_url").getAsString());
+
+        Map<String, String> readBooks = Map.of("books/main.json", written.get("books/main.json"));
+        Map<String, String> readChapters = Map.of("chapters/start.json", written.get("chapters/start.json"));
+        Map<String, String> readPages = Map.of("start/a", written.get("pages/start/a.md"));
+        GuideData back = GuideDataReader.readWithPages("my-pack", readBooks, readChapters, readPages).data();
+        assertTrue(back.books().containsKey("my-pack:main"), back.books().keySet().toString());
+        assertEquals("Main", back.books().get("my-pack:main").raw().get("title").getAsString());
+        assertFalse(back.books().get("my-pack:main").features().hud());
+        assertTrue(back.chapters().containsKey("my-pack:start"));
+        assertTrue(back.items().containsKey("my-pack:start/a"), back.items().keySet().toString());
+
+        JsonObject rebuilt = GuideBundleMapper.map(back, new JsonObject()).bundle();
+        assertEquals(0, ProgressValidator.validate(rebuilt, Map.of(), ProgressValidator.Registry.NONE).errors());
     }
 }

@@ -38,13 +38,15 @@ public final class GuideHoldHud {
         tourProgress = percent < 0 ? -1f : Math.min(100, percent) / 100f;
     }
 
+    static float crosshairCenter(int size) { return ((size - 15) / 2) + 7.5f; }
+
     /** The ring at the middle of the screen, for a hold over the world (never doubles up while a screen is open). */
     public static void renderWorld(GuiGraphics g) {
         if (Minecraft.getInstance().screen == null) {
             if (tourProgress >= 0f) {
-                renderAt(g, g.guiWidth() / 2, g.guiHeight() / 2, tourProgress);
+                renderAt(g, crosshairCenter(g.guiWidth()), crosshairCenter(g.guiHeight()), tourProgress);
             } else if (ClientProgress.holdActive()) {
-                render(g, g.guiWidth() / 2, g.guiHeight() / 2);
+                render(g, crosshairCenter(g.guiWidth()), crosshairCenter(g.guiHeight()));
             }
         }
     }
@@ -56,12 +58,17 @@ public final class GuideHoldHud {
         }
     }
 
-    private static void render(GuiGraphics g, int cx, int cy) {
+    private static void render(GuiGraphics g, float cx, float cy) {
         renderAt(g, cx, cy, ClientProgress.holdProgress(Util.getMillis()));
     }
 
     /** Draws the ring at a given progress (0..1); exposed package-private for visual tests. */
     static void renderAt(GuiGraphics g, int cx, int cy, float progress) {
+        renderAt(g, cx + 0f, cy + 0f, progress);
+    }
+
+    /** Draws the ring at a given progress (0..1); exposed package-private for visual tests. */
+    static void renderAt(GuiGraphics g, float cx, float cy, float progress) {
         int margin = (int) Math.ceil(OUTER_R + BACK_PAD) + 3;
         float x = Mth.clamp(cx, margin, Math.max(margin, g.guiWidth() - margin));
         float y = Mth.clamp(cy, margin, Math.max(margin, g.guiHeight() - margin));
