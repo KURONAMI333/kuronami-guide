@@ -27,7 +27,18 @@ public final class GiverOpen {
      * @param nodeVisible  the target quest is visible to this player (ignored for a chapter target)
      */
     public static Mode mode(GiverTarget target, boolean alwaysHidden, boolean unlocked, boolean nodeVisible) {
-        if (target == null || alwaysHidden) {
+        return mode(target, alwaysHidden, unlocked, nodeVisible, true);
+    }
+
+    /**
+     * The same decision for a book that turned its givers off ({@code features.sign}): the giver shows nothing,
+     * exactly as a hidden target does.
+     *
+     * @param signAllowed the target's book allows quest givers and signs to open it
+     */
+    public static Mode mode(GiverTarget target, boolean alwaysHidden, boolean unlocked, boolean nodeVisible,
+                            boolean signAllowed) {
+        if (target == null || alwaysHidden || !signAllowed) {
             return Mode.NONE;
         }
         if (!unlocked) {

@@ -43,15 +43,13 @@ import java.util.Optional;
  * {@link QuestBand#renderStrip}. Nothing here measures a frame from the one before: the page is worked out whole from the
  * screen size, so a resize, a scroll and a click all read the same numbers.
  */
-public final class GuidePageScreen extends GuideScreen {
+public final class GuidePageScreen extends GuideScreen implements com.kuronami.guide.api.client.ExpandedSceneParent {
 
     private static final int BTN = GuidePageLayout.BTN;
     private static final int PILL_H = GuidePageLayout.PILL_H;
     private static final int PILL_PAD = GuidePageLayout.PILL_PAD;
     private static final int PILL_ICON = GuidePageLayout.PILL_ICON;
     private static final int PILL_CHEVRON = GuidePageLayout.PILL_CHEVRON;
-    /** The unread mark's blue, the same the spread index draws its diamonds in. */
-    private static final int UNREAD_BLUE = 0xFF5599EE;
 
     private String nodeKey;
     /** The block the guide key opened this page from; null when it was opened any other way. */
@@ -96,6 +94,8 @@ public final class GuidePageScreen extends GuideScreen {
     private GuideScene dragScene;
     private double scenePressX;
     private double scenePressY;
+    /** Set for the hop to the full-screen scene viewer: that visit must not tear this page down. */
+    private boolean openingExpandedScene;
     private final String backLabel = Component.translatable("screen.kuronami_guide.page_tree").getString();
     /** The full-text search over every page (Ctrl+K); a page picked there opens over the page we came from. */
     private GuideSearchOverlay search;
@@ -250,7 +250,8 @@ public final class GuidePageScreen extends GuideScreen {
                              int stripH, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, boolean hasPonder,
                              List<GuideClientView.Problem> pageProblems, String flavorText, String flavorByText,
-                             float textScale, long partGeneration, int progressId, int viewerId, int fontId) {
+                             float textScale, long partGeneration, int progressId, int viewerId, int fontId,
+                             String chromeSig) {
     }
 
     /** Everything {@link SpreadPageLayout#layout} reads for this page, as one comparable key: the column key's
@@ -260,7 +261,8 @@ public final class GuidePageScreen extends GuideScreen {
                              String chapterTitle, String title, String subtitle, int stripH,
                              List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, String flavorText, String flavorByText,
-                             float textScale, long partGeneration, int progressId, int viewerId, int fontId) {
+                             float textScale, long partGeneration, int progressId, int viewerId, int fontId,
+                             String chromeSig) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -464,6 +466,9 @@ public final class GuidePageScreen extends GuideScreen {
                 expandedChapters.add(chapterId);
             }
             navChapterId = chapterId;
+            if (bookId != null && !chapterId.isEmpty()) {
+                ProgressScreen.rememberChapter(bookId, chapterId);
+            }
             nodeId = node.id;
             blocks = PageDoc.parse(node.description);
             resolveCustomPage();
@@ -573,6 +578,48 @@ public final class GuidePageScreen extends GuideScreen {
 
     private static boolean chromeOn(@Nullable Boolean value) {
         return value == null || value;
+    }
+
+    private boolean breadcrumbShown() {
+        return chromeOn(frameSpec.chrome().breadcrumb());
+    }
+
+    private boolean treeButtonShown() {
+        return chromeOn(frameSpec.chrome().treeButton());
+    }
+
+    private boolean settingsButtonShown() {
+        return chromeOn(frameSpec.chrome().settingsButton());
+    }
+
+    private boolean viewerButtonsShown() {
+        return chromeOn(frameSpec.chrome().viewerButtons());
+    }
+
+    private ClientModel.BookFeatures bookFeatures() {
+        return bookMeta == null ? null : bookMeta.features();
+    }
+
+    private com.kuronami.guide.scene.SceneOptions sceneOptionsFor(com.kuronami.guide.scene.GuideScene scene) {
+        return com.kuronami.guide.scene.SceneOptions.resolve(scene == null ? null : scene.spec(), bookFeatures());
+    }
+
+    @Override
+    public void markOpeningExpandedScene() {
+        openingExpandedScene = true;
+    }
+
+    private void openSceneExpanded(com.kuronami.guide.scene.GuideScene scene) {
+        com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
+        if (!options.expand()) {
+            return;
+        }
+        String sceneTitle = scene.spec() == null || scene.spec().title() == null ? "" : scene.spec().title();
+        String nodeTitle = node == null || node.title == null ? "" : node.title.getString();
+        String heading = !sceneTitle.isBlank() ? sceneTitle : nodeTitle;
+        openingExpandedScene = true;
+        PendingToasts.suspendOnce();
+        GuiCompat.setScreen(Minecraft.getInstance(), new GuideSceneScreen(this, scene, options, heading, bookMeta));
     }
 
     /** Whether the frame asks for anything beyond the layout name: a size, ratio, surface, padding, layers or renderer. */
@@ -761,6 +808,11 @@ public final class GuidePageScreen extends GuideScreen {
         }
         ProgressFeedback.click();
         nodeKey = key;
+        spreadIndex = 0;
+        scenes.clear();
+        dragScene = null;
+        hoverStack = ItemStack.EMPTY;
+        sceneHoverStack = ItemStack.EMPTY;
         scroll = 0;
         smoothScroll.jumpTo(0);
         init();
@@ -816,7 +868,7 @@ public final class GuidePageScreen extends GuideScreen {
                     }
                 }
             }
-            if (QuestBand.has(node, m.chapterOf.get(nodeKey))) {
+            if (QuestBand.has(m, node, m.chapterOf.get(nodeKey))) {
                 stripH = QuestBand.measureStrip(m, node, forcedSheet != null
                         ? Math.max(100, forcedSheet.w() - 28) : GuidePageLayout.contentWidth(width));
             }
@@ -832,7 +884,8 @@ public final class GuidePageScreen extends GuideScreen {
                 flavorText, flavorByText,
                 ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
-                viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font));
+                viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
+                frameSpec.chrome().signature());
         GuidePageLayout.Page current;
         if (key.equals(layoutKey)) {
             current = layoutPage;
@@ -840,10 +893,11 @@ public final class GuidePageScreen extends GuideScreen {
             current = forcedSheet != null
                     ? GuidePageLayout.layoutIn(forcedSheet, forcedPadding, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                            measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown())
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown(),
+                            frameSpec.chrome())
                     : GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                            measurer, hasPonder, pageProblems, flavorText, flavorByText);
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText, frameSpec.chrome());
             layoutKey = key;
             layoutPage = current;
         }
@@ -1072,7 +1126,7 @@ public final class GuidePageScreen extends GuideScreen {
                 }
             }
         }
-        boolean hasQuest = m != null && node != null && QuestBand.has(node, m.chapterOf.get(nodeKey));
+        boolean hasQuest = m != null && node != null && QuestBand.has(m, node, m.chapterOf.get(nodeKey));
         int contentW = Math.max(1, mt.leftPage().w() - mt.padOuter() - mt.padInner());
         int stripH = hasQuest ? QuestBand.measureStrip(m, node, contentW) : 0;
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
@@ -1083,11 +1137,12 @@ public final class GuidePageScreen extends GuideScreen {
                 hasQuest, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next), List.copyOf(requires),
                 flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
-                viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font));
+                viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
+                frameSpec.chrome().signature());
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
                     hasViewer, hasPonder, true, true, hasQuest, stripH, hasQuest ? 18 : 0, blocks, flavorText,
-                    flavorByText, List.copyOf(next), List.copyOf(requires), 1f);
+                    flavorByText, List.copyOf(next), List.copyOf(requires), 1f, frameSpec.chrome());
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
         }
@@ -1211,7 +1266,7 @@ public final class GuidePageScreen extends GuideScreen {
     private void drawSpreadHeader(GuiGraphicsExtractor g, SpreadPageLayout.Header h, String title, String subtitle,
                                   boolean hasIcon, boolean hasViewer, int mouseX, int mouseY) {
         GuidePageLayout.Rect crumb = h.breadcrumb();
-        if (crumb != null && crumb.w() > 0) {
+        if (breadcrumbShown() && crumb != null && crumb.w() > 0) {
             boolean over = crumb.contains(mouseX, mouseY);
             Ui.text(g, font, QuestBand.trim(font, chapterTitle, crumb.w()), crumb.x(),
                     crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
@@ -1222,7 +1277,7 @@ public final class GuidePageScreen extends GuideScreen {
                     crumbAction, ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
+        if (viewerButtonsShown() && hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
             String item = node.icon.getHoverName().getString();
             headerButton(g, "recipe", h.recipe(),
                     Component.translatable("screen.kuronami_guide.page.recipe_tip_item", item), mouseX, mouseY,
@@ -1231,12 +1286,12 @@ public final class GuidePageScreen extends GuideScreen {
                     Component.translatable("screen.kuronami_guide.page.uses_tip_item", item), mouseX, mouseY,
                     () -> viewer.showUses(node.icon.copy()));
         }
-        if (h.ponder() != null && hasIcon) {
+        if (viewerButtonsShown() && h.ponder() != null && hasIcon) {
             headerButton(g, "scene_replay", h.ponder(),
                     Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
         }
-        if (h.tree() != null && !pureGuideBookType) {
+        if (treeButtonShown() && h.tree() != null && !pureGuideBookType) {
             spreadIconButton(g, "tree", h.tree(),
                     Component.translatable("screen.kuronami_guide.page_tree"), mouseX, mouseY,
                     () -> ProgressScreen.openTreeAt(nodeKey));
@@ -1246,7 +1301,7 @@ public final class GuidePageScreen extends GuideScreen {
                     Component.translatable("screen.kuronami_guide.book_index"), mouseX, mouseY,
                     () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
         }
-        if (h.settings() != null) {
+        if (settingsButtonShown() && h.settings() != null) {
             spreadIconButton(g, "gear", h.settings(),
                     Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
                     () -> {
@@ -1356,8 +1411,9 @@ public final class GuidePageScreen extends GuideScreen {
             Tiles.icon(g, "lock", rightX - 10, r.y() + (r.h() - 10) / 2f, 10, Ui.DIM);
         } else if (countLabel != null) {
             Ui.textRight(g, font, countLabel, rightX, r.y() + (r.h() - 8) / 2, Ui.MUTED);
-        } else if (!BookReadState.get().isRead(nodeKey, node != null && node.readByDefault)) {
-            BookSpreadIndexScreen.diamond(g, rightX - 5, r.y() + r.h() / 2, 7, UNREAD_BLUE);
+        } else if ((bookFeatures() == null || bookFeatures().unreadMarks())
+                && !BookReadState.get().isRead(nodeKey, node != null && node.readByDefault)) {
+            BookSpreadIndexScreen.diamond(g, rightX - 4, r.y() + r.h() / 2, 5, Ui.ACCENT);
         }
     }
 
@@ -1713,7 +1769,7 @@ public final class GuidePageScreen extends GuideScreen {
     private void drawHeader(GuiGraphicsExtractor g, GuidePageLayout.Header h, String title, String subtitle, boolean hasIcon,
                             boolean hasViewer, int mouseX, int mouseY) {
         GuidePageLayout.Rect crumb = h.breadcrumb();
-        if (crumb != null && crumb.w() > 0) {
+        if (breadcrumbShown() && crumb != null && crumb.w() > 0) {
             boolean over = crumb.contains(mouseX, mouseY);
             if (over) {
                 Ui.surface(g, crumb.x(), crumb.y(), crumb.w(), crumb.h(), Ui.R2, Ui.OVERLAY_1);
@@ -1730,7 +1786,7 @@ public final class GuidePageScreen extends GuideScreen {
                     crumbAction, ItemStack.EMPTY));
         }
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
+        if (viewerButtonsShown() && hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
             String item = node.icon.getHoverName().getString();
             headerButton(g, "recipe", h.recipe(),
                     Component.translatable("screen.kuronami_guide.page.recipe_tip_item", item), mouseX, mouseY,
@@ -1739,12 +1795,12 @@ public final class GuidePageScreen extends GuideScreen {
                     Component.translatable("screen.kuronami_guide.page.uses_tip_item", item), mouseX, mouseY,
                     () -> viewer.showUses(node.icon.copy()));
         }
-        if (h.ponder() != null && hasIcon) {
+        if (viewerButtonsShown() && h.ponder() != null && hasIcon) {
             headerButton(g, "scene_replay", h.ponder(),
                     Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
         }
-        if (h.tree() != null) {
+        if (treeButtonShown() && h.tree() != null) {
             if (guideBookType) {
                 spreadIconButton(g, "book", h.tree(),
                         Component.translatable("screen.kuronami_guide.book_index"), mouseX, mouseY,
@@ -1755,7 +1811,7 @@ public final class GuidePageScreen extends GuideScreen {
                         () -> ProgressScreen.openTreeAt(nodeKey));
             }
         }
-        if (h.settings() != null) {
+        if (settingsButtonShown() && h.settings() != null) {
             headerButton(g, "gear", h.settings(),
                     Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
                     () -> GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this)));
@@ -1968,8 +2024,10 @@ public final class GuidePageScreen extends GuideScreen {
         bodyClick(card.x(), y, card.w(), titleH, () -> open(GuidePageScreen.this, resolved));
         int clipTop = page == null ? y : page.contentTop();
         int clipBottom = page == null ? y + card.h() : page.contentBottom();
-        band.renderStrip(g, bandHost, m, target, card.x(), y + titleH + 4, card.w(), mouseX, mouseY,
-                clipTop, clipBottom);
+        if (QuestBand.has(m, target, m.chapterOf.get(resolved))) {
+            band.renderStrip(g, bandHost, m, target, card.x(), y + titleH + 4, card.w(), mouseX, mouseY,
+                    clipTop, clipBottom);
+        }
     }
 
     /** A {@code {button:...}} block: pressing it fires the named event; once its {@code when} holds it shows the
@@ -2660,6 +2718,10 @@ public final class GuidePageScreen extends GuideScreen {
      * slots, tooltips and clicks land where the viewer expects them. The body's scissor clips it like any block.
      */
     private void drawRecipeEmbed(GuiGraphicsExtractor g, GuidePageLayout.PlacedRecipeEmbed row, int off, int mouseX, int mouseY) {
+        ClientModel.BookFeatures features = bookFeatures();
+        if (features != null && !features.recipeEmbeds()) {
+            return;
+        }
         RecipeViewer viewer = RecipeViewer.Holder.get();
         if (viewer == null) {
             return;
@@ -2854,6 +2916,7 @@ public final class GuidePageScreen extends GuideScreen {
             return;
         }
         GuideScene scene = loaded.get();
+        com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
         int[] scissor = null;
         if (spreadMode && spreadScale != 1f) {
             scissor = SpreadPageLayout.scaledScissor(width, height, spreadScale, s.x(), y, s.x() + s.w(),
@@ -2869,7 +2932,7 @@ public final class GuidePageScreen extends GuideScreen {
             }
         }
         SceneControlsDraw.MaterialsLayout card = null;
-        if (shown && scene.materialsVisible()) {
+        if (options.materials() && shown && scene.materialsVisible()) {
             SceneControlsDraw.MaterialsLayout laid = SceneControlsDraw.materialsLayout(
                     scene.blockCounts().size(), s.x(), y, s.w(), fh);
             if (laid.fits() && laid.show() + laid.extra() > 0) {
@@ -2880,11 +2943,19 @@ public final class GuidePageScreen extends GuideScreen {
         if (!overCard && shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
             String annotation = scene.hoverAnnotation(mouseX, mouseY);
             if (annotation != null && !annotation.isEmpty()) {
-                hoverTip = List.of(Component.literal(annotation));
+                if (options.tooltip()) {
+                    hoverTip = List.of(Component.literal(annotation));
+                }
+                BlockState hovered = scene.pick(mouseX, mouseY);
+                if (hovered != null && !hovered.isAir()) {
+                    sceneHoverStack = sceneStackFor(scene, hovered);
+                }
             } else {
                 BlockState hovered = scene.pick(mouseX, mouseY);
                 if (hovered != null && !hovered.isAir()) {
-                    hoverTip = sceneHoverTip(scene, hovered);
+                    if (options.tooltip()) {
+                        hoverTip = sceneHoverTip(scene, hovered, options.materials());
+                    }
                     sceneHoverStack = sceneStackFor(scene, hovered);
                 }
             }
@@ -2892,16 +2963,53 @@ public final class GuidePageScreen extends GuideScreen {
         if (card != null) {
             drawMaterialsCard(g, scene, card);
         }
-        if (scene.hasControls()) {
+        drawSceneCornerChips(g, scene, options, s.x(), y, s.w(), mouseX, mouseY);
+        if (options.controlsRowShown(scene.hasLayers())) {
             drawLayerRow(g, scene, s.x(), y + fh, s.w(), mouseX, mouseY);
+        }
+    }
+
+    /** Corner chips over the frame: the expand opener, and the reset when the control row has no room for it. */
+    private void drawSceneCornerChips(GuiGraphicsExtractor g, GuideScene scene,
+                                      com.kuronami.guide.scene.SceneOptions options, int x, int y, int w,
+                                      int mouseX, int mouseY) {
+        int chip = 18;
+        int cx = x + w - chip - 4;
+        int cy = y + 4;
+        if (options.expand()) {
+            boolean over = hit(mouseX, mouseY, cx, cy, chip, chip);
+            Ui.surface(g, cx, cy, chip, chip, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, cx, cy, chip, chip, Ui.R2, Ui.HAIRLINE);
+            Tiles.icon(g, "plus", cx + (chip - 11) / 2f, cy + (chip - 11) / 2f, 11,
+                    over ? Ui.BRIGHT : Ui.MUTED);
+            if (over) {
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.scene_expand"));
+            }
+            bodyClick(cx, cy, chip, chip, () -> openSceneExpanded(scene));
+            cy += chip + 4;
+        }
+        if (options.resetEscapesToCorner(scene.hasLayers())) {
+            boolean over = hit(mouseX, mouseY, cx, cy, chip, chip);
+            Ui.surface(g, cx, cy, chip, chip, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, cx, cy, chip, chip, Ui.R2, Ui.HAIRLINE);
+            Tiles.icon(g, "scene_replay", cx + (chip - 11) / 2f, cy + (chip - 11) / 2f, 11,
+                    over ? Ui.BRIGHT : Ui.MUTED);
+            bodyClick(cx, cy, chip, chip, () -> {
+                ProgressFeedback.click();
+                scene.resetView();
+            });
         }
     }
 
     /** A scene block's clean tooltip: its name, how many of it this scene shows, and its mod when it has one. */
     private static List<Component> sceneHoverTip(GuideScene scene, BlockState state) {
+        return sceneHoverTip(scene, state, true);
+    }
+
+    private static List<Component> sceneHoverTip(GuideScene scene, BlockState state, boolean withCount) {
         List<Component> tip = new ArrayList<>();
         tip.add(state.getBlock().getName());
-        int count = scene.countOf(state.getBlock());
+        int count = withCount ? scene.countOf(state.getBlock()) : 0;
         if (count > 0) {
             tip.add(Component.literal("×" + count));
         }
@@ -2961,11 +3069,12 @@ public final class GuidePageScreen extends GuideScreen {
      *  The two groups never overlap: as the width runs out the mode chip goes first, then the all-layers words
      *  shorten to {@code Y: N/N}, then the materials chip, the reset and last the layer words. */
     private void drawLayerRow(GuiGraphicsExtractor g, GuideScene scene, int x, int rowY, int w, int mouseX, int mouseY) {
+        com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
         int h = GuideScene.CONTROLS;
         int textY = rowY + (h - 8) / 2;
         int gap = 4;
         int btnW = Math.min(18, Math.max(0, w));
-        boolean layered = scene.hasLayers();
+        boolean layered = scene.hasLayers() && options.layers();
         int totalLayers = scene.maxY() - scene.minY() + 1;
         boolean allCumulative = layered && !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY();
         String label = "";
@@ -2986,8 +3095,8 @@ public final class GuidePageScreen extends GuideScreen {
         boolean showLabel = layered;
         boolean showPlus = layered;
         boolean showMode = layered;
-        boolean showBlocks = true;
-        boolean showReset = true;
+        boolean showBlocks = options.materials();
+        boolean showReset = options.reset();
         String shortLabel = allCumulative ? "Y: " + totalLayers + "/" + totalLayers : label;
         int shortLabelW = Ui.textWidth(font, shortLabel);
         while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
@@ -3270,11 +3379,16 @@ public final class GuidePageScreen extends GuideScreen {
                 return 0;
             }
             GuideScene scene = loaded.get();
-            return scene.frameHeight() + (scene.hasControls() ? GuideScene.CONTROLS : 0);
+            boolean row = sceneOptionsFor(scene).controlsRowShown(scene.hasLayers());
+            return scene.frameHeight() + (row ? GuideScene.CONTROLS : 0);
         }
 
         @Override
         public GuidePageLayout.Size recipeSize(String target) {
+            ClientModel.BookFeatures features = bookFeatures();
+            if (features != null && !features.recipeEmbeds()) {
+                return new GuidePageLayout.Size(0, 0);
+            }
             RecipeViewer viewer = RecipeViewer.Holder.get();
             Identifier id = Identifier.tryParse(target);
             if (viewer == null || id == null) {
@@ -3287,6 +3401,10 @@ public final class GuidePageScreen extends GuideScreen {
 
         @Override
         public GuidePageLayout.EmbedLayout embedLayout(String target) {
+            ClientModel.BookFeatures features = bookFeatures();
+            if (features != null && !features.recipeEmbeds()) {
+                return new GuidePageLayout.EmbedLayout(0, 0, 0);
+            }
             RecipeViewer viewer = RecipeViewer.Holder.get();
             if (viewer == null) {
                 return new GuidePageLayout.EmbedLayout(0, 0, 0);
@@ -3397,6 +3515,10 @@ public final class GuidePageScreen extends GuideScreen {
                 return 0;
             }
             if (!ClientProgress.visible(resolved)) {
+                return 0;
+            }
+            // a book with quest text off ({@code features.quest_with_text}) shows no quest band on its pages
+            if (!QuestBand.has(m, found, ch)) {
                 return 0;
             }
             int strip = QuestBand.measureStrip(m, found, width);
@@ -3734,8 +3856,10 @@ public final class GuidePageScreen extends GuideScreen {
             return true;
         }
         if (dragScene != null) {
-            float scale = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
-            dragScene.drag(dragX / scale, dragY / scale);
+            if (sceneOptionsFor(dragScene).rotate()) {
+                float scale = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
+                dragScene.drag(dragX / scale, dragY / scale);
+            }
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -3806,6 +3930,20 @@ public final class GuidePageScreen extends GuideScreen {
                     && customContext.y() <= my && my < customContext.y() + customContext.height()
                     && GuideClientApi.scrollPageRenderer(customContext, mx, my, deltaX, deltaY)) {
                 return true;
+            }
+        }
+        if (GuiCompat.controlDown()) {
+            int zx = spreadMode ? spreadMouseX(mouseX) : (int) mouseX;
+            int zy = spreadMode ? spreadMouseY(mouseY) : (int) mouseY;
+            for (SceneHit hit : sceneHits) {
+                if (hit.rect().contains(zx, zy)) {
+                    com.kuronami.guide.scene.SceneOptions o = sceneOptionsFor(hit.scene());
+                    if (!o.rotate() && !o.controls()) {
+                        return true;
+                    }
+                    hit.scene().zoomBy(-deltaY);
+                    return true;
+                }
             }
         }
         if (spreadMode) {
@@ -3940,6 +4078,14 @@ public final class GuidePageScreen extends GuideScreen {
     @Override
     public void removed() {
         super.removed();
+        if (openingExpandedScene) {
+            // the full-screen scene viewer is a visit, not a close: keep the scenes, part data and book
+            // look exactly as they were for the return
+            openingExpandedScene = false;
+            PendingToasts.flushIfNotSuspended(() -> {
+            });
+            return;
+        }
         // the book's look and click sound never outlive this screen, even when a (possibly stale) suspension
         // skips the toast flush: a guide screen opened next re-applies its own look in init(), so restoring
         // here is always safe, and a real close must not leave the palette on an inventory or vanilla screen

@@ -532,7 +532,7 @@ public final class ClientProgress {
      */
     public static boolean onScreenKey(net.minecraft.client.gui.screens.Screen screen, int key, int scan) {
         if (screen instanceof ProgressScreen || screen instanceof GuidePageScreen
-                || screen instanceof BookSpreadIndexScreen
+                || screen instanceof BookSpreadIndexScreen || screen instanceof GuideSceneScreen
                 || !BookKeys.matchesKey(OPEN_KEY, key, scan) || sync.model() == null) {
             return false;
         }
@@ -721,7 +721,7 @@ public final class ClientProgress {
         ItemStack stack = ItemStack.EMPTY;
         if (GuiCompat.screen(mc) != null) {
             if (GuiCompat.screen(mc) instanceof ProgressScreen || GuiCompat.screen(mc) instanceof GuidePageScreen
-                    || GuiCompat.screen(mc) instanceof BookSpreadIndexScreen) {
+                    || GuiCompat.screen(mc) instanceof BookSpreadIndexScreen || GuiCompat.screen(mc) instanceof GuideSceneScreen) {
                 return null;
             }
             if (GuiCompat.screen(mc).getFocused() instanceof net.minecraft.client.gui.components.EditBox

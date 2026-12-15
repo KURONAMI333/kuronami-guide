@@ -210,6 +210,74 @@ public final class ClientModel {
     }
 
     /**
+     * One book's feature switches ({@code book_settings.<id>.features}), mirroring
+     * {@link com.kuronami.guide.data.Features}. Every switch defaults on, so a book that wrote none behaves as before.
+     */
+    public record BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                               boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                               boolean tasks, boolean rewards, boolean points,
+                               boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                               boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                               boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                               boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                               String indexLayout) {
+        public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
+                "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
+                true, true, true, true, "column", "tree");
+
+        /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
+        public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                            boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                            boolean tasks, boolean rewards, boolean points,
+                            boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                            boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                            boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                            boolean sceneRotate, String pageLayout, String indexLayout) {
+            this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                    tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                    sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                    true, true, pageLayout, indexLayout);
+        }
+
+        public BookFeatures {
+            if ("single".equals(pageLayout)) {
+                pageLayout = "column";
+            }
+            if (reveal == null) {
+                reveal = "same_tier";
+            }
+        }
+
+        /** The switches a features object names, over the all-on defaults (a {@code preset} key applies first). */
+        public static BookFeatures of(JsonObject features) {
+            return fromFeatures(com.kuronami.guide.data.Features.of(features));
+        }
+
+        public static BookFeatures fromFeatures(com.kuronami.guide.data.Features f) {
+            if (f == null) {
+                return DEFAULT;
+            }
+            return new BookFeatures(f.openWithoutBook(), f.bookItem(), f.lookupKey(), f.sign(), f.hud(),
+                    f.questWithText(), f.reveal(), f.autoClaim(), f.tasks(), f.rewards(), f.points(),
+                    f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
+                    f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
+                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout());
+        }
+
+        public com.kuronami.guide.data.Features toFeatures() {
+            return new com.kuronami.guide.data.Features(openWithoutBook, bookItem, lookupKey, sign, hud,
+                    questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
+                    progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
+                    sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout);
+        }
+
+        /** These switches with another features object's named keys (and its preset, if any) laid over them. */
+        public BookFeatures overlay(JsonObject features) {
+            return fromFeatures(toFeatures().overlay(features));
+        }
+    }
+
+    /**
      * One book's own form: how its pages and its index are laid out, and the sheet and sounds it carries. A field the
      * book never set stays null (the layouts read as the defaults), so a plain book needs nothing written. The
      * {@code shell} is the book's vessel (palette, backdrop, sounds, frame), {@code openWithoutBook} its
@@ -221,7 +289,7 @@ public final class ClientModel {
                            String flipSound, String landingText, String bookModel,
                            Map<String, String> macros, String recipePanel, String recipePanelEdge,
                            String recipePanelTexture, BookShell shell, boolean openWithoutBook,
-                           Boolean pauseGameOverride, boolean hud) {
+                           Boolean pauseGameOverride, boolean hud, BookFeatures features) {
         public BookMeta {
             if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
@@ -231,6 +299,7 @@ public final class ClientModel {
             }
             macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
             shell = shell == null ? BookShell.EMPTY : shell;
+            features = features == null ? BookFeatures.DEFAULT : features;
             // the vessel's sounds and the old top-level fields are one thing to a caller: sounds.* wins
             if (shell.sounds().open() != null) {
                 openSound = shell.sounds().open();
@@ -263,7 +332,109 @@ public final class ClientModel {
                         String recipePanel, String recipePanelEdge, String recipePanelTexture) {
             this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
                     flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
-                    recipePanelTexture, BookShell.EMPTY, true, null, true);
+                    recipePanelTexture, BookShell.EMPTY, true, null, true, BookFeatures.DEFAULT);
+        }
+
+        /** A book's form written before the feature switches were carried: every switch on. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel, Map<String, String> macros,
+                        String recipePanel, String recipePanelEdge, String recipePanelTexture,
+                        BookShell shell, boolean openWithoutBook, Boolean pauseGameOverride, boolean hud) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
+                    recipePanelTexture, shell, openWithoutBook, pauseGameOverride, hud, BookFeatures.DEFAULT);
+        }
+
+        // The feature switches, read straight off the carried {@link BookFeatures} (all on unless the book said otherwise).
+
+        public boolean bookItem() {
+            return features.bookItem();
+        }
+
+        public boolean lookupKey() {
+            return features.lookupKey();
+        }
+
+        public boolean sign() {
+            return features.sign();
+        }
+
+        public boolean questWithText() {
+            return features.questWithText();
+        }
+
+        public String reveal() {
+            return features.reveal();
+        }
+
+        public boolean autoClaim() {
+            return features.autoClaim();
+        }
+
+        /** Alias for {@link #autoClaim()}. */
+        public boolean autoClaimFeature() {
+            return features.autoClaim();
+        }
+
+        public boolean tasks() {
+            return features.tasks();
+        }
+
+        public boolean rewards() {
+            return features.rewards();
+        }
+
+        public boolean points() {
+            return features.points();
+        }
+
+        public boolean itemTooltips() {
+            return features.itemTooltips();
+        }
+
+        public boolean viewerTabs() {
+            return features.viewerTabs();
+        }
+
+        public boolean progressBar() {
+            return features.progressBar();
+        }
+
+        public boolean recipeEmbeds() {
+            return features.recipeEmbeds();
+        }
+
+        public boolean sceneControls() {
+            return features.sceneControls();
+        }
+
+        public boolean sceneMaterials() {
+            return features.sceneMaterials();
+        }
+
+        public boolean sceneLayers() {
+            return features.sceneLayers();
+        }
+
+        public boolean sceneReset() {
+            return features.sceneReset();
+        }
+
+        public boolean sceneTooltip() {
+            return features.sceneTooltip();
+        }
+
+        public boolean sceneRotate() {
+            return features.sceneRotate();
+        }
+
+        public boolean sceneExpand() {
+            return features.sceneExpand();
+        }
+
+        public boolean unreadMarks() {
+            return features.unreadMarks();
         }
     }
 
@@ -301,7 +472,8 @@ public final class ClientModel {
         return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
                 meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
-                meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride(), meta.hud());
+                meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride(),
+                meta.hud(), meta.features());
     }
 
     /**
@@ -318,7 +490,40 @@ public final class ClientModel {
                 macrosOf(book), str(book, "recipe_panel"), str(book, "recipe_panel_edge"),
                 str(book, "recipe_panel_texture"), BookShell.fromJson(book),
                 boolOr(features, book, "open_without_book", true), pauseGameOf(book),
-                HudGate.hudFlag(features, book));
+                HudGate.hudFlag(features, book), BookFeatures.of(features));
+    }
+
+    /** One book's feature switches; a book the bundle never named keeps every switch on. */
+    public BookFeatures bookFeatures(String bookId) {
+        if (bookId == null) {
+            return BookFeatures.DEFAULT;
+        }
+        return bookMeta(bookId).features();
+    }
+
+    /**
+     * The features in force for a chapter: its book's switches with the chapter's own {@code features} object
+     * laid over them, exactly as the server resolves them (all on when the chapter names no book).
+     */
+    public BookFeatures featuresForChapter(Chapter chapter) {
+        if (chapter == null) {
+            return BookFeatures.DEFAULT;
+        }
+        return chapter.features != null ? chapter.features : bookFeatures(chapter.bookId);
+    }
+
+    /** The features in force for a node: its chapter's book's switches; an unassigned node keeps every switch on. */
+    public BookFeatures featuresFor(Node node) {
+        if (node == null) {
+            return BookFeatures.DEFAULT;
+        }
+        return featuresForChapter(chapterOf.get(node.key));
+    }
+
+    /** The features in force for the node with this global key; an unknown key keeps every switch on. */
+    public BookFeatures featuresForNode(String nodeKey) {
+        Node node = nodeKey == null ? null : nodesByKey.get(nodeKey);
+        return node == null ? BookFeatures.DEFAULT : featuresFor(node);
     }
 
     /** The book's own {@code pause_game} when it wrote one, else null (the pack-wide setting applies). */
@@ -527,11 +732,16 @@ public final class ClientModel {
         public final String preset;
         /** {@code defaults.detail_width} (FTB Quests' {@code default_min_width}); 0 = no minimum. */
         public final int defaultDetailWidth;
+        /** The chapter's {@code features} over its book's switches, resolved as the server resolves them. */
+        public final BookFeatures features;
 
         Chapter(ClientModel m, String id, JsonObject o, Map<String, Integer> groupOrder) {
             this.id = id;
             String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
             this.bookId = book == null || book.isBlank() ? null : book;
+            JsonObject chapterFeatures = o.has("features") && o.get("features").isJsonObject()
+                    ? o.getAsJsonObject("features") : null;
+            this.features = m.bookFeatures(this.bookId).overlay(chapterFeatures);
             int colon = id.indexOf(':');
             this.namespace = id.substring(0, colon);
             this.path = id.substring(colon + 1);

@@ -37,7 +37,7 @@ import java.util.Set;
  * The screen owns nothing global: it applies its book's palette and click sound in {@code init} and puts the
  * player's own look back in {@code removed}, so another mod's book (or the HUD) never keeps this book's colours.
  */
-final class CanvasBookScreen extends GuideScreen {
+final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.api.client.ExpandedSceneParent {
 
     private static final int ROW_H = 18;
     private static final int ENTRY_H = 16;
@@ -57,6 +57,8 @@ final class CanvasBookScreen extends GuideScreen {
     private String bookId;
     private String chapterId = "";
     private ClientModel.BookMeta bookMeta;
+    /** Set for the hop to the full-screen scene viewer: that visit must not tear this screen down. */
+    private boolean openingExpandedScene;
     private BookShell shell = BookShell.EMPTY;
     private BookShell.FrameSpec frameSpec = BookShell.FrameSpec.EMPTY;
     private GuidePageLayout.Rect frameRect = new GuidePageLayout.Rect(0, 0, 0, 0);
@@ -131,8 +133,19 @@ final class CanvasBookScreen extends GuideScreen {
     }
 
     @Override
+    public void markOpeningExpandedScene() {
+        openingExpandedScene = true;
+    }
+
+    @Override
     public void removed() {
         super.removed();
+        if (openingExpandedScene) {
+            openingExpandedScene = false;
+            PendingToasts.flushIfNotSuspended(() -> {
+            });
+            return;
+        }
         // the book's look and click sound never outlive this screen: another mod's book or the HUD
         // opened next applies its own, so restoring here is always safe
         Ui.applyBookLook((ClientModel.BookMeta) null);
@@ -365,6 +378,12 @@ final class CanvasBookScreen extends GuideScreen {
                             ? GuideSceneWidget.forTarget(spec.target())
                             : GuideSceneWidget.forEntry(nodeKey, spec.index());
                     slot.scene.setDeferTooltips(true);
+                    ClientModel.BookFeatures bf = bookMeta == null ? null : bookMeta.features();
+                    slot.scene.setBookSceneSwitches(
+                            bf == null ? null : bf.sceneControls(), bf == null ? null : bf.sceneMaterials(),
+                            bf == null ? null : bf.sceneLayers(), bf == null ? null : bf.sceneReset(),
+                            bf == null ? null : bf.sceneTooltip(), bf == null ? null : bf.sceneRotate(),
+                            bf == null ? null : bf.sceneExpand());
                 }
                 case "recipe" -> {
                     slot.recipe = spec.target() != null

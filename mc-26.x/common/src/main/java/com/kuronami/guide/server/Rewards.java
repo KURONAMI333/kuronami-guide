@@ -82,6 +82,14 @@ public final class Rewards {
             // quest does not wait for a reward that can never be paid (2026-11-01)
             return true;
         }
+        // rewards off ({@code features.rewards}) pays nothing and settles the claim, so no quest waits for it
+        if (!ProgressRules.rewardsOn(n)) {
+            return true;
+        }
+        // points off ({@code features.points}) pays no points reward either
+        if ("points".equals(ProgressService.type(rw)) && !ProgressRules.pointsOn(n)) {
+            return true;
+        }
         if (ProgressService.opsPaid(n, rw)) {
             // GuideOps.payForStage already applied value and points rewards; paying them here would double them
             return true;

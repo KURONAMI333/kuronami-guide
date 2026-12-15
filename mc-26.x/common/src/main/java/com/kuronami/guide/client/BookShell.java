@@ -659,9 +659,21 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     public record ChromeSpec(@Nullable Boolean bookmarks, @Nullable Boolean pageNumbers,
                              @Nullable Boolean arrows, @Nullable Boolean header, @Nullable Boolean search,
                              @Nullable Boolean sizeToggle, @Nullable Boolean libraryButton,
-                             @Nullable Boolean backButton) {
+                             @Nullable Boolean backButton, @Nullable Boolean breadcrumb,
+                             @Nullable Boolean treeButton, @Nullable Boolean settingsButton,
+                             @Nullable Boolean viewerButtons) {
 
-        public static final ChromeSpec EMPTY = new ChromeSpec(null, null, null, null, null, null, null, null);
+        public static final ChromeSpec EMPTY = new ChromeSpec(null, null, null, null, null, null, null, null,
+                null, null, null, null);
+
+        /** The form before the header pieces were named: every piece keeps its layout's default. */
+        public ChromeSpec(@Nullable Boolean bookmarks, @Nullable Boolean pageNumbers,
+                          @Nullable Boolean arrows, @Nullable Boolean header, @Nullable Boolean search,
+                          @Nullable Boolean sizeToggle, @Nullable Boolean libraryButton,
+                          @Nullable Boolean backButton) {
+            this(bookmarks, pageNumbers, arrows, header, search, sizeToggle, libraryButton, backButton,
+                    null, null, null, null);
+        }
 
         static ChromeSpec parse(@Nullable JsonElement e) {
             if (e == null || !e.isJsonObject()) {
@@ -676,7 +688,11 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     bool(o, "search"),
                     bool(o, "size_toggle") != null ? bool(o, "size_toggle") : bool(o, "sizeToggle"),
                     bool(o, "library_button") != null ? bool(o, "library_button") : bool(o, "libraryButton"),
-                    bool(o, "back_button") != null ? bool(o, "back_button") : bool(o, "backButton"));
+                    bool(o, "back_button") != null ? bool(o, "back_button") : bool(o, "backButton"),
+                    bool(o, "breadcrumb"),
+                    bool(o, "tree_button") != null ? bool(o, "tree_button") : bool(o, "treeButton"),
+                    bool(o, "settings_button") != null ? bool(o, "settings_button") : bool(o, "settingsButton"),
+                    bool(o, "viewer_buttons") != null ? bool(o, "viewer_buttons") : bool(o, "viewerButtons"));
         }
 
         ChromeSpec overlay(ChromeSpec inline) {
@@ -691,12 +707,17 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     inline.search != null ? inline.search : search,
                     inline.sizeToggle != null ? inline.sizeToggle : sizeToggle,
                     inline.libraryButton != null ? inline.libraryButton : libraryButton,
-                    inline.backButton != null ? inline.backButton : backButton);
+                    inline.backButton != null ? inline.backButton : backButton,
+                    inline.breadcrumb != null ? inline.breadcrumb : breadcrumb,
+                    inline.treeButton != null ? inline.treeButton : treeButton,
+                    inline.settingsButton != null ? inline.settingsButton : settingsButton,
+                    inline.viewerButtons != null ? inline.viewerButtons : viewerButtons);
         }
 
         public String signature() {
             return bookmarks + "/" + pageNumbers + "/" + arrows + "/" + header + "/" + search + "/"
-                    + sizeToggle + "/" + libraryButton + "/" + backButton;
+                    + sizeToggle + "/" + libraryButton + "/" + backButton + "/" + breadcrumb + "/"
+                    + treeButton + "/" + settingsButton + "/" + viewerButtons;
         }
     }
 

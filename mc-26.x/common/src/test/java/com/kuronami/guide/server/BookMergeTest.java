@@ -11,8 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BookMergeTest {
 
@@ -89,6 +91,29 @@ class BookMergeTest {
         assertEquals(List.of("pc", "pb", "pa"), merged.books().get("ns:c").chapters());
         assertEquals("ns:c", merged.chapters().get("ns:pa").bookId());
         assertEquals("ns:c", merged.chapters().get("ns:pb").bookId());
+    }
+
+    @Test
+    void extendPresetNeverReplacesTheTargetBookFeatures() {
+        Book target = new Book("alpha:main", "alpha", "main", new JsonObject(), "free", Map.of(),
+                Features.GUIDEBOOK, new JsonObject(), List.of("c1"), false, new JsonObject(), Map.of(), null);
+        JsonObject extraRaw = com.google.gson.JsonParser.parseString(
+                "{\"preset\": \"minimal\", \"features\": {\"preset\": \"minimal\", \"hud\": true}}")
+                .getAsJsonObject();
+        Book extra = new Book("beta:extra", "beta", "extra", new JsonObject(), "free", Map.of(),
+                Features.MINIMAL, new JsonObject(), List.of("c2"), false, extraRaw, Map.of(), "alpha:main");
+        Book merged = target.mergedWith(extra);
+        assertTrue(merged.features().hud(), "the explicitly written key still overlays");
+        assertTrue(merged.features().lookupKey(), "the guidebook base stays: minimal never replaced it");
+        assertTrue(merged.features().sceneControls());
+        assertFalse(merged.features().tasks());
+
+        JsonObject presetOnly = com.google.gson.JsonParser.parseString("{\"preset\": \"minimal\"}")
+                .getAsJsonObject();
+        Book presetExtra = new Book("beta:extra", "beta", "extra", new JsonObject(), "free", Map.of(),
+                Features.MINIMAL, new JsonObject(), List.of(), false, presetOnly, Map.of(), "alpha:main");
+        assertEquals(Features.GUIDEBOOK, target.mergedWith(presetExtra).features(),
+                "a top-level preset with no features object changes nothing");
     }
 
     @Test

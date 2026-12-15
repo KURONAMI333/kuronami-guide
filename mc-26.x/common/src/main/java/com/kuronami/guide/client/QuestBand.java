@@ -70,6 +70,26 @@ final class QuestBand {
                 || ch != null && ch.skills && n.tasks.isEmpty();
     }
 
+    /** Whether the page band may show at all ({@code features.quest_with_text}); no features means the old behaviour. */
+    static boolean questWithTextAllowed(ClientModel.BookFeatures features) {
+        return features == null || features.questWithText();
+    }
+
+    /** Whether reward rows may show ({@code features.rewards}); no features means the old behaviour. */
+    static boolean rewardsAllowed(ClientModel.BookFeatures features) {
+        return features == null || features.rewards();
+    }
+
+    /** {@link #has} under a book's switches: a book with quest text off ({@code quest_with_text}) has no band on its pages. */
+    static boolean has(ClientModel.Node n, ClientModel.Chapter ch, ClientModel.BookFeatures features) {
+        return has(n, ch) && questWithTextAllowed(features);
+    }
+
+    /** {@link #has} resolved through the model: the node's book decides whether its pages carry the band. */
+    static boolean has(ClientModel m, ClientModel.Node n, ClientModel.Chapter ch) {
+        return m != null && has(n, ch, m.featuresForNode(n.key));
+    }
+
     int pick(String key) {
         return picks.getOrDefault(key, -1);
     }
@@ -101,7 +121,8 @@ final class QuestBand {
         if (!skill) {
             cy = tasks(g, host, font, n, state, ix, cy, iw, mouseX, mouseY, maxTasks, clipTop, clipBottom);
         }
-        rewards(g, host, font, n, state, skill, ix, cy, iw, mouseX, mouseY, clipTop, clipBottom);
+        rewards(g, host, font, n, state, skill, ix, cy, iw, mouseX, mouseY, clipTop, clipBottom,
+                rewardsAllowed(m.featuresForNode(n.key)));
         return y + height;
     }
 
@@ -124,9 +145,11 @@ final class QuestBand {
         int iy = y + (LINE - 16) / 2;
         int ty = y + (LINE - 8) / 2;
         int right = x + w - 3;
-        if (details) {
+        // a book with rewards off ({@code features.rewards}) shows no reward rows on the line; its claim button stays
+        boolean showRewards = rewardsAllowed(m.featuresForNode(n.key));
+        if (details && (showRewards || state == State.CLAIM)) {
             right = lineRewards(g, host, font, n, state, skill, x + w / 2, right, y + (LINE - SLOT) / 2, mouseX, mouseY,
-                    live);
+                    live, showRewards);
         }
         int lx = x + 6;
         if (state != State.CLAIM || !details) {
@@ -161,7 +184,7 @@ final class QuestBand {
             }
         }
         int ly = y + LINE + 3;
-        if (details) {
+        if (details && showRewards) {
             for (Component name : rewardNames(n)) {
                 Ui.text(g, font, trim(font, name.getString(), w), x + 6, ly, Ui.TEXT);
                 ly += 10;
@@ -253,8 +276,10 @@ final class QuestBand {
 
     /** The line's right end: reward slots then the claim; returns the x left of them. */
     private int lineRewards(GuiGraphicsExtractor g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
-                            int limit, int right, int sy, int mouseX, int mouseY, boolean live) {
+                            int limit, int right, int sy, int mouseX, int mouseY, boolean live,
+                            boolean showRewardSlots) {
         boolean claim = state == State.CLAIM;
+        boolean needsChoice = showRewardSlots && n.needsChoice();
         if (claim) {
             Component action;
             int accent;
@@ -268,13 +293,13 @@ final class QuestBand {
             }
             int aw = Ui.textWidth(font, action) + 2 * Ui.S2;
             int pick = pick(n.key);
-            boolean ready = skill || !n.needsChoice() || pick >= 0;
+            boolean ready = skill || !needsChoice || pick >= 0;
             if (live) {
                 button(g, host, font, action, right - aw, sy + (SLOT - BTN) / 2, aw, accent, ready, mouseX, mouseY, () -> {
                     if (skill) {
                         ClientProgress.send("take", n.key, 0);
                     } else {
-                        ClientProgress.send("claim", n.key, n.needsChoice() ? pick : -1);
+                        ClientProgress.send("claim", n.key, needsChoice ? pick : -1);
                         picks.remove(n.key);
                     }
                     host.claimed(n.key);
@@ -282,7 +307,7 @@ final class QuestBand {
             }
             right -= aw + Ui.S2;
         }
-        int count = n.rewards.size() + n.choice.size();
+        int count = showRewardSlots ? n.rewards.size() + n.choice.size() : 0;
         int room = Math.max(0, (right - limit) / (SLOT + 2));
         int drawn = Math.min(count, room);
         int rx = right - drawn * (SLOT + 2) + 2;
@@ -356,7 +381,7 @@ final class QuestBand {
     private record StripPlan(int height, boolean done, boolean locked, boolean stageLabel,
                              List<Integer> tasks, int hidden, int textLines, boolean hasTasks, boolean hasRewards,
                              boolean split, int actionIndex, int taskPerRow, int fixedPerRow, int choicePerRow,
-                             int leftContent, int rightContent) {
+                             int leftContent, int rightContent, boolean showRewards) {
     }
 
     /** The stage this node is on, clamped to the stages the server sent; a v1 node and a one-stage node answer 0. */
@@ -369,7 +394,7 @@ final class QuestBand {
         if (n == null) {
             return 0;
         }
-        return plan(n, Math.max(0, w)).height();
+        return plan(m, n, Math.max(0, w)).height();
     }
 
     // The strip's column arithmetic lives in StripGeometry (pure, so it is unit-tested without the game);
@@ -426,9 +451,11 @@ final class QuestBand {
         return -1;
     }
 
-    private static StripPlan plan(ClientModel.Node n, int w) {
+    private static StripPlan plan(ClientModel m, ClientModel.Node n, int w) {
         State state = ClientProgress.state(n.key);
         int stage = stageOf(n);
+        // a book with rewards off ({@code features.rewards}) shows no reward rows; the claim to finish stays
+        boolean showRewards = m == null || rewardsAllowed(m.featuresForNode(n.key));
         List<Integer> tasks = new ArrayList<>();
         List<ClientModel.Task> stageTasks = n.tasksForStage(stage);
         for (int i = 0; i < stageTasks.size(); i++) {
@@ -436,16 +463,17 @@ final class QuestBand {
                 tasks.add(i);
             }
         }
-        List<ItemStack> rewards = n.rewardsForStage(stage);
-        List<ItemStack> choice = n.choiceForStage(stage);
-        int textLines = rewardNames(n, stage).size() + n.rewardLinesForStage(stage).size();
+        List<ItemStack> rewards = showRewards ? n.rewardsForStage(stage) : List.of();
+        List<ItemStack> choice = showRewards ? n.choiceForStage(stage) : List.of();
+        int textLines = showRewards ? rewardNames(n, stage).size() + n.rewardLinesForStage(stage).size() : 0;
         if (state == State.DONE) {
             return new StripPlan(STRIP_DONE_H, true, false, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1,
-                    0, 0);
+                    0, 0, showRewards);
         }
         if (state == State.LOCKED) {
             // a locked strip only says it is locked: no task or reward captions to name
-            return new StripPlan(STRIP_H, false, true, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0);
+            return new StripPlan(STRIP_H, false, true, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0,
+                    showRewards);
         }
         boolean hasTasks = !tasks.isEmpty();
         boolean hasRewards = !rewards.isEmpty() || !choice.isEmpty() || textLines > 0 || state == State.CLAIM;
@@ -464,14 +492,15 @@ final class QuestBand {
                 : hasTasks ? leftContent : hasRewards ? rightContent : 0;
         boolean stageLabel = ClientProgress.view().guideStageCount(n.key) > 1;
         if (!hasTasks && !hasRewards && !stageLabel) {
-            return new StripPlan(0, false, false, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0);
+            return new StripPlan(0, false, false, false, tasks, 0, 0, false, false, false, -1, 1, 1, 1, 0, 0,
+                    showRewards);
         }
         int heading = hasTasks || hasRewards ? STRIP_LABEL_H : 0;
         int h = 2 * STRIP_PAD_Y + (stageLabel ? STRIP_LABEL_H : 0) + heading + body;
         h = Math.max(STRIP_H, h);
         return new StripPlan(h, false, false, stageLabel, tasks, hidden, textLines, hasTasks, hasRewards, split,
                 actionIndex, taskPerRow(taskColW), fixedRewardPerRow(rewardColW), choicePerRow(rewardColW),
-                leftContent, rightContent);
+                leftContent, rightContent, showRewards);
     }
 
     /**
@@ -487,7 +516,7 @@ final class QuestBand {
         boolean skill = ch != null && ch.skills && n.tasks.isEmpty();
         boolean details = !(n.hideDetailsUntilStartable && state == State.LOCKED);
         int stage = stageOf(n);
-        StripPlan plan = plan(n, Math.max(0, w));
+        StripPlan plan = plan(m, n, Math.max(0, w));
         int h = plan.height();
         if (h <= 0) {
             return y;
@@ -666,11 +695,13 @@ final class QuestBand {
                                    boolean skill, StripPlan plan, int x, int colW, int contentTop, int bodyH,
                                    int mouseX, int mouseY, int clipTop, int clipBottom) {
         boolean claim = state == State.CLAIM;
-        boolean needsChoice = n.choiceRewardForStage(stage);
+        // rewards off ({@code features.rewards}): no reward rows, but the claim that finishes the quest stays
+        boolean showRewards = plan.showRewards();
+        boolean needsChoice = showRewards && n.choiceRewardForStage(stage);
         boolean ready = skill || !needsChoice || pick(n.key) >= 0;
-        List<ItemStack> rewards = n.rewardsForStage(stage);
-        List<Integer> rewardIndices = n.rewardIndicesForStage(stage);
-        List<ItemStack> choice = n.choiceForStage(stage);
+        List<ItemStack> rewards = showRewards ? n.rewardsForStage(stage) : List.of();
+        List<Integer> rewardIndices = showRewards ? n.rewardIndicesForStage(stage) : List.of();
+        List<ItemStack> choice = showRewards ? n.choiceForStage(stage) : List.of();
         int startY = contentTop + Math.max(0, (bodyH - plan.rightContent()) / 2);
         int cy = startY;
         int fixedPerRow = Math.max(1, plan.fixedPerRow());
@@ -762,7 +793,7 @@ final class QuestBand {
             }
             cy += StripGeometry.slotRowsHeight(choiceRows, StripGeometry.CHOICE_SLOT, StripGeometry.SLOT_GAP);
         }
-        if (plan.textLines() > 0) {
+        if (showRewards && plan.textLines() > 0) {
             if (cy > startY) {
                 cy += STRIP_GROUP_GAP;
             }
@@ -1115,8 +1146,11 @@ final class QuestBand {
 
     /** Rewards, the reward to pick, and the claim (or a skill's unlock) at the row's right end. */
     private void rewards(GuiGraphicsExtractor g, Host host, Font font, ClientModel.Node n, State state, boolean skill,
-                         int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom) {
-        boolean anyReward = !n.rewards.isEmpty() || !n.choice.isEmpty() || !n.rewardLines.isEmpty();
+                         int x, int y, int w, int mouseX, int mouseY, int clipTop, int clipBottom,
+                         boolean showRewards) {
+        // rewards off ({@code features.rewards}): no reward rows, but the claim that finishes the quest stays
+        boolean anyReward = showRewards && (!n.rewards.isEmpty() || !n.choice.isEmpty() || !n.rewardLines.isEmpty());
+        boolean needsChoice = showRewards && n.needsChoice();
         boolean claim = state == State.CLAIM;
         if (!anyReward && !claim) {
             return;
@@ -1139,7 +1173,7 @@ final class QuestBand {
         int pick = pick(n.key);
         int rx = x;
         int ry = y;
-        for (int i = 0; i < n.rewards.size(); i++) {
+        for (int i = 0; showRewards && i < n.rewards.size(); i++) {
             if (rx + SLOT > slotsRight) {
                 break;
             }
@@ -1148,17 +1182,17 @@ final class QuestBand {
             boolean taken = ClientProgress.rewardClaimed(n.key, index);
             GuideClientApi.Display look = GuideClientApi.rewardDisplay(rewardType(n, i), n.rewardJson(i));
             slot(g, host, font, look == null || look.icon().isEmpty() ? r : look.icon(), rx, ry, false, taken, mouseX, mouseY);
-            boolean canTake = claim && !skill && !taken && (!n.needsChoice() || pick >= 0);
+            boolean canTake = claim && !skill && !taken && (!needsChoice || pick >= 0);
             if (canTake && ry + SLOT > clipTop && ry < clipBottom) {
                 // one reward at a time, as before: the slot itself takes it
                 host.click(rx, ry, SLOT, SLOT, () -> {
-                    ClientProgress.send("claim_reward", n.key, index, n.needsChoice() ? pick(n.key) : -1);
+                    ClientProgress.send("claim_reward", n.key, index, needsChoice ? pick(n.key) : -1);
                     host.claimed(n.key);
                 });
             }
             rx += SLOT + 4;
         }
-        if (!n.choice.isEmpty()) {
+        if (showRewards && !n.choice.isEmpty()) {
             if (!n.rewards.isEmpty()) {
                 // a thin gap tells the fixed rewards from the ones to pick from
                 rx += 4;
@@ -1180,27 +1214,29 @@ final class QuestBand {
             }
         }
         if (action != null && ry + SLOT > clipTop && ry < clipBottom) {
-            boolean ready = skill || !n.needsChoice() || pick >= 0;
+            boolean ready = skill || !needsChoice || pick >= 0;
             Component a = action;
             button(g, host, font, a, x + w - actionW, ry + (SLOT - BTN) / 2, actionW, accent, ready, mouseX, mouseY, () -> {
                 if (skill) {
                     ClientProgress.send("take", n.key, 0);
                 } else {
-                    ClientProgress.send("claim", n.key, n.needsChoice() ? pick : -1);
+                    ClientProgress.send("claim", n.key, needsChoice ? pick : -1);
                     picks.remove(n.key);
                 }
                 host.claimed(n.key);
             });
         }
-        boolean row = !n.rewards.isEmpty() || !n.choice.isEmpty() || claim;
+        boolean row = (showRewards && (!n.rewards.isEmpty() || !n.choice.isEmpty())) || claim;
         int ly = row ? ry + SLOT + 2 : ry;
-        for (Component name : rewardNames(n)) {
-            Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
-            ly += 10;
-        }
-        for (String line : n.rewardLines) {
-            Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
-            ly += 10;
+        if (showRewards) {
+            for (Component name : rewardNames(n)) {
+                Ui.text(g, font, trim(font, name.getString(), w), x, ly, Ui.TEXT);
+                ly += 10;
+            }
+            for (String line : n.rewardLines) {
+                Ui.text(g, font, trim(font, line, w), x, ly, Ui.TEXT);
+                ly += 10;
+            }
         }
     }
 
@@ -1228,14 +1264,17 @@ final class QuestBand {
                 }
                 h += rows * ROW + (hidden > 0 ? 12 : 0);
             }
-            boolean slots = !n.rewards.isEmpty() || !n.choice.isEmpty();
+            boolean showRewards = rewardsAllowed(m.featuresForNode(n.key));
+            boolean slots = showRewards && (!n.rewards.isEmpty() || !n.choice.isEmpty());
             boolean claim = state == State.CLAIM;
             if (slots || claim) {
                 h += 2 + SLOT + 2;
-            } else if (!n.rewardLines.isEmpty()) {
+            } else if (showRewards && !n.rewardLines.isEmpty()) {
                 h += 2;
             }
-            h += (rewardNames(n).size() + n.rewardLines.size()) * (10);
+            if (showRewards) {
+                h += (rewardNames(n).size() + n.rewardLines.size()) * (10);
+            }
         }
         return h + PAD - 2;
     }

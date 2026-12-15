@@ -144,6 +144,15 @@ public final class SceneControlsDraw {
         g.fill(x + w - 1, y, x + w, y + h, edge);
     }
 
+    /** A tile icon drawn centred in a chip-sized box, in the given ink: the bridge the scene widget crosses
+     *  to reach {@link Tiles} without borrowing its package-private drawing. */
+    public static void iconChip(GuiGraphicsExtractor g, int x, int y, int size, String icon, int color) {
+        if (g == null || size <= 0 || icon == null) {
+            return;
+        }
+        Tiles.icon(g, icon, x + (size - 11) / 2f, y + (size - 11) / 2f, 11, color);
+    }
+
     /** Whether a point sits inside a rectangle. */
     public static boolean contains(int mouseX, int mouseY, int x, int y, int w, int h) {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;

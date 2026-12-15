@@ -88,6 +88,11 @@ public final class QuestViewerData {
         };
     }
 
+    /** True when a book with these switches may appear in recipe-viewer tabs; null keeps every switch on. */
+    public static boolean viewerTabsAllowed(ClientModel.BookFeatures features) {
+        return features == null || features.viewerTabs();
+    }
+
     /** Rebuilds from the bundle. Called after a sync (and on logout, with no model). */
     public static void rebuildAll() {
         ClientModel model = ClientProgress.model();
@@ -103,6 +108,10 @@ public final class QuestViewerData {
                 boolean hidden = node.hideFromRecipeViewer != null
                         ? node.hideFromRecipeViewer : model.file.hidesFromRecipeViewers();
                 if (hidden) {
+                    continue;
+                }
+                // viewer_tabs=false books keep their quests out of every recipe viewer (JEI/EMI/REI)
+                if (!viewerTabsAllowed(model.featuresForNode(node.key))) {
                     continue;
                 }
                 Quest quest = questOf(chapter, node, tables);

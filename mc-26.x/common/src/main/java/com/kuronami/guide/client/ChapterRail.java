@@ -364,6 +364,15 @@ final class ChapterRail {
 
     // ------------------------------------------------------------------ derived rows
 
+    private static boolean progressCountShown(@org.jetbrains.annotations.Nullable ClientModel m,
+                                              ClientModel.Chapter c) {
+        if (m == null || c == null) {
+            return true;
+        }
+        ClientModel.BookFeatures features = m.featuresForChapter(c);
+        return features == null || features.progressBar();
+    }
+
     /** Rebuilds the badges, counts and rows from the progress (the screen decides when, via {@link #isCurrent}). */
     void rebuild(ClientModel m, Font font, boolean searching) {
         builtFor = ClientProgress.progress();
@@ -442,7 +451,8 @@ final class ChapterRail {
                 // as wide as the widest of these, so a name is cut only when the list hits its limit. A chapter in a
                 // group also carries the 10px indent it wears while the list is open.
                 int right = badge > 0 ? Math.max(Ui.BADGE_H, Ui.textWidth(font, String.valueOf(badge)) + 4) + 4
-                        : !c.skills && !content ? 0 : Ui.textWidth(font, done + "/" + shown) + 6;
+                        : !c.skills && (!content || !progressCountShown(m, c)) ? 0
+                        : Ui.textWidth(font, done + "/" + shown) + 6;
                 int indent = c.group != null && m.groupTitle(c) != null ? GROUP_INDENT : 0;
                 railWidest = Math.max(railWidest, Ui.textWidth(font, c.title) + right + indent);
             }
@@ -735,7 +745,8 @@ final class ChapterRail {
                     Component progress = c.skills
                             ? Component.translatable("screen.kuronami_guide.level_short",
                             ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0))
-                            : chapterContent.getOrDefault(c.id, false) ? Component.literal(cnt[0] + "/" + cnt[1]) : null;
+                            : chapterContent.getOrDefault(c.id, false) && progressCountShown(m, c)
+                            ? Component.literal(cnt[0] + "/" + cnt[1]) : null;
                     railTip = progress == null ? List.of(c.title) : List.of(c.title, progress);
                 }
                 railTipX = 4 + w + 4;
@@ -822,7 +833,7 @@ final class ChapterRail {
                     // a pure reading chapter has nothing to work on, so it shows neither "0/0" nor a completion tick
                     String right = c.skills ? Component.translatable("screen.kuronami_guide.level_short",
                             ClientProgress.progress().level.getOrDefault(ProgressRules.key(c.id, c.pool), 0)).getString()
-                            : content ? cnt[0] + "/" + cnt[1] : null;
+                            : content && progressCountShown(m, c) ? cnt[0] + "/" + cnt[1] : null;
                     boolean hover = mouseX >= 4 && mouseX < 4 + w && my >= ry && my < ry + hgt;
                     if (hover && locked) {
                         // the pack's own words for why it is closed; the row itself stays a row
@@ -841,7 +852,7 @@ final class ChapterRail {
                         cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked, indent);
                     } else {
                         cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, badges.getOrDefault(c.id, 0),
-                                !c.skills && content && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked, indent);
+                                !c.skills && content && progressCountShown(m, c) && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked, indent);
                     }
                     if (hover && cut && !locked) {
                         // the name is cut in its row: the whole of it beside the rail, level with the row

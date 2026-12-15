@@ -183,8 +183,38 @@ public final class GuideRules {
         if (decl == null || !decl.isPoints()) {
             return false;
         }
-        return exchangeCost(decl, state, actor) > 0
+        return pointsEnabled(decl) && exchangeCost(decl, state, actor) > 0
                 && state.exchanges(actor, decl.name(), scope(decl.owner())) < decl.points().exchange().limit();
+    }
+
+    /**
+     * Whether points are in force for a point value ({@code features.points}): off only when every chapter that
+     * declares the value turned points off. A value no chapter declares keeps the old behaviour.
+     */
+    public boolean pointsEnabled(ValueDecl decl) {
+        if (decl == null || !decl.isPoints()) {
+            return true;
+        }
+        boolean declares = false;
+        for (Chapter chapter : data.chapters().values()) {
+            if (decl.name().equals(chapterValueName(chapter))) {
+                declares = true;
+                if (chapter.features() == null || chapter.features().points()) {
+                    return true;
+                }
+            }
+        }
+        return !declares;
+    }
+
+    /** Whether rewards are in force for an item ({@code features.rewards}); no features means the old behaviour. */
+    public static boolean rewardsOn(Item item) {
+        return item == null || item.features() == null || item.features().rewards();
+    }
+
+    /** Whether points are in force for an item ({@code features.points}); no features means the old behaviour. */
+    public static boolean pointsOn(Item item) {
+        return item == null || item.features() == null || item.features().points();
     }
 
     /** The world day counter, from the game tick: no real-world timezone is involved (same rule as v1). */
@@ -760,7 +790,7 @@ public final class GuideRules {
             return new View(done, State.OPEN);
         }
         if (tasksDone(item, stage, state, actor)) {
-            return new View(done, costAffordable(stage, state, actor) ? State.CLAIM : State.OPEN);
+            return new View(done, costAffordable(item, stage, state, actor) ? State.CLAIM : State.OPEN);
         }
         return new View(done, fraction(item, stage, state, actor) > 0 ? State.PROGRESS : State.OPEN);
     }
@@ -824,6 +854,10 @@ public final class GuideRules {
 
     /** A finished item whose collect button still has a reward to take is CLAIM, not DONE (v1's six states). */
     private boolean rewardsWaiting(GuideState state, GuideState.Actor actor, Item item) {
+        // rewards off ({@code features.rewards}): nothing is ever waiting to be claimed
+        if (!rewardsOn(item)) {
+            return false;
+        }
         GuideState.Scope scope = itemScope(item);
         if (state.hasMark(actor, item.key(), scope, item.key())) {
             return false;
@@ -1055,11 +1089,26 @@ public final class GuideRules {
 
     /** Only named values can be paid here; another kind closes the stage and is reported as an error by the validator. */
     public boolean costAffordable(Stage stage, GuideState state, GuideState.Actor actor) {
+        return costAffordable(stage, state, actor, true);
+    }
+
+    /**
+     * The same check for one item: a book with points off ({@code features.points}) charges no point costs, so a
+     * points cost never closes its stages. Other value costs still count.
+     */
+    public boolean costAffordable(Item item, Stage stage, GuideState state, GuideState.Actor actor) {
+        return costAffordable(stage, state, actor, pointsOn(item));
+    }
+
+    private boolean costAffordable(Stage stage, GuideState state, GuideState.Actor actor, boolean pointsCount) {
         for (Map.Entry<String, Long> entry : costAmounts(stage).entrySet()) {
             String name = entry.getKey();
             ValueDecl decl = declaration(name);
             if (decl == null) {
                 return false;
+            }
+            if (!pointsCount && decl.isPoints()) {
+                continue;
             }
             double have = decl.isPoints() ? availablePoints(state, actor, decl)
                     : state.value(actor, decl.name(), scope(decl.owner()), decl.start());
