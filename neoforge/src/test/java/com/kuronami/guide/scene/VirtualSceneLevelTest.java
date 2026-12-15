@@ -42,6 +42,27 @@ class VirtualSceneLevelTest {
     }
 
     @Test
+    void aVisibleRangeHidesBlocksBelowAndAboveIt() {
+        ready();
+        VirtualSceneLevel level = new VirtualSceneLevel();
+        BlockPos low = new BlockPos(0, 1, 0);
+        BlockPos mid = new BlockPos(0, 2, 0);
+        BlockPos high = new BlockPos(0, 3, 0);
+        level.put(low, Blocks.STONE.defaultBlockState());
+        level.put(mid, Blocks.CHEST.defaultBlockState());
+        level.put(high, Blocks.STONE.defaultBlockState());
+        level.setVisibleYRange(2, 2);
+        assertEquals(Blocks.AIR, level.getBlockState(low).getBlock(), "below the range reads as air");
+        assertEquals(Blocks.CHEST, level.getBlockState(mid).getBlock());
+        assertEquals(Blocks.AIR, level.getBlockState(high).getBlock(), "above the range reads as air");
+        assertNull(level.getBlockEntity(high), "outside the range no block entity is handed out");
+        assertNotNull(level.getBlockEntity(mid));
+        level.showAllLayers();
+        assertEquals(Blocks.STONE, level.getBlockState(low).getBlock());
+        assertEquals(Integer.MIN_VALUE, level.visibleMinY());
+    }
+
+    @Test
     void aPlainBlockHasNoBlockEntity() {
         ready();
         VirtualSceneLevel level = new VirtualSceneLevel();

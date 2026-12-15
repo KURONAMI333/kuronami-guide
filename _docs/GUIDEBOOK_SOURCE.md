@@ -43,8 +43,8 @@ Body rules:
 Given `--out <dir>`, the converter writes:
 
 ```
-<dir>/game/data/<namespace>/progression/chapters/<chapter>.json
-<dir>/game/data/<namespace>/progression/lang/<locale>.json
+<dir>/game/data/<namespace>/kuronami_guide/chapters/<chapter>.json
+<dir>/game/data/<namespace>/kuronami_guide/lang/<locale>.json
 <dir>/web/<namespace>-<chapter>-<locale>.html
 ```
 

@@ -39,12 +39,28 @@ public final class ItemTooltips {
     /** The page index follows the model and the recipe manager, not the player's progress. */
     private static Object guideModel;
     private static Object guideRecipes;
+    /** While a guide scene draws its own tooltip, the quest lines stay out of it. */
+    private static boolean suppressInScene;
 
     private ItemTooltips() {
     }
 
+    /** Runs {@code action} with the quest tooltip lines suppressed (a scene's own clean tooltip is drawn instead). */
+    public static void withoutTooltips(Runnable action) {
+        boolean previous = suppressInScene;
+        suppressInScene = true;
+        try {
+            action.run();
+        } finally {
+            suppressInScene = previous;
+        }
+    }
+
     /** Called by the loader's tooltip event. */
     public static void append(ItemStack stack, List<Component> lines) {
+        if (suppressInScene) {
+            return;
+        }
         // creative and recipe search build their indexes on worker threads and ask for tooltips there: never answer those
         if (!net.minecraft.client.Minecraft.getInstance().isSameThread()) {
             return;

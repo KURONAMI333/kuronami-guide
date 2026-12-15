@@ -81,7 +81,7 @@ at once, so a command that says "created" is followed by a book that has it (the
 | `remove_empty_reward_tables` | `/kguide table delete_empty` | A table with only a weight-0 entry is not empty. |
 | `open_book [id]` | `/kguide open_book [<chapter or node>]` | A player only; the console cannot open a screen. |
 | `clear_item_display_cache` | `/kguide clear_display_cache` | KQT keeps no display cache, so this only answers the command. |
-| `cleanup_stale_translations` | `/kguide cleanup_translations show\|execute` | `show` lists; `execute` rewrites the world data packs' `progression/lang/<locale>.json` and reports keys left in read-only packs. Run `/reload` to make the cleaned files the ones the server reads. |
+| `cleanup_stale_translations` | `/kguide cleanup_translations show\|execute` | `show` lists; `execute` rewrites the world data packs' `kuronami_guide/lang/<locale>.json` (the legacy `progression/lang/` path is matched too) and reports keys left in read-only packs. Run `/reload` to make the cleaned files the ones the server reads. |
 
 ## Rules the commands follow
 

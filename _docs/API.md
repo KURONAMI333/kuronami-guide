@@ -280,7 +280,7 @@ A read-only snapshot of the synced guide plus the few actions a foreign screen m
 | `books()` | Every book as a `BookView` (id, title, icon, layout, `openWithoutBook`, chapters). |
 | `book(id)` / `entry(key)` | One book or entry as `Optional<BookView>` / `Optional<EntryView>`. |
 | `search(bookId, query)` | Matching entries as `SearchHitView`s (case-insensitive; one book when `bookId` names one, every book otherwise; at most 200). |
-| `openBook(id)` / `openEntry(key)` / `openLibrary()` | Open the guide's own screens. |
+| `openBook(id)` / `openEntry(key)` / `openLibrary()` | Open the guide's own screens. `openBook` goes to the book's index or tree (a null or blank id opens the library, or the only book); `openEntry` opens the entry as a page and does nothing for a null or blank key. |
 | `markRead(key)` / `toggleBookmark(bookId, key)` / `claimRewards(key)` | Change the player's marks or ask the server to pay a finished entry. |
 
 The views are plain records copied out of the live model (books → chapters → entries), so holding one never keeps the guide's data alive or changes when the model reloads. With nothing synced every list is empty and every optional is empty.

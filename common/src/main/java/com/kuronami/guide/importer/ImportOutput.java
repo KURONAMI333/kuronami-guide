@@ -201,7 +201,7 @@ public final class ImportOutput {
         features.addProperty("book_item", true);
         features.addProperty("lookup_key", true);
         features.addProperty("sign", true);
-        features.addProperty("hud", false);
+        features.addProperty("hud", true);
         features.addProperty("quest_with_text", true);
         features.addProperty("reveal", "same_tier");
         features.addProperty("auto_claim", true);
@@ -217,6 +217,7 @@ public final class ImportOutput {
      */
     public static JsonObject readingFeatures() {
         JsonObject features = new JsonObject();
+        features.addProperty("hud", false);
         features.addProperty("tasks", false);
         features.addProperty("rewards", false);
         features.addProperty("points", false);

@@ -1037,7 +1037,7 @@ public final class GuidePageView {
                 return 0;
             }
             GuideScene scene = loaded.get();
-            return scene.frameHeight() + (scene.hasLayers() ? GuideScene.CONTROLS : 0);
+            return scene.frameHeight() + (scene.hasControls() ? GuideScene.CONTROLS : 0);
         }
 
         @Override

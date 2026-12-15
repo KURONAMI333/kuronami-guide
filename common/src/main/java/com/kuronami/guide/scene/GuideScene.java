@@ -18,13 +18,19 @@ import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.FluidState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -35,6 +41,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,8 +98,15 @@ public final class GuideScene {
     private float yaw;
     private float pitch;
     private int visibleMaxY;
+    /** Single-layer view: only the layer at {@link #visibleMaxY} is drawn and picked, the rest of the stack hidden. */
+    private boolean singleLayer;
+    /** Whether the materials card is laid over the frame's foot. */
+    private boolean materialsVisible;
     /** Block entities whose renderer already failed once; skipped (and warned about only on that first failure). */
     private final Set<BlockPos> failedBlockEntities = new HashSet<>();
+    /** {@link #blockCounts()} memo, keyed by (visibleMaxY, singleLayer); null until first use. */
+    private List<BlockCount> cachedCounts;
+    private long cachedCountsKey = Long.MIN_VALUE;
 
     // the geometry of the last draw, which pick() reads back
     private int lastX;
@@ -145,7 +159,17 @@ public final class GuideScene {
         this.centerX = built.isEmpty() ? 0 : (minX + maxX + 1) / 2.0;
         this.centerY = built.isEmpty() ? 0 : (minYY + maxYY + 1) / 2.0;
         this.centerZ = built.isEmpty() ? 0 : (minZ + maxZ + 1) / 2.0;
-        level.setVisibleMaxY(visibleMaxY);
+        syncLevelRange();
+    }
+
+    /** Keeps the virtual level's shown range in step with the view: one layer alone in single mode, the
+     *  cumulative stack otherwise, so neighbour culling and pick see the same blocks the eye does. */
+    private void syncLevelRange() {
+        if (singleLayer) {
+            level.setVisibleYRange(visibleMaxY, visibleMaxY);
+        } else {
+            level.setVisibleYRange(Integer.MIN_VALUE, visibleMaxY);
+        }
     }
 
     private static RenderType renderTypeOf(BlockState state) {
@@ -157,7 +181,7 @@ public final class GuideScene {
     /** Fits the frame (and the layer row, when there is one) to the room under it, as before. */
     public void fitTo(int below, int view) {
         int room = below * 2 >= view ? below : view;
-        shownHeight = Math.max(MIN_FRAME, Math.min(requestedHeight, room - (hasLayers() ? CONTROLS : 0)));
+        shownHeight = Math.max(MIN_FRAME, Math.min(requestedHeight, room - (hasControls() ? CONTROLS : 0)));
     }
 
     /** The scene's id as written in the page ({@code ns:path}). */
@@ -167,7 +191,7 @@ public final class GuideScene {
 
     /** Height the scene takes on the page: the frame and, only for a layered scene, its row. */
     public int height() {
-        return shownHeight + (hasLayers() ? CONTROLS : 0);
+        return shownHeight + (hasControls() ? CONTROLS : 0);
     }
 
     /** Height of the frame the scene is drawn into, after {@link #fitTo}. */
@@ -326,6 +350,49 @@ public final class GuideScene {
         return minY < maxY;
     }
 
+    /** Whether the control row under the frame is shown: every loaded scene carries the materials and reset chips,
+     *  and a layered one the layer stepper too, so the row is there even for a single-layer scene. */
+    public boolean hasControls() {
+        return !entries.isEmpty();
+    }
+
+    /** Whether only the {@link #visibleMaxY} layer is shown (the rest hidden), against the cumulative cut. */
+    public boolean singleLayer() {
+        return singleLayer;
+    }
+
+    /** Switches the single-layer view. Turning it on from the full stack drops to the bottom layer first, so the
+     *  switch always lands on one visible layer rather than on the whole scene. */
+    public void setSingleLayer(boolean singleLayer) {
+        if (singleLayer && visibleMaxY >= maxY) {
+            setVisibleMaxY(minY);
+        }
+        this.singleLayer = singleLayer;
+        syncLevelRange();
+    }
+
+    /** Flips between the cumulative cut and the single layer. */
+    public void toggleSingleLayer() {
+        setSingleLayer(!singleLayer);
+    }
+
+    /** Whether the materials card is laid over the frame's foot. */
+    public boolean materialsVisible() {
+        return materialsVisible;
+    }
+
+    public void setMaterialsVisible(boolean materialsVisible) {
+        this.materialsVisible = materialsVisible;
+    }
+
+    public void toggleMaterialsVisible() {
+        materialsVisible = !materialsVisible;
+    }
+
+    private boolean inRange(int y) {
+        return SceneRange.inRange(y, visibleMaxY, maxY, singleLayer);
+    }
+
     public int minY() {
         return minY;
     }
@@ -342,7 +409,7 @@ public final class GuideScene {
     /** Shows the layers up to {@code y}, held inside the scene's own layers. */
     public void setVisibleMaxY(int y) {
         visibleMaxY = Math.max(minY, Math.min(maxY, y));
-        level.setVisibleMaxY(visibleMaxY);
+        syncLevelRange();
     }
 
     /** Shows every layer again. */
@@ -367,10 +434,12 @@ public final class GuideScene {
         pitch = Math.max(-80, Math.min(15, next));
     }
 
-    /** Returns the view to the angles the scene was written with. */
+    /** Returns the view to the angles the scene was written with, back to the cumulative cut. */
     public void resetView() {
         yaw = initialYaw;
         pitch = initialPitch;
+        singleLayer = false;
+        syncLevelRange();
     }
 
     /** The block under a screen point in the last draw, or null when the point is off the blocks. */
@@ -385,10 +454,70 @@ public final class GuideScene {
                 continue;
             }
             BlockPos pos = entry.pos();
+            if (!inRange(pos.getY())) {
+                continue;
+            }
             cells.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
         }
         return ScenePicker.pick(cells, visibleMaxY, mouseX, mouseY, view)
                 .map(cell -> level.blocks().get(new BlockPos(cell.x(), cell.y(), cell.z()))).orElse(null);
+    }
+
+    /** One block kind the shown range needs, with how many of it and a stack to draw it by. */
+    public record BlockCount(Block block, ItemStack stack, int count) {
+    }
+
+    /** Whether a placed state counts as a needed block: fluids and itemless blocks need nothing, and the upper
+     *  half of a two-block plant or the head of a bed is the same block as its lower half, counted once there. */
+    private static boolean isCounted(BlockState state) {
+        if (state.isAir() || state.getBlock().asItem() == net.minecraft.world.item.Items.AIR) {
+            return false;
+        }
+        if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) {
+            return false;
+        }
+        return !(state.hasProperty(BlockStateProperties.BED_PART)
+                && state.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD);
+    }
+
+    /** The blocks the shown range needs, most numerous first (ties by registration id). Memoised on the shown
+     *  range, so hovering a block does not recount the whole scene every frame. */
+    public List<BlockCount> blockCounts() {
+        long key = ((long) visibleMaxY << 1) | (singleLayer ? 1L : 0L);
+        if (cachedCounts != null && cachedCountsKey == key) {
+            return cachedCounts;
+        }
+        List<SceneRange.Counted<Block>> cells = new ArrayList<>();
+        for (Entry entry : entries) {
+            if (!isCounted(entry.state())) {
+                continue;
+            }
+            Block block = entry.state().getBlock();
+            cells.add(new SceneRange.Counted<>(block, entry.pos().getY(), BuiltInRegistries.BLOCK.getId(block)));
+        }
+        List<BlockCount> out = new ArrayList<>();
+        for (Map.Entry<Block, Integer> e : SceneRange.tally(cells, visibleMaxY, maxY, singleLayer)) {
+            var item = e.getKey().asItem();
+            ItemStack stack = item == net.minecraft.world.item.Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+            out.add(new BlockCount(e.getKey(), stack, e.getValue()));
+        }
+        cachedCounts = List.copyOf(out);
+        cachedCountsKey = key;
+        return cachedCounts;
+    }
+
+    /** How many of {@code block} the shown range needs. */
+    public int countOf(Block block) {
+        if (block == null) {
+            return 0;
+        }
+        for (BlockCount counted : blockCounts()) {
+            if (counted.block() == block) {
+                return counted.count();
+            }
+        }
+        return 0;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -727,7 +856,7 @@ public final class GuideScene {
         Map<RenderType, List<Entry>> models = new LinkedHashMap<>();
         Map<RenderType, List<Entry>> fluids = new LinkedHashMap<>();
         for (Entry entry : entries) {
-            if (entry.pos().getY() > visibleMaxY) {
+            if (!inRange(entry.pos().getY())) {
                 continue;
             }
             if (entry.state().getRenderShape() != RenderShape.INVISIBLE) {
@@ -781,7 +910,7 @@ public final class GuideScene {
         }
         for (Map.Entry<BlockPos, BlockEntity> entry : level.blockEntities().entrySet()) {
             BlockPos pos = entry.getKey();
-            if (pos.getY() > visibleMaxY || failedBlockEntities.contains(pos)) {
+            if (!inRange(pos.getY()) || failedBlockEntities.contains(pos)) {
                 continue;
             }
             BlockEntity be = entry.getValue();

@@ -758,5 +758,8 @@
   "screen.kuronami_guide.book_search": "Pesquisar",
   "screen.kuronami_guide.command.title": "Executar comando",
   "screen.kuronami_guide.command.run": "Executar",
-  "screen.kuronami_guide.command.cancel": "Cancelar"
+  "screen.kuronami_guide.command.cancel": "Cancelar",
+  "screen.kuronami_guide.page.scene_single": "Única",
+  "screen.kuronami_guide.page.scene_stack": "Acumulado",
+  "screen.kuronami_guide.page.scene_blocks": "Materiais"
 }

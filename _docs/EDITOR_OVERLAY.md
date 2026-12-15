@@ -85,7 +85,7 @@ A vanilla custom payload to the server is at most 32767 bytes, and Fabric does n
 ## Commands
 
 - `/kguide edit on|off` (no argument toggles): operations are accepted only with permission level 2 and edit mode on. Logout and server shutdown turn it off.
-- `/kguide export <namespace> [force]`: writes the validated book to `datapacks/kguide_export_<namespace>` as an ordinary data pack. It does not enable it or run `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching, and only the folder name is made safe (a namespace containing `-` or `.` does not produce zero chapters). Translations for that namespace (keys starting with `progression.<ns>.`) go into `lang/` as well. The number of nodes dropped by validation is reported in chat. An existing folder is refused rather than deleted; `force` rewrites it (`ImportOutput.writeTo` deletes `data/<ns>/progression` first).
+- `/kguide export <namespace> [force]`: writes the validated book to `datapacks/kguide_export_<namespace>` as an ordinary data pack. It does not enable it or run `/reload`. The namespace keeps `[a-z0-9_.-]` for chapter matching, and only the folder name is made safe (a namespace containing `-` or `.` does not produce zero chapters). Translations for that namespace (keys starting with `progression.<ns>.`) go into `lang/` as well. The number of nodes dropped by validation is reported in chat. An existing folder is refused rather than deleted; `force` rewrites it (`ImportOutput.writeV2To` deletes `data/<ns>/kuronami_guide` first).
 
 ## Phase 2: editing on the map (2026-10-20)
 

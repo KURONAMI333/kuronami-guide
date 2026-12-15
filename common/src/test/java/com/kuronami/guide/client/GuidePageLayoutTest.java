@@ -462,6 +462,35 @@ class GuidePageLayoutTest {
     }
 
     @Test
+    void aNarrowSheetDropsTheLowestPriorityHeaderButtonsFirst() {
+        GuidePageLayout.Page page = GuidePageLayout.layout(160, 240, true, true, "Machines",
+                "The Steam Press", "A press that steams", "Back (Esc)", sampleBlocks(), 0,
+                List.of(), List.of(), MEASURER, true);
+        GuidePageLayout.Header h = page.header();
+        assertNotNull(h.back(), "back never drops");
+        assertNull(h.settings(), "settings is the first button a narrow sheet gives up");
+        assertNull(h.tree());
+        assertNull(h.ponder());
+        List<GuidePageLayout.Rect> util = new ArrayList<>();
+        util.add(h.breadcrumb());
+        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {h.recipe(), h.uses(), h.back()}) {
+            if (rect != null) {
+                util.add(rect);
+            }
+        }
+        for (GuidePageLayout.Rect rect : util) {
+            assertTrue(rect.x() >= page.contentX(),
+                    "a header rect starts left of the column: " + rect + " contentX " + page.contentX());
+        }
+        for (int i = 0; i < util.size(); i++) {
+            for (int j = i + 1; j < util.size(); j++) {
+                assertFalse(overlaps(util.get(i), util.get(j)),
+                        "header rects overlap on a narrow sheet: " + util.get(i) + " / " + util.get(j));
+            }
+        }
+    }
+
+    @Test
     void frontmatterFlavorSitsBelowTheBodyAndAboveTheFooter() {
         GuidePageLayout.Page page = layoutWithFlavor(960, 540, sampleBlocks(), related("next", 1),
                 "Short flavour line.", "A. Author");

@@ -65,6 +65,8 @@ public final class ProgressData {
     /** The v2 data of the last pack load, before the writable overlay and validation prune it. */
     private static GuideData packGuide = guide;
     private static Set<String> packMods = Set.of();
+    /** Markdown page bodies of the last reload, keyed {@code <namespace>:<chapter/id>}; kept for {@code /kguide export}. */
+    private static Map<String, String> mdPages = Map.of();
 
     public static GuideData guide() {
         return guide;
@@ -232,6 +234,7 @@ public final class ProgressData {
                 pageTexts.put(ns.getKey() + ":" + page.getKey(), page.getValue());
             }
         }
+        mdPages = Map.copyOf(pageTexts);
         GuideDataValidator.Result checked;
         try {
             checked = GuideDataValidator.validate(guide, pages, pageTexts);
@@ -664,6 +667,11 @@ public final class ProgressData {
     /** Node keys ({@code chapter/node}) the validator dropped in the last rebuild. */
     public static Set<String> droppedNodes() {
         return droppedNodes;
+    }
+
+    /** Markdown page bodies of the last reload ({@code <namespace>:<chapter/id>} to body), for {@code /kguide export}. */
+    public static Map<String, String> pages() {
+        return mdPages;
     }
 
     /** Removes the nodes the validator marked as ERROR, so one bad node cannot take the whole pack down. */

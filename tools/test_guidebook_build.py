@@ -42,6 +42,8 @@ class GuidebookBuildTest(unittest.TestCase):
             source = out / "source.md"
             source.write_text(SOURCE, encoding="utf-8")
             paths = gb.build(source, out / "generated")
+            self.assertEqual(paths["chapter"].parts[-4:-2], ("kqt_guide", "kuronami_guide"))
+            self.assertEqual(paths["lang"].parts[-4:-2], ("kqt_guide", "kuronami_guide"))
             chapter = json.loads(paths["chapter"].read_text(encoding="utf-8"))
             lang = json.loads(paths["lang"].read_text(encoding="utf-8"))
             page = paths["html"].read_text(encoding="utf-8")
@@ -117,7 +119,7 @@ class GuidebookBuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             (out / "a.md").write_text(SOURCE, encoding="utf-8")
-            lang_path = out / "generated" / "game" / "data" / "kqt_guide" / "progression" / "lang" / "ja_jp.json"
+            lang_path = out / "generated" / "game" / "data" / "kqt_guide" / "kuronami_guide" / "lang" / "ja_jp.json"
             lang_path.parent.mkdir(parents=True)
             lang_path.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):

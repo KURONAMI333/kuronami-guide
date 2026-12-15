@@ -318,7 +318,7 @@ def merged_lang(path: Path, lang: dict, prefix: str) -> dict:
 def build(source: Path, out: Path) -> dict:
     parsed = parse(source.read_text(encoding="utf-8"))
     meta = parsed["meta"]
-    game = out / "game" / "data" / meta["namespace"] / "progression"
+    game = out / "game" / "data" / meta["namespace"] / "kuronami_guide"
     chapter_json, lang = game_data(parsed)
     lang_path = game / "lang" / (meta["locale"] + ".json")
     # Read and merge before writing anything, so a bad lang file leaves every output as it was.
