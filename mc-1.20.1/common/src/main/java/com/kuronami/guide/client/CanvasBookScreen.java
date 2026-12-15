@@ -174,6 +174,20 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         }
     }
 
+    /** Escape on the canvas book itself closes straight to the game; one level back is Backspace (or the back button). */
+    private void closeToGame() {
+        String close = shell.sounds().close();
+        if (close != null) {
+            ProgressFeedback.bookOpen(close);
+        } else {
+            ProgressFeedback.click();
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.setScreen(null);
+        }
+    }
+
     @Override
     public boolean isPauseScreen() {
         if (bookMeta != null && bookMeta.pauseGameOverride() != null) {
@@ -1495,6 +1509,10 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            closeToGame();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
             onClose();
             return true;
         }
