@@ -816,4 +816,70 @@ class GuidePageLayoutTest {
                 "the crumb grows into the room the hidden buttons used: "
                         + cramped.header().breadcrumb().w() + " -> " + roomy.header().breadcrumb().w());
     }
+
+    @Test
+    void anIconIsNotStrandedAtTheEndOfALine() {
+        // 8 chars fill 48 of 60px: the 12px icon alone would fit exactly, but icon + gap + the next run's
+        // opening (" hello") cannot, so the icon moves to the next line instead of sitting alone at the edge
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(List.of(
+                FtbText.Token.text("12345678"),
+                FtbText.Token.item("minecraft:stone", 1),
+                FtbText.Token.text(" hello world again")), 0, 60, 1f, 0, 0, MEASURER);
+        assertTrue(lines.size() >= 2, "the text after the icon wraps to a second line: " + lines);
+        assertFalse(lines.get(0).pieces().stream().anyMatch(GuidePageLayout.Piece::icon),
+                "no icon is stranded at the end of the first line: " + lines.get(0));
+        assertEquals(0, lines.get(1).pieces().stream().filter(GuidePageLayout.Piece::icon).findFirst()
+                .orElseThrow().x(), "the icon opens the second line: " + lines.get(1));
+    }
+
+    @Test
+    void aRunBreaksBeforeItsLeadingSpaceWouldBeStranded() {
+        // 9 chars fill 54 of 60px: the next run's smallest head (a space plus one character, 12px) does not
+        // fit the 6px left, so the run breaks first and its leading space is stripped on the new line
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(List.of(
+                FtbText.Token.text("123456789"),
+                FtbText.Token.text(" hello world again")), 0, 60, 1f, 0, 0, MEASURER);
+        assertTrue(lines.size() >= 2, "the second run starts on its own line: " + lines);
+        String firstOnSecond = lines.get(1).pieces().get(0).text();
+        assertFalse(firstOnSecond.startsWith(" "), "no leading space is stranded at the line start: "
+                + firstOnSecond);
+        assertTrue(firstOnSecond.startsWith("hello"), "the run's text opens the second line: " + firstOnSecond);
+
+        // kinsoku wins over the early break: a run opening with line-start-forbidden punctuation stays put
+        List<GuidePageLayout.Line> punctuated = GuidePageLayout.flow(List.of(
+                FtbText.Token.text("123456789"),
+                FtbText.Token.text("。")), 0, 60, 1f, 0, 0, MEASURER);
+        assertEquals(1, punctuated.size(), "the punctuation run does not break early: " + punctuated);
+    }
+
+    @Test
+    void aLongLinkWrapsMidLineButMovesWholeWhenTheRemainderIsTiny() {
+        // 24px used of 60: the link's first word (30px) fits the 36px left, so the label wraps from mid-line
+        // into several pieces instead of moving whole to the next line
+        FtbText.Token open = FtbText.Token.link(FtbText.Token.Kind.QUEST, "test:open", "alpha beta gamma delta");
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(List.of(
+                FtbText.Token.text("see "), open), 0, 60, 1f, 0, 0, MEASURER);
+        List<GuidePageLayout.Line> linkLines = lines.stream()
+                .filter(line -> line.pieces().stream().anyMatch(p -> p.token() == open)).toList();
+        assertTrue(linkLines.size() >= 2, "the long label wraps across lines: " + lines);
+        assertTrue(linkLines.get(0) == lines.get(0),
+                "the label starts on the line it follows, not a fresh one: " + lines);
+
+        // 54px used of 60: the first word cannot fit the 6px left, so each link kind moves whole to the next line
+        List<FtbText.Token> links = List.of(
+                FtbText.Token.link(FtbText.Token.Kind.QUEST, "test:open", "alpha beta"),
+                FtbText.Token.link(FtbText.Token.Kind.RECIPE, "test:recipe", "alpha beta"),
+                FtbText.Token.link(FtbText.Token.Kind.OPEN_URL, "https://example.invalid", "alpha beta"),
+                FtbText.Token.command("/give @s stone", "alpha beta"));
+        for (FtbText.Token link : links) {
+            List<GuidePageLayout.Line> moved = GuidePageLayout.flow(List.of(
+                    FtbText.Token.text("123456789"), link), 0, 60, 1f, 0, 0, MEASURER);
+            assertTrue(moved.size() >= 2, "the link moves to the next line: " + moved);
+            assertFalse(moved.get(0).pieces().stream().anyMatch(p -> p.token() == link),
+                    "no piece of the link stays on the cramped line: " + moved.get(0));
+            assertEquals(0, moved.get(1).pieces().stream()
+                    .filter(p -> p.token() == link).findFirst().orElseThrow().x(),
+                    "the link opens the next line: " + moved.get(1));
+        }
+    }
 }

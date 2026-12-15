@@ -1,8 +1,10 @@
 package com.kuronami.guide.scene;
 
+import com.kuronami.guide.platform.ClientServices;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
@@ -77,7 +79,11 @@ public final class GuideScene {
     /** Largest user zoom: the fitted silhouette at 300%. */
     public static final float MAX_ZOOM = 3.0f;
 
-    private record Entry(BlockPos pos, BlockState state, FluidState fluid, RenderType type) {
+    private record Entry(BlockPos pos, BlockState state, FluidState fluid) {
+    }
+
+    /** One draw in a render-type batch: a block model, or a fluid, of one placed {@link Entry}. */
+    private record DrawItem(Entry entry, boolean fluid) {
     }
 
     private final String id;
@@ -153,7 +159,7 @@ public final class GuideScene {
             maxYY = Math.max(maxYY, pos.getY());
             minZ = Math.min(minZ, pos.getZ());
             maxZ = Math.max(maxZ, pos.getZ());
-            built.add(new Entry(pos, state, state.getFluidState(), renderTypeOf(state)));
+            built.add(new Entry(pos, state, state.getFluidState()));
         }
         this.entries = List.copyOf(built);
         this.boundsMinX = built.isEmpty() ? 0 : minX;
@@ -177,12 +183,6 @@ public final class GuideScene {
         } else {
             level.setVisibleYRange(Integer.MIN_VALUE, visibleMaxY);
         }
-    }
-
-    private static RenderType renderTypeOf(BlockState state) {
-        return state.getRenderShape() == RenderShape.ENTITYBLOCK_ANIMATED
-                ? ItemBlockRenderTypes.getRenderType(state, false)
-                : ItemBlockRenderTypes.getChunkRenderType(state);
     }
 
     /** Fits the frame (and the layer row, when there is one) to the room under it, as before. */
@@ -476,24 +476,47 @@ public final class GuideScene {
         setZoom(zoom * (float) Math.pow(1.15, -scrollDelta));
     }
 
+    /** A cell whose block itself draws (any visible render shape, waterlogged blocks included): picked first. */
+    static boolean isSolidCell(RenderShape shape) {
+        return shape != RenderShape.INVISIBLE;
+    }
+
+    /** A cell that is nothing but its fluid (an invisible block state carrying one): picked only on a solid miss. */
+    static boolean isPureFluidCell(RenderShape shape, boolean fluidEmpty) {
+        return shape == RenderShape.INVISIBLE && !fluidEmpty;
+    }
+
+    /**
+     * The pick over two cell sets: solids first, fluids only when no solid is under the point — a fluid in front
+     * of its block must not steal the block's own hit.
+     */
+    static Optional<ScenePicker.Cell> pickPriority(List<ScenePicker.Cell> solids, List<ScenePicker.Cell> fluids,
+                                                   int visibleMaxY, int mouseX, int mouseY, ScenePicker.View view) {
+        Optional<ScenePicker.Cell> hit = ScenePicker.pick(solids, visibleMaxY, mouseX, mouseY, view);
+        return hit.isPresent() ? hit : ScenePicker.pick(fluids, visibleMaxY, mouseX, mouseY, view);
+    }
+
     /** The block under a screen point in the last draw, or null when the point is off the blocks. */
     public BlockState pick(int mouseX, int mouseY) {
         if (entries.isEmpty() || lastW <= 0 || lastH <= 0) {
             return null;
         }
         var view = new ScenePicker.View(centerX, centerY, centerZ, yaw, pitch, lastScale, lastX, lastY, lastW, lastH);
-        var cells = new ArrayList<ScenePicker.Cell>(entries.size());
+        var solids = new ArrayList<ScenePicker.Cell>(entries.size());
+        var fluids = new ArrayList<ScenePicker.Cell>();
         for (Entry entry : entries) {
-            if (entry.state().getRenderShape() == RenderShape.INVISIBLE && entry.fluid().isEmpty()) {
-                continue;
-            }
             BlockPos pos = entry.pos();
             if (!inRange(pos.getY())) {
                 continue;
             }
-            cells.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            RenderShape shape = entry.state().getRenderShape();
+            if (isSolidCell(shape)) {
+                solids.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            } else if (isPureFluidCell(shape, entry.fluid().isEmpty())) {
+                fluids.add(new ScenePicker.Cell(pos.getX(), pos.getY(), pos.getZ()));
+            }
         }
-        return ScenePicker.pick(cells, visibleMaxY, mouseX, mouseY, view)
+        return pickPriority(solids, fluids, visibleMaxY, mouseX, mouseY, view)
                 .map(cell -> level.blocks().get(new BlockPos(cell.x(), cell.y(), cell.z()))).orElse(null);
     }
 
@@ -883,21 +906,30 @@ public final class GuideScene {
         PoseStack pose = g.pose();
         RenderSystem.setupLevelDiffuseLighting(DIFFUSE_LIGHT_0, DIFFUSE_LIGHT_1);
 
-        // outside the pose transforms, for vertex sorting (the frame sits 800 in front of the GUI plane)
+        // The depth range fits this scene at this scale instead of a fixed near/far: a large structure, or the
+        // same one zoomed in, reaches much farther toward the viewer than a small one, and a fixed range would
+        // clip its near corner or squeeze its depth until faces z-fight. Only the projection's depth mapping
+        // changes; the scene is centred at the depth the range was worked out for, in front of the GUI plane.
+        float mvZ = RenderSystem.getModelViewMatrix().m32();
+        SceneDepth.Depth depth = SceneDepth.compute(boundsMinX, boundsMaxX, minY, maxY, boundsMinZ, boundsMaxZ,
+                scale, mvZ);
         Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
-        projection.translate(0, 0, 800);
+        projection.m22(-2.0f / (depth.zFar() - depth.zNear()));
+        projection.m32(-(depth.zFar() + depth.zNear()) / (depth.zFar() - depth.zNear()));
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
 
         pose.pushPose();
         try {
-            pose.translate(x, y, -800);
-            // lifted off the GUI plane so the near blocks are not clipped by the panels the page drew at z=0
-            pose.translate(w / 2.0, h / 2.0, 200);
+            pose.translate(x + w / 2.0, y + h / 2.0, depth.zCenter());
             pose.mulPose(Axis.XP.rotationDegrees(pitch));
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.mulPose(new Matrix4f().scaling(1, -1, 1));
             pose.scale((float) scale, (float) scale, (float) scale);
             pose.translate(-centerX, -centerY, -centerZ);
+            // The scene writes its own depth instead of leaving whatever the page left on: translucent blocks
+            // must be depth-tested against the opaque ones drawn before them, not blended over them.
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
             renderBlocks(pose, partialTicks);
         } finally {
             pose.popPose();
@@ -912,39 +944,47 @@ public final class GuideScene {
         Minecraft mc = Minecraft.getInstance();
         BlockRenderDispatcher dispatcher = mc.getBlockRenderer();
         MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
-        Map<RenderType, List<Entry>> models = new LinkedHashMap<>();
-        Map<RenderType, List<Entry>> fluids = new LinkedHashMap<>();
+        // One batch per render type, blocks and fluids together: a translucent block and the fluid inside it
+        // share a type on some loaders and paint correctly only in one back-to-front pass. A block whose model
+        // names several types registers under each; a block-entity block with a working renderer registers
+        // under none, so the block entity below is not drawn twice (once as a model, once as itself).
+        Map<RenderType, List<DrawItem>> groups = new LinkedHashMap<>();
+        Map<BlockState, List<RenderType>> typeCache = new HashMap<>();
+        var drawnSingles = new HashSet<Entry>();
         for (Entry entry : entries) {
             if (!inRange(entry.pos().getY())) {
                 continue;
             }
-            if (entry.state().getRenderShape() != RenderShape.INVISIBLE) {
-                models.computeIfAbsent(entry.type(), type -> new ArrayList<>()).add(entry);
+            if (entry.state().getRenderShape() != RenderShape.INVISIBLE
+                    && !(entry.state().getRenderShape() == RenderShape.ENTITYBLOCK_ANIMATED
+                            && hasBlockEntityRenderer(entry.pos()))) {
+                for (RenderType type : typeCache.computeIfAbsent(entry.state(),
+                        state -> ClientServices.CLIENT_RENDER.blockRenderTypes(state, random))) {
+                    groups.computeIfAbsent(type, t -> new ArrayList<>()).add(new DrawItem(entry, false));
+                }
             }
             if (!entry.fluid().isEmpty()) {
-                fluids.computeIfAbsent(ItemBlockRenderTypes.getRenderLayer(entry.fluid()), type -> new ArrayList<>())
-                        .add(entry);
+                groups.computeIfAbsent(ItemBlockRenderTypes.getRenderLayer(entry.fluid()), type -> new ArrayList<>())
+                        .add(new DrawItem(entry, true));
             }
         }
         ModelBlockRenderer.enableCaching();
         try {
-            for (Map.Entry<RenderType, List<Entry>> group : sortedByLayer(models)) {
-                List<Entry> list = group.getValue();
+            for (Map.Entry<RenderType, List<DrawItem>> group : sortedByLayer(groups)) {
+                List<DrawItem> list = group.getValue();
                 if (layerRank(group.getKey()) >= 4) {
                     sortBackToFront(list);
                 }
-                for (Entry entry : list) {
-                    renderBlock(entry, pose, buffer, dispatcher);
-                }
-                buffer.endBatch(group.getKey());
-            }
-            for (Map.Entry<RenderType, List<Entry>> group : sortedByLayer(fluids)) {
-                List<Entry> list = group.getValue();
-                if (layerRank(group.getKey()) >= 4) {
-                    sortBackToFront(list);
-                }
-                for (Entry entry : list) {
-                    renderFluid(entry, pose, buffer, dispatcher);
+                for (DrawItem item : list) {
+                    if (item.fluid()) {
+                        renderFluid(item.entry(), pose, buffer, dispatcher);
+                    } else if (item.entry().state().getRenderShape() == RenderShape.MODEL) {
+                        renderBlock(item.entry(), pose, buffer, dispatcher, group.getKey());
+                    } else if (drawnSingles.add(item.entry())) {
+                        // renderSingleBlock ignores the batch type, so an entry registered under several types
+                        // must still draw only once
+                        renderBlock(item.entry(), pose, buffer, dispatcher, group.getKey());
+                    }
                 }
                 buffer.endBatch(group.getKey());
             }
@@ -1009,8 +1049,26 @@ public final class GuideScene {
         }
     }
 
-    private static List<Map.Entry<RenderType, List<Entry>>> sortedByLayer(Map<RenderType, List<Entry>> groups) {
-        List<Map.Entry<RenderType, List<Entry>>> list = new ArrayList<>(groups.entrySet());
+    /** Whether the block entity at {@code pos} can be drawn by its own renderer right now (its model is then
+     *  skipped, so the block is not drawn twice). A failed or missing renderer falls back to the model. */
+    private boolean hasBlockEntityRenderer(BlockPos pos) {
+        BlockEntity be = level.blockEntities().get(pos);
+        if (be == null || failedBlockEntities.contains(pos)) {
+            return false;
+        }
+        var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
+        if (dispatcher == null) {
+            return false;
+        }
+        try {
+            return dispatcher.getRenderer(be) != null;
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private static List<Map.Entry<RenderType, List<DrawItem>>> sortedByLayer(Map<RenderType, List<DrawItem>> groups) {
+        List<Map.Entry<RenderType, List<DrawItem>>> list = new ArrayList<>(groups.entrySet());
         list.sort(Comparator.comparingInt(entry -> layerRank(entry.getKey())));
         return list;
     }
@@ -1037,9 +1095,9 @@ public final class GuideScene {
     }
 
     /** Farthest first, so translucent layers paint over the ones behind them. */
-    private void sortBackToFront(List<Entry> list) {
-        list.sort(Comparator.comparingDouble(entry -> {
-            BlockPos pos = entry.pos();
+    private void sortBackToFront(List<DrawItem> list) {
+        list.sort(Comparator.comparingDouble(item -> {
+            BlockPos pos = item.entry().pos();
             double[] rotated = forwardRotate(pos.getX() + 0.5 - centerX, pos.getY() + 0.5 - centerY,
                     pos.getZ() + 0.5 - centerZ, yaw, pitch);
             return rotated[2];
@@ -1047,14 +1105,15 @@ public final class GuideScene {
     }
 
     private void renderBlock(Entry entry, PoseStack pose, MultiBufferSource.BufferSource buffer,
-                             BlockRenderDispatcher dispatcher) {
+                             BlockRenderDispatcher dispatcher, RenderType type) {
         BlockState state = entry.state();
         pose.pushPose();
         try {
             pose.translate(entry.pos().getX(), entry.pos().getY(), entry.pos().getZ());
             if (state.getRenderShape() == RenderShape.MODEL) {
                 // the virtual level answers shade, tint and neighbour culling; brightness is full throughout
-                dispatcher.renderBatched(state, entry.pos(), level, pose, buffer.getBuffer(entry.type()), true, random);
+                ClientServices.CLIENT_RENDER.renderBatchedBlock(dispatcher, state, entry.pos(), level, pose,
+                        buffer.getBuffer(type), true, random, type);
             } else {
                 // block-entity blocks with no model of their own (chests and the like) go through the item model
                 dispatcher.renderSingleBlock(state, pose, buffer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
@@ -1071,8 +1130,11 @@ public final class GuideScene {
             // the liquid renderer writes section-relative offsets, so the pose goes to the section's corner
             BlockPos pos = entry.pos();
             pose.translate(pos.getX() - (pos.getX() & 15), pos.getY() - (pos.getY() & 15), pos.getZ() - (pos.getZ() & 15));
-            dispatcher.renderLiquid(pos, level, buffer.getBuffer(ItemBlockRenderTypes.getRenderLayer(entry.fluid())),
-                    entry.state(), entry.fluid());
+            // the liquid renderer writes section-relative offsets with no pose of its own, so the buffer goes
+            // through a consumer that stamps this pose on every vertex it forwards
+            VertexConsumer consumer = new PoseVertexConsumer(
+                    buffer.getBuffer(ItemBlockRenderTypes.getRenderLayer(entry.fluid())), pose.last());
+            dispatcher.renderLiquid(pos, level, consumer, entry.state(), entry.fluid());
         } finally {
             pose.popPose();
         }

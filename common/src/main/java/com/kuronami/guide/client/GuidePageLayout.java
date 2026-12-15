@@ -2008,12 +2008,21 @@ final class GuidePageLayout {
         int cx = x;
         List<Piece> pieces = new ArrayList<>();
         int lineBottom = y + lineH;
-        for (FtbText.Token token : tokens) {
+        for (int ti = 0; ti < tokens.size(); ti++) {
+            FtbText.Token token = tokens.get(ti);
             switch (token.kind()) {
                 case TEXT -> {
                     String text = token.text();
                     if (text.isEmpty()) {
                         continue;
+                    }
+                    if (cx > x && shouldBreakBeforeRun(text, cx, right, Math.max(1, width), measurer, scale)) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + Math.max(lineH, 0);
+                        cx = x;
+                        text = stripLeadingSpaces(text);
                     }
                     List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
                     for (int i = 0; i < parts.size(); i++) {
@@ -2033,7 +2042,22 @@ final class GuidePageLayout {
                 case ITEM, ENTITY -> {
                     // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
                     int icon = 12;
-                    if (cx > x && cx + icon > right) {
+                    int keepWithIcon = 0;
+                    if (ti + 1 < tokens.size()) {
+                        FtbText.Token next = tokens.get(ti + 1);
+                        switch (next.kind()) {
+                            case TEXT, QUEST, RECIPE, OPEN_URL, COMMAND -> {
+                                String nextText = linkLabel(next, measurer);
+                                if (nextText != null) {
+                                    keepWithIcon = keepWithIconWidth(nextText, measurer, scale, Math.max(1, width));
+                                }
+                            }
+                            default -> {
+                            }
+                        }
+                    }
+                    if (cx > x && (cx + icon > right
+                            || (keepWithIcon > 0 && cx + icon + 2 + keepWithIcon > right))) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
                         y += advance;
@@ -2047,8 +2071,7 @@ final class GuidePageLayout {
                 }
                 case QUEST, RECIPE, OPEN_URL -> {
                     boolean isRecipe = token.kind() == FtbText.Token.Kind.RECIPE;
-                    String label = isRecipe && token.text().equals(token.target())
-                            ? measurer.display(token) : token.text();
+                    String label = linkLabel(token, measurer);
                     if (label == null || label.isBlank()) {
                         continue;
                     }
@@ -2056,7 +2079,9 @@ final class GuidePageLayout {
                     int iconGap = isRecipe ? 2 : 0;
                     int w = measurer.width(label, scale);
                     int totalW = iconW + iconGap + w;
-                    if (cx > x && cx + totalW > right) {
+                    int minHeadW = iconW + iconGap
+                            + firstChunkWidth(label, measurer, scale, Math.max(1, width));
+                    if (cx > x && minHeadW > right - cx) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
                         y += advance;
@@ -2069,7 +2094,7 @@ final class GuidePageLayout {
                         cx += iconW + iconGap;
                         lineBottom = Math.max(lineBottom, iy + iconW);
                     }
-                    if (w > width) {
+                    if (cx + w > right) {
                         List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
                         for (int i = 0; i < parts.size(); i++) {
                             if (i > 0) {
@@ -2110,6 +2135,14 @@ final class GuidePageLayout {
                     if (text.isEmpty()) {
                         continue;
                     }
+                    if (cx > x && shouldBreakBeforeRun(text, cx, right, Math.max(1, width), measurer, scale)) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y += advance;
+                        lineBottom = y + Math.max(lineH, 0);
+                        cx = x;
+                        text = stripLeadingSpaces(text);
+                    }
                     List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
                     for (int i = 0; i < parts.size(); i++) {
                         if (i > 0) {
@@ -2131,14 +2164,15 @@ final class GuidePageLayout {
                         continue;
                     }
                     int w = measurer.width(label, scale);
-                    if (cx > x && cx + w > right) {
+                    int minHeadW = firstChunkWidth(label, measurer, scale, Math.max(1, width));
+                    if (cx > x && minHeadW > right - cx) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
                         y += advance;
                         lineBottom = y + lineH;
                         cx = x;
                     }
-                    if (w > width) {
+                    if (cx + w > right) {
                         List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
                         for (int i = 0; i < parts.size(); i++) {
                             if (i > 0) {
@@ -2167,6 +2201,118 @@ final class GuidePageLayout {
             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
         }
         return out;
+    }
+
+    /** The label a link token shows: a recipe whose text is its own id shows its display name instead. */
+    private static String linkLabel(FtbText.Token token, Measurer measurer) {
+        return token.kind() == FtbText.Token.Kind.RECIPE && token.text() != null
+                && token.text().equals(token.target()) ? measurer.display(token) : token.text();
+    }
+
+    /** The index just past the {@code count}-th visible character (formatting codes skipped), for substrings. */
+    private static int visibleEnd(String text, int[] vis, int count) {
+        int last = vis[count - 1];
+        return last + Character.charCount(text.codePointAt(last));
+    }
+
+    /**
+     * Width of the smallest head of {@code text} that must stay with what precedes it: a leading space (when
+     * {@code leadingSpace}) plus the first two visible characters, or the whole leading ASCII word when the head
+     * starts with one (capped at half the line when {@code capHalfWidth}). {@code §} codes are not visible
+     * characters. When {@code capHalfWidth} is off the result never exceeds {@code width} (bar one character).
+     */
+    private static int keepPrefixWidth(String text, Measurer measurer, float scale, int width,
+                                       boolean leadingSpace, boolean capHalfWidth) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        int[] vis = visibleStarts(text);
+        if (vis.length == 0) {
+            return 0;
+        }
+        int start = leadingSpace && text.codePointAt(vis[0]) == ' ' ? 1 : 0;
+        if (start >= vis.length) {
+            return measurer.width(text.substring(0, visibleEnd(text, vis, 1)), scale);
+        }
+        int end;
+        if (isAsciiWord(text.codePointAt(vis[start]))) {
+            end = start;
+            while (end < vis.length && isAsciiWord(text.codePointAt(vis[end]))) {
+                end++;
+            }
+            if (capHalfWidth && measurer.width(text.substring(vis[start], visibleEnd(text, vis, end)), scale)
+                    > width / 2) {
+                end = Math.min(vis.length, start + 2);
+            }
+        } else {
+            end = Math.min(vis.length, start + 2);
+        }
+        int w = measurer.width(text.substring(0, visibleEnd(text, vis, end)), scale);
+        if (!capHalfWidth) {
+            while (end > start + 1 && w > width) {
+                end--;
+                w = measurer.width(text.substring(0, visibleEnd(text, vis, end)), scale);
+            }
+        }
+        return w;
+    }
+
+    /** The head an inline icon must keep on its line: up to one leading space plus the next run's opening. */
+    private static int keepWithIconWidth(String text, Measurer measurer, float scale, int width) {
+        return keepPrefixWidth(text, measurer, scale, width, true, true);
+    }
+
+    /** The head of a link label that must fit on the current line before the label may start there. */
+    private static int firstChunkWidth(String text, Measurer measurer, float scale, int width) {
+        return keepPrefixWidth(text, measurer, scale, width, false, false);
+    }
+
+    /** Width of a leading space plus the first visible non-space character after it (the space alone if none). */
+    private static int spacePlusFirstVisibleWidth(String text, Measurer measurer, float scale) {
+        int[] vis = visibleStarts(text);
+        if (vis.length == 0) {
+            return 0;
+        }
+        for (int k = 1; k < vis.length; k++) {
+            if (text.codePointAt(vis[k]) != ' ') {
+                return measurer.width(text.substring(0, visibleEnd(text, vis, k + 1)), scale);
+            }
+        }
+        return measurer.width(text.substring(0, visibleEnd(text, vis, 1)), scale);
+    }
+
+    /**
+     * Whether a text run starting at {@code cx} must break to the next line first, because the room left cannot
+     * hold its smallest head: a leading space with the character after it, the first ASCII word, or one visible
+     * character. A run opening with line-start-forbidden punctuation never breaks early (kinsoku wins).
+     */
+    private static boolean shouldBreakBeforeRun(String text, int cx, int right, int width,
+                                                Measurer measurer, float scale) {
+        int[] vis = visibleStarts(text);
+        if (vis.length == 0) {
+            return false;
+        }
+        int first = text.codePointAt(vis[0]);
+        if (first == ' ') {
+            return spacePlusFirstVisibleWidth(text, measurer, scale) > right - cx;
+        }
+        if (isNoLineStart(first)) {
+            return false;
+        }
+        int keep;
+        if (isAsciiWord(first)) {
+            int end = 0;
+            while (end < vis.length && isAsciiWord(text.codePointAt(vis[end]))) {
+                end++;
+            }
+            keep = measurer.width(text.substring(0, visibleEnd(text, vis, end)), scale);
+            if (keep > width) {
+                return false;
+            }
+        } else {
+            keep = measurer.width(text.substring(0, visibleEnd(text, vis, 1)), scale);
+        }
+        return keep > right - cx;
     }
 
     private static final String NO_LINE_START = "、。，．！？）」』】〉》〕］｝・：；ー〜,.!?)]}";
