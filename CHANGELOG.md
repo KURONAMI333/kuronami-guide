@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.1
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Controls cleanup: reduced global Minecraft key bindings from 20 down to 2 (`Open guide page from item [G]` and `Open Progress [K]`). All 18 book- and editor-local shortcuts now run directly inside book screens without colliding with vanilla movement or inventory keys, and tracker visibility continues to be toggled from the settings screen.
+- Spread page typography and layout polish:
+  - Entry page titles on standard spread books now render at 1.25× bold with balanced vertical spacing between the header utility row and the ornamental divider.
+  - Bullet items that split across a page break no longer draw a duplicate bullet dot at the top of the continuation page.
+  - Bullet parsing now recognizes leading indentation, formatting codes, and inline tokens such as `- {item:...}` while leaving italic/bold/horizontal-rule syntax untouched.
+  - Spread page headers reclaim the space left when the tree button is hidden on pure guidebooks, and suppress ellipsis-only (`...`) breadcrumbs when space is too narrow to show any chapter text.
+  - Pure guidebook chapter lists (`tasks: false` and `progress_bar: false`) no longer expose `0/N` completion counters on read chapters.
+- Creative tab and block/item art polish:
+  - Moved pack-author and operator blocks/items out of the vanilla Tools & Utilities tab into the Operator Utilities tab.
+  - Replaced placeholder vanilla-derived models and textures on the Quest Task Block, Quest Barrier (with dedicated cutout transparency), Quest Detector (off and powered states), Task Screen (front, side and back), and Task Screen Configurator with original Kuronami's Guide artwork.
+
 ## 2.1.0
 
 The feature set below is the same on every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
