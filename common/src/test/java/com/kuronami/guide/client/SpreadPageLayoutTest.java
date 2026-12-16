@@ -445,6 +445,56 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void aBulletCrossingPagesKeepsItsDotOnTheFirstChunkOnly() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                new PageDoc.Bullet(List.of(FtbText.Token.text("a".repeat(24 * 30)))))));
+        int seen = 0;
+        for (SpreadPageLayout.PageSide page : pages(doc)) {
+            for (int i = 0; i < page.blocks().size(); i++) {
+                GuidePageLayout.Placed placed = page.blocks().get(i);
+                if (seen == 0) {
+                    assertTrue(placed instanceof GuidePageLayout.PlacedBullet,
+                            "the first chunk must carry the bullet: " + placed);
+                } else {
+                    assertTrue(placed instanceof GuidePageLayout.PlacedParagraph,
+                            "a continued chunk must not draw a second dot: " + placed);
+                    assertEquals(page.contentRect().x() + 10, placed.x(),
+                            "the continuation keeps the bullet's text indent");
+                }
+                seen++;
+            }
+        }
+        assertTrue(seen >= 2, "the bullet should have crossed a page boundary");
+    }
+
+    @Test
+    void anItemBulletKeepsItsDotAtTheTextIndent() {
+        List<PageDoc.Block> blocks = PageDoc.parse(FtbText.descriptionLines(
+                "- {item:minecraft:iron_ingot} text"));
+        assertEquals(1, blocks.size());
+        assertTrue(blocks.get(0) instanceof PageDoc.Bullet);
+        SpreadPageLayout.PageSide left = layout(MEASURER, input(blocks)).spreads().get(0).left();
+        GuidePageLayout.PlacedBullet bullet = (GuidePageLayout.PlacedBullet) left.blocks().get(0);
+        assertEquals(left.contentRect().x() + 10, bullet.x());
+        assertEquals(left.contentRect().x() + 3, bullet.dotX());
+        assertEquals(bullet.y() + 4, bullet.dotY());
+    }
+
+    @Test
+    void noTreeButtonGivesTheBreadcrumbItsRoom() {
+        String chapter = "C".repeat(120);
+        SpreadPageLayout.Input withTree = new SpreadPageLayout.Input(chapter, "Title", null,
+                false, false, false, true, true, false, 0, 0, List.of(), null, null,
+                List.of(), List.of(), 1f);
+        SpreadPageLayout.Input withoutTree = new SpreadPageLayout.Input(chapter, "Title", null,
+                false, false, false, false, true, false, 0, 0, List.of(), null, null,
+                List.of(), List.of(), 1f);
+        int narrow = layout(MEASURER, withTree).spreads().get(0).left().header().breadcrumb().w();
+        int wide = layout(MEASURER, withoutTree).spreads().get(0).left().header().breadcrumb().w();
+        assertEquals(narrow + 18, wide, "dropping the tree button hands its 16px and gap to the crumb");
+    }
+
+    @Test
     void theEnlargedScissorGrowsAroundTheCentre() {
         assertArrayEquals(new int[] {300, 200, 500, 400},
                 SpreadPageLayout.scaledScissor(800, 600, 1f, 300, 200, 500, 400));

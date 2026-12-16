@@ -458,8 +458,13 @@ final class SpreadPageLayout {
             int h = heightOf(chunk, chunk.get(0).y());
             int dy = startY - chunk.get(0).y();
             int dotY = startY + Math.max(0, lineH / 2 - 1);
-            cur.blocks.add(new GuidePageLayout.PlacedBullet(cur.contentX + 10, startY, cur.contentW - 10, h,
-                    cur.contentX + 3, dotY, shifted(chunk, cur.contentX, dy)));
+            if (firstChunk) {
+                cur.blocks.add(new GuidePageLayout.PlacedBullet(cur.contentX + 10, startY, cur.contentW - 10, h,
+                        cur.contentX + 3, dotY, shifted(chunk, cur.contentX, dy)));
+            } else {
+                cur.blocks.add(new GuidePageLayout.PlacedParagraph(cur.contentX + 10, startY, cur.contentW - 10, h,
+                        shifted(chunk, cur.contentX, dy)));
+            }
             cur.hasContent = true;
             from += fit;
             boolean last = from >= lines.size();
