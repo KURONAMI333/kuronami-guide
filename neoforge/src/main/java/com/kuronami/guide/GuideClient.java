@@ -28,25 +28,7 @@ public final class GuideClient {
         @SubscribeEvent
         public static void keys(RegisterKeyMappingsEvent event) {
             event.register(ClientProgress.OPEN_KEY);
-            event.register(ClientProgress.TRACK_KEY);
-            event.register(com.kuronami.guide.client.BookKeys.SEARCH);
-            event.register(com.kuronami.guide.client.BookKeys.FULL_SEARCH);
-            event.register(com.kuronami.guide.client.BookKeys.PREFS);
-            event.register(com.kuronami.guide.client.BookKeys.RECENTER);
-            event.register(com.kuronami.guide.client.BookKeys.ZOOM_IN);
-            event.register(com.kuronami.guide.client.BookKeys.ZOOM_OUT);
-            event.register(com.kuronami.guide.client.BookKeys.ZOOM_RESET);
-            event.register(com.kuronami.guide.client.BookKeys.INFO);
             event.register(com.kuronami.guide.client.BookKeys.GUIDE_FROM_VIEWER);
-            event.register(com.kuronami.guide.client.BookKeys.NEXT_CHAPTER);
-            event.register(com.kuronami.guide.client.BookKeys.PREV_CHAPTER);
-            event.register(com.kuronami.guide.client.BookKeys.UNDO);
-            event.register(com.kuronami.guide.client.BookKeys.REDO);
-            event.register(com.kuronami.guide.client.BookKeys.SELECT_ALL);
-            event.register(com.kuronami.guide.client.BookKeys.COPY);
-            event.register(com.kuronami.guide.client.BookKeys.PASTE);
-            event.register(com.kuronami.guide.client.BookKeys.DELETE);
-            event.register(com.kuronami.guide.client.BookKeys.LINK);
             ClientProgress.sender = a -> {
                 var conn = net.minecraft.client.Minecraft.getInstance().getConnection();
                 if (conn != null && conn.hasChannel(a.type())) {

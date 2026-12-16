@@ -26,28 +26,7 @@ public class GuideClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyBindingHelper.registerKeyBinding(ClientProgress.OPEN_KEY);
-        KeyBindingHelper.registerKeyBinding(ClientProgress.TRACK_KEY);
-        for (net.minecraft.client.KeyMapping mapping : new net.minecraft.client.KeyMapping[]{
-                com.kuronami.guide.client.BookKeys.SEARCH,
-                com.kuronami.guide.client.BookKeys.FULL_SEARCH,
-                com.kuronami.guide.client.BookKeys.PREFS,
-                com.kuronami.guide.client.BookKeys.RECENTER,
-                com.kuronami.guide.client.BookKeys.ZOOM_IN,
-                com.kuronami.guide.client.BookKeys.ZOOM_OUT,
-                com.kuronami.guide.client.BookKeys.ZOOM_RESET,
-                com.kuronami.guide.client.BookKeys.INFO,
-                com.kuronami.guide.client.BookKeys.GUIDE_FROM_VIEWER,
-                com.kuronami.guide.client.BookKeys.NEXT_CHAPTER,
-                com.kuronami.guide.client.BookKeys.PREV_CHAPTER,
-                com.kuronami.guide.client.BookKeys.UNDO,
-                com.kuronami.guide.client.BookKeys.REDO,
-                com.kuronami.guide.client.BookKeys.SELECT_ALL,
-                com.kuronami.guide.client.BookKeys.COPY,
-                com.kuronami.guide.client.BookKeys.PASTE,
-                com.kuronami.guide.client.BookKeys.DELETE,
-                com.kuronami.guide.client.BookKeys.LINK}) {
-            KeyBindingHelper.registerKeyBinding(mapping);
-        }
+        KeyBindingHelper.registerKeyBinding(com.kuronami.guide.client.BookKeys.GUIDE_FROM_VIEWER);
         net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry.ITEM.register(
                 (stack, tint) -> com.kuronami.guide.client.ClientLootCrates.color(stack), Guide.LOOT_CRATE);
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((g, delta) -> com.kuronami.guide.client.ProgressHud.render(g));
