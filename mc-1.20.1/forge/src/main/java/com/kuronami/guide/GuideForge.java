@@ -285,7 +285,7 @@ public class GuideForge {
         ITEMS.register(modBus);
         LOOT_CONDITIONS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+            if (e.getTabKey() == CreativeModeTabs.OP_BLOCKS) {
                 e.accept(GUIDE_BOOK);
                 e.accept(QUEST_TASK_ITEM);
                 e.accept(QUEST_BARRIER_ITEM);

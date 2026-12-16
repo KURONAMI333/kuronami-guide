@@ -258,7 +258,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
      *  page facts plus the sheet it is drawn on, so a theme or pack change rebuilds the division too. */
     private record SpreadKey(int width, int height, BookAppearance.Metrics metrics, Identifier texture,
                              boolean hasIcon, boolean hasViewer, boolean hasPonder, boolean hasQuest,
-                             String chapterTitle, String title, String subtitle, int stripH,
+                             boolean hasTree, String chapterTitle, String title, String subtitle, int stripH,
                              List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, String flavorText, String flavorByText,
                              float textScale, long partGeneration, int progressId, int viewerId, int fontId,
@@ -1145,15 +1145,16 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         String flavorText = node == null || node.flavor == null ? null : node.flavor.getString();
         String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
         RecipeViewer viewer = RecipeViewer.Holder.get();
+        boolean showTree = !pureGuideBookType && treeButtonShown();
         SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
-                hasQuest, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next), List.copyOf(requires),
-                flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
+                hasQuest, showTree, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next),
+                List.copyOf(requires), flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
                 frameSpec.chrome().signature());
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
-                    hasViewer, hasPonder, true, true, hasQuest, stripH, hasQuest ? 18 : 0, blocks, flavorText,
+                    hasViewer, hasPonder, showTree, true, hasQuest, stripH, hasQuest ? 18 : 0, blocks, flavorText,
                     flavorByText, List.copyOf(next), List.copyOf(requires), 1f, frameSpec.chrome());
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
@@ -1278,10 +1279,11 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
     private void drawSpreadHeader(GuiGraphicsExtractor g, SpreadPageLayout.Header h, String title, String subtitle,
                                   boolean hasIcon, boolean hasViewer, int mouseX, int mouseY) {
         GuidePageLayout.Rect crumb = h.breadcrumb();
-        if (breadcrumbShown() && crumb != null && crumb.w() > 0) {
+        String crumbText = crumb == null || crumb.w() <= 0 || chapterTitle == null
+                ? "" : QuestBand.trim(font, chapterTitle, crumb.w());
+        if (breadcrumbShown() && crumb != null && crumb.w() > 0 && BookIndexLogic.crumbHasText(crumbText)) {
             boolean over = crumb.contains(mouseX, mouseY);
-            Ui.text(g, font, QuestBand.trim(font, chapterTitle, crumb.w()), crumb.x(),
-                    crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
+            Ui.text(g, font, crumbText, crumb.x(), crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
             Runnable crumbAction = pureGuideBookType
                     ? () -> BookSpreadIndexScreen.open(this, bookId, chapterId)
                     : () -> ProgressScreen.openChapterAt(this, chapterId);

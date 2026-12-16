@@ -230,7 +230,7 @@ public class GuideNeoForge {
         TRIGGERS.register(modBus);
         ModDataComponents.setLootCrate(LOOT_CRATE_COMPONENT);
         modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+            if (e.getTabKey() == CreativeModeTabs.OP_BLOCKS) {
                 e.accept(GUIDE_BOOK);
                 e.accept(QUEST_TASK_ITEM);
                 e.accept(QUEST_BARRIER_ITEM);

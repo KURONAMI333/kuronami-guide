@@ -82,6 +82,29 @@ class PageDocTest {
     }
 
     @Test
+    void anIndentedOrDecoratedBulletIsStillABullet() {
+        List<PageDoc.Block> blocks = parse("  - indented\n§7- coloured\n- {item:minecraft:iron_ingot} text");
+        assertEquals(3, blocks.size());
+        for (PageDoc.Block block : blocks) {
+            assertTrue(block instanceof PageDoc.Bullet, "expected a bullet: " + block);
+        }
+        assertEquals("indented", textOf(((PageDoc.Bullet) blocks.get(0)).tokens()));
+        assertEquals("§7coloured", textOf(((PageDoc.Bullet) blocks.get(1)).tokens()),
+                "the colour code in front of the marker stays on the text");
+        List<FtbText.Token> item = ((PageDoc.Bullet) blocks.get(2)).tokens();
+        assertEquals(FtbText.Token.Kind.ITEM, item.get(0).kind());
+        assertEquals("minecraft:iron_ingot", item.get(0).target());
+    }
+
+    @Test
+    void rulesAndItalicsAreNotBullets() {
+        assertTrue(parse("---").get(0) instanceof PageDoc.Rule);
+        assertTrue(parse("***").get(0) instanceof PageDoc.Rule);
+        assertTrue(parse("*italic*").get(0) instanceof PageDoc.Paragraph);
+        assertTrue(parse("**bold**").get(0) instanceof PageDoc.Paragraph);
+    }
+
+    @Test
     void calloutsGroupAndKeepTheirKind() {
         List<PageDoc.Block> normal = parse("> one\n> two");
         assertEquals(1, normal.size());

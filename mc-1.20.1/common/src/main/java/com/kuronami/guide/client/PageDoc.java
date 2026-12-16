@@ -541,9 +541,9 @@ final class PageDoc {
                 blankBefore = false;
                 continue;
             }
-            int bullet = bulletPrefix(line);
-            if (bullet > 0) {
-                out.add(new Bullet(decorate(strip(line, bullet))));
+            BulletMark bullet = bulletMark(line);
+            if (bullet != null) {
+                out.add(new Bullet(decorate(stripBullet(line, bullet))));
                 i++;
                 blankBefore = false;
                 continue;
@@ -797,18 +797,61 @@ final class PageDoc {
         return 0;
     }
 
-    private static int bulletPrefix(FtbText.Line line) {
-        String head = headText(line);
-        if (head == null) {
-            return 0;
-        }
-        if (head.startsWith("- ") || head.startsWith("* ")) {
-            return 2;
-        }
-        return head.startsWith("・") ? 1 : 0;
+    /** A bullet marker found in the line's head: where it starts and how many characters it takes. */
+    private record BulletMark(int markerIndex, int markerLength) {
     }
 
-    /** The text of the line's first token when it is TEXT; markers only count at the true head of a line. */
+    /**
+     * The bullet marker at the line's head, read past leading spaces and {@code §x} colour codes: {@code - } or
+     * {@code * } (with the space) or {@code ・}. A {@code *} without a space after it is italic, not a bullet.
+     */
+    private static BulletMark bulletMark(FtbText.Line line) {
+        String head = headText(line);
+        if (head == null) {
+            return null;
+        }
+        int i = 0;
+        while (i < head.length()) {
+            char c = head.charAt(i);
+            if (c == ' ') {
+                i++;
+            } else if (c == '§' && i + 1 < head.length()) {
+                i += 2;
+            } else {
+                break;
+            }
+        }
+        if (head.startsWith("- ", i) || head.startsWith("* ", i)) {
+            return new BulletMark(i, 2);
+        }
+        return i < head.length() && head.charAt(i) == '・' ? new BulletMark(i, 1) : null;
+    }
+
+    /**
+     * The line without its bullet's indentation and marker. Colour codes in front of the marker stay, so
+     * {@code §7- text} keeps {@code §7} on its text.
+     */
+    private static List<FtbText.Token> stripBullet(FtbText.Line line, BulletMark mark) {
+        List<FtbText.Token> tokens = line.tokens();
+        FtbText.Token first = tokens.get(0);
+        String text = first.text();
+        StringBuilder kept = new StringBuilder();
+        for (int i = 0; i < mark.markerIndex(); i++) {
+            if (text.charAt(i) == '§' && i + 1 < text.length()) {
+                kept.append(text.charAt(i)).append(text.charAt(i + 1));
+                i++;
+            }
+        }
+        kept.append(text.substring(mark.markerIndex() + mark.markerLength()));
+        List<FtbText.Token> out = new ArrayList<>(tokens.size());
+        if (!kept.isEmpty()) {
+            out.add(withText(first, kept.toString()));
+        }
+        out.addAll(tokens.subList(1, tokens.size()));
+        return out;
+    }
+
+    /** The text of the line's first token when it is TEXT; headings count only at the true head of a line. */
     private static String headText(FtbText.Line line) {
         if (line.tokens().isEmpty()) {
             return null;

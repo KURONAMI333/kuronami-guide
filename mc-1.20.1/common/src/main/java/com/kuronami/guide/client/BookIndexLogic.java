@@ -168,6 +168,33 @@ final class BookIndexLogic {
         return features == null || features.points();
     }
 
+    /**
+     * Whether a book shows its entries' task progress (the claim, done and n/m marks): on unless the author
+     * turned both tasks and the progress bar off, as the guidebook and minimal presets do.
+     */
+    static boolean chapterProgressShown(@Nullable ClientModel.BookFeatures features) {
+        return features == null || chapterProgressShown(features.tasks(), features.progressBar());
+    }
+
+    /** The same from the two switches, so the rule is checked without a client model. */
+    static boolean chapterProgressShown(boolean tasks, boolean progressBar) {
+        return tasks || progressBar;
+    }
+
+    /** Whether a breadcrumb trimmed to its room still says something: false when only ellipses are left. */
+    static boolean crumbHasText(@Nullable String trimmed) {
+        if (trimmed == null) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c != '.' && c != '…' && c != ' ') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The items whose id the predicate does not hide, in order. */
     static <T> List<T> withoutAlwaysHidden(List<T> items, Function<? super T, String> idOf,
                                            @Nullable Predicate<String> alwaysHidden) {

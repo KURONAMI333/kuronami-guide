@@ -549,6 +549,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         return meta == null || meta.features() == null || meta.features().progressBar();
     }
 
+    private boolean chapterProgressShown() {
+        return BookIndexLogic.chapterProgressShown(meta == null ? null : meta.features());
+    }
+
     /** The book's progress: its label and value over the bar. */
     private void drawBookProgress(GuiGraphicsExtractor g, ClientModel m, int x, int y, int w) {
         if (!progressBarShown()) {
@@ -648,6 +652,9 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         if (badge == ChapterBadge.UNREAD && !unreadMarksShown()) {
             return 0;
         }
+        if (badge != ChapterBadge.UNREAD && !chapterProgressShown()) {
+            return 0;
+        }
         return switch (badge) {
             case CLAIM -> Ui.textWidth(font, String.valueOf(Math.max(1, stats.claim())));
             case UNREAD -> 8 + 2 + Ui.textWidth(font, String.valueOf(Math.max(1, stats.unread())));
@@ -658,6 +665,9 @@ public final class BookSpreadIndexScreen extends GuideScreen {
 
     private void drawChapterBadge(GuiGraphicsExtractor g, ChapterBadge badge, Stats stats, int x, int y, int w) {
         if (badge == ChapterBadge.UNREAD && !unreadMarksShown()) {
+            return;
+        }
+        if (badge != ChapterBadge.UNREAD && !chapterProgressShown()) {
             return;
         }
         switch (badge) {
@@ -676,6 +686,9 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         if (badge == EntryBadge.UNREAD && !unreadMarksShown()) {
             return 0;
         }
+        if ((badge == EntryBadge.CLAIM || badge == EntryBadge.DONE) && !chapterProgressShown()) {
+            return 0;
+        }
         return switch (badge) {
             case CLAIM -> Ui.textWidth(font, Component.translatable("screen.kuronami_guide.book_claim").getString()) + 10;
             case DONE, LOCKED -> 10;
@@ -686,6 +699,9 @@ public final class BookSpreadIndexScreen extends GuideScreen {
 
     private void drawEntryBadge(GuiGraphicsExtractor g, EntryBadge badge, ClientModel.Node node, int x, int y, int w) {
         if (badge == EntryBadge.UNREAD && !unreadMarksShown()) {
+            return;
+        }
+        if ((badge == EntryBadge.CLAIM || badge == EntryBadge.DONE) && !chapterProgressShown()) {
             return;
         }
         switch (badge) {

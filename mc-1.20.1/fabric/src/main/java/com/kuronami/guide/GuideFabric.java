@@ -211,7 +211,7 @@ public class GuideFabric implements ModInitializer {
                 id("loot_crate_opener"),
                 BlockEntityType.Builder.of(LootCrateOpenerBlockEntity::new, LOOT_CRATE_OPENER_BLOCK).build(null));
         ModBlockEntities.setLootCrateOpener(openerBe);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(e -> {
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(e -> {
             e.accept(GUIDE_BOOK);
             e.accept(QUEST_TASK_ITEM);
             e.accept(QUEST_BARRIER_ITEM);

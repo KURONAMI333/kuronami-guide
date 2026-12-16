@@ -154,6 +154,25 @@ class BookSpreadIndexTest {
         assertEquals(4, BookIndexLogic.pageCount(20, rightCap));
     }
 
+    @Test
+    void chapterProgressFollowsTasksAndProgressBar() {
+        // the guidebook and minimal presets turn both off: no claim, done or n/m mark
+        assertFalse(BookIndexLogic.chapterProgressShown(false, false));
+        assertTrue(BookIndexLogic.chapterProgressShown(true, false));
+        assertTrue(BookIndexLogic.chapterProgressShown(false, true));
+        assertTrue(BookIndexLogic.chapterProgressShown(true, true));
+    }
+
+    @Test
+    void aBreadcrumbOfOnlyEllipsesSaysNothing() {
+        assertFalse(BookIndexLogic.crumbHasText(null));
+        assertFalse(BookIndexLogic.crumbHasText(""));
+        assertFalse(BookIndexLogic.crumbHasText("..."));
+        assertFalse(BookIndexLogic.crumbHasText("…"));
+        assertTrue(BookIndexLogic.crumbHasText("Ch..."));
+        assertTrue(BookIndexLogic.crumbHasText("章"));
+    }
+
     private static ClientModel.BookMeta meta(String id, boolean openWithoutBook) {
         return new ClientModel.BookMeta(id, id, null, null, "column", "tree", null, null, null, null,
                 null, null, Map.of(), null, null, null, BookShell.EMPTY, openWithoutBook, null, true);
