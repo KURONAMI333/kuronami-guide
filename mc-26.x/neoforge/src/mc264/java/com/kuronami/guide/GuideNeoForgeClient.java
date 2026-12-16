@@ -13,7 +13,6 @@ import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.ItemTooltips;
 import com.kuronami.guide.client.PartClient;
 import com.kuronami.guide.client.TaskScreenRenderer;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -84,29 +83,8 @@ public final class GuideNeoForgeClient {
     }
 
     private static void keys(RegisterKeyMappingsEvent event) {
-        for (KeyMapping mapping : new KeyMapping[]{
-                ClientProgress.OPEN_KEY,
-                ClientProgress.TRACK_KEY,
-                BookKeys.SEARCH,
-                BookKeys.FULL_SEARCH,
-                BookKeys.PREFS,
-                BookKeys.RECENTER,
-                BookKeys.ZOOM_IN,
-                BookKeys.ZOOM_OUT,
-                BookKeys.ZOOM_RESET,
-                BookKeys.INFO,
-                BookKeys.GUIDE_FROM_VIEWER,
-                BookKeys.NEXT_CHAPTER,
-                BookKeys.PREV_CHAPTER,
-                BookKeys.UNDO,
-                BookKeys.REDO,
-                BookKeys.SELECT_ALL,
-                BookKeys.COPY,
-                BookKeys.PASTE,
-                BookKeys.DELETE,
-                BookKeys.LINK}) {
-            event.register(mapping);
-        }
+        event.register(ClientProgress.OPEN_KEY);
+        event.register(BookKeys.GUIDE_FROM_VIEWER);
         ClientProgress.sender = payload -> {
             var conn = Minecraft.getInstance().getConnection();
             if (conn != null && conn.hasChannel(payload.type())) {

@@ -81,12 +81,6 @@ public final class ProgressHud {
         Constants.LOG.warn("Dev tour: quest {} has no counted task for the notice photo", key);
     }
 
-    /** J cycles all / pinned only / hidden, as FTB Quests' tracker key does (2026-10-22). */
-    static void toggleTracker() {
-        ClientConfig.cycleTrackerMode();
-        ProgressFeedback.click();
-    }
-
     /**
      * Dev tour only: a known tracker state, so the photo does not depend on the mode a previous run left in the
      * client settings. {@code pinKey} is pinned when it is not already, and the row count actually drawn is logged.

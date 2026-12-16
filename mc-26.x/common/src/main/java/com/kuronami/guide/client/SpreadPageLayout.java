@@ -38,7 +38,10 @@ final class SpreadPageLayout {
         return new int[] {loX, loY, hiX, hiY};
     }
     private static final int HERO_ICON = 24;
-    private static final int HERO_GAP = 10;
+    private static final int HERO_GAP = 8;
+    /** Breathing room above and below the hero band so it sits midway between the utility icons and the ornamental rule. */
+    private static final int HERO_TOP_GAP = 4;
+    private static final int HERO_BOTTOM_GAP = 3;
     private static final int DIVIDER_GAP = 6;
     private static final int SCENE_GAP = 6;
     /** The footer band at every page's foot: turn arrows and the page number live here, and body never enters. */
@@ -334,10 +337,10 @@ final class SpreadPageLayout {
                 : Math.min(crumbRoom, measurer.width(input.chapterTitle(), scale));
         GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(contentX, contentTop, crumbW, UTIL_H);
 
-        int heroY = contentTop + UTIL_H;
+        int heroY = contentTop + UTIL_H + HERO_TOP_GAP;
         int titleX = contentX + (input.hasIcon() ? HERO_ICON + HERO_GAP : 0);
         int titleW = Math.max(60, right - titleX);
-        float titleScale = (contentW < 180 ? 1.0f : 1.25f) * scale;
+        float titleScale = (contentW < 120 ? 1.1f : 1.25f) * scale;
         int titleLineH = measurer.lineHeight(titleScale);
         int titleLines = Math.max(1, Math.min(2,
                 measurer.wrap(input.title() == null ? "" : "§l" + input.title(), titleW, titleW, titleScale).size()));
@@ -352,9 +355,9 @@ final class SpreadPageLayout {
         }
         int textStackH = titleH + (showSubtitle ? 3 + subtitleH : 0);
         int heroH = Math.max(input.hasIcon() ? HERO_ICON : 0, textStackH);
-        int titleY = heroY + (heroH - textStackH) / 2;
+        int titleY = heroY + (heroH - textStackH + 1) / 2;
         int subtitleY = titleY + titleH + 3;
-        int dividerY = heroY + heroH + DIVIDER_GAP;
+        int dividerY = heroY + heroH + HERO_BOTTOM_GAP;
         GuidePageLayout.Rect heroIcon = input.hasIcon()
                 ? new GuidePageLayout.Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
         return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[6], heroIcon,

@@ -3559,7 +3559,7 @@ public class ProgressScreen extends GuideScreen {
 
     @Override
     public boolean keyReleased(int key, int scan, int modifiers) {
-        if (BookKeys.LINK.matches(GuiCompat.keyEvent(key, scan, modifiers))) {
+        if (BookKeys.LINK.matches(key, scan)) {
             editor.releaseLinkKey();
         }
         return super.keyReleased(key, scan, modifiers);

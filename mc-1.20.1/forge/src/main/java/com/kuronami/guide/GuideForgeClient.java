@@ -28,7 +28,6 @@ import com.kuronami.guide.network.ScreenBindOpenPayload;
 import com.kuronami.guide.network.SyncPayload;
 import com.kuronami.guide.network.TeamPayload;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -106,29 +105,8 @@ public final class GuideForgeClient {
     }
 
     private static void registerKeys(RegisterKeyMappingsEvent event) {
-        for (KeyMapping mapping : new KeyMapping[]{
-                ClientProgress.OPEN_KEY,
-                ClientProgress.TRACK_KEY,
-                BookKeys.SEARCH,
-                BookKeys.FULL_SEARCH,
-                BookKeys.PREFS,
-                BookKeys.RECENTER,
-                BookKeys.ZOOM_IN,
-                BookKeys.ZOOM_OUT,
-                BookKeys.ZOOM_RESET,
-                BookKeys.INFO,
-                BookKeys.GUIDE_FROM_VIEWER,
-                BookKeys.NEXT_CHAPTER,
-                BookKeys.PREV_CHAPTER,
-                BookKeys.UNDO,
-                BookKeys.REDO,
-                BookKeys.SELECT_ALL,
-                BookKeys.COPY,
-                BookKeys.PASTE,
-                BookKeys.DELETE,
-                BookKeys.LINK}) {
-            event.register(mapping);
-        }
+        event.register(ClientProgress.OPEN_KEY);
+        event.register(BookKeys.GUIDE_FROM_VIEWER);
         ClientProgress.sender = a -> {
             if (Minecraft.getInstance().getConnection() != null) {
                 GuideForge.CHANNEL.sendToServer(a);

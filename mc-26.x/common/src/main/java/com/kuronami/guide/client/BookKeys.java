@@ -2,45 +2,63 @@ package com.kuronami.guide.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /**
- * Every key the book itself uses, registered so the player can rebind it in vanilla's controls screen (2026-10-22,
- * FTB Quests parity). Modifiers are not part of a vanilla {@link KeyMapping}, so the control keys keep the modifier
- * the book has always asked for: {@link #ctrl} for search, preferences and the editor's clipboard actions, and
- * {@link #shift} for the previous chapter. Rebind the letter and the modifier stays the same.
+ * Every key the book itself uses (2026-10-22, FTB Quests parity). Only the keys a player presses while playing are
+ * vanilla {@link KeyMapping}s, registered so they can be rebound in the controls screen: {@link #GUIDE_FROM_VIEWER}.
+ * The rest belong to the book's screens and are handled while a screen is open, so they stay out of the controls
+ * screen and cannot collide with vanilla's movement and inventory keys (2026-12-16).
  *
- * <p>Wave X3A (26.x): GLFW key codes became SDL {@code InputConstants.KEY_*} codes and the category string became an
- * {@link KeyMapping.Category}. The keyboard {@code Type} enum is named differently across 26.1.2-26.4
- * ({@code KEYSYM} vs {@code KEYBOARD}), so matching reads the resolved key's type name instead of the enum constant.
+ * <p>Modifiers are not part of a {@link ScreenKey} either, so the control keys keep the modifier the book has always
+ * asked for: {@link #ctrl} for search, preferences and the editor's clipboard actions, and {@link #shift} for the
+ * previous chapter.
+ *
+ * <p>26.x: key codes are SDL {@code InputConstants.KEY_*} codes and the category is a {@link KeyMapping.Category}.
+ * The keyboard {@code Type} enum is named differently across 26.1.2-26.4 ({@code KEYSYM} vs {@code KEYBOARD}), so
+ * {@link #matchesKey} reads the resolved key's type name instead of the enum constant.
  */
 public final class BookKeys {
 
     public static final KeyMapping.Category CATEGORY =
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("kuronami_guide", "guide"));
 
-    public static final KeyMapping SEARCH = key("search", InputConstants.KEY_F);
-    /** Ctrl+this opens the search that reads every page's body, not only the tree's titles and tasks. */
-    public static final KeyMapping FULL_SEARCH = key("full_search", InputConstants.KEY_K);
-    public static final KeyMapping PREFS = key("prefs", InputConstants.KEY_P);
-    public static final KeyMapping RECENTER = key("recenter", InputConstants.KEY_SPACE);
-    public static final KeyMapping ZOOM_IN = key("zoom_in", InputConstants.KEY_EQUALS);
-    public static final KeyMapping ZOOM_OUT = key("zoom_out", InputConstants.KEY_MINUS);
-    public static final KeyMapping ZOOM_RESET = key("zoom_reset", InputConstants.KEY_0);
-    public static final KeyMapping INFO = key("info", InputConstants.KEY_F1);
     /** Over an item in the recipe viewer or an inventory, opens that item's guide page. Rebindable in Controls. */
     public static final KeyMapping GUIDE_FROM_VIEWER = key("guide_from_viewer", InputConstants.KEY_G);
-    public static final KeyMapping NEXT_CHAPTER = key("next_chapter", InputConstants.KEY_TAB);
-    public static final KeyMapping PREV_CHAPTER = key("prev_chapter", InputConstants.KEY_TAB);
 
-    public static final KeyMapping UNDO = key("editor_undo", InputConstants.KEY_Z);
-    public static final KeyMapping REDO = key("editor_redo", InputConstants.KEY_Y);
-    public static final KeyMapping SELECT_ALL = key("editor_select_all", InputConstants.KEY_A);
-    public static final KeyMapping COPY = key("editor_copy", InputConstants.KEY_C);
-    public static final KeyMapping PASTE = key("editor_paste", InputConstants.KEY_V);
-    public static final KeyMapping DUPLICATE = key("editor_duplicate", InputConstants.KEY_D);
-    public static final KeyMapping DELETE = key("editor_delete", InputConstants.KEY_DELETE);
-    public static final KeyMapping LINK = key("editor_link", InputConstants.KEY_L);
+    /** A key one of the book's screens reads in its own {@code keyPressed}: no vanilla mapping, no controls entry. */
+    public record ScreenKey(int keyCode, String label) {
+
+        public boolean matches(int key, int scan) {
+            return key >= 0 && key == keyCode;
+        }
+
+        public Component displayName() {
+            return Component.literal(label);
+        }
+    }
+
+    public static final ScreenKey SEARCH = new ScreenKey(InputConstants.KEY_F, "F");
+    /** Ctrl+this opens the search that reads every page's body, not only the tree's titles and tasks. */
+    public static final ScreenKey FULL_SEARCH = new ScreenKey(InputConstants.KEY_K, "K");
+    public static final ScreenKey PREFS = new ScreenKey(InputConstants.KEY_P, "P");
+    public static final ScreenKey RECENTER = new ScreenKey(InputConstants.KEY_SPACE, "Space");
+    public static final ScreenKey ZOOM_IN = new ScreenKey(InputConstants.KEY_EQUALS, "=");
+    public static final ScreenKey ZOOM_OUT = new ScreenKey(InputConstants.KEY_MINUS, "-");
+    public static final ScreenKey ZOOM_RESET = new ScreenKey(InputConstants.KEY_0, "0");
+    public static final ScreenKey INFO = new ScreenKey(InputConstants.KEY_F1, "F1");
+    public static final ScreenKey NEXT_CHAPTER = new ScreenKey(InputConstants.KEY_TAB, "Tab");
+    public static final ScreenKey PREV_CHAPTER = new ScreenKey(InputConstants.KEY_TAB, "Tab");
+
+    public static final ScreenKey UNDO = new ScreenKey(InputConstants.KEY_Z, "Z");
+    public static final ScreenKey REDO = new ScreenKey(InputConstants.KEY_Y, "Y");
+    public static final ScreenKey SELECT_ALL = new ScreenKey(InputConstants.KEY_A, "A");
+    public static final ScreenKey COPY = new ScreenKey(InputConstants.KEY_C, "C");
+    public static final ScreenKey PASTE = new ScreenKey(InputConstants.KEY_V, "V");
+    public static final ScreenKey DUPLICATE = new ScreenKey(InputConstants.KEY_D, "D");
+    public static final ScreenKey DELETE = new ScreenKey(InputConstants.KEY_DELETE, "Delete");
+    public static final ScreenKey LINK = new ScreenKey(InputConstants.KEY_L, "L");
 
     private BookKeys() {
     }
@@ -69,19 +87,19 @@ public final class BookKeys {
         return key >= 0 && resolved.getValue() == key;
     }
 
-    /** The mapping's key, with Ctrl held (a plain press does not count). */
-    public static boolean ctrl(KeyMapping mapping, int key, int scan) {
-        return GuiCompat.controlDown() && matchesKey(mapping, key, scan);
+    /** The key, with Ctrl held (a plain press does not count). */
+    public static boolean ctrl(ScreenKey mapping, int key, int scan) {
+        return GuiCompat.controlDown() && mapping.matches(key, scan);
     }
 
-    /** The mapping's key, with Shift held. */
-    public static boolean shift(KeyMapping mapping, int key, int scan) {
-        return GuiCompat.shiftDown() && matchesKey(mapping, key, scan);
+    /** The key, with Shift held. */
+    public static boolean shift(ScreenKey mapping, int key, int scan) {
+        return GuiCompat.shiftDown() && mapping.matches(key, scan);
     }
 
-    /** The mapping's key with neither Ctrl nor Shift, for actions a modifier would change. */
-    public static boolean plain(KeyMapping mapping, int key, int scan) {
-        return !GuiCompat.controlDown() && !GuiCompat.shiftDown() && matchesKey(mapping, key, scan);
+    /** The key with neither Ctrl nor Shift, for actions a modifier would change. */
+    public static boolean plain(ScreenKey mapping, int key, int scan) {
+        return !GuiCompat.controlDown() && !GuiCompat.shiftDown() && mapping.matches(key, scan);
     }
 
     /**

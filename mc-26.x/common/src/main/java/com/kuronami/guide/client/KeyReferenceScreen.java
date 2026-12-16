@@ -21,7 +21,7 @@ public final class KeyReferenceScreen extends GuideScreen {
     private static final int PANEL_W = 300;
 
     private final Screen parent;
-    private final List<String> labels = new ArrayList<>();
+    private final List<Component> labels = new ArrayList<>();
     private final List<Component> keys = new ArrayList<>();
     private float scroll;
     private float scrollTarget;
@@ -30,28 +30,29 @@ public final class KeyReferenceScreen extends GuideScreen {
         super(Component.translatable("screen.kuronami_guide.keys"));
         this.parent = parent;
         add("open", ClientProgress.OPEN_KEY.getTranslatedKeyMessage());
-        add("track", ClientProgress.TRACK_KEY.getTranslatedKeyMessage());
-        add("search", withCtrl(BookKeys.SEARCH.getTranslatedKeyMessage()));
-        add("prefs", withCtrl(BookKeys.PREFS.getTranslatedKeyMessage()));
-        add("tab", BookKeys.NEXT_CHAPTER.getTranslatedKeyMessage());
-        add("prev", withShift(BookKeys.PREV_CHAPTER.getTranslatedKeyMessage()));
+        add(Component.translatable("key.kuronami_guide.guide_from_viewer"),
+                BookKeys.GUIDE_FROM_VIEWER.getTranslatedKeyMessage());
+        add("search", withCtrl(BookKeys.SEARCH.displayName()));
+        add("prefs", withCtrl(BookKeys.PREFS.displayName()));
+        add("tab", BookKeys.NEXT_CHAPTER.displayName());
+        add("prev", withShift(BookKeys.PREV_CHAPTER.displayName()));
         add("back", Component.literal("Backspace"));
-        add("recenter", BookKeys.RECENTER.getTranslatedKeyMessage());
+        add("recenter", BookKeys.RECENTER.displayName());
         add("page", Component.literal("Page Up / Page Down"));
         add("zoom", withCtrl(Component.translatable("screen.kuronami_guide.keys.wheel")));
         add("pan", Component.translatable("screen.kuronami_guide.keys.wheel"));
-        add("zoom_in", BookKeys.ZOOM_IN.getTranslatedKeyMessage());
-        add("zoom_out", BookKeys.ZOOM_OUT.getTranslatedKeyMessage());
-        add("zoom_reset", BookKeys.ZOOM_RESET.getTranslatedKeyMessage());
-        add("info", BookKeys.INFO.getTranslatedKeyMessage());
-        add("editor_undo", withCtrl(BookKeys.UNDO.getTranslatedKeyMessage()));
-        add("editor_redo", withCtrl(BookKeys.REDO.getTranslatedKeyMessage()));
-        add("editor_select_all", withCtrl(BookKeys.SELECT_ALL.getTranslatedKeyMessage()));
-        add("editor_copy", withCtrl(BookKeys.COPY.getTranslatedKeyMessage()));
-        add("editor_paste", withCtrl(BookKeys.PASTE.getTranslatedKeyMessage()));
-        add("editor_duplicate", withCtrl(BookKeys.DUPLICATE.getTranslatedKeyMessage()));
-        add("editor_delete", BookKeys.DELETE.getTranslatedKeyMessage());
-        add("editor_link", BookKeys.LINK.getTranslatedKeyMessage());
+        add("zoom_in", BookKeys.ZOOM_IN.displayName());
+        add("zoom_out", BookKeys.ZOOM_OUT.displayName());
+        add("zoom_reset", BookKeys.ZOOM_RESET.displayName());
+        add("info", BookKeys.INFO.displayName());
+        add("editor_undo", withCtrl(BookKeys.UNDO.displayName()));
+        add("editor_redo", withCtrl(BookKeys.REDO.displayName()));
+        add("editor_select_all", withCtrl(BookKeys.SELECT_ALL.displayName()));
+        add("editor_copy", withCtrl(BookKeys.COPY.displayName()));
+        add("editor_paste", withCtrl(BookKeys.PASTE.displayName()));
+        add("editor_duplicate", withCtrl(BookKeys.DUPLICATE.displayName()));
+        add("editor_delete", BookKeys.DELETE.displayName());
+        add("editor_link", BookKeys.LINK.displayName());
         add("debug", Component.literal("F3"));
         add("close", Component.literal("Esc"));
     }
@@ -65,7 +66,11 @@ public final class KeyReferenceScreen extends GuideScreen {
     }
 
     private void add(String label, Component key) {
-        labels.add("screen.kuronami_guide.keys." + label);
+        add(Component.translatable("screen.kuronami_guide.keys." + label), key);
+    }
+
+    private void add(Component label, Component key) {
+        labels.add(label);
         keys.add(key);
     }
 
@@ -118,7 +123,7 @@ public final class KeyReferenceScreen extends GuideScreen {
             if (ry + ROW_H <= listTop || ry >= listBottom) {
                 continue;
             }
-            Ui.text(g, font, Component.translatable(labels.get(i)), x + 12, ry + (ROW_H - 8) / 2, Ui.MUTED);
+            Ui.text(g, font, labels.get(i), x + 12, ry + (ROW_H - 8) / 2, Ui.MUTED);
             Ui.textRight(g, font, keys.get(i), x + PANEL_W - 12, ry + (ROW_H - 8) / 2, Ui.TEXT);
         }
         g.disableScissor();

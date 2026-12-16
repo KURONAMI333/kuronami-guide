@@ -42,7 +42,6 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -61,29 +60,8 @@ public class GuideClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        for (KeyMapping mapping : new KeyMapping[]{
-                ClientProgress.OPEN_KEY,
-                ClientProgress.TRACK_KEY,
-                BookKeys.SEARCH,
-                BookKeys.FULL_SEARCH,
-                BookKeys.PREFS,
-                BookKeys.RECENTER,
-                BookKeys.ZOOM_IN,
-                BookKeys.ZOOM_OUT,
-                BookKeys.ZOOM_RESET,
-                BookKeys.INFO,
-                BookKeys.GUIDE_FROM_VIEWER,
-                BookKeys.NEXT_CHAPTER,
-                BookKeys.PREV_CHAPTER,
-                BookKeys.UNDO,
-                BookKeys.REDO,
-                BookKeys.SELECT_ALL,
-                BookKeys.COPY,
-                BookKeys.PASTE,
-                BookKeys.DELETE,
-                BookKeys.LINK}) {
-            KeyBindingHelper.registerKeyBinding(mapping);
-        }
+        KeyBindingHelper.registerKeyBinding(ClientProgress.OPEN_KEY);
+        KeyBindingHelper.registerKeyBinding(BookKeys.GUIDE_FROM_VIEWER);
         ColorProviderRegistry.ITEM.register(
                 (stack, tint) -> ClientLootCrates.color(stack), GuideFabric.LOOT_CRATE);
         HudRenderCallback.EVENT.register((graphics, delta) -> ProgressHud.render(graphics));

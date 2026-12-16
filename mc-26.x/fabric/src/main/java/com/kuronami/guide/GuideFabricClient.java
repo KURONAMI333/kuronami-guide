@@ -22,7 +22,6 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
@@ -40,29 +39,8 @@ public class GuideFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        for (KeyMapping mapping : new KeyMapping[]{
-                ClientProgress.OPEN_KEY,
-                ClientProgress.TRACK_KEY,
-                BookKeys.SEARCH,
-                BookKeys.FULL_SEARCH,
-                BookKeys.PREFS,
-                BookKeys.RECENTER,
-                BookKeys.ZOOM_IN,
-                BookKeys.ZOOM_OUT,
-                BookKeys.ZOOM_RESET,
-                BookKeys.INFO,
-                BookKeys.GUIDE_FROM_VIEWER,
-                BookKeys.NEXT_CHAPTER,
-                BookKeys.PREV_CHAPTER,
-                BookKeys.UNDO,
-                BookKeys.REDO,
-                BookKeys.SELECT_ALL,
-                BookKeys.COPY,
-                BookKeys.PASTE,
-                BookKeys.DELETE,
-                BookKeys.LINK}) {
-            KeyMappingHelper.registerKeyMapping(mapping);
-        }
+        KeyMappingHelper.registerKeyMapping(ClientProgress.OPEN_KEY);
+        KeyMappingHelper.registerKeyMapping(BookKeys.GUIDE_FROM_VIEWER);
 
         ClientPlayNetworking.registerGlobalReceiver(com.kuronami.guide.network.SyncPayload.TYPE,
                 (payload, context) -> ClientProgress.onSync(payload));

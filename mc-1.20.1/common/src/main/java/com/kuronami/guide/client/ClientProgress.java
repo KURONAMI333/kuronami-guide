@@ -34,9 +34,6 @@ public final class ClientProgress {
 
     public static final KeyMapping OPEN_KEY = new KeyMapping("key.kuronami_guide.open", InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_K, "key.categories.kuronami_guide");
-    /** Shows or hides the pinned quests at the side of the game screen. */
-    public static final KeyMapping TRACK_KEY = new KeyMapping("key.kuronami_guide.track", InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_J, "key.categories.kuronami_guide");
 
     private static SyncState<ClientModel, ProgressRules> sync = SyncState.empty();
     /** Bumped whenever the synced book or the player's progress is replaced, so caches keyed on it can retry. */
@@ -616,11 +613,6 @@ public final class ClientProgress {
         while (OPEN_KEY.consumeClick()) {
             if (mc.screen == null && mc.player != null) {
                 ProgressScreen.open();
-            }
-        }
-        while (TRACK_KEY.consumeClick()) {
-            if (mc.screen == null) {
-                ProgressHud.toggleTracker();
             }
         }
         tickGuideHold(mc);
