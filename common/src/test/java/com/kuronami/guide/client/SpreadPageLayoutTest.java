@@ -495,6 +495,24 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void defaultSpreadTitleIsLargerThanBodyAndBalancedBetweenUtilityBarAndDivider() {
+        SpreadPageLayout.Input input = new SpreadPageLayout.Input("Chapter", "Steam Mill", null,
+                true, true, false, false, true, false, 0, 0, List.of(lines(2)), null, null,
+                List.of(), List.of(), 1f);
+        SpreadPageLayout.PageSide left = layout(MEASURER, input).spreads().get(0).left();
+        SpreadPageLayout.Header header = left.header();
+
+        assertEquals(1.25f, header.titleScale(), 0.001f, "default spread page title stands out over body text");
+        int utilBottom = header.back().y() + header.back().h();
+        assertTrue(header.heroIcon().y() > utilBottom, "hero icon keeps breathing room below the utility bar");
+        int gapAbove = header.heroIcon().y() - utilBottom;
+        int gapBelow = header.dividerY() - (header.heroIcon().y() + header.heroIcon().h());
+        assertTrue(Math.abs(gapAbove - gapBelow) <= 2,
+                "hero band sits evenly between the utility bar and divider: above=" + gapAbove + " below=" + gapBelow);
+        assertEquals(header.heroIcon().y() + (header.heroIcon().h() - header.titleH() + 1) / 2, header.titleY());
+    }
+
+    @Test
     void theEnlargedScissorGrowsAroundTheCentre() {
         assertArrayEquals(new int[] {300, 200, 500, 400},
                 SpreadPageLayout.scaledScissor(800, 600, 1f, 300, 200, 500, 400));
