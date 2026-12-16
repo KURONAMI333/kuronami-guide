@@ -331,7 +331,7 @@ final class SpreadPageLayout {
                 bx += BTN + BTN_GAP;
             }
         }
-        int crumbRoom = Math.max(0, buttonsStart - 8 - contentX - 8);
+        int crumbRoom = Math.max(0, buttonsStart - 4 - contentX);
         boolean breadcrumbOn = chrome.breadcrumb() == null || chrome.breadcrumb();
         int crumbW = !breadcrumbOn || input.chapterTitle() == null || input.chapterTitle().isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(input.chapterTitle(), scale));

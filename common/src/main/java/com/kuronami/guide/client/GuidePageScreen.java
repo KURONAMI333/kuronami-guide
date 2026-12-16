@@ -176,6 +176,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private GuidePageLayout.Rect lightboxPrev;
     private GuidePageLayout.Rect lightboxNext;
     private final List<EmbedHit> embedHits = new ArrayList<>();
+    /** This frame's embed overlays, drawn after the body scissor is lifted; cleared at every render. */
+    private final List<PendingEmbedOverlay> pendingEmbedOverlays = new ArrayList<>();
     private final List<PartHit> partHits = new ArrayList<>();
     private final Map<String, Optional<GuideScene>> scenes = new LinkedHashMap<>();
     /** The registered whole-page renderer this page routes to, or null when it draws its ordinary body. */
@@ -228,6 +230,16 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
 
     /** An embedded recipe's clickable rect on screen; {@code originY} is its unclipped top, for the inverse transform. */
     private record EmbedHit(EmbeddedRecipe recipe, int x, int hitY, int w, int h, int originY, float scale) {
+    }
+
+    /**
+     * One embed overlay held back from the scissored body pass (the viewer's tooltip and slot highlight), with
+     * where the recipe was drawn and the pointer in its own space, so it can be drawn once the page scissor is
+     * lifted: a viewer draws its tooltip at the slot, and inside the scissor it was cut at the page edge.
+     * {@code clipTop}/{@code clipBottom} are the visible part of the recipe, used to drop it under the footer.
+     */
+    private record PendingEmbedOverlay(EmbeddedRecipe recipe, int x, int y, int clipTop, int clipBottom,
+                                       float scale, int localX, int localY) {
     }
 
     /** A page piece's clickable rect on screen; {@code originY} is its unclipped top, so a press converts to part-local coordinates. */
@@ -838,6 +850,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         sceneHits.clear();
         entityHits.clear();
         embedHits.clear();
+        pendingEmbedOverlays.clear();
         partHits.clear();
         imageOccurrences.clear();
         imageKeys.clear();
@@ -1008,6 +1021,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                         hoverStack = ItemStack.EMPTY;
                         sceneHoverStack = ItemStack.EMPTY;
                         hoverTip = null;
+                        pendingEmbedOverlays.clear();
                     }
                 }
                 int sheetBottom = glassSheet ? sheet.y() + sheet.h() - 1 : sheet.y() + sheet.h();
@@ -1031,6 +1045,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
 
         drawScrollbar(g, current, mouseX, mouseY);
         if (!searchOverlay().isOpen()) {
+            drawPendingEmbedOverlays(g);
             if (!hoverStack.isEmpty()) {
                 g.renderTooltip(font, hoverStack, mouseX, mouseY);
             } else if (hoverTip != null) {
@@ -1093,6 +1108,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                         new EntityHit(e.view(), new GuidePageLayout.Rect(r.x(), r.y(), r.w(), fy - r.y())));
             }
         }
+        pendingEmbedOverlays.removeIf(o -> o.clipTop() >= fy);
     }
 
     // ------------------------------------------------------------------ spread
@@ -1186,6 +1202,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (chromeOn(frameSpec.chrome().sizeToggle())) {
             drawSizeToggle(g, umx, umy);
         }
+        drawPendingEmbedOverlays(g);
         g.pose().popPose();
         FrameDraw.drawForeground(g, frameSpec, frameCtx);
 
@@ -2778,14 +2795,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             RecipePanelStyle.popBook();
             g.pose().popPose();
         }
-        if (page != null) {
-            int top = Math.max(drawY, page.contentTop());
-            int bottom = Math.min(drawY + drawnH, page.contentBottom());
-            if (bottom > top) {
-                embedHits.add(new EmbedHit(recipe, drawX, top, drawnW, bottom - top, drawY, scale));
-            }
+        int clipTop = page == null ? drawY : Math.max(drawY, page.contentTop());
+        int clipBottom = page == null ? drawY + drawnH : Math.min(drawY + drawnH, page.contentBottom());
+        if (page != null && clipBottom > clipTop) {
+            embedHits.add(new EmbedHit(recipe, drawX, clipTop, drawnW, clipBottom - clipTop, drawY, scale));
         }
-        if (hit(mouseX, mouseY, drawX, drawY, drawnW, drawnH) && inBody(drawY, drawnH)) {
+        if (clipBottom > clipTop && hit(mouseX, mouseY, drawX, clipTop, drawnW, clipBottom - clipTop)) {
+            pendingEmbedOverlays.add(new PendingEmbedOverlay(recipe, drawX, drawY, clipTop, clipBottom,
+                    scale, localX, localY));
             List<Component> tip = recipe.tooltip(localX, localY);
             if (tip != null && !tip.isEmpty()) {
                 hoverTip = tip;
@@ -2815,6 +2832,34 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         int current = embedIndices.getOrDefault(key, 0);
         embedIndices.put(key, Math.floorMod(current + step, count));
         ProgressFeedback.click();
+    }
+
+    /**
+     * Draws the embed overlays the body pass held back (the viewer's tooltip and slot highlight), after the page
+     * scissor is lifted: a viewer draws its tooltip at the slot, and inside the scissor it was cut at the page
+     * edge. Kept off while the search or the lightbox covers the page, like the other tooltips. Each overlay goes
+     * on at the recipe's drawn origin and scale, so it lands where the recipe was.
+     */
+    private void drawPendingEmbedOverlays(GuiGraphics g) {
+        if (pendingEmbedOverlays.isEmpty() || searchOverlay().isOpen()
+                || (lightboxTargets != null && !lightboxTargets.isEmpty())) {
+            return;
+        }
+        RecipePanelStyle.pushBook(bookMeta);
+        try {
+            for (PendingEmbedOverlay o : pendingEmbedOverlays) {
+                g.pose().pushPose();
+                g.pose().translate(o.x(), o.y(), 0);
+                g.pose().scale(o.scale(), o.scale(), 1f);
+                try {
+                    o.recipe().renderOverlay(g, 0, 0, o.localX(), o.localY(), partialTick);
+                } finally {
+                    g.pose().popPose();
+                }
+            }
+        } finally {
+            RecipePanelStyle.popBook();
+        }
     }
 
     /**

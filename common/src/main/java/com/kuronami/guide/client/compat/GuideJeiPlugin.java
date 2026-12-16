@@ -515,6 +515,17 @@ public final class GuideJeiPlugin implements IModPlugin {
             int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
             active.setPosition(x + offX, y + offY);
             active.drawRecipe(g, mouseX, mouseY);
+        }
+
+        /** JEI's tooltips and slot highlights, drawn by the host after its page scissor is lifted. */
+        @Override
+        public void renderOverlay(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            IRecipeLayoutDrawable<?> active = lastShown != null ? lastShown : shown();
+            var rect = active.getRect();
+            var withBorder = active.getRectWithBorder();
+            int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
+            int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
+            active.setPosition(x + offX, y + offY);
             active.drawOverlays(g, mouseX, mouseY);
         }
 

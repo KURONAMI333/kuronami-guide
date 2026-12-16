@@ -20,6 +20,15 @@ public interface EmbeddedRecipe {
     /** Draws the recipe with its top-left at {@code x, y}; {@code mouseX, mouseY} are in the same space. */
     void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick);
 
+    /**
+     * Draws what sits above the recipe: the viewer's tooltip for the hovered slot and its highlight. A host that
+     * clips the recipe to a page calls this after the clip is lifted, so the tooltip is not cut at the page edge;
+     * {@code x, y} are the recipe's top-left and {@code mouseX, mouseY} are in the same space as {@link #render}.
+     * Viewers whose overlays draw nothing do nothing.
+     */
+    default void renderOverlay(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+    }
+
     /** The tooltip lines under the pointer in this space, or empty: JEI draws its own, so it leaves this empty. */
     default List<Component> tooltip(int mouseX, int mouseY) {
         return List.of();
