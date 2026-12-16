@@ -495,6 +495,25 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void theBreadcrumbStopsFourPixelsBeforeTheButtons() {
+        String chapter = "C".repeat(120);
+        SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapter, "Title", null,
+                false, false, false, true, true, false, 0, 0, List.of(), null, null,
+                List.of(), List.of(), 1f);
+        SpreadPageLayout.Header header = layout(MEASURER, input).spreads().get(0).left().header();
+
+        int buttonsStart = Integer.MAX_VALUE;
+        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.recipe(), header.uses(),
+                header.ponder(), header.tree(), header.index(), header.settings(), header.back()}) {
+            if (rect != null) {
+                buttonsStart = Math.min(buttonsStart, rect.x());
+            }
+        }
+        assertEquals(buttonsStart - 4, header.breadcrumb().x() + header.breadcrumb().w(),
+                "the crumb room ends 4px before the first button, with no double subtraction");
+    }
+
+    @Test
     void defaultSpreadTitleIsLargerThanBodyAndBalancedBetweenUtilityBarAndDivider() {
         SpreadPageLayout.Input input = new SpreadPageLayout.Input("Chapter", "Steam Mill", null,
                 true, true, false, false, true, false, 0, 0, List.of(lines(2)), null, null,

@@ -498,7 +498,7 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
         }
     }
 
-    private static void drawWidgetTooltips(Slot slot, GuiGraphicsExtractor g, int mouseX, int mouseY) {
+    private void drawWidgetTooltips(Slot slot, GuiGraphicsExtractor g, int mouseX, int mouseY) {
         if (slot.body != null) {
             slot.body.renderTooltips(g, mouseX, mouseY);
         }
@@ -506,7 +506,12 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
             slot.scene.renderTooltips(g, mouseX, mouseY);
         }
         if (slot.recipe != null) {
-            slot.recipe.renderTooltips(g, mouseX, mouseY);
+            RecipePanelStyle.pushBook(bookMeta);
+            try {
+                slot.recipe.renderTooltips(g, mouseX, mouseY);
+            } finally {
+                RecipePanelStyle.popBook();
+            }
         }
     }
 

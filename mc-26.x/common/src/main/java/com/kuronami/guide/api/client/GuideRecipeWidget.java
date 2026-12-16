@@ -44,6 +44,11 @@ public final class GuideRecipeWidget {
     private List<Component> pendingTip;
     private int pendingMouseX;
     private int pendingMouseY;
+    /** The viewer overlay (tooltip and slot highlight) the last {@link #render} held back, with its pointer. */
+    private EmbeddedRecipe pendingOverlay;
+    private int pendingLocalX;
+    private int pendingLocalY;
+    private float pendingPartialTick;
 
     private int x;
     private int y;
@@ -139,6 +144,7 @@ public final class GuideRecipeWidget {
         this.w = Math.max(1, w);
         this.h = Math.max(1, h);
         pendingTip = null;
+        pendingOverlay = null;
         prevRect = null;
         nextRect = null;
         List<EmbeddedRecipe> all = recipes();
@@ -175,6 +181,14 @@ public final class GuideRecipeWidget {
         }
         Font font = Minecraft.getInstance().font;
         if (mouseX >= drawnX && mouseX < drawnX + drawnW && mouseY >= drawnY && mouseY < drawnY + drawnH) {
+            if (deferTooltips) {
+                pendingOverlay = recipe;
+                pendingLocalX = localX;
+                pendingLocalY = localY;
+                pendingPartialTick = partialTick;
+            } else {
+                drawOverlay(g, recipe, localX, localY, partialTick);
+            }
             List<Component> tip = recipe.tooltip(localX, localY);
             if (tip != null && !tip.isEmpty()) {
                 if (deferTooltips) {
@@ -202,14 +216,33 @@ public final class GuideRecipeWidget {
         return this;
     }
 
-    /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
+    /** Draws the tooltip and slot highlight the last {@link #render} held back, above the host's scissor. */
     public void renderTooltips(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        if (g == null || pendingTip == null || pendingTip.isEmpty()) {
+        if (g == null) {
+            return;
+        }
+        if (pendingOverlay != null) {
+            drawOverlay(g, pendingOverlay, pendingLocalX, pendingLocalY, pendingPartialTick);
+        }
+        if (pendingTip == null || pendingTip.isEmpty()) {
             return;
         }
         int tx = pendingMouseX == 0 && pendingMouseY == 0 ? mouseX : pendingMouseX;
         int ty = pendingMouseX == 0 && pendingMouseY == 0 ? mouseY : pendingMouseY;
         g.setTooltipForNextFrame(Minecraft.getInstance().font, pendingTip, java.util.Optional.empty(), tx, ty);
+    }
+
+    /** Runs the viewer's overlay at the recipe's drawn origin and scale, the pose the recipe itself was drawn on. */
+    private void drawOverlay(GuiGraphicsExtractor g, EmbeddedRecipe recipe, int localX, int localY,
+            float partialTick) {
+        g.pose().pushMatrix();
+        g.pose().translate(drawnX, drawnY);
+        g.pose().scale(scale, scale);
+        try {
+            recipe.renderOverlay(g, 0, 0, localX, localY, partialTick);
+        } finally {
+            g.pose().popMatrix();
+        }
     }
 
     /**
