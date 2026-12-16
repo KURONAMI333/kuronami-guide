@@ -181,8 +181,13 @@ public final class GuidePageView {
         for (int i = sceneWidgets.size() - 1; i >= 0; i--) {
             sceneWidgets.get(i).renderTooltips(g, mouseX, mouseY);
         }
-        for (int i = recipeWidgets.size() - 1; i >= 0; i--) {
-            recipeWidgets.get(i).renderTooltips(g, mouseX, mouseY);
+        RecipePanelStyle.pushBook(bookMeta());
+        try {
+            for (int i = recipeWidgets.size() - 1; i >= 0; i--) {
+                recipeWidgets.get(i).renderTooltips(g, mouseX, mouseY);
+            }
+        } finally {
+            RecipePanelStyle.popBook();
         }
         Font font = Minecraft.getInstance().font;
         if (!hoverStack.isEmpty()) {
@@ -474,11 +479,7 @@ public final class GuidePageView {
             drawScrollbar(g, mouseX, mouseY);
         }
         if (!deferTooltips) {
-            if (!hoverStack.isEmpty()) {
-                g.renderTooltip(font, hoverStack, mouseX, mouseY);
-            } else if (hoverTip != null && !hoverTip.isEmpty()) {
-                g.renderComponentTooltip(font, hoverTip, mouseX, mouseY);
-            }
+            renderTooltips(g, mouseX, mouseY);
         }
     }
 
@@ -655,7 +656,7 @@ public final class GuidePageView {
                 bf == null ? null : bf.sceneLayers(), bf == null ? null : bf.sceneReset(),
                 bf == null ? null : bf.sceneTooltip(), bf == null ? null : bf.sceneRotate(),
                 bf == null ? null : bf.sceneExpand());
-        widget.setDeferTooltips(deferTooltips);
+        widget.setDeferTooltips(true);
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }
@@ -672,7 +673,7 @@ public final class GuidePageView {
         }
         GuideRecipeWidget widget = recipeCache.computeIfAbsent(target + "#" + occurrence,
                 key -> GuideRecipeWidget.forSpec(row.target()));
-        widget.setDeferTooltips(deferTooltips);
+        widget.setDeferTooltips(true);
         ClientModel model = ClientProgress.model();
         ClientModel.Chapter chapter = chapterById(model, chapterId());
         RecipePanelStyle.pushBook(chapter == null || model == null ? null : model.bookMeta(chapter.bookId));
