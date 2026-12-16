@@ -1,1 +1,7 @@
-{"parent":"minecraft:block/bookshelf"}
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "kuronami_guide:block/quest_task_block_top",
+    "side": "kuronami_guide:block/quest_task_block_side"
+  }
+}

@@ -64,6 +64,8 @@ public class GuideClient implements ClientModInitializer {
         KeyBindingHelper.registerKeyBinding(BookKeys.GUIDE_FROM_VIEWER);
         ColorProviderRegistry.ITEM.register(
                 (stack, tint) -> ClientLootCrates.color(stack), GuideFabric.LOOT_CRATE);
+        net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
+                GuideFabric.QUEST_BARRIER_BLOCK, net.minecraft.client.renderer.RenderType.cutout());
         HudRenderCallback.EVENT.register((graphics, delta) -> ProgressHud.render(graphics));
         HudRenderCallback.EVENT.register((graphics, delta) -> RestrictionCue.render(graphics));
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientProgress.onClientTick());

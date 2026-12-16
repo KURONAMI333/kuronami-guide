@@ -1,3 +1,12 @@
 {
-  "parent": "minecraft:block/glass"
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "kuronami_guide:block/task_screen_front",
+    "south": "kuronami_guide:block/task_screen_back",
+    "east": "kuronami_guide:block/task_screen_side",
+    "west": "kuronami_guide:block/task_screen_side",
+    "up": "kuronami_guide:block/task_screen_side",
+    "down": "kuronami_guide:block/task_screen_side",
+    "particle": "kuronami_guide:block/task_screen_side"
+  }
 }
