@@ -116,6 +116,47 @@ class FtbTextTest {
     }
 
     @Test
+    void anItemTokenCanCarryItsLiveLabel() {
+        FtbText.Token plain = tokens("{item:minecraft:iron_ingot}").get(0);
+        assertEquals(FtbText.Token.Kind.ITEM, plain.kind());
+        assertFalse(plain.hasItemLabel(), "the icon alone is the old behaviour");
+        assertEquals(1, plain.count());
+        FtbText.Token counted = tokens("{item:minecraft:iron_ingot 4}").get(0);
+        assertFalse(counted.hasItemLabel());
+        assertEquals(4, counted.count());
+
+        FtbText.Token label = tokens("{item:minecraft:iron_ingot label}").get(0);
+        assertTrue(label.hasItemLabel());
+        assertEquals(1, label.count());
+        FtbText.Token countAndLabel = tokens("{item:minecraft:iron_ingot 4 label}").get(0);
+        assertTrue(countAndLabel.hasItemLabel());
+        assertEquals(4, countAndLabel.count());
+        FtbText.Token labelThenCount = tokens("{item:minecraft:iron_ingot label 4}").get(0);
+        assertTrue(labelThenCount.hasItemLabel());
+        assertEquals(4, labelThenCount.count());
+        assertTrue(tokens("{item:minecraft:iron_ingot name}").get(0).hasItemLabel());
+        assertTrue(tokens("{item:minecraft:iron_ingot label=yes}").get(0).hasItemLabel());
+        assertFalse(tokens("{item:minecraft:iron_ingot label=false}").get(0).hasItemLabel());
+        FtbText.Token tagged = tokens("{tag:minecraft:planks label}").get(0);
+        assertEquals("#minecraft:planks", tagged.target());
+        assertTrue(tagged.hasItemLabel());
+    }
+
+    @Test
+    void anItemNameTokenCarriesItsTargetWithoutAnIcon() {
+        FtbText.Token named = tokens("{item_name:minecraft:iron_ingot}").get(0);
+        assertEquals(FtbText.Token.Kind.ITEM_NAME, named.kind());
+        assertEquals("minecraft:iron_ingot", named.target());
+        FtbText.Token tagged = tokens("{item_name:#minecraft:planks}").get(0);
+        assertEquals(FtbText.Token.Kind.ITEM_NAME, tagged.kind());
+        assertEquals("#minecraft:planks", tagged.target());
+        for (String bad : List.of("{item_name:}", "{item_name:Test:Thing}", "{item_name:https://example.com/x}")) {
+            assertTrue(tokens("x " + bad + " y").stream().noneMatch(t -> t.kind() == FtbText.Token.Kind.ITEM_NAME),
+                    "not an item name: " + bad);
+        }
+    }
+
+    @Test
     void anEntityTokenCarriesItsId() {
         List<FtbText.Token> t = tokens("clear {entity:minecraft:zombie} and {entity:skeleton}");
         assertEquals(FtbText.Token.Kind.ENTITY, t.get(1).kind());
