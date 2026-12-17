@@ -46,8 +46,6 @@ final class GuidePageLayout {
     /** An item grid cell is 18px on a 20px pitch. */
     static final int ITEM_CELL = 18;
     static final int ITEM_PITCH = 20;
-    /** The spotlight frame: a 36px box holding the item drawn at 32px. */
-    static final int SPOTLIGHT_BOX = 36;
     /** The gap between the columns of a fenced row, and between stacked columns. */
     static final int ROW_GAP = 8;
     /** A row column narrower than this stacks the row instead of squeezing the text. */
@@ -295,7 +293,7 @@ final class GuidePageLayout {
 
     /**
      * A spotlight in the column: the centred title lines (already resolved — the shown item's name when the token
-     * named none), the 36px frame at {@code boxX}/{@code boxY} holding the enlarged item, and the caption lines
+     * named none), the item frame at {@code boxX}/{@code boxY} holding the enlarged item, and the caption lines
      * under it. The block spans the room it was laid out in.
      */
     record PlacedSpotlight(List<String> items, String title, String caption, boolean linkRecipe,
@@ -341,11 +339,18 @@ final class GuidePageLayout {
         }
     }
 
-    /** An item grid in the column: {@code cols} is the columns actually used, cells on a 20px pitch from {@code x}/{@code y}. */
-    record PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h) implements Placed {
+    /** An item grid in the column: {@code cols} is the columns actually used, cells on a {@code pitch} from {@code x}/{@code y}. */
+    record PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h, int cell, int pitch)
+            implements Placed {
         PlacedItemGrid {
             items = items == null ? List.of() : List.copyOf(items);
             cols = Math.max(1, cols);
+            cell = Math.max(1, cell);
+            pitch = Math.max(cell, pitch);
+        }
+
+        PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h) {
+            this(items, cols, x, y, w, h, ITEM_CELL, ITEM_PITCH);
         }
     }
 
@@ -1500,7 +1505,7 @@ final class GuidePageLayout {
 
     /**
      * A spotlight at {@code x}/{@code y}: centred title lines (the shown item's name when the token named none),
-     * the 36px frame centred under them, then the centred caption lines.
+     * the item frame centred under them (36px at the default scale), then the centred caption lines.
      */
     static PlacedSpotlight layoutSpotlightAt(PageDoc.Spotlight spot, int x, int y, int availW,
                                              Measurer measurer, float scale) {
@@ -1516,9 +1521,11 @@ final class GuidePageLayout {
                     flow(List.of(FtbText.Token.text(title)), x, availW, scale, cursor, 2, measurer), x, availW);
             cursor += heightOf(titleLines, cursor) + 3;
         }
-        int boxX = x + Math.max(0, (availW - SPOTLIGHT_BOX) / 2);
+        int itemSize = Math.max(16, Math.min(96, Math.round(32 * spot.scale())));
+        int box = Math.max(18, Math.min(availW, itemSize + 4));
+        int boxX = x + Math.max(0, (availW - box) / 2);
         int boxY = cursor;
-        cursor += SPOTLIGHT_BOX;
+        cursor += box;
         List<Line> captionLines = List.of();
         if (!spot.caption().isBlank()) {
             captionLines = centeredLines(
@@ -1529,7 +1536,7 @@ final class GuidePageLayout {
         boolean titleRotates = spot.title().isBlank()
                 && (spot.items().size() > 1 || spot.items().stream().anyMatch(item -> item.startsWith("#")));
         return new PlacedSpotlight(spot.items(), title, spot.caption(), spot.linkRecipe(),
-                x, y, availW, cursor - y, boxX, boxY, SPOTLIGHT_BOX, SPOTLIGHT_BOX, titleLines, captionLines,
+                x, y, availW, cursor - y, boxX, boxY, box, box, titleLines, captionLines,
                 titleRotates);
     }
 
@@ -1556,9 +1563,26 @@ final class GuidePageLayout {
                 view.nbt());
     }
 
+    /** The drawn item inside a grid cell at {@code scale}: 16px at 1x, 12 to 48px across the supported range. */
+    static int itemGridItemSize(float scale) {
+        float clamped = Float.isNaN(scale) || scale <= 0f ? 1.0f : Math.max(0.75f, Math.min(3.0f, scale));
+        return Math.max(12, Math.min(48, Math.round(16 * clamped)));
+    }
+
+    /** A grid cell at {@code scale}: the item plus its 1px frame, 18px at 1x. */
+    static int itemGridCell(float scale) {
+        return itemGridItemSize(scale) + 2;
+    }
+
+    /** The distance between cell origins at {@code scale}: 20px at 1x. */
+    static int itemGridPitch(float scale) {
+        float clamped = Float.isNaN(scale) || scale <= 0f ? 1.0f : Math.max(0.75f, Math.min(3.0f, scale));
+        return itemGridCell(scale) + Math.max(2, Math.round(2 * clamped));
+    }
+
     /** The columns an item grid actually uses in {@code availW}: the written count, wrapped by the room and the items. */
     static int itemGridCols(PageDoc.ItemGrid grid, int availW) {
-        int fit = Math.max(1, availW / ITEM_PITCH);
+        int fit = Math.max(1, availW / itemGridPitch(grid.scale()));
         int cols = grid.cols() > 0 ? grid.cols() : fit;
         cols = Math.min(cols, fit);
         if (!grid.items().isEmpty()) {
@@ -1567,25 +1591,35 @@ final class GuidePageLayout {
         return Math.max(1, cols);
     }
 
-    static int itemGridWidth(int cols) {
-        return cols * ITEM_PITCH - (ITEM_PITCH - ITEM_CELL);
+    static int itemGridWidth(int cols, int cell, int pitch) {
+        return cols * pitch - (pitch - cell);
     }
 
-    static int itemGridHeight(int items, int cols) {
+    static int itemGridWidth(int cols) {
+        return itemGridWidth(cols, ITEM_CELL, ITEM_PITCH);
+    }
+
+    static int itemGridHeight(int items, int cols, int cell, int pitch) {
         if (items <= 0 || cols <= 0) {
             return 0;
         }
         int rows = (items + cols - 1) / cols;
-        return rows * ITEM_PITCH - (ITEM_PITCH - ITEM_CELL);
+        return rows * pitch - (pitch - cell);
+    }
+
+    static int itemGridHeight(int items, int cols) {
+        return itemGridHeight(items, cols, ITEM_CELL, ITEM_PITCH);
     }
 
     /** An item grid centred in {@code availW} at {@code x}/{@code y}. */
     static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW) {
+        int cell = itemGridCell(grid.scale());
+        int pitch = itemGridPitch(grid.scale());
         int cols = itemGridCols(grid, availW);
-        int w = itemGridWidth(cols);
-        int h = itemGridHeight(grid.items().size(), cols);
+        int w = Math.min(availW, itemGridWidth(cols, cell, pitch));
+        int h = itemGridHeight(grid.items().size(), cols, cell, pitch);
         int gx = x + Math.max(0, (availW - w) / 2);
-        return new PlacedItemGrid(grid.items(), cols, gx, y, w, h);
+        return new PlacedItemGrid(grid.items(), cols, gx, y, w, h, cell, pitch);
     }
 
     /**
@@ -1914,7 +1948,8 @@ final class GuidePageLayout {
         } else if (placed instanceof PlacedEntityView p) {
             return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(), p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt());
         } else if (placed instanceof PlacedItemGrid p) {
-            return new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            return new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.cell(), p.pitch());
         } else if (placed instanceof PlacedQuestCard p) {
             return new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedActionButton p) {

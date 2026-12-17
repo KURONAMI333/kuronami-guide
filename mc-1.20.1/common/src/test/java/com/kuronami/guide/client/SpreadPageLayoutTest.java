@@ -538,4 +538,53 @@ class SpreadPageLayoutTest {
         assertArrayEquals(new int[] {275, 175, 525, 425},
                 SpreadPageLayout.scaledScissor(800, 600, 1.25f, 300, 200, 500, 400));
     }
+
+    @Test
+    void aScaledItemGridKeepsWholeRowsAcrossPages() {
+        List<PageDoc.ItemSlot> slots = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            slots.add(new PageDoc.ItemSlot("minecraft:stone", 1));
+        }
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(new PageDoc.ItemGrid(slots, 0, 2.0f))));
+        assertTrue(doc.spreads().size() > 1, "a 38px pitch needs more than one page");
+        int total = 0;
+        for (SpreadPageLayout.PageSide side : pages(doc)) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                if (placed instanceof GuidePageLayout.PlacedItemGrid grid) {
+                    assertEquals(34, grid.cell());
+                    assertEquals(38, grid.pitch());
+                    assertTrue(grid.y() + grid.h() <= side.footerRect().y(),
+                            "a grid chunk reaches into the footer: " + grid);
+                    total += grid.items().size();
+                }
+            }
+        }
+        assertEquals(120, total, "every item lands exactly once");
+    }
+
+    @Test
+    void aSingleBookPageKeepsOnlyTheChapterCrumbAndBack() {
+        String chapter = "C".repeat(200);
+        BookShell.ChromeSpec pageChrome = new BookShell.ChromeSpec(null, null, null, null, null, null, null, null,
+                null, false, false, false);
+        SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapter, "Title", null, true, true, true,
+                false, false, false, 0, 0, List.of(), null, null, List.of(), List.of(), 1f, pageChrome);
+        SpreadPageLayout.PageSide left = layout(MEASURER, input).spreads().get(0).left();
+        SpreadPageLayout.Header header = left.header();
+        assertNull(header.recipe());
+        assertNull(header.uses());
+        assertNull(header.ponder());
+        assertNull(header.tree());
+        assertNull(header.settings());
+        assertNull(header.index(), "no index icon while the chapter crumb already opens the index");
+        assertNotNull(header.back());
+        assertEquals(left.contentRect().w() - 16 - 4, header.breadcrumb().w(),
+                "the chapter name gets the whole row less the back button and its gap");
+
+        SpreadPageLayout.Input full = new SpreadPageLayout.Input(chapter, "Title", null, true, true, true,
+                true, true, false, 0, 0, List.of(), null, null, List.of(), List.of(), 1f);
+        int fullCrumb = layout(MEASURER, full).spreads().get(0).left().header().breadcrumb().w();
+        assertTrue(header.breadcrumb().w() > fullCrumb,
+                "the slim header gives the chapter name more room: " + fullCrumb + " -> " + header.breadcrumb().w());
+    }
 }

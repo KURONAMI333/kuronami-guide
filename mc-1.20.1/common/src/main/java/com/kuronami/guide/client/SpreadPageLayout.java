@@ -667,7 +667,7 @@ final class SpreadPageLayout {
         } else if (block instanceof PageDoc.EntityView e) {
             return SCENE_GAP + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
         } else if (block instanceof PageDoc.ItemGrid g) {
-            return g.items().isEmpty() ? 0 : SCENE_GAP + GuidePageLayout.ITEM_CELL;
+            return g.items().isEmpty() ? 0 : SCENE_GAP + GuidePageLayout.itemGridCell(g.scale());
         } else if (block instanceof PageDoc.QuestCard q) {
                     int h = measurer.questCardHeight(q.target(), q.title(), contentW);
                     return h <= 0 ? 0 : SCENE_GAP + h;
@@ -1163,13 +1163,14 @@ final class SpreadPageLayout {
         GuidePageLayout.PlacedItemGrid rel = GuidePageLayout.layoutItemGridAt(grid, 0, 0, cur.contentW);
         int cols = rel.cols();
         int w = rel.w();
+        int cell = rel.cell();
+        int pitch = rel.pitch();
         int from = 0;
         boolean firstChunk = true;
         while (from < grid.items().size()) {
             int gap = firstChunk ? gapBefore(cur, SCENE_GAP) : 6;
             int startY = cur.cursor + gap;
-            int rowsFit = (cur.contentBottom - startY + (GuidePageLayout.ITEM_PITCH - GuidePageLayout.ITEM_CELL))
-                    / GuidePageLayout.ITEM_PITCH;
+            int rowsFit = (cur.contentBottom - startY + (pitch - cell)) / pitch;
             if (rowsFit <= 0) {
                 if (cur.hasContent) {
                     cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
@@ -1180,10 +1181,10 @@ final class SpreadPageLayout {
             int remaining = grid.items().size() - from;
             int rowsLeft = (remaining + cols - 1) / cols;
             int take = Math.min(remaining, Math.min(rowsFit, rowsLeft) * cols);
-            int chunkH = GuidePageLayout.itemGridHeight(take, cols);
+            int chunkH = GuidePageLayout.itemGridHeight(take, cols, cell, pitch);
             int gx = cur.contentX + Math.max(0, (cur.contentW - w) / 2);
             cur.blocks.add(new GuidePageLayout.PlacedItemGrid(
-                    List.copyOf(grid.items().subList(from, from + take)), cols, gx, startY, w, chunkH));
+                    List.copyOf(grid.items().subList(from, from + take)), cols, gx, startY, w, chunkH, cell, pitch));
             cur.hasContent = true;
             cur.cursor = startY + chunkH + 6;
             from += take;

@@ -72,13 +72,22 @@ final class PageDoc {
     /**
      * A standalone {@code {spotlight:...}} token: one centred frame holding an enlarged item (several items, or a
      * {@code #tag}, turn over once a second), a title above it (blank: the shown item's name) and a caption below.
-     * Clicking the item opens its recipes when {@code linkRecipe} holds.
+     * Clicking the item opens its recipes when {@code linkRecipe} holds. {@code scale} sizes the item (32px at 1x).
      */
-    record Spotlight(List<String> items, String title, String caption, boolean linkRecipe) implements Block {
+    record Spotlight(List<String> items, String title, String caption, boolean linkRecipe, float scale)
+            implements Block {
         Spotlight {
             items = items == null ? List.of() : List.copyOf(items);
             title = title == null ? "" : title;
             caption = caption == null ? "" : caption;
+            if (Float.isNaN(scale) || scale <= 0f) {
+                scale = 1.0f;
+            }
+            scale = Math.max(0.5f, Math.min(3.0f, scale));
+        }
+
+        Spotlight(List<String> items, String title, String caption, boolean linkRecipe) {
+            this(items, title, caption, linkRecipe, 1.0f);
         }
     }
 
@@ -120,13 +129,22 @@ final class PageDoc {
     }
 
     /**
-     * A standalone {@code {item_grid:...}} token: {@code cols} 18px slots on a 20px pitch. {@code cols} 0 (or more
-     * than fit) wraps by the room the layout has; the layout resolves the columns actually used.
+     * A standalone {@code {item_grid:...}} token: {@code cols} slots on a 20px pitch at 1x (18px cells). {@code cols}
+     * 0 (or more than fit) wraps by the room the layout has; the layout resolves the columns actually used.
+     * {@code scale} grows the cells.
      */
-    record ItemGrid(List<ItemSlot> items, int cols) implements Block {
+    record ItemGrid(List<ItemSlot> items, int cols, float scale) implements Block {
         ItemGrid {
             items = items == null ? List.of() : List.copyOf(items);
             cols = Math.max(0, cols);
+            if (Float.isNaN(scale) || scale <= 0f) {
+                scale = 1.0f;
+            }
+            scale = Math.max(0.75f, Math.min(3.0f, scale));
+        }
+
+        ItemGrid(List<ItemSlot> items, int cols) {
+            this(items, cols, 1.0f);
         }
     }
 
@@ -645,7 +663,7 @@ final class PageDoc {
             }
         }
         return new Spotlight(items, args.getOrDefault("title", ""), caption,
-                boolArg(args, "link_recipe", true));
+                boolArg(args, "link_recipe", true), parseItemScale(args, 32, 0.5f, 3.0f));
     }
 
     private static EntityView entityViewBlock(FtbText.Token token) {
@@ -679,7 +697,60 @@ final class PageDoc {
             }
         }
         int cols = intArg(token.args(), "cols", 0);
-        return new ItemGrid(items, Math.max(0, Math.min(64, cols)));
+        return new ItemGrid(items, Math.max(0, Math.min(64, cols)),
+                parseItemScale(token.args(), 16, 0.75f, 3.0f));
+    }
+
+    /**
+     * The item picture's scale for {@code spotlight} and {@code item_grid}: {@code scale} when it is a positive
+     * number, else {@code size} (a keyword or a pixel figure against {@code basePx}), clamped to the block's range.
+     */
+    private static float parseItemScale(java.util.Map<String, String> args, int basePx, float minScale,
+                                        float maxScale) {
+        float scale = Float.NaN;
+        String scaleArg = args.get("scale");
+        if (scaleArg != null) {
+            try {
+                scale = Float.parseFloat(scaleArg.strip());
+            } catch (NumberFormatException notANumber) {
+                scale = Float.NaN;
+            }
+        }
+        if (Float.isNaN(scale) || scale <= 0f || Float.isInfinite(scale)) {
+            scale = sizeToScale(args.get("size"), basePx);
+        }
+        if (Float.isNaN(scale) || scale <= 0f) {
+            scale = 1.0f;
+        }
+        return Math.max(minScale, Math.min(maxScale, scale));
+    }
+
+    private static float sizeToScale(String size, int basePx) {
+        if (size == null || size.isBlank()) {
+            return Float.NaN;
+        }
+        String value = size.strip().toLowerCase(java.util.Locale.ROOT);
+        switch (value) {
+            case "small", "sm", "s":
+                return 0.75f;
+            case "medium", "md", "m", "normal", "default":
+                return 1.0f;
+            case "large", "lg", "l":
+                return 1.5f;
+            case "xlarge", "xl", "hero":
+                return 2.0f;
+            default:
+                break;
+        }
+        if (value.endsWith("px")) {
+            value = value.substring(0, value.length() - 2).strip();
+        }
+        try {
+            float px = Float.parseFloat(value);
+            return px > 0f ? px / basePx : Float.NaN;
+        } catch (NumberFormatException notANumber) {
+            return Float.NaN;
+        }
     }
 
     /** A boolean page argument: {@code true/yes/1} and {@code false/no/0} speak plainly, anything else keeps the default. */
