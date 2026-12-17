@@ -24,6 +24,12 @@ class GuideItemsTest {
     }
 
     @Test
+    void anItemNameTokenIsIndexedLikeAnItem() {
+        String raw = "{item_name:minecraft:iron_ingot} and {item_name:#minecraft:planks}";
+        assertEquals(List.of("minecraft:iron_ingot"), GuideItems.items(raw, id -> List.of()));
+    }
+
+    @Test
     void anUnknownRecipeDoesNotStopTheOtherItems() {
         String raw = "{item:minecraft:raw_iron} {embed:missing:recipe}";
         assertEquals(List.of("minecraft:raw_iron"), GuideItems.items(raw, id -> List.of()));

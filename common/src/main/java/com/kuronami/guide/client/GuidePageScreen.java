@@ -2177,7 +2177,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 int color = baseColor;
                 if (link || kind == FtbText.Token.Kind.COMMAND) {
                     color = Ui.ACCENT;
-                } else if ((kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) && over) {
+                } else if ((kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY
+                        || kind == FtbText.Token.Kind.ITEM_NAME) && over) {
                     color = Ui.ACCENT;
                 }
                 if (italic) {
@@ -2220,7 +2221,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     }
                     String command = token.target();
                     bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> confirmCommand(command));
-                } else if (kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY) {
+                } else if (kind == FtbText.Token.Kind.ITEM || kind == FtbText.Token.Kind.ENTITY
+                        || kind == FtbText.Token.Kind.ITEM_NAME) {
                     ItemStack stack = stackOf(token);
                     if (!stack.isEmpty()) {
                         if (over) {
@@ -2725,43 +2727,58 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     }
 
     /**
-     * An item grid: the 18px cells on their 20px pitch, each holding its item with the written count at its
-     * corner. Hover shows the item (a {@code #tag} cell names its tag too); a click opens its recipes.
+     * An item grid: each cell on its slot, each holding its item with the written count at its corner. Hover shows
+     * the item (a {@code #tag} cell names its tag too); a click opens its recipes. A labelled grid draws the live
+     * item name under every cell, two lines at most.
      */
     private void drawItemGrid(GuiGraphics g, GuidePageLayout.PlacedItemGrid grid, int off, int mouseX, int mouseY) {
         int cols = Math.max(1, grid.cols());
         int cell = grid.cell();
-        int pitch = grid.pitch();
         int itemSize = Math.max(8, cell - 2);
+        int labelLineH = Math.max(7, measurer.lineHeight(GuidePageLayout.ITEM_GRID_LABEL_SCALE));
         for (int i = 0; i < grid.items().size(); i++) {
             PageDoc.ItemSlot slot = grid.items().get(i);
-            int cx = grid.x() + (i % cols) * pitch;
-            int cy = grid.y() + off + (i / cols) * pitch;
+            int sx = grid.x() + (i % cols) * grid.colPitch();
+            int sy = grid.y() + off + (i / cols) * grid.rowPitch();
+            int cx = sx + Math.max(0, (grid.slotW() - cell) / 2);
+            int cy = sy;
+            boolean over = hit(mouseX, mouseY, sx, sy, grid.slotW(), grid.rowH()) && inBody(sy, grid.rowH());
             Ui.surface(g, cx, cy, cell, cell, Ui.R2, Ui.PANEL_TRANSLUCENT);
             Ui.outline(g, cx, cy, cell, cell, Ui.R2, Ui.HAIRLINE);
             String target = slot.target() == null ? "" : slot.target();
             ItemStack stack = target.startsWith("#") ? resolveTag(target) : itemStack(target);
-            if (stack.isEmpty()) {
-                continue;
+            if (!stack.isEmpty()) {
+                drawItem(g, stack, cx + 1, cy + 1, itemSize);
+                if (slot.count() > 1) {
+                    String count = String.valueOf(slot.count());
+                    int tw = Ui.textWidth(font, count);
+                    Ui.text(g, font, count, cx + cell - tw - 1, cy + cell - 9, Ui.TEXT);
+                }
+                if (over) {
+                    if (target.startsWith("#")) {
+                        hoverTip = List.of(stack.getHoverName(), Component.literal(target));
+                    } else {
+                        hoverStack = stack;
+                    }
+                }
+                ItemStack at = stack;
+                bodyClick(sx, sy, grid.slotW(), grid.rowH(), () -> {
+                    ProgressFeedback.click();
+                    showRecipes(at);
+                });
             }
-            drawItem(g, stack, cx + 1, cy + 1, itemSize);
-            if (slot.count() > 1) {
-                String count = String.valueOf(slot.count());
-                int tw = Ui.textWidth(font, count);
-                Ui.text(g, font, count, cx + cell - tw - 1, cy + cell - 9, Ui.TEXT);
-            }
-            if (hit(mouseX, mouseY, cx, cy, cell, cell) && inBody(cy, cell)) {
-                if (target.startsWith("#")) {
-                    hoverTip = List.of(stack.getHoverName(), Component.literal(target));
-                } else {
-                    hoverStack = stack;
+            if (grid.labels()) {
+                String name = stack.isEmpty() ? target : stack.getHoverName().getString();
+                List<String> lines = GuidePageLayout.itemGridLabelLines(name, grid.slotW(),
+                        s -> Ui.textWidthScaled(font, s, GuidePageLayout.ITEM_GRID_LABEL_SCALE));
+                for (int li = 0; li < lines.size(); li++) {
+                    String text = lines.get(li);
+                    int lw = Ui.textWidthScaled(font, text, GuidePageLayout.ITEM_GRID_LABEL_SCALE);
+                    int lx = sx + Math.max(0, (grid.slotW() - lw) / 2);
+                    Ui.textScaled(g, font, text, lx, cy + cell + 3 + li * labelLineH,
+                            GuidePageLayout.ITEM_GRID_LABEL_SCALE, over ? Ui.ACCENT : Ui.TEXT);
                 }
             }
-            ItemStack at = stack;
-            bodyClick(cx, cy, cell, cell, () -> {
-                ProgressFeedback.click();
-                showRecipes(at);
-            });
         }
     }
 
@@ -3438,7 +3455,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
 
         @Override
         public String display(FtbText.Token token) {
-            if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY) {
+            if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY
+                    || token.kind() == FtbText.Token.Kind.ITEM_NAME) {
                 ItemStack stack = stackOf(token);
                 if (!stack.isEmpty()) {
                     return stack.getHoverName().getString();
@@ -3636,7 +3654,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     }
 
     private static ItemStack stackOf(FtbText.Token token) {
-        if (token.kind() == FtbText.Token.Kind.ITEM && token.target().startsWith("#")) {
+        if ((token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ITEM_NAME)
+                && token.target().startsWith("#")) {
             return resolveTag(token.target());
         }
         return token.kind() == FtbText.Token.Kind.ENTITY ? entityIcon(token.target()) : itemStack(token.target());
@@ -3664,7 +3683,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     }
 
     private static boolean isTagToken(FtbText.Token token) {
-        return token.kind() == FtbText.Token.Kind.ITEM && token.target().startsWith("#");
+        return (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ITEM_NAME)
+                && token.target().startsWith("#");
     }
 
     private static ItemStack recipeStack(String target) {

@@ -59,6 +59,7 @@ Writing a chapter from one manuscript for both the game and the web is described
 
 - The id may leave out `minecraft:`; an id this pack does not have is shown as written, so a typo stays visible.
 - A second word is the stack size (`4` or `x4`); it is shown as `x4` beside the icon and is only a label.
+- `label` (alias `name`) draws the item's live name beside the icon: `{item:minecraft:iron_ingot 4 label}` shows the icon and "Iron Ingot x4". `{item_name:<id>}` draws the name alone, with no icon, and keeps the same hover and click.
 - The icon is 10px and wraps with the line; a line holding only an item is not a paragraph break.
 - An id starting with `#` shows an item from that tag, turning over once a second (`{item:#minecraft:planks}`). `{tag:<id>}` is the same thing written another way.
 
@@ -103,7 +104,7 @@ These take a whole line of their own, and may not be nested inside a sentence.
 - `{template:<namespace>:<path> key=value ...}` inserts the text file `assets/<namespace>/kuronami_guide/templates/<path>.md` (then `.txt`), with `{{key}}` replaced by the given value and `{{key|fallback}}` falling back when the key is absent. Templates may include templates, up to 4 deep.
 - `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true scale=1.0}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s). `scale` (0.5 to 3) or `size=small|medium|large|xlarge|<px>` sets the item size.
 - `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100}` draws the entity standing in the page; `name` labels it.
-- `{item_grid:<id>*count,<id>... cols=N scale=1.0}` lays items in a grid (at most 64 cells); `cols` sets the column count. `scale` (0.75 to 3) or `size=small|medium|large|xlarge|<px>` sets the cell size.
+- `{item_grid:<id>*count,<id>... cols=N scale=1.0}` lays items in a grid (at most 64 cells); `cols` sets the column count. `scale` (0.75 to 3) or `size=small|medium|large|xlarge|<px>` sets the cell size. `labels=true` (alias `label=true`) draws each item's live name under its cell, two lines at most.
 - `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
 - `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
 - `{page_type:<ns:id> key=value ...}` at the head of a page hands the whole page to another mod's renderer. The rest of the description is ignored.
