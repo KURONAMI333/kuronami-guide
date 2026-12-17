@@ -882,4 +882,50 @@ class GuidePageLayoutTest {
                     "the link opens the next line: " + moved.get(1));
         }
     }
+
+    @Test
+    void aSpotlightGrowsWithItsScaleAndStaysInsideTheColumn() {
+        GuidePageLayout.PlacedSpotlight normal = GuidePageLayout.layoutSpotlightAt(
+                new PageDoc.Spotlight(List.of("minecraft:iron_ingot"), "", "", true), 0, 0, 400, MEASURER, 1f);
+        assertEquals(36, normal.boxW());
+        assertEquals(36, normal.boxH());
+
+        GuidePageLayout.PlacedSpotlight big = GuidePageLayout.layoutSpotlightAt(
+                new PageDoc.Spotlight(List.of("minecraft:iron_ingot"), "", "", true, 2.0f), 0, 0, 400,
+                MEASURER, 1f);
+        assertEquals(68, big.boxW(), "a 64px item sits in a 68px frame");
+        assertEquals(68, big.boxH());
+
+        GuidePageLayout.PlacedSpotlight capped = GuidePageLayout.layoutSpotlightAt(
+                new PageDoc.Spotlight(List.of("minecraft:iron_ingot"), "", "", true, 3.0f), 0, 0, 40,
+                MEASURER, 1f);
+        assertEquals(40, capped.boxW(), "the frame never grows past the column");
+        assertTrue(capped.boxX() >= 0 && capped.boxX() + capped.boxW() <= 40);
+    }
+
+    @Test
+    void anItemGridGrowsItsCellsWithItsScale() {
+        List<PageDoc.ItemSlot> slots = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            slots.add(new PageDoc.ItemSlot("minecraft:stone", 1));
+        }
+        GuidePageLayout.PlacedItemGrid normal =
+                GuidePageLayout.layoutItemGridAt(new PageDoc.ItemGrid(slots, 0), 0, 0, 400);
+        assertEquals(18, normal.cell());
+        assertEquals(20, normal.pitch());
+        assertEquals(6, normal.cols());
+
+        GuidePageLayout.PlacedItemGrid big =
+                GuidePageLayout.layoutItemGridAt(new PageDoc.ItemGrid(slots, 0, 2.0f), 0, 0, 100);
+        assertEquals(34, big.cell(), "a 32px item sits in a 34px cell");
+        assertEquals(38, big.pitch());
+        assertEquals(2, big.cols(), "two 38px columns fit 100px, not three");
+        assertEquals(2 * 38 - 4, big.w());
+        assertEquals(3 * 38 - 4, big.h());
+
+        GuidePageLayout.PlacedItemGrid capped =
+                GuidePageLayout.layoutItemGridAt(new PageDoc.ItemGrid(slots, 0, 3.0f), 0, 0, 20);
+        assertEquals(1, capped.cols(), "one column always fits");
+        assertTrue(capped.w() <= 20, "the grid width is clamped to the column: " + capped.w());
+    }
 }

@@ -531,26 +531,42 @@ public final class GuidePageView {
                 if (!s.items().isEmpty()) {
                     ItemStack stack = stack(s.items().get(0));
                     if (!stack.isEmpty()) {
-                        g.item(stack, s.boxX() + (s.boxW() - 16) / 2, s.boxY() + off + (s.boxH() - 16) / 2);
-                        if (hit(mouseX, mouseY, s.boxX(), s.boxY() + off, s.boxW(), s.boxH())) {
+                        int itemSize = Math.max(16, s.boxW() - 4);
+                        int ix = s.boxX() + (s.boxW() - itemSize) / 2;
+                        int iy = s.boxY() + off + (s.boxH() - itemSize) / 2;
+                        float itemScale = itemSize / 16f;
+                        g.pose().pushMatrix();
+                        g.pose().translate(ix, iy);
+                        g.pose().scale(itemScale, itemScale);
+                        g.item(stack, 0, 0);
+                        g.pose().popMatrix();
+                        if (hit(mouseX, mouseY, ix, iy, itemSize, itemSize)) {
                             hoverStack = stack;
                         }
-                        addClick(s.boxX(), s.boxY() + off, s.boxW(), s.boxH(), () -> showRecipes(stack));
+                        addClick(ix, iy, itemSize, itemSize, () -> showRecipes(stack));
                     }
                 }
                 drawLines(g, s.captionLines(), off, 1f, Ui.DIM, mouseX, mouseY);
             }
             case GuidePageLayout.PlacedItemGrid grid -> {
                 int i = 0;
+                int cell = grid.cell();
+                int pitch = grid.pitch();
+                int itemSize = Math.max(8, cell - 2);
+                float itemScale = itemSize / 16f;
                 for (PageDoc.ItemSlot slot : grid.items()) {
-                    int cx = grid.x() + (i % grid.cols()) * GuidePageLayout.ITEM_PITCH;
-                    int cy = grid.y() + off + (i / grid.cols()) * GuidePageLayout.ITEM_PITCH;
+                    int cx = grid.x() + (i % grid.cols()) * pitch;
+                    int cy = grid.y() + off + (i / grid.cols()) * pitch;
                     ItemStack stack = stack(slot.target());
                     if (!stack.isEmpty()) {
                         stack = stack.copyWithCount(Math.max(1, Math.min(stack.getMaxStackSize(), slot.count())));
-                        g.item(stack, cx, cy);
-                        g.itemDecorations(Minecraft.getInstance().font, stack, cx, cy, "");
-                        if (hit(mouseX, mouseY, cx, cy, 16, 16)) {
+                        g.pose().pushMatrix();
+                        g.pose().translate(cx + 1, cy + 1);
+                        g.pose().scale(itemScale, itemScale);
+                        g.item(stack, 0, 0);
+                        g.itemDecorations(Minecraft.getInstance().font, stack, 0, 0, "");
+                        g.pose().popMatrix();
+                        if (hit(mouseX, mouseY, cx, cy, cell, cell)) {
                             hoverStack = stack;
                         }
                     }

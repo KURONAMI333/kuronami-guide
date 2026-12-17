@@ -270,8 +270,8 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
      *  page facts plus the sheet it is drawn on, so a theme or pack change rebuilds the division too. */
     private record SpreadKey(int width, int height, BookAppearance.Metrics metrics, Identifier texture,
                              boolean hasIcon, boolean hasViewer, boolean hasPonder, boolean hasQuest,
-                             boolean hasTree, String chapterTitle, String title, String subtitle, int stripH,
-                             List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
+                             boolean hasTree, boolean hasIndex, String chapterTitle, String title, String subtitle,
+                             int stripH, List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, String flavorText, String flavorByText,
                              float textScale, long partGeneration, int progressId, int viewerId, int fontId,
                              String chromeSig) {
@@ -608,16 +608,34 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         return chromeOn(frameSpec.chrome().breadcrumb());
     }
 
+    /**
+     * The chrome the page itself draws. A single-book guide keeps its item page to the chapter name (the crumb,
+     * which opens the index) and the back button: the tree, settings and viewer buttons move off it unless the
+     * book's chrome names them on. The index screen carries the settings gear instead.
+     */
+    private BookShell.ChromeSpec effectivePageChrome() {
+        BookShell.ChromeSpec chrome = frameSpec.chrome();
+        if (!pureGuideBookType) {
+            return chrome;
+        }
+        return new BookShell.ChromeSpec(chrome.bookmarks(), chrome.pageNumbers(), chrome.arrows(),
+                chrome.header(), chrome.search(), chrome.sizeToggle(), chrome.libraryButton(),
+                chrome.backButton(), chrome.breadcrumb(),
+                chrome.treeButton() != null ? chrome.treeButton() : Boolean.FALSE,
+                chrome.settingsButton() != null ? chrome.settingsButton() : Boolean.FALSE,
+                chrome.viewerButtons() != null ? chrome.viewerButtons() : Boolean.FALSE);
+    }
+
     private boolean treeButtonShown() {
-        return chromeOn(frameSpec.chrome().treeButton());
+        return chromeOn(effectivePageChrome().treeButton());
     }
 
     private boolean settingsButtonShown() {
-        return chromeOn(frameSpec.chrome().settingsButton());
+        return chromeOn(effectivePageChrome().settingsButton());
     }
 
     private boolean viewerButtonsShown() {
-        return chromeOn(frameSpec.chrome().viewerButtons());
+        return chromeOn(effectivePageChrome().viewerButtons());
     }
 
     private ClientModel.BookFeatures bookFeatures() {
@@ -904,13 +922,14 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         String flavorText = node == null || node.flavor == null ? null : node.flavor.getString();
         String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
         RecipeViewer viewer = RecipeViewer.Holder.get();
+        BookShell.ChromeSpec pageChrome = effectivePageChrome();
         LayoutKey key = new LayoutKey(width, height, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel,
                 blocks, stripH, List.copyOf(next), List.copyOf(requires), hasPonder, List.copyOf(pageProblems),
                 flavorText, flavorByText,
                 ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
-                frameSpec.chrome().signature());
+                pageChrome.signature());
         GuidePageLayout.Page current;
         if (key.equals(layoutKey)) {
             current = layoutPage;
@@ -919,10 +938,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                     ? GuidePageLayout.layoutIn(forcedSheet, forcedPadding, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
                             measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown(),
-                            frameSpec.chrome())
+                            pageChrome)
                     : GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                            measurer, hasPonder, pageProblems, flavorText, flavorByText, frameSpec.chrome());
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText, pageChrome);
             layoutKey = key;
             layoutPage = current;
         }
@@ -1161,17 +1180,20 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         String flavorText = node == null || node.flavor == null ? null : node.flavor.getString();
         String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
         RecipeViewer viewer = RecipeViewer.Holder.get();
-        boolean showTree = !pureGuideBookType && treeButtonShown();
+        BookShell.ChromeSpec pageChrome = effectivePageChrome();
+        boolean showTree = !pureGuideBookType && chromeOn(pageChrome.treeButton());
+        // a single-book guide keeps the index icon only when the chapter crumb is not already the way back
+        boolean showIndex = !pureGuideBookType || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
         SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
-                hasQuest, showTree, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next),
+                hasQuest, showTree, showIndex, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next),
                 List.copyOf(requires), flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
-                frameSpec.chrome().signature());
+                pageChrome.signature());
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
-                    hasViewer, hasPonder, showTree, true, hasQuest, stripH, hasQuest ? 18 : 0, blocks, flavorText,
-                    flavorByText, List.copyOf(next), List.copyOf(requires), 1f, frameSpec.chrome());
+                    hasViewer, hasPonder, showTree, showIndex, hasQuest, stripH, hasQuest ? 18 : 0, blocks,
+                    flavorText, flavorByText, List.copyOf(next), List.copyOf(requires), 1f, pageChrome);
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
         }
@@ -2612,10 +2634,11 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         Ui.surface(g, spot.boxX(), by, spot.boxW(), spot.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
         Ui.outline(g, spot.boxX(), by, spot.boxW(), spot.boxH(), Ui.R2, Ui.HAIRLINE);
         if (!stack.isEmpty()) {
-            int ix = spot.boxX() + Math.max(0, (spot.boxW() - 32) / 2);
-            int iy = by + Math.max(0, (spot.boxH() - 32) / 2);
-            drawItem(g, stack, ix, iy, 32);
-            if (hit(mouseX, mouseY, ix, iy, 32, 32) && inBody(iy, 32)) {
+            int itemSize = Math.max(16, spot.boxW() - 4);
+            int ix = spot.boxX() + Math.max(0, (spot.boxW() - itemSize) / 2);
+            int iy = by + Math.max(0, (spot.boxH() - itemSize) / 2);
+            drawItem(g, stack, ix, iy, itemSize);
+            if (hit(mouseX, mouseY, ix, iy, itemSize, itemSize) && inBody(iy, itemSize)) {
                 if (shown.startsWith("#")) {
                     hoverTip = List.of(stack.getHoverName(), Component.literal(shown));
                 } else {
@@ -2624,7 +2647,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             }
             if (spot.linkRecipe()) {
                 ItemStack at = stack;
-                bodyClick(ix, iy, 32, 32, () -> {
+                bodyClick(ix, iy, itemSize, itemSize, () -> {
                     ProgressFeedback.click();
                     showRecipes(at);
                 });
@@ -2709,8 +2732,9 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
      */
     private void drawItemGrid(GuiGraphicsExtractor g, GuidePageLayout.PlacedItemGrid grid, int off, int mouseX, int mouseY) {
         int cols = Math.max(1, grid.cols());
-        int cell = GuidePageLayout.ITEM_CELL;
-        int pitch = GuidePageLayout.ITEM_PITCH;
+        int cell = grid.cell();
+        int pitch = grid.pitch();
+        int itemSize = Math.max(8, cell - 2);
         for (int i = 0; i < grid.items().size(); i++) {
             PageDoc.ItemSlot slot = grid.items().get(i);
             int cx = grid.x() + (i % cols) * pitch;
@@ -2722,7 +2746,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             if (stack.isEmpty()) {
                 continue;
             }
-            drawItem(g, stack, cx + 1, cy + 1, 16);
+            drawItem(g, stack, cx + 1, cy + 1, itemSize);
             if (slot.count() > 1) {
                 String count = String.valueOf(slot.count());
                 int tw = Ui.textWidth(font, count);
