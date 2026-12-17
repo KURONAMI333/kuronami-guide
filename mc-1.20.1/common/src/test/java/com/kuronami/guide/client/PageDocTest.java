@@ -3,6 +3,7 @@ package com.kuronami.guide.client;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -334,5 +335,23 @@ class PageDocTest {
         assertEquals(0.75f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone scale=0.1}").get(0))
                 .scale(), 0.001f);
         assertEquals(1.0f, new PageDoc.ItemGrid(List.of(), 0).scale(), 0.001f);
+    }
+
+    @Test
+    void anItemGridReadsItsLabelSwitch() {
+        assertTrue(((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone labels=true}").get(0)).labels());
+        assertTrue(((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone label=true}").get(0)).labels());
+        assertFalse(((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone}").get(0)).labels());
+        assertFalse(((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone labels=false}").get(0)).labels());
+        assertFalse(new PageDoc.ItemGrid(List.of(), 0).labels());
+    }
+
+    @Test
+    void aLabelledItemAndAnItemNameCountAsHeadingWords() {
+        assertFalse(PageDoc.headingListed(List.of(FtbText.Token.item("minecraft:iron_ingot", 1))),
+                "an icon alone is no words");
+        assertTrue(PageDoc.headingListed(List.of(FtbText.Token.item("minecraft:iron_ingot", 1,
+                Map.of("label", "true")))));
+        assertTrue(PageDoc.headingListed(List.of(FtbText.Token.itemName("minecraft:iron_ingot"))));
     }
 }

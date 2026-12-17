@@ -27,7 +27,7 @@ final class GuideItems {
         LinkedHashSet<String> out = new LinkedHashSet<>();
         for (FtbText.Line line : lines) {
             for (FtbText.Token token : line.tokens()) {
-                if (token.kind() == FtbText.Token.Kind.ITEM) {
+                if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ITEM_NAME) {
                     // a #tag item names no single item for the G key; the screen resolves it when drawn
                     if (!token.target().isEmpty() && !token.target().startsWith("#")) {
                         out.add(token.target());

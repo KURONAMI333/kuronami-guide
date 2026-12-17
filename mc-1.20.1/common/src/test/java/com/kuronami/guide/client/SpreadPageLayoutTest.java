@@ -587,4 +587,28 @@ class SpreadPageLayoutTest {
         assertTrue(header.breadcrumb().w() > fullCrumb,
                 "the slim header gives the chapter name more room: " + fullCrumb + " -> " + header.breadcrumb().w());
     }
+
+    @Test
+    void aLabelledItemGridKeepsItsRowsAndLabelsAcrossPages() {
+        List<PageDoc.ItemSlot> slots = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            slots.add(new PageDoc.ItemSlot("minecraft:stone", 1));
+        }
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(new PageDoc.ItemGrid(slots, 0, 1f, true))));
+        assertTrue(doc.spreads().size() > 1, "a labelled grid is tall enough to need more than one page");
+        int total = 0;
+        for (SpreadPageLayout.PageSide side : pages(doc)) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                if (placed instanceof GuidePageLayout.PlacedItemGrid grid) {
+                    assertTrue(grid.labels());
+                    assertTrue(grid.rowH() > grid.cell(), "a labelled row makes room under the cell: " + grid);
+                    assertEquals(grid.slotW() + 2, grid.colPitch());
+                    assertTrue(grid.y() + grid.h() <= side.footerRect().y(),
+                            "a grid chunk reaches into the footer: " + grid);
+                    total += grid.items().size();
+                }
+            }
+        }
+        assertEquals(120, total, "every item lands exactly once");
+    }
 }

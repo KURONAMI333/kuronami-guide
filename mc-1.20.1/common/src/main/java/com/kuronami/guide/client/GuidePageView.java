@@ -572,14 +572,18 @@ public final class GuidePageView {
             }
             drawLines(g, s.captionLines(), off, 1f, Ui.DIM, mouseX, mouseY);
         } else if (placed instanceof GuidePageLayout.PlacedItemGrid grid) {
+            Font font = Minecraft.getInstance().font;
             int i = 0;
             int cell = grid.cell();
-            int pitch = grid.pitch();
             int itemSize = Math.max(8, cell - 2);
             float itemScale = itemSize / 16f;
+            int labelLineH = Math.max(7, new WidgetMeasurer().lineHeight(GuidePageLayout.ITEM_GRID_LABEL_SCALE));
             for (PageDoc.ItemSlot slot : grid.items()) {
-                int cx = grid.x() + (i % grid.cols()) * pitch;
-                int cy = grid.y() + off + (i / grid.cols()) * pitch;
+                int sx = grid.x() + (i % grid.cols()) * grid.colPitch();
+                int sy = grid.y() + off + (i / grid.cols()) * grid.rowPitch();
+                int cx = sx + Math.max(0, (grid.slotW() - cell) / 2);
+                int cy = sy;
+                boolean over = hit(mouseX, mouseY, sx, sy, grid.slotW(), grid.rowH());
                 ItemStack stack = stack(slot.target());
                 if (!stack.isEmpty()) {
                     stack = stack.copyWithCount(Math.max(1, Math.min(stack.getMaxStackSize(), slot.count())));
@@ -587,10 +591,23 @@ public final class GuidePageView {
                     g.pose().translate(cx + 1, cy + 1, 0);
                     g.pose().scale(itemScale, itemScale, 1f);
                     g.renderItem(stack, 0, 0);
-                    g.renderItemDecorations(Minecraft.getInstance().font, stack, 0, 0);
+                    g.renderItemDecorations(font, stack, 0, 0);
                     g.pose().popPose();
-                    if (hit(mouseX, mouseY, cx, cy, cell, cell)) {
+                    if (over) {
                         hoverStack = stack;
+                    }
+                }
+                if (grid.labels()) {
+                    String target = slot.target() == null ? "" : slot.target();
+                    String name = stack.isEmpty() ? target : stack.getHoverName().getString();
+                    List<String> lines = GuidePageLayout.itemGridLabelLines(name, grid.slotW(),
+                            s -> Ui.textWidthScaled(font, s, GuidePageLayout.ITEM_GRID_LABEL_SCALE));
+                    for (int li = 0; li < lines.size(); li++) {
+                        String text = lines.get(li);
+                        int lw = Ui.textWidthScaled(font, text, GuidePageLayout.ITEM_GRID_LABEL_SCALE);
+                        int lx = sx + Math.max(0, (grid.slotW() - lw) / 2);
+                        Ui.textScaled(g, font, text, lx, cy + cell + 3 + li * labelLineH,
+                                GuidePageLayout.ITEM_GRID_LABEL_SCALE, over ? Ui.ACCENT : Ui.TEXT);
                     }
                 }
                 i++;
@@ -901,7 +918,8 @@ public final class GuidePageView {
                     }
                     addClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> activate(token));
                 } else if (token.kind() == FtbText.Token.Kind.ITEM
-                        || token.kind() == FtbText.Token.Kind.ENTITY) {
+                        || token.kind() == FtbText.Token.Kind.ENTITY
+                        || token.kind() == FtbText.Token.Kind.ITEM_NAME) {
                     ItemStack stack = tokenStack(token);
                     if (!stack.isEmpty()) {
                         if (over) {
@@ -962,7 +980,8 @@ public final class GuidePageView {
             ItemStack direct = stack(token.target());
             return direct.isEmpty() ? RecipeItems.resultStack(token.target()) : direct;
         }
-        if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY) {
+        if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY
+                || token.kind() == FtbText.Token.Kind.ITEM_NAME) {
             return stack(token.target());
         }
         return ItemStack.EMPTY;

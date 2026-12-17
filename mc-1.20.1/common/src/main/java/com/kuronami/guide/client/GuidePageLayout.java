@@ -46,6 +46,8 @@ final class GuidePageLayout {
     /** An item grid cell is 18px on a 20px pitch. */
     static final int ITEM_CELL = 18;
     static final int ITEM_PITCH = 20;
+    /** The text scale of the item name drawn under a labelled grid cell: 1x keeps CJK glyphs crisp. */
+    static final float ITEM_GRID_LABEL_SCALE = 1.0f;
     /** The gap between the columns of a fenced row, and between stacked columns. */
     static final int ROW_GAP = 8;
     /** A row column narrower than this stacks the row instead of squeezing the text. */
@@ -339,18 +341,31 @@ final class GuidePageLayout {
         }
     }
 
-    /** An item grid in the column: {@code cols} is the columns actually used, cells on a {@code pitch} from {@code x}/{@code y}. */
-    record PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h, int cell, int pitch)
-            implements Placed {
+    /**
+     * An item grid in the column: {@code cols} is the columns actually used, cells on a {@code pitch} from
+     * {@code x}/{@code y}. With labels the cell's name is drawn under it, so a slot is {@code slotW} wide on a
+     * {@code colPitch} and a row {@code rowH} tall on a {@code rowPitch}.
+     */
+    record PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h, int cell, int pitch,
+                          int slotW, int colPitch, int rowH, int rowPitch, boolean labels) implements Placed {
         PlacedItemGrid {
             items = items == null ? List.of() : List.copyOf(items);
             cols = Math.max(1, cols);
             cell = Math.max(1, cell);
             pitch = Math.max(cell, pitch);
+            slotW = Math.max(cell, slotW);
+            colPitch = Math.max(slotW, colPitch);
+            rowH = Math.max(cell, rowH);
+            rowPitch = Math.max(rowH, rowPitch);
         }
 
         PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h) {
-            this(items, cols, x, y, w, h, ITEM_CELL, ITEM_PITCH);
+            this(items, cols, x, y, w, h, ITEM_CELL, ITEM_PITCH, ITEM_CELL, ITEM_PITCH, ITEM_CELL, ITEM_PITCH,
+                    false);
+        }
+
+        PlacedItemGrid(List<PageDoc.ItemSlot> items, int cols, int x, int y, int w, int h, int cell, int pitch) {
+            this(items, cols, x, y, w, h, cell, pitch, cell, pitch, cell, pitch, false);
         }
     }
 
@@ -968,7 +983,7 @@ final class GuidePageLayout {
                             continue;
                         }
                         y += first ? 0 : SCENE_GAP;
-                        PlacedItemGrid grid = layoutItemGridAt(g, contentX, y, contentW);
+                        PlacedItemGrid grid = layoutItemGridAt(g, contentX, y, contentW, measurer, 1f);
                         placed.add(grid);
                         y += grid.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.Row r) {
@@ -1402,7 +1417,10 @@ final class GuidePageLayout {
         for (FtbText.Token token : cell) {
             switch (token.kind()) {
                 case TEXT -> w += measurer.width(token.text(), scale);
-                case ITEM, ENTITY -> w += 14;
+                case ITEM -> w += token.hasItemLabel()
+                        ? 14 + measurer.width(itemLabel(token, measurer), scale) : 14;
+                case ITEM_NAME -> w += measurer.width(itemLabel(token, measurer), scale);
+                case ENTITY -> w += 14;
                 case KEYBIND -> w += measurer.width(measurer.keybindText(token.target()), scale) + 8;
                 case TOOLTIP, COMMAND -> w += measurer.width(token.text(), scale);
                 case QUEST, RECIPE, OPEN_URL -> {
@@ -1611,15 +1629,69 @@ final class GuidePageLayout {
         return itemGridHeight(items, cols, ITEM_CELL, ITEM_PITCH);
     }
 
+    /**
+     * The lines drawn under a labelled grid cell: the name at {@link #ITEM_GRID_LABEL_SCALE}, wrapped to
+     * {@code width}, at most two lines, the second ended with {@code …} when the name ran longer.
+     */
+    static List<String> itemGridLabelLines(String label, int width, ToIntFunction<String> measure) {
+        if (label == null || label.isEmpty() || width <= 0) {
+            return List.of();
+        }
+        List<String> wrapped = wrapLines(label, width, width, measure);
+        if (wrapped.size() <= 2) {
+            return wrapped;
+        }
+        String second = wrapped.get(1);
+        while (!second.isEmpty() && measure.applyAsInt(second + "…") > width) {
+            second = second.substring(0, second.offsetByCodePoints(second.length(), -1));
+        }
+        return List.of(wrapped.get(0), second + "…");
+    }
+
     /** An item grid centred in {@code availW} at {@code x}/{@code y}. */
     static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW) {
+        return layoutItemGridAt(grid, x, y, availW, null, 1f);
+    }
+
+    /**
+     * An item grid centred in {@code availW} at {@code x}/{@code y}. A labelled grid trades columns for room
+     * under each cell (two text lines at {@link #ITEM_GRID_LABEL_SCALE}), so its slot and row measures differ
+     * from a plain grid's; without labels every measure is the cell and pitch it always was.
+     */
+    static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW, Measurer measurer,
+                                           float scale) {
         int cell = itemGridCell(grid.scale());
         int pitch = itemGridPitch(grid.scale());
-        int cols = itemGridCols(grid, availW);
-        int w = Math.min(availW, itemGridWidth(cols, cell, pitch));
-        int h = itemGridHeight(grid.items().size(), cols, cell, pitch);
+        if (!grid.labels()) {
+            int cols = itemGridCols(grid, availW);
+            int w = Math.min(availW, itemGridWidth(cols, cell, pitch));
+            int h = itemGridHeight(grid.items().size(), cols, cell, pitch);
+            int gx = x + Math.max(0, (availW - w) / 2);
+            return new PlacedItemGrid(grid.items(), cols, gx, y, w, h, cell, pitch);
+        }
+        int labelLineH = Math.max(9, measurer == null ? 9 : measurer.lineHeight(ITEM_GRID_LABEL_SCALE));
+        int labelH = labelLineH * 2 + 1;
+        int rowH = cell + 3 + labelH;
+        int rowPitch = rowH + 5;
+        int colGap = 2;
+        int minSlotW = Math.min(availW, Math.max(cell + 10, 44));
+        int minColPitch = minSlotW + colGap;
+        int fit = Math.max(1, (availW + colGap) / minColPitch);
+        int cols = grid.cols() > 0 ? Math.min(grid.cols(), fit) : fit;
+        if (!grid.items().isEmpty()) {
+            cols = Math.min(cols, grid.items().size());
+        }
+        cols = Math.max(1, cols);
+        int maxSlotW = Math.max(minSlotW, 64);
+        int slotW = Math.min(maxSlotW, Math.max(minSlotW, (availW - colGap * (cols - 1)) / cols));
+        slotW = Math.min(availW, slotW);
+        int colPitch = slotW + colGap;
+        int w = Math.min(availW, cols * colPitch - (colPitch - slotW));
+        int rows = (grid.items().size() + cols - 1) / cols;
+        int h = grid.items().isEmpty() ? 0 : rows * rowPitch - (rowPitch - rowH);
         int gx = x + Math.max(0, (availW - w) / 2);
-        return new PlacedItemGrid(grid.items(), cols, gx, y, w, h, cell, pitch);
+        return new PlacedItemGrid(grid.items(), cols, gx, y, w, h, cell, pitch, slotW, colPitch, rowH, rowPitch,
+                true);
     }
 
     /**
@@ -1860,7 +1932,7 @@ final class GuidePageLayout {
             } else if (block instanceof PageDoc.ItemGrid g) {
                         if (!g.items().isEmpty()) {
                             cursor += first ? 0 : SCENE_GAP;
-                            PlacedItemGrid grid = layoutItemGridAt(g, x, cursor, availW);
+                            PlacedItemGrid grid = layoutItemGridAt(g, x, cursor, availW, measurer, scale);
                             out.add(grid);
                             cursor += grid.h() + SCENE_GAP;
                         }
@@ -1949,7 +2021,7 @@ final class GuidePageLayout {
             return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(), p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt());
         } else if (placed instanceof PlacedItemGrid p) {
             return new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h(),
-                    p.cell(), p.pitch());
+                    p.cell(), p.pitch(), p.slotW(), p.colPitch(), p.rowH(), p.rowPitch(), p.labels());
         } else if (placed instanceof PlacedQuestCard p) {
             return new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedActionButton p) {
@@ -2036,6 +2108,38 @@ final class GuidePageLayout {
                 case ITEM, ENTITY -> {
                     // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
                     int icon = 12;
+                    if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemLabel()) {
+                        // {item:... label}: the icon keeps its live name on the same line
+                        String label = itemLabel(token, measurer);
+                        int minHeadW = icon + 2 + firstChunkWidth(label, measurer, scale, Math.max(1, width));
+                        if (cx > x && minHeadW > right - cx) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y += advance;
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        int iy = y + (lineH - icon) / 2;
+                        pieces.add(new Piece(token, "", cx, iy, icon, icon, true));
+                        cx += icon + 2;
+                        lineBottom = Math.max(lineBottom, iy + icon);
+                        List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width),
+                                scale);
+                        for (int i = 0; i < parts.size(); i++) {
+                            if (i > 0) {
+                                out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                                pieces.clear();
+                                y += advance;
+                                lineBottom = y + lineH;
+                                cx = x;
+                            }
+                            String part = parts.get(i);
+                            int pw = measurer.width(part, scale);
+                            pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                            cx += pw;
+                        }
+                        continue;
+                    }
                     int keepWithIcon = 0;
                     if (ti + 1 < tokens.size()) {
                         FtbText.Token next = tokens.get(ti + 1);
@@ -2062,6 +2166,29 @@ final class GuidePageLayout {
                     pieces.add(new Piece(token, "", cx, iy, icon, icon, true));
                     cx += icon + 2;
                     lineBottom = Math.max(lineBottom, iy + icon);
+                }
+                case ITEM_NAME -> {
+                    String label = measurer.display(token);
+                    if (label == null || label.isBlank()) {
+                        label = token.target();
+                    }
+                    if (label == null || label.isEmpty()) {
+                        continue;
+                    }
+                    List<String> parts = measurer.wrap(label, Math.max(1, right - cx), Math.max(1, width), scale);
+                    for (int i = 0; i < parts.size(); i++) {
+                        if (i > 0) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y += advance;
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        String part = parts.get(i);
+                        int pw = measurer.width(part, scale);
+                        pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                        cx += pw;
+                    }
                 }
                 case QUEST, RECIPE, OPEN_URL -> {
                     boolean isRecipe = token.kind() == FtbText.Token.Kind.RECIPE;
@@ -2201,6 +2328,15 @@ final class GuidePageLayout {
     private static String linkLabel(FtbText.Token token, Measurer measurer) {
         return token.kind() == FtbText.Token.Kind.RECIPE && token.text() != null
                 && token.text().equals(token.target()) ? measurer.display(token) : token.text();
+    }
+
+    /** The live words of an item token: its resolved name, with {@code x<count>} when it asked for several. */
+    private static String itemLabel(FtbText.Token token, Measurer measurer) {
+        String resolved = measurer.display(token);
+        if (resolved == null || resolved.isBlank()) {
+            resolved = token.target();
+        }
+        return token.count() > 1 ? resolved + " x" + token.count() : resolved;
     }
 
     /** The index just past the {@code count}-th visible character (formatting codes skipped), for substrings. */

@@ -131,9 +131,9 @@ final class PageDoc {
     /**
      * A standalone {@code {item_grid:...}} token: {@code cols} slots on a 20px pitch at 1x (18px cells). {@code cols}
      * 0 (or more than fit) wraps by the room the layout has; the layout resolves the columns actually used.
-     * {@code scale} grows the cells.
+     * {@code scale} grows the cells; {@code labels} draws each cell's live item name under it.
      */
-    record ItemGrid(List<ItemSlot> items, int cols, float scale) implements Block {
+    record ItemGrid(List<ItemSlot> items, int cols, float scale, boolean labels) implements Block {
         ItemGrid {
             items = items == null ? List.of() : List.copyOf(items);
             cols = Math.max(0, cols);
@@ -145,6 +145,10 @@ final class PageDoc {
 
         ItemGrid(List<ItemSlot> items, int cols) {
             this(items, cols, 1.0f);
+        }
+
+        ItemGrid(List<ItemSlot> items, int cols, float scale) {
+            this(items, cols, scale, false);
         }
     }
 
@@ -290,7 +294,18 @@ final class PageDoc {
                         return true;
                     }
                 }
-                case ITEM, ENTITY -> {
+                case ITEM -> {
+                    // an icon alone is no words of its own; a labelled item draws its live name
+                    if (token.hasItemLabel()) {
+                        return true;
+                    }
+                }
+                case ITEM_NAME -> {
+                    if (token.target() != null && !token.target().isBlank()) {
+                        return true;
+                    }
+                }
+                case ENTITY -> {
                     // an icon alone is no words of its own
                 }
                 case RECIPE -> {
@@ -402,7 +417,8 @@ final class PageDoc {
         StringBuilder out = new StringBuilder();
         for (FtbText.Token token : tokens) {
             if (token != null && token.target() != null && !token.target().isBlank()
-                    && (token.kind() == FtbText.Token.Kind.KEYBIND || token.kind() == FtbText.Token.Kind.RECIPE)) {
+                    && (token.kind() == FtbText.Token.Kind.KEYBIND || token.kind() == FtbText.Token.Kind.RECIPE
+                            || token.kind() == FtbText.Token.Kind.ITEM_NAME)) {
                 if (!out.isEmpty()) {
                     out.append(' ');
                 }
@@ -698,7 +714,8 @@ final class PageDoc {
         }
         int cols = intArg(token.args(), "cols", 0);
         return new ItemGrid(items, Math.max(0, Math.min(64, cols)),
-                parseItemScale(token.args(), 16, 0.75f, 3.0f));
+                parseItemScale(token.args(), 16, 0.75f, 3.0f),
+                boolArg(token.args(), "labels", boolArg(token.args(), "label", false)));
     }
 
     /**

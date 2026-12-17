@@ -928,4 +928,74 @@ class GuidePageLayoutTest {
         assertEquals(1, capped.cols(), "one column always fits");
         assertTrue(capped.w() <= 20, "the grid width is clamped to the column: " + capped.w());
     }
+
+    @Test
+    void aLabelledItemKeepsItsNameWithTheIcon() {
+        FtbText.Token item = FtbText.Token.item("minecraft:iron_ingot", 4, Map.of("label", "true"));
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(
+                List.of(FtbText.Token.text("bring "), item), 0, 400, 1f, 0, 4, MEASURER);
+        List<GuidePageLayout.Piece> pieces = new ArrayList<>();
+        lines.forEach(l -> pieces.addAll(l.pieces()));
+        GuidePageLayout.Piece icon = pieces.stream().filter(GuidePageLayout.Piece::icon).findFirst().orElseThrow();
+        assertEquals(FtbText.Token.Kind.ITEM, icon.token().kind());
+        String name = String.join("", pieces.stream().filter(p -> !p.icon() && p.token() == icon.token())
+                .map(GuidePageLayout.Piece::text).toList());
+        assertTrue(name.contains("minecraft:iron_ingot"), name);
+        assertTrue(name.contains("x4"), "the count rides with the name: " + name);
+        assertTrue(lines.stream().anyMatch(l -> l.pieces().stream().anyMatch(GuidePageLayout.Piece::icon)
+                        && l.pieces().stream().anyMatch(p -> !p.icon() && p.token() == icon.token())),
+                "the icon never ends a line without its name");
+    }
+
+    @Test
+    void aLabelledItemMovesDownRatherThanStrandingItsIcon() {
+        FtbText.Token item = FtbText.Token.item("minecraft:iron_ingot", 1, Map.of("label", "true"));
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(
+                List.of(FtbText.Token.text("some words that take room "), item), 0, 200, 1f, 0, 4, MEASURER);
+        GuidePageLayout.Piece icon = lines.stream().flatMap(l -> l.pieces().stream())
+                .filter(GuidePageLayout.Piece::icon).findFirst().orElseThrow();
+        assertTrue(icon.y() > lines.get(0).y(),
+                "the icon moved to a fresh line instead of sitting at the old line's end");
+    }
+
+    @Test
+    void anItemNameTokenFlowsAsPlainTextWithoutAnIcon() {
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(
+                List.of(FtbText.Token.itemName("minecraft:iron_ingot")), 0, 400, 1f, 0, 4, MEASURER);
+        assertFalse(lines.isEmpty());
+        List<GuidePageLayout.Piece> pieces = new ArrayList<>();
+        lines.forEach(l -> pieces.addAll(l.pieces()));
+        assertTrue(pieces.stream().noneMatch(GuidePageLayout.Piece::icon), "no icon for a bare name");
+        assertEquals("minecraft:iron_ingot",
+                String.join("", pieces.stream().map(GuidePageLayout.Piece::text).toList()));
+        assertEquals(FtbText.Token.Kind.ITEM_NAME, pieces.get(0).token().kind());
+    }
+
+    @Test
+    void aLabelledItemGridMakesRoomForTwoNameLines() {
+        List<PageDoc.ItemSlot> slots = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            slots.add(new PageDoc.ItemSlot("minecraft:stone", 1));
+        }
+        GuidePageLayout.PlacedItemGrid grid = GuidePageLayout.layoutItemGridAt(
+                new PageDoc.ItemGrid(slots, 0, 1f, true), 0, 0, 200, MEASURER, 1f);
+        assertTrue(grid.labels());
+        assertEquals(18, grid.cell());
+        // two 10px name lines at 1x: a row is 18 + 3 + 21 = 42 tall on a 47 pitch
+        assertEquals(42, grid.rowH());
+        assertEquals(47, grid.rowPitch());
+        assertEquals(4, grid.cols());
+        assertEquals(48, grid.slotW());
+        assertEquals(50, grid.colPitch());
+        assertEquals(198, grid.w());
+        assertEquals(89, grid.h());
+
+        GuidePageLayout.PlacedItemGrid plain = GuidePageLayout.layoutItemGridAt(
+                new PageDoc.ItemGrid(slots, 0), 0, 0, 400, MEASURER, 1f);
+        assertFalse(plain.labels());
+        assertEquals(plain.cell(), plain.slotW());
+        assertEquals(plain.pitch(), plain.colPitch());
+        assertEquals(plain.cell(), plain.rowH());
+        assertEquals(plain.pitch(), plain.rowPitch());
+    }
 }

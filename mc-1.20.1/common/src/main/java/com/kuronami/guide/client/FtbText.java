@@ -38,7 +38,7 @@ final class FtbText {
      */
     record Token(Kind kind, String text, String target, int width, int height, int count, Map<String, String> args) {
         enum Kind {
-            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ENTITY, RECIPE_EMBED, SCENE, PART,
+            TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ITEM_NAME, ENTITY, RECIPE_EMBED, SCENE, PART,
             KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
             QUEST_CARD, ACTION_BUTTON, PAGE_TYPE
         }
@@ -79,7 +79,21 @@ final class FtbText {
         }
 
         static Token item(String target, int count) {
-            return new Token(Kind.ITEM, "", target, 0, 0, count, Map.of());
+            return item(target, count, Map.of());
+        }
+
+        static Token item(String target, int count, Map<String, String> args) {
+            return new Token(Kind.ITEM, "", target, 0, 0, count, args);
+        }
+
+        /** A bare live item name ({@code {item_name:<id>}}): no icon, the item's own name as the words. */
+        static Token itemName(String target) {
+            return new Token(Kind.ITEM_NAME, "", target, 0, 0, 1, Map.of());
+        }
+
+        /** Whether an item token draws its live name beside the icon ({@code label} / {@code name}). */
+        boolean hasItemLabel() {
+            return kind == Kind.ITEM && "true".equals(args.get("label"));
         }
 
         static Token entity(String target) {
@@ -147,6 +161,7 @@ final class FtbText {
         boolean blank() {
             for (Token t : tokens) {
                 if (t.kind() == Token.Kind.IMAGE || t.kind() == Token.Kind.ITEM
+                        || t.kind() == Token.Kind.ITEM_NAME
                         || t.kind() == Token.Kind.ENTITY || t.kind() == Token.Kind.RECIPE_EMBED
                         || t.kind() == Token.Kind.SCENE || t.kind() == Token.Kind.PART
                         || t.kind() == Token.Kind.KEYBIND || t.kind() == Token.Kind.TOOLTIP
@@ -529,22 +544,12 @@ final class FtbText {
             return tag(body.substring("tag:".length()));
         }
         if (body.startsWith("item:")) {
-            String[] parts = body.substring("item:".length()).strip().split("\\s+");
-            if (parts.length == 0 || !itemTargetOk(parts[0])) {
-                // an id the game could never parse would draw nothing; keep the braces as prose instead
-                return null;
-            }
-            int count = 1;
-            if (parts.length > 1) {
-                String value = parts[1].startsWith("x") || parts[1].startsWith("X")
-                        ? parts[1].substring(1) : parts[1];
-                try {
-                    count = Math.max(1, Math.min(9999, Integer.parseInt(value)));
-                } catch (NumberFormatException notANumber) {
-                    count = 1;
-                }
-            }
-            return Token.item(parts[0], count);
+            return item(body.substring("item:".length()));
+        }
+        if (body.startsWith("item_name:")) {
+            String target = body.substring("item_name:".length()).strip();
+            // an id the game could never parse would draw nothing; keep the braces as prose instead
+            return itemTargetOk(target) ? Token.itemName(target) : null;
         }
         if (body.startsWith("entity:")) {
             String[] parts = body.substring("entity:".length()).strip().split("\\s+");
@@ -933,23 +938,67 @@ final class FtbText {
         return !bare.isEmpty() && ITEM_TARGET.matcher(bare).matches();
     }
 
-    /** {@code {tag:<id>}} / {@code {tag:<id> <count>}}: the same item token as {@code {item:#<id>}}. */
+    /** {@code {tag:<id> [count] [label]}}: the same item token as {@code {item:#<id>}}. */
     private static Token tag(String rest) {
-        String[] parts = rest.strip().split("\\s+");
-        if (parts.length == 0 || parts[0].isEmpty() || !ITEM_TARGET.matcher(parts[0]).matches()) {
+        String value = rest.strip();
+        int split = firstSpace(value);
+        String id = split < 0 ? value : value.substring(0, split);
+        if (id.isEmpty() || !ITEM_TARGET.matcher(id).matches()) {
+            return null;
+        }
+        return itemToken("#" + id, split < 0 ? "" : value.substring(split + 1));
+    }
+
+    /**
+     * {@code {item:<id> [count] [label]}} (a {@code #tag} id allowed): the id, its stack size and whether the
+     * live name is drawn beside the icon. {@code label} / {@code name} alone (or {@code =true/yes/1}) turn the
+     * name on, their false forms turn it off. A word that is neither a count nor a label switch changes nothing.
+     */
+    private static Token item(String rest) {
+        String value = rest.strip();
+        int split = firstSpace(value);
+        String id = split < 0 ? value : value.substring(0, split);
+        return itemToken(id, split < 0 ? "" : value.substring(split + 1));
+    }
+
+    private static Token itemToken(String id, String rest) {
+        if (!itemTargetOk(id)) {
+            // an id the game could never parse would draw nothing; keep the braces as prose instead
             return null;
         }
         int count = 1;
-        if (parts.length > 1) {
-            String value = parts[1].startsWith("x") || parts[1].startsWith("X")
-                    ? parts[1].substring(1) : parts[1];
+        boolean label = false;
+        for (String part : rest.strip().split("\\s+")) {
+            Boolean flag = labelFlag(part);
+            if (flag != null) {
+                label = flag;
+                continue;
+            }
+            String number = part.startsWith("x") || part.startsWith("X") ? part.substring(1) : part;
             try {
-                count = Math.max(1, Math.min(9999, Integer.parseInt(value)));
+                count = Math.max(1, Math.min(9999, Integer.parseInt(number)));
             } catch (NumberFormatException notANumber) {
-                count = 1;
+                // not a count: an unknown word changes nothing
             }
         }
-        return Token.item("#" + parts[0], count);
+        return Token.item(id, count, label ? Map.of("label", "true") : Map.of());
+    }
+
+    /** The label switch a word spells, or null when it is not one: {@code label}, {@code name=true} and so on. */
+    private static Boolean labelFlag(String part) {
+        int eq = part.indexOf('=');
+        String key = (eq < 0 ? part : part.substring(0, eq)).toLowerCase(Locale.ROOT);
+        if (!key.equals("label") && !key.equals("name")) {
+            return null;
+        }
+        if (eq < 0) {
+            return Boolean.TRUE;
+        }
+        return switch (part.substring(eq + 1).toLowerCase(Locale.ROOT)) {
+            case "true", "yes", "1", "on" -> Boolean.TRUE;
+            case "false", "no", "0", "off" -> Boolean.FALSE;
+            default -> null;
+        };
     }
 
     /**
