@@ -1454,12 +1454,19 @@ final class Ui {
     private static void drawTooltip(GuiGraphics g, Font font, List<Component> lines, int x, int y, int w, int h, int lineH) {
         // flat, not glass: a tooltip is mostly text, and it often opens over the glass of the list or the minimap,
         // where glass on glass is what Apple's guidance rules out
-        surface(g, x, y, w, h, R3, FLOATING);
-        outline(g, x, y, w, h, R3, HAIRLINE);
-        int ty = y + S1 - 1;
-        for (int i = 0; i < lines.size(); i++) {
-            text(g, font, lines.get(i), x + S2, ty, i == 0 ? TEXT : MUTED);
-            ty += lineH;
+        // the vanilla tooltip layer: above embedded 3D items and slot items, so a tooltip never sinks under them
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        try {
+            surface(g, x, y, w, h, R3, FLOATING);
+            outline(g, x, y, w, h, R3, HAIRLINE);
+            int ty = y + S1 - 1;
+            for (int i = 0; i < lines.size(); i++) {
+                text(g, font, lines.get(i), x + S2, ty, i == 0 ? TEXT : MUTED);
+                ty += lineH;
+            }
+        } finally {
+            g.pose().popPose();
         }
     }
 

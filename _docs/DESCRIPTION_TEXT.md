@@ -101,9 +101,9 @@ These take a whole line of their own, and may not be nested inside a sentence.
 - `{toc}` lists this page's headings, each linking to its place on the page.
 - `{subpages:<chapter>}` and `{category_index:<chapter>}` list the subpages of a chapter (without `:`, the chapter this page belongs to).
 - `{template:<namespace>:<path> key=value ...}` inserts the text file `assets/<namespace>/kuronami_guide/templates/<path>.md` (then `.txt`), with `{{key}}` replaced by the given value and `{{key|fallback}}` falling back when the key is absent. Templates may include templates, up to 4 deep.
-- `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s).
+- `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true scale=1.0}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s). `scale` (0.5 to 3) or `size=small|medium|large|xlarge|<px>` sets the item size.
 - `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100}` draws the entity standing in the page; `name` labels it.
-- `{item_grid:<id>*count,<id>... cols=N}` lays items in a grid (at most 64 cells); `cols` sets the column count.
+- `{item_grid:<id>*count,<id>... cols=N scale=1.0}` lays items in a grid (at most 64 cells); `cols` sets the column count. `scale` (0.75 to 3) or `size=small|medium|large|xlarge|<px>` sets the cell size.
 - `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
 - `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
 - `{page_type:<ns:id> key=value ...}` at the head of a page hands the whole page to another mod's renderer. The rest of the description is ignored.

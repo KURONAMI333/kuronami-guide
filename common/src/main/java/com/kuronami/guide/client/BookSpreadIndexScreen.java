@@ -508,10 +508,37 @@ public final class BookSpreadIndexScreen extends Screen {
         int right = c.x() + c.w();
         boolean showTree = switches && chromeOn(frame.chrome().treeButton())
                 && !(meta != null && !meta.openWithoutBook() && pureReading(headerModel));
-        int treeW = showTree ? 22 : 0;
-        int introW = switches && meta != null && meta.landingText() != null && !meta.landingText().isBlank() ? 22 : 0;
-        if (switches && introW > 0) {
-            int bx = right - treeW - introW;
+        boolean showSettings = chromeOn(frame.chrome().settingsButton());
+        boolean showIntro = switches && meta != null && meta.landingText() != null && !meta.landingText().isBlank();
+        // the switches stack leftwards from the right edge: tree, settings, then the intro
+        int cursor = right;
+        if (showTree) {
+            int bx = cursor - 18;
+            boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
+            if (over) {
+                Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page_tree"));
+            }
+            Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
+            clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
+            cursor -= 22;
+        }
+        if (showSettings) {
+            int bx = cursor - 18;
+            boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
+            if (over) {
+                Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.settings"));
+            }
+            Tiles.icon(g, "gear", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
+            clicks.add(new Click(bx, y, 18, 18, () -> {
+                ProgressFeedback.click();
+                Minecraft.getInstance().setScreen(new SettingsScreen(this));
+            }));
+            cursor -= 22;
+        }
+        if (showIntro) {
+            int bx = cursor - 18;
             boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
             if (over) {
                 Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
@@ -522,16 +549,6 @@ public final class BookSpreadIndexScreen extends Screen {
                 introMode = !introMode;
                 ProgressFeedback.click();
             }));
-        }
-        if (showTree) {
-            int bx = right - 18;
-            boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
-            if (over) {
-                Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
-                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page_tree"));
-            }
-            Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
-            clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
         }
         int titleY = y + 18;
         Ui.text(g, font, boldFit(title, Math.max(20, c.w() - 10)), c.x() + 6, titleY + 1, Ui.BRIGHT);

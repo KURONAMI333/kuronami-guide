@@ -289,4 +289,50 @@ class PageDocTest {
         assertEquals(1, blocks.size());
         assertTrue(blocks.get(0) instanceof PageDoc.Scene);
     }
+
+    @Test
+    void aSpotlightTakesItsScaleFromScaleOrSize() {
+        assertEquals(1.5f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot scale=1.5}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.5f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot size=large}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.5f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot size=48px}").get(0))
+                .scale(), 0.001f, "48px over a 32px base");
+        assertEquals(2.0f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot size=XL}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.0f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot}").get(0))
+                .scale(), 0.001f);
+    }
+
+    @Test
+    void aSpotlightScaleIsClampedToItsRange() {
+        assertEquals(3.0f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot scale=9}").get(0))
+                .scale(), 0.001f);
+        assertEquals(0.5f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot scale=0.1}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.0f, ((PageDoc.Spotlight) parse("{spotlight:minecraft:iron_ingot scale=nope}").get(0))
+                .scale(), 0.001f, "an unreadable scale keeps the default");
+        assertEquals(1.0f, new PageDoc.Spotlight(List.of(), "", "", true).scale(), 0.001f);
+    }
+
+    @Test
+    void anItemGridTakesItsScaleFromScaleOrSize() {
+        assertEquals(2.0f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone scale=2.0}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.5f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone size=large}").get(0))
+                .scale(), 0.001f);
+        assertEquals(2.0f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone size=32}").get(0))
+                .scale(), 0.001f, "32px over a 16px base");
+        assertEquals(1.0f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone}").get(0))
+                .scale(), 0.001f);
+    }
+
+    @Test
+    void anItemGridScaleIsClampedToItsRange() {
+        assertEquals(3.0f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone scale=9}").get(0))
+                .scale(), 0.001f);
+        assertEquals(0.75f, ((PageDoc.ItemGrid) parse("{item_grid:minecraft:stone scale=0.1}").get(0))
+                .scale(), 0.001f);
+        assertEquals(1.0f, new PageDoc.ItemGrid(List.of(), 0).scale(), 0.001f);
+    }
 }
