@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.2
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Embedded recipe tooltips and slot overlays:
+  - JEI recipe embed overlays now render after the page or canvas pane releases its scissor clip, so tooltips and slot highlights never get cut off at the spine, page edge, or narrow canvas bounds.
+  - Raised guide screen tooltips to the vanilla tooltip depth layer (`Z = 400` on 1.20.1 and 1.21.1) so header and link tooltips always render in front of 3D items inside embedded recipes and slots.
+- Single-book guidebook header cleanup:
+  - Pure guidebook entry pages now default to a clean two-element header — the chapter breadcrumb (linking back to the index) and the `<` back button — while still honoring explicit `frame.chrome` overrides.
+  - Added the settings gear button to the book cover and index header so client settings remain one click away without cluttering individual entry pages.
+  - Reclaimed 12 px of duplicate right-side padding from spread page breadcrumbs so longer chapter names fit cleanly.
+- Scalable item displays in pages:
+  - `{spotlight:...}` and `{item_grid:...}` now accept `scale=<number>` or `size=<small|medium|large|xlarge|hero|px>` so featured items can be displayed larger while keeping existing pages unchanged at default scale.
+
 ## 2.1.1
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
