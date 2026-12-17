@@ -39,6 +39,16 @@ public interface EmbeddedRecipe {
         return false;
     }
 
+    /**
+     * Opens the viewer's lookup for the ingredient under the pointer: the recipes that make it ({@code uses} false,
+     * the viewer's R key) or the recipes that use it ({@code uses} true, its U key). Any ingredient type works, not
+     * only items. Coordinates are in this recipe's own space, like {@link #mouseClicked}; viewers without a slot
+     * lookup return false.
+     */
+    default boolean openSlotLookup(int mouseX, int mouseY, boolean uses) {
+        return false;
+    }
+
     /** Advances any cycling ingredients; viewers without them do nothing. */
     default void tick() {
     }

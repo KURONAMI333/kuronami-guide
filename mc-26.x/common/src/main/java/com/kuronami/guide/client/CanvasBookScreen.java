@@ -1380,6 +1380,38 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    /**
+     * The R/U keys over an embedded recipe: the slot the pointer hovered last frame opens its recipes
+     * ({@code uses} false) or its uses. Every slot is offered because each widget keeps only its own hover.
+     */
+    private boolean openHoveredLookup(boolean uses) {
+        for (Slot slot : slots) {
+            switch (slot.spec.kind()) {
+                case "recipe" -> {
+                    if (slot.recipe == null) {
+                        continue;
+                    }
+                    RecipePanelStyle.pushBook(bookMeta);
+                    try {
+                        if (slot.recipe.openHoveredLookup(uses)) {
+                            return true;
+                        }
+                    } finally {
+                        RecipePanelStyle.popBook();
+                    }
+                }
+                case "body" -> {
+                    if (slot.body != null && slot.body.openHoveredEmbedLookup(uses)) {
+                        return true;
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean clickSlot(Slot slot, double mouseX, double mouseY, int button) {
         switch (slot.spec.kind()) {
             case "body" -> {
@@ -1513,6 +1545,12 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
         if (keyCode == InputConstants.KEY_BACKSPACE) {
             onClose();
             return true;
+        }
+        if (!GuiCompat.controlDown() && !GuiCompat.altDown()
+                && (keyCode == InputConstants.KEY_R || keyCode == InputConstants.KEY_U)) {
+            if (openHoveredLookup(keyCode == InputConstants.KEY_U)) {
+                return true;
+            }
         }
         if (keyCode == InputConstants.KEY_LEFT) {
             stepEntry(-1);

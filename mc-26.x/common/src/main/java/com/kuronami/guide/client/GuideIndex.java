@@ -19,10 +19,24 @@ final class GuideIndex {
     private GuideIndex() {
     }
 
-    /** A node's already parsed description (built with the model), its subject items (icon/tasks) and its chapter. */
-    record Page(String key, String chapter, List<FtbText.Line> description, boolean reading, List<String> subjects) {
+    /**
+     * A node's already parsed description (built with the model), its task subject items, its primary subjects
+     * (the icon, a page's own subject) and its chapter.
+     */
+    record Page(String key, String chapter, List<FtbText.Line> description, boolean reading, List<String> subjects,
+                List<String> primarySubjects) {
         Page(String key, String chapter, List<FtbText.Line> description, boolean reading) {
-            this(key, chapter, description, reading, List.of());
+            this(key, chapter, description, reading, List.of(), List.of());
+        }
+
+        /**
+         * The old one-subject-list shape: for a reading page those subjects were the strongest claim it had, so
+         * they become primary; for a quest they were its tasks, which stay the weakest.
+         */
+        Page(String key, String chapter, List<FtbText.Line> description, boolean reading, List<String> subjects) {
+            this(key, chapter, description, reading,
+                    reading ? List.of() : subjects,
+                    reading ? subjects : List.of());
         }
     }
 
@@ -32,42 +46,64 @@ final class GuideIndex {
 
     /**
      * Items named in a description (or owned by a node's icon / item tasks) to every page that covers them, in the
-     * order they should be tried: reading pages first, then quests that mention the item in text, then quests whose
-     * icon or task targets the item (regardless of completion state, so the guide key keeps working after a quest is
-     * finished).
+     * order they should be tried. Six buckets, strongest first:
+     * <ol>
+     *   <li>reading pages whose icon or spotlight names the item;</li>
+     *   <li>reading pages that show it in an item grid or embed, or whose tasks want it;</li>
+     *   <li>reading pages that only mention it in the body;</li>
+     *   <li>quests whose icon or spotlight names it;</li>
+     *   <li>quests that show or mention it;</li>
+     *   <li>quests whose tasks want it (regardless of completion state, so the guide key keeps working after a
+     *       quest is finished).</li>
+     * </ol>
+     * Within a bucket the page definition order wins, and every lower candidate stays behind the higher ones, so a
+     * page that is locked or hidden falls through to the next candidate at lookup time.
      */
     static Map<String, List<Ref>> byItem(List<Page> pages, Function<String, Collection<String>> recipeItems) {
-        Map<String, List<Ref>> readings = new LinkedHashMap<>();
-        Map<String, List<Ref>> mentions = new LinkedHashMap<>();
-        Map<String, List<Ref>> subjects = new LinkedHashMap<>();
+        List<Map<String, List<Ref>>> buckets = new ArrayList<>(6);
+        for (int i = 0; i < 6; i++) {
+            buckets.add(new LinkedHashMap<>());
+        }
         for (Page page : pages) {
             Ref ref = new Ref(page.key(), page.chapter());
-            if (!page.description().isEmpty()) {
-                Map<String, List<Ref>> target = page.reading() ? readings : mentions;
-                for (String spec : GuideItems.itemsFromLines(page.description(), recipeItems)) {
-                    addUnique(target, spec, ref);
+            GuideItems.Categorized tokens = page.description() == null || page.description().isEmpty()
+                    ? new GuideItems.Categorized(List.of(), List.of(), List.of())
+                    : GuideItems.categorize(page.description(), recipeItems);
+            List<String> primary = new ArrayList<>();
+            if (page.primarySubjects() != null) {
+                primary.addAll(page.primarySubjects());
+            }
+            primary.addAll(tokens.primary());
+            List<String> subjects = page.subjects() == null ? List.of() : page.subjects();
+            if (page.reading()) {
+                addAll(buckets.get(0), primary, ref);
+                addAll(buckets.get(1), tokens.featured(), ref);
+                addAll(buckets.get(1), subjects, ref);
+                addAll(buckets.get(2), tokens.mentioned(), ref);
+            } else {
+                addAll(buckets.get(3), primary, ref);
+                addAll(buckets.get(4), tokens.featured(), ref);
+                addAll(buckets.get(4), tokens.mentioned(), ref);
+                addAll(buckets.get(5), subjects, ref);
+            }
+        }
+        Map<String, List<Ref>> byItem = new LinkedHashMap<>();
+        for (Map<String, List<Ref>> bucket : buckets) {
+            for (var entry : bucket.entrySet()) {
+                for (Ref ref : entry.getValue()) {
+                    addUnique(byItem, entry.getKey(), ref);
                 }
             }
-            if (page.subjects() != null && !page.subjects().isEmpty()) {
-                Map<String, List<Ref>> target = page.reading() ? readings : subjects;
-                for (String spec : page.subjects()) {
-                    if (spec != null && !spec.isBlank()) {
-                        addUnique(target, spec, ref);
-                    }
-                }
+        }
+        return byItem;
+    }
+
+    private static void addAll(Map<String, List<Ref>> map, List<String> specs, Ref ref) {
+        for (String spec : specs) {
+            if (spec != null && !spec.isBlank()) {
+                addUnique(map, spec, ref);
             }
         }
-        for (var mention : mentions.entrySet()) {
-            for (Ref ref : mention.getValue()) {
-                addUnique(readings, mention.getKey(), ref);
-            }
-        }
-        for (var subject : subjects.entrySet()) {
-            for (Ref ref : subject.getValue()) {
-                addUnique(readings, subject.getKey(), ref);
-            }
-        }
-        return readings;
     }
 
     private static void addUnique(Map<String, List<Ref>> map, String key, Ref ref) {
