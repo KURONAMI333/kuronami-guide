@@ -63,6 +63,39 @@ class GuideIndexTest {
     }
 
     @Test
+    void aPagesOwnSubjectOutranksAChapterSummaryThatMentionsTheItem() {
+        Map<String, List<GuideIndex.Ref>> byItem = GuideIndex.byItem(List.of(
+                page("molta/summary", "{item:molta:crusher} {item_grid:molta:boiler,molta:crusher}", true),
+                new GuideIndex.Page("molta/crusher", "molta", FtbText.descriptionLines(""), true,
+                        List.of("molta:crusher"))), id -> List.of());
+        assertEquals("molta/crusher", first(byItem, "molta:crusher"),
+                "the page whose icon is the item explains it better than the summary");
+        assertEquals("molta/summary", first(byItem, "molta:boiler"),
+                "the summary still answers for an item only it names");
+    }
+
+    @Test
+    void aLockedSubjectPageFallsBackToTheSummary() {
+        Map<String, List<GuideIndex.Ref>> byItem = GuideIndex.byItem(List.of(
+                page("molta/summary", "{item:molta:crusher}", true),
+                page("molta/crusher", "{spotlight:molta:crusher}", true)), id -> List.of());
+        Predicate<GuideIndex.Ref> unlocked = ref -> !ref.key().equals("molta/crusher");
+        assertEquals("molta/summary", GuideIndex.firstOpenable("molta:crusher", byItem, unlocked));
+        assertEquals("molta/crusher", first(byItem, "molta:crusher"));
+    }
+
+    @Test
+    void featuredBlocksOutrankBodyMentions() {
+        Map<String, List<GuideIndex.Ref>> byItem = GuideIndex.byItem(List.of(
+                page("guide/mentioned", "See {item:minecraft:raw_iron}.", true),
+                page("guide/grid", "{item_grid:minecraft:raw_iron}", true),
+                page("guide/embed", "{embed:minecraft:iron_block}", true)), id ->
+                id.equals("minecraft:iron_block") ? List.of("minecraft:raw_iron") : List.of());
+        assertEquals(List.of("guide/grid", "guide/embed", "guide/mentioned"),
+                byItem.get("minecraft:raw_iron").stream().map(GuideIndex.Ref::key).toList());
+    }
+
+    @Test
     void aNewModelOrRecipeGenerationRebuildsButAnUnloadedOneDoesNotFixTheIndex() {
         Object model = new Object();
         Object recipes = new Object();

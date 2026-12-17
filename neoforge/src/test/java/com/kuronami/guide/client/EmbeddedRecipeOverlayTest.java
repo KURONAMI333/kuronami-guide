@@ -8,6 +8,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The split between {@link EmbeddedRecipe#render} and {@link EmbeddedRecipe#renderOverlay}: the recipe pass never
@@ -62,6 +64,38 @@ class EmbeddedRecipeOverlayTest {
     @Test
     void theDefaultOverlayDrawsNothing() {
         assertDoesNotThrow(() -> PLAIN.renderOverlay(null, 0, 0, 0, 0, 0f));
+    }
+
+    @Test
+    void theDefaultLookupTakesNothing() {
+        assertFalse(PLAIN.openSlotLookup(0, 0, false));
+        assertFalse(PLAIN.openSlotLookup(0, 0, true));
+    }
+
+    @Test
+    void aViewerWithASlotLookupHandlesIt() {
+        EmbeddedRecipe lookup = new EmbeddedRecipe() {
+            @Override
+            public int width() {
+                return 1;
+            }
+
+            @Override
+            public int height() {
+                return 1;
+            }
+
+            @Override
+            public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
+            }
+
+            @Override
+            public boolean openSlotLookup(int mouseX, int mouseY, boolean uses) {
+                return uses;
+            }
+        };
+        assertFalse(lookup.openSlotLookup(0, 0, false));
+        assertTrue(lookup.openSlotLookup(0, 0, true));
     }
 
     @Test

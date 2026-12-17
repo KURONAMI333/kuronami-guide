@@ -109,6 +109,11 @@ public final class GuidePageWidget {
         return view.mouseClicked(mouseX, mouseY, button);
     }
 
+    /** The R/U keys over an embed: the hovered slot opens its recipes ({@code uses} false) or its uses. */
+    public boolean openHoveredEmbedLookup(boolean uses) {
+        return view.openHoveredEmbedLookup(uses);
+    }
+
     /** Offers a drag while the press is held; turns a scene or drags the scrollbar. */
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         return view.mouseDragged(mouseX, mouseY, button, dragX, dragY);

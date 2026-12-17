@@ -1718,6 +1718,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                         RecipePanelStyle.popBook();
                     }
                     if (handled) {
+                        ProgressFeedback.click();
                         return true;
                     }
                 }
@@ -1916,6 +1917,28 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             ProgressFeedback.click();
             action.run();
         }, ItemStack.EMPTY));
+    }
+
+    /**
+     * The R/U keys over an embed: the slot under the pointer opens its recipes ({@code uses} false) or its uses.
+     * Only the embeds the pointer is inside this frame are tried, so a key press reaches what the player sees.
+     */
+    private boolean tryEmbedLookup(boolean uses) {
+        if (pendingEmbedOverlays.isEmpty()) {
+            return false;
+        }
+        RecipePanelStyle.pushBook(bookMeta);
+        try {
+            for (PendingEmbedOverlay o : pendingEmbedOverlays) {
+                if (o.recipe().openSlotLookup(o.localX(), o.localY(), uses)) {
+                    ProgressFeedback.click();
+                    return true;
+                }
+            }
+        } finally {
+            RecipePanelStyle.popBook();
+        }
+        return false;
     }
 
     /** The stack the recipe/uses keys look up: what the pointer is over, then the scene block under it, then the
@@ -3861,6 +3884,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                         RecipePanelStyle.popBook();
                     }
                     if (handled) {
+                        ProgressFeedback.click();
                         return true;
                     }
                 }
@@ -4135,6 +4159,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         RecipeViewer viewer = RecipeViewer.Holder.get();
         boolean plainMod = !Screen.hasControlDown() && !Screen.hasAltDown();
         if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
+            if (tryEmbedLookup(false)) {
+                return true;
+            }
             ItemStack stack = recipeKeyStack();
             if (!stack.isEmpty()) {
                 viewer.showRecipes(stack.copy());
@@ -4142,6 +4169,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
         }
         if (viewer != null && plainMod && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_U) {
+            if (tryEmbedLookup(true)) {
+                return true;
+            }
             ItemStack stack = recipeKeyStack();
             if (!stack.isEmpty()) {
                 viewer.showUses(stack.copy());
