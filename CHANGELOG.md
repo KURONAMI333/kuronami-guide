@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.3
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Live item names in guide pages (single source of truth from `ItemStack.getHoverName()`):
+  - `{item:<id> [count] label}` (also `{tag:<id> [count] label}`, `name`, or `label=true`): draws the live item name right beside the 12 px icon (with `x<count>` when a count is given), while plain `{item:<id>}` keeps drawing only the icon for existing books.
+  - `{item_name:<id>}` (supports `#tag`): inserts the live item name inline without an icon, with hover tooltip, click-to-recipes, and `G` key item lookup support.
+  - `{item_grid:<id>,... labels=true}` (alias `label=true`): displays each slot's live item name centered beneath its frame (1x crisp text, wrapping up to two lines with ellipsis), with hover and click support across the whole slot.
+
 ## 2.1.2
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
