@@ -49,6 +49,11 @@ public final class GuideRecipeWidget {
     private int pendingLocalX;
     private int pendingLocalY;
     private float pendingPartialTick;
+    /** The recipe under the pointer in the last frame with the pointer in its own space, kept whether or not
+     *  tooltips were deferred, so the R/U keys can look up the hovered slot. */
+    private EmbeddedRecipe hoveredRecipe;
+    private int hoveredLocalX;
+    private int hoveredLocalY;
 
     private int x;
     private int y;
@@ -145,6 +150,7 @@ public final class GuideRecipeWidget {
         this.h = Math.max(1, h);
         pendingTip = null;
         pendingOverlay = null;
+        hoveredRecipe = null;
         prevRect = null;
         nextRect = null;
         List<EmbeddedRecipe> all = recipes();
@@ -181,6 +187,9 @@ public final class GuideRecipeWidget {
         }
         Font font = Minecraft.getInstance().font;
         if (mouseX >= drawnX && mouseX < drawnX + drawnW && mouseY >= drawnY && mouseY < drawnY + drawnH) {
+            hoveredRecipe = recipe;
+            hoveredLocalX = localX;
+            hoveredLocalY = localY;
             if (deferTooltips) {
                 pendingOverlay = recipe;
                 pendingLocalX = localX;
@@ -242,6 +251,20 @@ public final class GuideRecipeWidget {
         } finally {
             g.pose().popPose();
         }
+    }
+
+    /**
+     * Opens the viewer's lookup for the slot under the pointer in the last drawn frame: the recipes that make it
+     * ({@code uses} false, the R key) or that use it ({@code uses} true, the U key). Whether a hovered slot took it.
+     */
+    public boolean openHoveredLookup(boolean uses) {
+        EmbeddedRecipe recipe = hoveredRecipe != null ? hoveredRecipe : pendingOverlay;
+        if (recipe == null) {
+            return false;
+        }
+        int localX = hoveredRecipe != null ? hoveredLocalX : pendingLocalX;
+        int localY = hoveredRecipe != null ? hoveredLocalY : pendingLocalY;
+        return recipe.openSlotLookup(localX, localY, uses);
     }
 
     /**

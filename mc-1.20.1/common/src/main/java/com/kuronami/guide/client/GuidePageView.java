@@ -997,6 +997,27 @@ public final class GuidePageView {
 
     // ------------------------------------------------------------------ input
 
+    /**
+     * The R/U keys over an embed: the slot under the pointer opens its recipes ({@code uses} false) or its uses.
+     * Tries the embeds from the top of the draw order down, under this page's book panel.
+     */
+    public boolean openHoveredEmbedLookup(boolean uses) {
+        if (recipeWidgets.isEmpty()) {
+            return false;
+        }
+        RecipePanelStyle.pushBook(bookMeta());
+        try {
+            for (int i = recipeWidgets.size() - 1; i >= 0; i--) {
+                if (recipeWidgets.get(i).openHoveredLookup(uses)) {
+                    return true;
+                }
+            }
+        } finally {
+            RecipePanelStyle.popBook();
+        }
+        return false;
+    }
+
     /** Offers a press inside the page; the widgets take theirs first, then links and album rows. */
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + h) {

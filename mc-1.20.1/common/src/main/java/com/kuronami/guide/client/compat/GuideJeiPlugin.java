@@ -242,9 +242,39 @@ public final class GuideJeiPlugin implements IModPlugin {
         }
     }
 
+    /**
+     * Opens JEI's recipe list for one item: what makes it (OUTPUT), or what uses it (INPUT). Uses focuses both
+     * INPUT and CATALYST, the pair JEI's own U key passes, so a machine that only catalyses the recipe is found too.
+     */
     private static void show(IJeiRuntime runtime, ItemStack stack, RecipeIngredientRole role) {
-        if (!stack.isEmpty()) {
-            runtime.getRecipesGui().show(runtime.getJeiHelpers().getFocusFactory().createFocus(role, VanillaTypes.ITEM_STACK, stack.copyWithCount(1)));
+        if (stack.isEmpty()) {
+            return;
+        }
+        var focusFactory = runtime.getJeiHelpers().getFocusFactory();
+        ItemStack one = stack.copyWithCount(1);
+        if (role == RecipeIngredientRole.INPUT) {
+            List<IFocus<?>> focus = List.of(
+                    focusFactory.createFocus(RecipeIngredientRole.INPUT, VanillaTypes.ITEM_STACK, one),
+                    focusFactory.createFocus(RecipeIngredientRole.CATALYST, VanillaTypes.ITEM_STACK, one));
+            runtime.getRecipesGui().show(focus);
+        } else {
+            runtime.getRecipesGui().show(focusFactory.createFocus(role, VanillaTypes.ITEM_STACK, one));
+        }
+    }
+
+    /**
+     * The same lookup for any ingredient type (fluid, energy, ...): what makes it, or the INPUT and CATALYST pair
+     * JEI's U key passes for what uses it.
+     */
+    private static void showTyped(IJeiRuntime runtime, ITypedIngredient<?> typed, boolean uses) {
+        var focusFactory = runtime.getJeiHelpers().getFocusFactory();
+        if (uses) {
+            List<IFocus<?>> focus = List.of(
+                    focusFactory.createFocus(RecipeIngredientRole.INPUT, typed),
+                    focusFactory.createFocus(RecipeIngredientRole.CATALYST, typed));
+            runtime.getRecipesGui().show(focus);
+        } else {
+            runtime.getRecipesGui().show(focusFactory.createFocus(RecipeIngredientRole.OUTPUT, typed));
         }
     }
 
@@ -271,7 +301,7 @@ public final class GuideJeiPlugin implements IModPlugin {
             String key = ref.category().getRecipeType().getUid() + "|" + id;
             return layoutFor(manager, ref.category(), ref.recipe(), focusGroup)
                     .map(d -> new JeiEmbedded(d, key,
-                            nativeFactory(manager, ref.category(), ref.recipe(), focusGroup)));
+                            nativeFactory(manager, ref.category(), ref.recipe(), focusGroup), runtime));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe {} could not be laid out", id, ex);
             return Optional.empty();
@@ -317,7 +347,7 @@ public final class GuideJeiPlugin implements IModPlugin {
                     + (name != null ? name : System.identityHashCode(recipe));
             return layoutFor(manager, category, recipe, focusGroup)
                     .map(drawable -> new JeiEmbedded((IRecipeLayoutDrawable) drawable, key,
-                            nativeFactory(manager, category, recipe, focusGroup)));
+                            nativeFactory(manager, category, recipe, focusGroup), runtime));
         } catch (RuntimeException ex) {
             Constants.LOG.warn("JEI recipe could not be laid out for embedding", ex);
             return Optional.empty();
@@ -455,6 +485,8 @@ public final class GuideJeiPlugin implements IModPlugin {
         private final IRecipeLayoutDrawable<?> drawable;
         private final LayoutFactory nativeFactory;
         private final String dedupeKey;
+        /** The runtime this embed was made from, for slot lookups; kept per embed like the layout itself. */
+        private final IJeiRuntime runtime;
         private final int width;
         private final int height;
         private IRecipeLayoutDrawable<?> nativeDrawable;
@@ -462,10 +494,12 @@ public final class GuideJeiPlugin implements IModPlugin {
         /** The layout the last frame drew, so a click or tick reaches exactly what the player saw. */
         private IRecipeLayoutDrawable<?> lastShown;
 
-        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey, LayoutFactory nativeFactory) {
+        private JeiEmbedded(IRecipeLayoutDrawable<?> drawable, String dedupeKey, LayoutFactory nativeFactory,
+                IJeiRuntime runtime) {
             this.drawable = drawable;
             this.nativeFactory = nativeFactory;
             this.dedupeKey = dedupeKey;
+            this.runtime = runtime;
             var withBorder = drawable.getRectWithBorder();
             this.width = Math.max(1, withBorder.getWidth());
             this.height = Math.max(1, withBorder.getHeight());
@@ -529,11 +563,50 @@ public final class GuideJeiPlugin implements IModPlugin {
             active.drawOverlays(g, mouseX, mouseY);
         }
 
+        /**
+         * The layout to act on now, moved to this embed's own origin: the host hands pointer coordinates that are
+         * local to the embed, so the layout must sit at (0, 0) plus the border offset before JEI hit-tests them.
+         * The next frame repositions it for drawing.
+         */
+        private IRecipeLayoutDrawable<?> positionedActive() {
+            IRecipeLayoutDrawable<?> active = lastShown != null ? lastShown : shown();
+            var rect = active.getRect();
+            var withBorder = active.getRectWithBorder();
+            int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
+            int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
+            active.setPosition(offX, offY);
+            return active;
+        }
+
         @Override
         public boolean mouseClicked(int mouseX, int mouseY, int button) {
+            IRecipeLayoutDrawable<?> active = positionedActive();
             var input = new MouseInput(InputConstants.Type.MOUSE.getOrCreate(button));
-            IRecipeLayoutDrawable<?> active = lastShown != null ? lastShown : shown();
-            return active.getInputHandler().handleInput(mouseX, mouseY, input);
+            if (active.getInputHandler().handleInput(mouseX, mouseY, input)) {
+                return true;
+            }
+            if (button == 0) {
+                return openSlotLookup(mouseX, mouseY, false);
+            }
+            if (button == 1) {
+                return openSlotLookup(mouseX, mouseY, true);
+            }
+            return false;
+        }
+
+        @Override
+        public boolean openSlotLookup(int mouseX, int mouseY, boolean uses) {
+            if (runtime == null) {
+                return false;
+            }
+            IRecipeLayoutDrawable<?> active = positionedActive();
+            Optional<ITypedIngredient<?>> typed = active.getSlotUnderMouse(mouseX, mouseY)
+                    .flatMap(slot -> slot.slot().getDisplayedIngredient());
+            if (typed.isEmpty()) {
+                return false;
+            }
+            showTyped(runtime, typed.get(), uses);
+            return true;
         }
 
         @Override

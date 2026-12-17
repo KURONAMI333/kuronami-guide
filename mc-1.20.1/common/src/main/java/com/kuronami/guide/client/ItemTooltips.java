@@ -250,14 +250,16 @@ public final class ItemTooltips {
                 boolean reading = !chapter.nodes.isEmpty() && chapter.nodes.values().stream()
                         .allMatch(n -> n.tasks.isEmpty() && n.rewards.isEmpty());
                 for (ClientModel.Node n : chapter.nodes.values()) {
-                    List<String> subjects = new ArrayList<>();
-                    if (!n.icon.isEmpty()) {
-                        subjects.add(BuiltInRegistries.ITEM.getKey(n.icon.getItem()).toString());
+                    List<String> taskSubjects = new ArrayList<>();
+                    List<String> primarySubjects = new ArrayList<>();
+                    if (!n.icon.isEmpty() && !genericBookIcon(n.icon)) {
+                        primarySubjects.add(BuiltInRegistries.ITEM.getKey(n.icon.getItem()).toString());
                     }
                     for (int s = 0; s < n.stageCount(); s++) {
-                        collectTaskSubjects(n.key, n.tasksForStage(s), subjects, guideTags);
+                        collectTaskSubjects(n.key, n.tasksForStage(s), taskSubjects, guideTags);
                     }
-                    pages.add(new GuideIndex.Page(n.key, chapter.id, n.description, reading, subjects));
+                    pages.add(new GuideIndex.Page(n.key, chapter.id, n.description, reading, taskSubjects,
+                            primarySubjects));
                 }
             }
         }
@@ -267,6 +269,14 @@ public final class ItemTooltips {
         GUIDE_BY_TAG.addAll(guideTags);
         guideModel = model;
         guideRecipes = recipes.isEmpty() ? null : recipes;
+    }
+
+    /** A plain book icon is the page's fallback, not its subject: it must not outrank the page explaining an item. */
+    private static boolean genericBookIcon(ItemStack stack) {
+        var item = stack.getItem();
+        return item == net.minecraft.world.item.Items.BOOK || item == net.minecraft.world.item.Items.WRITABLE_BOOK
+                || item == net.minecraft.world.item.Items.WRITTEN_BOOK
+                || item == net.minecraft.world.item.Items.KNOWLEDGE_BOOK;
     }
 
     private static void collectTaskSubjects(String nodeKey, List<ClientModel.Task> tasks, List<String> subjects,
