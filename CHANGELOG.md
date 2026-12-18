@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.4
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Embedded JEI recipe slot lookup (`{embed:<recipe id>}`):
+  - Left-clicking a slot opens its recipes (`R`), right-clicking opens its uses (`U`, matching JEI's input + catalyst focus), and pressing `R` or `U` while hovering any ingredient slot triggers the same lookup across spread, single-page, and canvas layouts (supports items, fluids, and other JEI ingredient types).
+- Smarter `G` key item lookup priority (`GuideIndex`):
+  - Pages whose own icon (excluding generic book icons) or `{spotlight:...}` matches the item now outrank overview/summary pages that only feature (`{item_grid:...}` / `{embed:...}`) or mention (`{item:...}` / `{item_name:...}`) the item in body text, while locked pages still fall back cleanly to lower tiers.
+
 ## 2.1.3
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
