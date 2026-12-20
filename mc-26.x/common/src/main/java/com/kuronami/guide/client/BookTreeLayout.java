@@ -486,6 +486,72 @@ final class BookTreeLayout {
         return Math.max(0, Math.min(selectedIndex / perPage, max));
     }
 
+    /**
+     * Uniformly dilated outer halo alpha on a {@code (n + 2*pad)} square canvas: Euclidean distance from the shape's
+     * own inside pixels (never from the canvas border), falling off smoothly over {@code radius} pixels and reaching
+     * zero before the padded edge. Pure Java so unit tests cover it without Minecraft client classes.
+     */
+    static float[] haloMask(boolean[] in, int n, int pad, float radius) {
+        int pn = n + pad * 2;
+        float[] f = new float[pn * pn];
+        java.util.Arrays.fill(f, 1e9f);
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                if (in[y * n + x]) {
+                    f[(y + pad) * pn + (x + pad)] = 0f;
+                }
+            }
+        }
+        float[] col = new float[pn];
+        float[] out = new float[pn];
+        for (int x = 0; x < pn; x++) {
+            for (int y = 0; y < pn; y++) {
+                col[y] = f[y * pn + x];
+            }
+            edt1(col, out, pn);
+            for (int y = 0; y < pn; y++) {
+                f[y * pn + x] = out[y];
+            }
+        }
+        float[] alpha = new float[pn * pn];
+        for (int y = 0; y < pn; y++) {
+            System.arraycopy(f, y * pn, col, 0, pn);
+            edt1(col, out, pn);
+            for (int x = 0; x < pn; x++) {
+                float dist = (float) Math.sqrt(out[x]);
+                float t = Math.max(0f, Math.min(1f, 1f - dist / radius));
+                alpha[y * pn + x] = t <= 0 ? 0f : (float) Math.pow(t, 1.8f);
+            }
+        }
+        return alpha;
+    }
+
+    private static void edt1(float[] f, float[] d, int n) {
+        int[] v = new int[n];
+        float[] z = new float[n + 1];
+        int k = 0;
+        z[0] = -Float.MAX_VALUE;
+        z[1] = Float.MAX_VALUE;
+        for (int q = 1; q < n; q++) {
+            float s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2f * q - 2f * v[k]);
+            while (s <= z[k]) {
+                k--;
+                s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2f * q - 2f * v[k]);
+            }
+            k++;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = Float.MAX_VALUE;
+        }
+        k = 0;
+        for (int q = 0; q < n; q++) {
+            while (z[k + 1] < q) {
+                k++;
+            }
+            d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
+        }
+    }
+
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }

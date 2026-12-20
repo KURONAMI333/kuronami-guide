@@ -469,6 +469,44 @@ class BookTreeLayoutTest {
         assertFalse(BookTreeLayout.isLightPaperTheme(0xFF1C1C1C, 0xFFF4F4F4));
     }
 
+    // ------------------------------------------------------------------ tile halo distance field
+
+    @Test
+    void haloMaskDilatesNonConvexShapeUniformlyWithCleanBorder() {
+        int n = 16;
+        int pad = 6;
+        float radius = 4f;
+        boolean[] cross = new boolean[n * n];
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                // a plus-shaped non-convex mask that touches every border of the 16x16 box
+                cross[y * n + x] = (x >= 6 && x <= 9) || (y >= 6 && y <= 9);
+            }
+        }
+        float[] halo = BookTreeLayout.haloMask(cross, n, pad, radius);
+        int pn = n + pad * 2;
+        assertEquals(pn * pn, halo.length);
+        // inside stays 1, 1px outside an arm glows, and the concave corner glows too
+        assertEquals(1f, halo[(pad + 7) * pn + (pad + 7)], 1e-6f);
+        assertTrue(halo[(pad - 1) * pn + (pad + 7)] > 0.5f, "just outside top arm");
+        assertTrue(halo[(pad + 5) * pn + (pad + 5)] > 0.3f, "inside concave notch");
+        // the padded canvas border must stay strictly zero (no rectangular halo frame)
+        for (int i = 0; i < pn; i++) {
+            assertEquals(0f, halo[i], 1e-6f, "top border");
+            assertEquals(0f, halo[(pn - 1) * pn + i], 1e-6f, "bottom border");
+            assertEquals(0f, halo[i * pn], 1e-6f, "left border");
+            assertEquals(0f, halo[i * pn + (pn - 1)], 1e-6f, "right border");
+        }
+    }
+
+    @Test
+    void haloMaskIsZeroForEmptyShape() {
+        float[] halo = BookTreeLayout.haloMask(new boolean[8 * 8], 8, 4, 3f);
+        for (float v : halo) {
+            assertEquals(0f, v, 1e-6f);
+        }
+    }
+
     /** Fifteen nodes on the Molta chapter's grid: x 0..8 by steps of two, y -3.75/0/3.75. */
     private static List<BookTreeLayout.NodeBox> moltaLike() {
         List<BookTreeLayout.NodeBox> nodes = new ArrayList<>();

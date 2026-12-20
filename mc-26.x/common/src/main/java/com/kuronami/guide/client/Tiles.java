@@ -705,13 +705,13 @@ final class Tiles {
 
     /**
      * The book-tree map's node plate: a calm, theme-matched tile instead of the quest map's bright state surfaces.
-     * The same shapes, drawn-size growth and mask-derived icon square as {@link #tile} are reused, so every shape (a
-     * resource pack's included) keeps its icon inside it. Layers: a soft drop shadow, a metal or sepia outer edge, an
-     * engraved plate inset inside it, a warm accent halo under the pointer, and the node's icon. The palette follows
-     * the book: dark books get smoked bronze on charcoal, light paper books sepia ink on parchment. With
-     * {@code reading} nothing about progress is drawn at all (no locks, water, ticks or reward dots); otherwise the
-     * look tints the edge (done green, in-progress accent, closed desaturated) and the lock mark follows
-     * {@code lockIcons}.
+     * Every layer comes from {@link Metrics}' Euclidean distance field of the shape's own mask (never a shrunk or
+     * grown copy of the mask, which breaks non-convex shapes such as gears): a soft drop shadow, a uniformly dilated
+     * outer glow under the pointer, a sculpted metal or sepia rim with top-left/bottom-right bevels, an evenly inset
+     * engraved plate with inner cast shadow and catchlight, and the node's icon. The palette follows the book: dark
+     * books get smoked bronze on charcoal, light paper books sepia ink on parchment. With {@code reading} nothing
+     * about progress is drawn at all (no locks, water, ticks or reward dots); otherwise the look tints the rim (done
+     * green, in-progress accent, closed desaturated) and the lock mark follows {@code lockIcons}.
      */
     static void bookTile(GuiGraphicsExtractor g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
                          boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
@@ -721,11 +721,12 @@ final class Tiles {
         x -= (big - s) / 2;
         y -= (big - s) / 2;
         s = big;
+        Metrics m = Metrics.of(shape);
         int fill = lightTheme ? (hovered ? 0xFFEFE2C8 : 0xFFE3D4B7)
                 : (hovered ? 0xFF362D25 : 0xFF28221D);
-        int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF6E5840)
-                : (hovered ? Ui.ACCENT : mix(0xFF7B644B, Ui.ACCENT, 0.2f));
-        int shadow = lightTheme ? 0x28342412 : 0x66000000;
+        int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF735B42)
+                : (hovered ? Ui.ACCENT : mix(0xFF886E50, Ui.ACCENT, 0.16f));
+        int shadow = lightTheme ? 0x24342412 : 0x6B000000;
         boolean locked = false;
         boolean reward = false;
         if (!reading && look != null) {
@@ -745,21 +746,31 @@ final class Tiles {
             }
         }
         shape(g, shape, x + 1, y + 2, s, s, shadow);
-        shape(g, shape, x, y, s, s, rim);
-        int inset = Math.max(2, Math.round(s * 0.11f));
-        int inner = Math.max(2, s - inset * 2);
-        shape(g, shape, x + inset, y + inset, inner, inner, fill);
-        // a hairline inside the plate: the plate reads as carved into the edge, not painted on it
-        ring(g, shape, x + inset, y + inset, inner, inner, withAlpha(0xFF000000, lightTheme ? 0.10f : 0.22f));
-        if (!reading && look == Look.PROGRESS && fraction > 0) {
-            shapeBottom(g, shape, x + inset, y + inset, inner, inner, fraction, withAlpha(Ui.ACCENT, 0.45f));
+        if (hovered && m.halo != null && m.haloPad > 0) {
+            int p = Math.round(s * m.haloPad);
+            tinted(g, m.halo, x - p, y - p, s + p * 2, s + p * 2, 0, 1,
+                    withAlpha(Ui.ACCENT, lightTheme ? 0.50f : 0.60f));
         }
-        if (hovered) {
-            ring(g, shape, x - 2, y - 2, s + 4, s + 4, Ui.ACCENT);
-            ring(g, shape, x - 4, y - 4, s + 8, s + 8, withAlpha(Ui.ACCENT, 0.30f));
+        shape(g, shape, x, y, s, s, rim);
+        if (m.rimLight != null) {
+            tinted(g, m.rimLight, x, y, s, s, 0, 1,
+                    withAlpha(shade(rim, 1.38f, 0.85f), hovered ? 0.68f : 0.55f));
+        }
+        if (m.rimShade != null) {
+            tinted(g, m.rimShade, x, y, s, s, 0, 1, withAlpha(shade(rim, 0.48f, 1f), 0.65f));
+        }
+        tinted(g, m.pattern, x, y, s, s, 0, 1, fill);
+        // recessed plate: the rim casts a quiet shadow onto the upper-left inner edge and catches light on the opposite
+        tinted(g, m.light, x, y, s, s, 0, 1,
+                withAlpha(lightTheme ? 0xFF3A2816 : 0xFF000000, lightTheme ? 0.28f : 0.52f));
+        tinted(g, m.shade, x, y, s, s, 0, 1,
+                withAlpha(lightTheme ? 0xFFFFF9EC : 0xFFFFD9A6, lightTheme ? 0.35f : 0.16f));
+        if (!reading && look == Look.PROGRESS && fraction > 0) {
+            double f = Math.max(0, Math.min(1, fraction));
+            double top = m.faceTop + (m.faceBottom - m.faceTop) * (1 - f);
+            tinted(g, m.face, x, y, s, s, top, 1, withAlpha(Ui.ACCENT, 0.45f));
         }
         if (glyph != null && !glyph.empty()) {
-            Metrics m = Metrics.of(shape);
             float size = (float) (Math.min(s * 0.8f, s * m.inner * 1.25f)
                     * Math.max(0.25, Math.min(4, iconScale)));
             float cx = x + s / 2f - size / 2f;
@@ -788,7 +799,7 @@ final class Tiles {
         }
         if (locked) {
             // the closed node keeps its icon readable but settles it into the plate
-            shape(g, shape, x + inset, y + inset, inner, inner,
+            tinted(g, m.face, x, y, s, s, 0, 1,
                     withAlpha(0xFF141210, lightTheme ? 0.22f : 0.32f));
         }
         if (reward) {
@@ -845,15 +856,24 @@ final class Tiles {
     static final class Metrics {
         static final Map<String, Metrics> ALL = new HashMap<>();
         static final int RAYS = 72;
-        /** Rim width and bevel width, in pixels of the 128px mask (the rim is s/16 at any size). */
+        /** Rim width and bevel widths, in pixels of the 128px mask (the rim is s/16 at any size). */
         private static final float RIM = 8f;
         private static final float BEVEL = 7f;
+        private static final float RIM_BEVEL = 4.5f;
+        private static final float HALO_PAD = 14f;
+        private static final float HALO_RADIUS = 10f;
 
         Identifier face;
         /** The face as drawn: {@link #face}, or the pack's {@code patch/tile.png} carried in its alpha. */
         Identifier pattern;
         Identifier light;
         Identifier shade;
+        /** Sculpted bevel masks on the outer rim band itself (null when the source mask could not be read). */
+        Identifier rimLight;
+        Identifier rimShade;
+        /** Uniformly dilated outer hover halo on a padded canvas ({@link #haloPad} of tile size on each side). */
+        Identifier halo;
+        float haloPad;
         /** Side of the largest square inside the face, and the height of its centre, as shares of the tile. */
         float inner = 0.7f;
         float innerCentre = 0.5f;
@@ -890,8 +910,11 @@ final class Tiles {
             float[] fa = new float[a.length];
             float[] la = new float[a.length];
             float[] sa = new float[a.length];
+            float[] rla = new float[a.length];
+            float[] rsa = new float[a.length];
             float rim = RIM * n / 128f;
             float bevel = BEVEL * n / 128f;
+            float rimBevel = RIM_BEVEL * n / 128f;
             int top = n;
             int bottom = -1;
             for (int y = 0; y < n; y++) {
@@ -904,11 +927,12 @@ final class Tiles {
                         top = Math.min(top, y);
                         bottom = Math.max(bottom, y);
                     }
-                    if (f <= 0) {
+                    float rimOnly = clamp01(a[i] - f);
+                    if (f <= 0 && rimOnly <= 0) {
                         continue;
                     }
-                    // the bevel: near the face's edge, lit where that edge faces up-left and shaded where it faces
-                    // down-right. The distance field rises away from the edge, so its slope points inward
+                    // the bevel: near the edge, lit where it faces up-left and shaded where it faces down-right.
+                    // The distance field rises away from the outer edge, so its slope points inward
                     float gx = d[Math.min(n - 1, x + 1) + y * n] - d[Math.max(0, x - 1) + y * n];
                     float gy = d[x + Math.min(n - 1, y + 1) * n] - d[x + Math.max(0, y - 1) * n];
                     float len = (float) Math.hypot(gx, gy);
@@ -916,15 +940,31 @@ final class Tiles {
                         continue;
                     }
                     float facing = (gx + gy) / len * 0.7071f;
-                    float band = f * clamp01(1 - (d[i] - rim) / bevel);
-                    la[i] = band * Math.max(0, facing);
-                    sa[i] = band * Math.max(0, -facing);
+                    if (f > 0) {
+                        float band = f * clamp01(1 - (d[i] - rim) / bevel);
+                        la[i] = band * Math.max(0, facing);
+                        sa[i] = band * Math.max(0, -facing);
+                    }
+                    if (rimOnly > 0) {
+                        float rBand = rimOnly * clamp01(1 - d[i] / rimBevel);
+                        rla[i] = rBand * Math.max(0, facing);
+                        rsa[i] = rBand * Math.max(0, -facing);
+                    }
                 }
             }
             face = register(shape + "_face", fa, n);
             pattern = patchFace(shape + "_pattern", fa, n, face);
             light = register(shape + "_light", la, n);
             shade = register(shape + "_shade", sa, n);
+            rimLight = register(shape + "_rim_light", rla, n);
+            rimShade = register(shape + "_rim_shade", rsa, n);
+            int pad = Math.max(2, Math.round(HALO_PAD * n / 128f));
+            float haloRadius = Math.max(1f, HALO_RADIUS * n / 128f);
+            float[] ha = BookTreeLayout.haloMask(in, n, pad, haloRadius);
+            halo = register(shape + "_halo", ha, n + pad * 2);
+            // when the derived texture could not be registered the mask falls back to the shape itself, which on the
+            // padded halo canvas would draw a shifted, oversized silhouette, so the halo is dropped instead
+            haloPad = halo == fallbackTexture ? 0f : pad / (float) n;
             if (bottom >= top) {
                 faceTop = top / (double) n;
                 faceBottom = (bottom + 1) / (double) n;
