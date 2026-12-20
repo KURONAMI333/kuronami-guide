@@ -341,6 +341,39 @@ final class GuidePageLayout {
         }
     }
 
+    /** How long a hand-turned entity view rests before its own turning resumes. */
+    static final long ENTITY_RESUME_DELAY_MS = 3000L;
+    /** The entity view's turning speed, in degrees a second. */
+    static final float ENTITY_SPIN_DEG_PER_SEC = 30f;
+
+    /**
+     * One entity view's yaw over time: a drag turns it by hand, and after the hand lets go the angle it was left
+     * at rests for {@link #ENTITY_RESUME_DELAY_MS}, then the automatic turn resumes from exactly that angle
+     * (no jump back to the periodic start). A view written without {@code rotate} never turns on its own.
+     */
+    static final class EntitySpin {
+        float angle;
+        boolean dragging;
+        long releasedAtMs;
+
+        EntitySpin(float angle, boolean dragging, long releasedAtMs) {
+            this.angle = angle;
+            this.dragging = dragging;
+            this.releasedAtMs = releasedAtMs;
+        }
+
+        float yawAt(long nowMs, boolean autoRotate) {
+            if (dragging || !autoRotate) {
+                return angle;
+            }
+            long idle = nowMs - releasedAtMs;
+            if (idle <= ENTITY_RESUME_DELAY_MS) {
+                return angle;
+            }
+            return angle + (idle - ENTITY_RESUME_DELAY_MS) / 1000f * ENTITY_SPIN_DEG_PER_SEC;
+        }
+    }
+
     /**
      * An item grid in the column: {@code cols} is the columns actually used, cells on a {@code pitch} from
      * {@code x}/{@code y}. With labels the cell's name is drawn under it, so a slot is {@code slotW} wide on a

@@ -23,6 +23,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -217,10 +218,10 @@ public final class ClientModel {
                                boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                                boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                                boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
-                               String indexLayout) {
+                               String indexLayout, @Nullable Boolean relatedLinks) {
         public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
                 "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
-                true, true, true, true, "column", "tree");
+                true, true, true, true, "column", "tree", null);
 
         /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
         public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -233,7 +234,22 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    true, true, pageLayout, indexLayout);
+                    true, true, pageLayout, indexLayout, null);
+        }
+
+        /** The form before {@code related_links} existed: the related items follow the index layout. */
+        public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                            boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                            boolean tasks, boolean rewards, boolean points,
+                            boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                            boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                            boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                            boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                            String indexLayout) {
+            this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                    tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                    sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, null);
         }
 
         public BookFeatures {
@@ -243,6 +259,17 @@ public final class ClientModel {
             if (reveal == null) {
                 reveal = "same_tier";
             }
+        }
+
+        /**
+         * Whether a page shows its related items ("next" and "requires") at its foot: {@code related_links}
+         * when written, else on unless the index is the book-tree map, which already shows the neighbours.
+         */
+        public boolean showRelatedLinks() {
+            if (relatedLinks != null) {
+                return relatedLinks;
+            }
+            return !"book_tree".equals(indexLayout);
         }
 
         /** The switches a features object names, over the all-on defaults (a {@code preset} key applies first). */
@@ -258,14 +285,15 @@ public final class ClientModel {
                     f.questWithText(), f.reveal(), f.autoClaim(), f.tasks(), f.rewards(), f.points(),
                     f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
                     f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
-                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout());
+                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout(), f.relatedLinks());
         }
 
         public com.kuronami.guide.data.Features toFeatures() {
             return new com.kuronami.guide.data.Features(openWithoutBook, bookItem, lookupKey, sign, hud,
                     questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
                     progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
-                    sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout);
+                    sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout,
+                    relatedLinks);
         }
 
         /** These switches with another features object's named keys (and its preset, if any) laid over them. */
@@ -432,6 +460,16 @@ public final class ClientModel {
 
         public boolean unreadMarks() {
             return features.unreadMarks();
+        }
+
+        /** The written {@code related_links} switch, or null when the book leaves it to the index layout. */
+        public Boolean relatedLinks() {
+            return features.relatedLinks();
+        }
+
+        /** Whether a page of this book shows its related items at its foot. */
+        public boolean showRelatedLinks() {
+            return features.showRelatedLinks();
         }
     }
 

@@ -316,6 +316,51 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void theRelatedSectionSitsCloseUnderTheText() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6)), false, 0, 0,
+                List.of(new GuidePageLayout.Related("test:next", "Next"))));
+        SpreadPageLayout.PageSide page = pages(doc).get(1);
+
+        assertNotNull(page.related());
+        GuidePageLayout.Pill pill = page.related().next().get(0);
+        assertEquals(20, pill.y() - page.related().rect().y(),
+                "the first pill row starts 20px under the divider");
+        assertEquals(pill.y() + pill.h(), page.related().rect().y() + page.related().rect().h(),
+                "the block ends at its last pill row");
+    }
+
+    @Test
+    void relatedPillRowsSitThreePixelsApart() {
+        List<GuidePageLayout.Related> next = List.of(
+                new GuidePageLayout.Related("test:a", "A".repeat(200)),
+                new GuidePageLayout.Related("test:b", "B".repeat(200)));
+        SpreadPageLayout.Input in = new SpreadPageLayout.Input("Chapter", "Title", null, false, false,
+                false, false, false, false, 0, 0, List.of(lines(1)), null, null, next, List.of(), 1f);
+        SpreadPageLayout.PageSide page = pages(layout(MEASURER, in)).get(0);
+
+        assertNotNull(page.related());
+        assertEquals(2, page.related().next().size());
+        GuidePageLayout.Pill first = page.related().next().get(0);
+        GuidePageLayout.Pill second = page.related().next().get(1);
+        assertEquals(20, first.y() - page.related().rect().y());
+        assertEquals(first.y() + first.h() + 3, second.y(), "pill rows sit 3px apart");
+    }
+
+    @Test
+    void theRequiresSectionSitsSixteenPixelsUnderTheNextOne() {
+        SpreadPageLayout.Input in = new SpreadPageLayout.Input("Chapter", "Title", null, false, false,
+                false, false, false, false, 0, 0, List.of(lines(1)), null, null,
+                List.of(new GuidePageLayout.Related("test:next", "Next")),
+                List.of(new GuidePageLayout.Related("test:req", "R")), 1f);
+        SpreadPageLayout.PageSide page = pages(layout(MEASURER, in)).get(0);
+
+        assertNotNull(page.related());
+        GuidePageLayout.Pill next = page.related().next().get(0);
+        GuidePageLayout.Pill req = page.related().requires().get(0);
+        assertEquals(next.y() + next.h() + 16, req.y(), "requires sits 16px under the next section");
+    }
+
+    @Test
     void headerButtonsSitOnATightPitch() {
         SpreadPageLayout.Input input = new SpreadPageLayout.Input("Chapter", "Title", null,
                 false, false, false, true, true, false, 0, 0, List.of(), null, null,

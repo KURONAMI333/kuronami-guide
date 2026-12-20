@@ -1,9 +1,11 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.FrameRenderContext;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,11 +20,35 @@ public final class SettingsScreen extends Screen {
     private static final int PANEL_W = 300;
     private static final float[] SCALES = {0.75f, 1f, 1.25f, 1.5f};
     private static final float[] TEXT_SCALES = {0.85f, 1f, 1.15f};
+    /** The rows a reading-only book keeps, in the order it shows them. */
+    private static final List<String> READING_ONLY_KEYS = List.of(
+            "text_size", "sounds", "high_contrast", "theme", "keys", "wiki", "guide");
 
     private final Screen parent;
+    /** The book this was opened from, or null when it was opened from a quest screen: a book keeps its binding. */
+    @Nullable
+    private final String bookId;
+    /** Every row in the full order, with the id the reading-only filter selects by. */
+    private final List<String> allRowIds = new ArrayList<>();
+    private final List<Row> allRows = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
     private float scroll;
     private float scrollTarget;
+    /** The book's form while this was opened from one, read once per open (and again after a theme change). */
+    @Nullable
+    private ClientModel.BookMeta bookMeta;
+    /** The book drawn behind the list when a book is known: its vessel, sheet metrics and fit scale. */
+    private BookShell bookShell = BookShell.EMPTY;
+    @Nullable
+    private BookAppearance.Resolved bookAppearance;
+    @Nullable
+    private BookAppearance.Metrics bookMetrics;
+    private float bookScale = 1f;
+    private int bookX;
+    private int bookY;
+    /** The inside of the book's two pages, in book coordinates: where the header and the list are drawn. */
+    @Nullable
+    private GuidePageLayout.Rect bookInner;
 
     private interface Row {
         Component label();
@@ -34,14 +60,44 @@ public final class SettingsScreen extends Screen {
 
     @Override
     protected void init() {
-        // the settings preview is always the player's own look, never the book the player came from
-        Ui.applyBookLook(null, null);
+        bookMeta = bookId == null ? null : metaOfBook();
+        boolean readingOnly = bookId != null && bookMeta != null
+                && BookIndexLogic.isReadingOnlySettings(bookMeta.features());
+        rows.clear();
+        if (readingOnly) {
+            for (String key : READING_ONLY_KEYS) {
+                int index = allRowIds.indexOf(key);
+                if (index >= 0) {
+                    rows.add(allRows.get(index));
+                }
+            }
+        } else {
+            rows.addAll(allRows);
+        }
+        refreshBook();
+    }
+
+    /** One row added with the id a reading-only book selects it by. */
+    private void addRow(String id, Row row) {
+        allRowIds.add(id);
+        allRows.add(row);
+    }
+
+    @Nullable
+    private ClientModel.BookMeta metaOfBook() {
+        ClientModel m = ClientProgress.model();
+        return m == null ? null : m.bookMeta(bookId);
     }
 
     public SettingsScreen(Screen parent) {
+        this(parent, null);
+    }
+
+    public SettingsScreen(Screen parent, @Nullable String bookId) {
         super(Component.translatable("screen.kuronami_guide.settings"));
         this.parent = parent;
-        rows.add(new Row() {
+        this.bookId = bookId;
+        addRow("notifications", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.notifications");
@@ -58,7 +114,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.notificationStyle = ClientConfig.notificationStyle().next();
             }
         });
-        rows.add(new Row() {
+        addRow("reward_notifications", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.reward_notifications");
@@ -75,7 +131,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.rewardStyle = ClientConfig.rewardStyle().next();
             }
         });
-        rows.add(new Row() {
+        addRow("sounds", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.sounds");
@@ -91,7 +147,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.completionSounds = !ClientConfig.completionSounds;
             }
         });
-        rows.add(new Row() {
+        addRow("tracker_side", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.tracker_side");
@@ -108,7 +164,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.trackerRight = !ClientConfig.trackerRight;
             }
         });
-        rows.add(new Row() {
+        addRow("tracker_scale", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.tracker_scale");
@@ -131,7 +187,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.trackerScale = SCALES[1];
             }
         });
-        rows.add(new Row() {
+        addRow("tracker_mode", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.tracker_mode");
@@ -148,7 +204,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.trackerMode = ClientConfig.trackerMode().next();
             }
         });
-        rows.add(new Row() {
+        addRow("tracker_x", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.tracker_x");
@@ -164,7 +220,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.trackerOffsetX = nextOffset(ClientConfig.trackerOffsetX());
             }
         });
-        rows.add(new Row() {
+        addRow("tracker_y", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.tracker_y");
@@ -180,7 +236,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.trackerOffsetY = nextOffset(ClientConfig.trackerOffsetY());
             }
         });
-        rows.add(new Row() {
+        addRow("keep_rail", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.keep_rail");
@@ -196,7 +252,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.keepRailOpen = !ClientConfig.keepRailOpen;
             }
         });
-        rows.add(new Row() {
+        addRow("text_size", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.text_size");
@@ -221,7 +277,7 @@ public final class SettingsScreen extends Screen {
                 Ui.textScale = 1f;
             }
         });
-        rows.add(new Row() {
+        addRow("high_contrast", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.high_contrast");
@@ -236,9 +292,10 @@ public final class SettingsScreen extends Screen {
             public void click() {
                 ClientConfig.highContrast = !ClientConfig.highContrast;
                 Ui.loadPalette(net.minecraft.client.Minecraft.getInstance().getResourceManager());
+                refreshBook();
             }
         });
-        rows.add(new Row() {
+        addRow("theme", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.theme");
@@ -253,9 +310,10 @@ public final class SettingsScreen extends Screen {
             public void click() {
                 ClientConfig.setTheme(Themes.next(ClientConfig.theme()));
                 Ui.loadPalette(net.minecraft.client.Minecraft.getInstance().getResourceManager());
+                refreshBook();
             }
         });
-        rows.add(new Row() {
+        addRow("keys", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.keys");
@@ -275,12 +333,12 @@ public final class SettingsScreen extends Screen {
         });
         ClientModel model = ClientProgress.model();
         if (model != null && model.wikiUrl != null) {
-            rows.add(linkRow("wiki", model.wikiUrl));
+            addRow("wiki", linkRow("wiki", model.wikiUrl));
         }
         if (model != null && model.guideUrl != null) {
-            rows.add(linkRow("guide", model.guideUrl));
+            addRow("guide", linkRow("guide", model.guideUrl));
         }
-        rows.add(new Row() {
+        addRow("auto_pin", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.auto_pin");
@@ -296,7 +354,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.autoPin = !ClientConfig.autoPin;
             }
         });
-        rows.add(new Row() {
+        addRow("pinned_exclude_flexible", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.pinned_exclude_flexible");
@@ -312,7 +370,7 @@ public final class SettingsScreen extends Screen {
                 ClientConfig.pinnedExcludeFlexible = !ClientConfig.pinnedExcludeFlexible;
             }
         });
-        rows.add(new Row() {
+        addRow("inventory_button", new Row() {
             @Override
             public Component label() {
                 return Component.translatable("screen.kuronami_guide.settings.inventory_button");
@@ -408,12 +466,97 @@ public final class SettingsScreen extends Screen {
     }
 
     private float maxScroll() {
+        if (usesBookLook()) {
+            return Math.max(0, contentHeight() - Math.max(1, bookListBottom() - bookListTop()));
+        }
         return Math.max(0, contentHeight() - panelHeight());
+    }
+
+    // ------------------------------------------------------------------ inside the book
+
+    /** Whether the list is drawn on the book it was opened from (a known book, laid out at least once). */
+    private boolean usesBookLook() {
+        return bookId != null && bookInner != null;
+    }
+
+    private int bookListTop() {
+        return bookInner == null ? 0 : bookInner.y() + 26;
+    }
+
+    private int bookListBottom() {
+        return bookInner == null ? 0 : bookInner.bottom() - 4;
+    }
+
+    private int bookPanelW() {
+        return bookInner == null ? PANEL_W : Math.min(PANEL_W, Math.max(1, bookInner.w() - 12));
+    }
+
+    private int bookPanelX() {
+        return bookInner == null ? 0 : bookInner.x() + (bookInner.w() - bookPanelW()) / 2;
+    }
+
+    private GuidePageLayout.Rect bookBackRect() {
+        return new GuidePageLayout.Rect(bookInner.x() + 2, bookInner.y() + 5, 16, 16);
+    }
+
+    /** The pointer in the book's own coordinates: the fit scale turned back around the screen centre. */
+    private int toBookX(double mouseX) {
+        return bookScale == 1f ? (int) mouseX
+                : Math.round(width / 2f + ((float) mouseX - width / 2f) / bookScale);
+    }
+
+    private int toBookY(double mouseY) {
+        return bookScale == 1f ? (int) mouseY
+                : Math.round(height / 2f + ((float) mouseY - height / 2f) / bookScale);
+    }
+
+    /**
+     * Re-reads the book's form and the palette it brings, then lays the book out at the screen: the same board,
+     * fit scale and inside pages as the spread page, so the settings sit in the book they came from.
+     */
+    private void refreshBook() {
+        bookMeta = bookId == null ? null : metaOfBook();
+        Ui.applyBookLook(bookId != null ? bookMeta : null);
+        if (bookId == null) {
+            bookShell = BookShell.EMPTY;
+            bookAppearance = null;
+            bookMetrics = null;
+            bookInner = null;
+            bookScale = 1f;
+            return;
+        }
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        bookShell = bookMeta == null ? BookShell.EMPTY
+                : bookMeta.shell().resolved(mc == null ? null : mc.getResourceManager());
+        bookAppearance = BookAppearance.resolve(bookMeta == null ? null : bookMeta.bookTexture(),
+                BookIndexLogic.effectiveTheme(bookMeta));
+        BookAppearance.Metrics baseMt = bookAppearance.metrics();
+        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt,
+                BookAppearance.compact(bookId));
+        bookMetrics = mt;
+        bookScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
+        bookX = (width - mt.bookW()) / 2;
+        bookY = (height - mt.bookH()) / 2;
+        GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(bookX + mt.leftPage().x(),
+                bookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
+        GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(bookX + mt.rightPage().x(),
+                bookY + mt.rightPage().y(), mt.rightPage().w(), mt.rightPage().h());
+        bookInner = new GuidePageLayout.Rect(leftPage.x(), leftPage.y(),
+                Math.max(1, rightPage.right() - leftPage.x()),
+                Math.max(1, leftPage.bottom() - leftPage.y()));
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         Ui.textScale = ClientConfig.textScale();
+        if (usesBookLook()) {
+            renderInBook(g, mouseX, mouseY, partialTick);
+            return;
+        }
+        renderPlain(g, mouseX, mouseY, partialTick);
+    }
+
+    private void renderPlain(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g);
         g.fill(0, 0, width, height, Ui.GROUND);
         int x = (width - PANEL_W) / 2;
@@ -423,31 +566,12 @@ public final class SettingsScreen extends Screen {
         scrollTarget = Mth.clamp(scrollTarget, 0, maxScroll());
         scroll += (scrollTarget - scroll) * 0.35f;
         scroll = Mth.clamp(scroll, 0, maxScroll());
-        int off = Math.round(scroll);
         Ui.textCenter(g, font, title, width / 2, y, Ui.TEXT);
         Ui.surface(g, x, top, PANEL_W, h, Ui.R4, Ui.PANEL_TRANSLUCENT);
         Ui.outline(g, x, top, PANEL_W, h, Ui.R4, Ui.HAIRLINE);
         int listTop = top + 4;
         int listBottom = top + h - 4;
-        int rowH = rowHeight();
-        int textY = Math.max(0, (rowH - textHeight()) / 2);
-        g.enableScissor(x, listTop, x + PANEL_W, listBottom);
-        boolean inPanel = mouseX >= x && mouseX < x + PANEL_W && mouseY >= listTop && mouseY < listBottom;
-        for (int i = 0; i < rows.size(); i++) {
-            Row row = rows.get(i);
-            int ry = listTop + i * rowH - off;
-            if (ry + rowH <= listTop || ry >= listBottom) {
-                continue;
-            }
-            boolean hover = inPanel && mouseX >= x + 4 && mouseX < x + PANEL_W - 4
-                    && mouseY >= ry && mouseY < ry + rowH;
-            if (hover) {
-                Ui.surface(g, x + 4, ry, PANEL_W - 8, rowH, Ui.R2, Ui.OVERLAY_1);
-            }
-            Ui.text(g, font, row.label(), x + 12, ry + textY, hover ? Ui.TEXT : Ui.MUTED);
-            Ui.textRight(g, font, row.value(), x + PANEL_W - 12, ry + textY, Ui.TEXT);
-        }
-        g.disableScissor();
+        drawRows(g, x, listTop, PANEL_W, listBottom, mouseX, mouseY, null);
         if (maxScroll() > 0) {
             int track = h - 8;
             int knobH = Math.max(12, Math.round(track * h / (float) contentHeight()));
@@ -457,8 +581,103 @@ public final class SettingsScreen extends Screen {
         }
     }
 
+    /** The book itself stays: its board, the header with the way back, and the rows on its open pages. */
+    private void renderInBook(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "settings", width, height,
+                0, 0, width, height, mouseX, mouseY, partialTick, 0);
+        FrameDraw.drawBackdrop(g, width, height, bookShell, frameCtx,
+                () -> renderBackground(g));
+        if (bookAppearance == null || bookMetrics == null) {
+            return;
+        }
+        int umx = toBookX(mouseX);
+        int umy = toBookY(mouseY);
+        scrollTarget = Mth.clamp(scrollTarget, 0, maxScroll());
+        scroll += (scrollTarget - scroll) * 0.35f;
+        scroll = Mth.clamp(scroll, 0, maxScroll());
+        g.pose().pushPose();
+        if (bookScale != 1f) {
+            g.pose().translate(width / 2f, height / 2f, 0);
+            g.pose().scale(bookScale, bookScale, 1f);
+            g.pose().translate(-width / 2f, -height / 2f, 0);
+        }
+        BookAppearance.drawBoard(g, bookAppearance, bookX, bookY, bookMetrics);
+        drawBookHeader(g, umx, umy);
+        int x = bookPanelX();
+        int w = bookPanelW();
+        int listTop = bookListTop();
+        int listBottom = bookListBottom();
+        if (listBottom > listTop) {
+            GuidePageLayout.Rect clip = new GuidePageLayout.Rect(x, listTop, w, listBottom - listTop);
+            int[] sc = BookTreeLayout.toScreenScissor(clip, width, height, bookScale);
+            drawRows(g, x, listTop, w, listBottom, umx, umy, sc);
+            if (maxScroll() > 0) {
+                int track = listBottom - listTop;
+                int knobH = Math.max(12, Math.round(track * track / (float) contentHeight()));
+                int knobY = listTop + Math.round((track - knobH) * (scroll / maxScroll()));
+                Ui.surface(g, x + w - 4, listTop, 2, track, Ui.CORNER, Ui.OVERLAY_2);
+                Ui.surface(g, x + w - 4, knobY, 2, knobH, Ui.CORNER, Ui.MUTED);
+            }
+        }
+        g.pose().popPose();
+    }
+
+    /** The way back, the gear that names this screen, and the title over a hairline, on the book's inside. */
+    private void drawBookHeader(GuiGraphics g, int mouseX, int mouseY) {
+        GuidePageLayout.Rect back = bookBackRect();
+        boolean overBack = back.contains(mouseX, mouseY);
+        if (overBack) {
+            Ui.surface(g, back.x(), back.y(), back.w(), back.h(), Ui.R2, Ui.OVERLAY_1);
+        }
+        Tiles.icon(g, "back", back.x() + (back.w() - 9) / 2f, back.y() + (back.h() - 9) / 2f, 9,
+                overBack ? Ui.BRIGHT : Ui.MUTED);
+        Tiles.icon(g, "gear", bookInner.x() + 25, bookInner.y() + 8, 10, Ui.MUTED);
+        Ui.text(g, font, title, bookInner.x() + 40, bookInner.y() + 9, Ui.BRIGHT);
+        g.fill(bookInner.x(), bookInner.y() + 23, bookInner.x() + bookInner.w(), bookInner.y() + 24,
+                Ui.HAIRLINE);
+    }
+
+    /**
+     * The rows between {@code listTop} and {@code listBottom}, scrolled, hovered and clipped. {@code scissor} is
+     * the screen-space clip when the list is drawn scaled inside the book; null clips to the panel itself.
+     */
+    private void drawRows(GuiGraphics g, int x, int listTop, int panelW, int listBottom, int mouseX, int mouseY,
+                          int @Nullable [] scissor) {
+        int off = Math.round(scroll);
+        int rowH = rowHeight();
+        int textY = Math.max(0, (rowH - textHeight()) / 2);
+        if (scissor == null) {
+            g.enableScissor(x, listTop, x + panelW, listBottom);
+        } else {
+            g.flush();
+            g.enableScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+        }
+        boolean inPanel = mouseX >= x && mouseX < x + panelW && mouseY >= listTop && mouseY < listBottom;
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            int ry = listTop + i * rowH - off;
+            if (ry + rowH <= listTop || ry >= listBottom) {
+                continue;
+            }
+            boolean hover = inPanel && mouseX >= x + 4 && mouseX < x + panelW - 4
+                    && mouseY >= ry && mouseY < ry + rowH;
+            if (hover) {
+                Ui.surface(g, x + 4, ry, panelW - 8, rowH, Ui.R2, Ui.OVERLAY_1);
+            }
+            Ui.text(g, font, row.label(), x + 12, ry + textY, hover ? Ui.TEXT : Ui.MUTED);
+            Ui.textRight(g, font, row.value(), x + panelW - 12, ry + textY, Ui.TEXT);
+        }
+        if (scissor != null) {
+            g.flush();
+        }
+        g.disableScissor();
+    }
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (usesBookLook()) {
+            return mouseClickedInBook(mx, my, button);
+        }
         if (button != 0) {
             return super.mouseClicked(mx, my, button);
         }
@@ -483,8 +702,52 @@ public final class SettingsScreen extends Screen {
         return super.mouseClicked(mx, my, button);
     }
 
+    /** A press on the book: the header's back, a row, or the world outside it (which is the way back too). */
+    private boolean mouseClickedInBook(double mouseX, double mouseY, int button) {
+        int mx = toBookX(mouseX);
+        int my = toBookY(mouseY);
+        if (button != 0) {
+            return true;
+        }
+        if (bookBackRect().contains(mx, my)) {
+            onClose();
+            return true;
+        }
+        int x = bookPanelX();
+        int w = bookPanelW();
+        int listTop = bookListTop();
+        int listBottom = bookListBottom();
+        int off = Math.round(scroll);
+        int rowH = rowHeight();
+        if (mx >= x + 4 && mx < x + w - 4 && my >= listTop && my < listBottom) {
+            for (int i = 0; i < rows.size(); i++) {
+                int ry = listTop + i * rowH - off;
+                if (my >= ry && my < ry + rowH && ry + rowH > listTop && ry < listBottom) {
+                    rows.get(i).click();
+                    ClientConfig.save();
+                    ProgressFeedback.click();
+                    return true;
+                }
+            }
+        }
+        if (mx < bookX || mx >= bookX + bookMetrics.bookW() || my < bookY
+                || my >= bookY + bookMetrics.bookH()) {
+            onClose();
+        }
+        return true;
+    }
+
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollY) {
+        if (usesBookLook()) {
+            int bx = toBookX(mx);
+            int by = toBookY(my);
+            if (bx >= bookX && bx < bookX + bookMetrics.bookW() && by >= bookY
+                    && by < bookY + bookMetrics.bookH() && maxScroll() > 0) {
+                scrollTarget = Mth.clamp(scrollTarget - (float) scrollY * rowHeight() * 2, 0, maxScroll());
+            }
+            return true;
+        }
         int x = (width - PANEL_W) / 2;
         int top = panelTop();
         if (maxScroll() > 0 && mx >= x && mx < x + PANEL_W && my >= top && my < top + panelHeight()) {
@@ -497,6 +760,10 @@ public final class SettingsScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            onClose();
+            return true;
+        }
+        if (bookId != null && key == org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE) {
             onClose();
             return true;
         }

@@ -166,8 +166,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private final Map<GuidePageLayout.PlacedRecipeEmbed, EmbedKey> embedKeys = new IdentityHashMap<>();
     /** How many blocks with each embed target this frame has drawn so far; reset at every frame's start. */
     private final Map<String, Integer> embedOccurrences = new LinkedHashMap<>();
-    /** The yaw a dragged entity view was left at, by the block's value: a rebuild keeps the angle. */
-    private final Map<GuidePageLayout.PlacedEntityView, Float> entityAngles = new LinkedHashMap<>();
+    /** The yaw and drag state a dragged entity view was left at, by the block's value: a rebuild keeps the angle. */
+    private final Map<GuidePageLayout.PlacedEntityView, GuidePageLayout.EntitySpin> entitySpins = new LinkedHashMap<>();
     private GuidePageLayout.PlacedEntityView dragEntity;
     private double entityDragLastX;
     /** The enlarged picture over this page (the lightbox): its paths and the one showing; null when closed. */
@@ -892,19 +892,22 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         List<GuidePageLayout.Related> next = new ArrayList<>();
         List<GuidePageLayout.Related> requires = new ArrayList<>();
         int stripH = 0;
+        boolean showRelated = bookFeatures() == null || bookFeatures().showRelatedLinks();
         if (m != null && node != null) {
-            for (ClientModel.Node dep : m.dependants.getOrDefault(nodeKey, List.of())) {
-                if (ClientProgress.visible(dep.key)) {
-                    next.add(new GuidePageLayout.Related(dep.key, dep.title.getString(),
-                            statusIcon(ClientProgress.state(dep.key)) != null));
+            if (showRelated) {
+                for (ClientModel.Node dep : m.dependants.getOrDefault(nodeKey, List.of())) {
+                    if (ClientProgress.visible(dep.key)) {
+                        next.add(new GuidePageLayout.Related(dep.key, dep.title.getString(),
+                                statusIcon(ClientProgress.state(dep.key)) != null));
+                    }
                 }
-            }
-            if (ClientProgress.state(nodeKey) == State.LOCKED) {
-                for (String key : node.requireKeys) {
-                    ClientModel.Node req = m.nodesByKey.get(key);
-                    if (req != null && ClientProgress.visible(key)) {
-                        requires.add(new GuidePageLayout.Related(key, req.title.getString(),
-                                statusIcon(ClientProgress.state(key)) != null));
+                if (ClientProgress.state(nodeKey) == State.LOCKED) {
+                    for (String key : node.requireKeys) {
+                        ClientModel.Node req = m.nodesByKey.get(key);
+                        if (req != null && ClientProgress.visible(key)) {
+                            requires.add(new GuidePageLayout.Related(key, req.title.getString(),
+                                    statusIcon(ClientProgress.state(key)) != null));
+                        }
                     }
                 }
             }
@@ -1153,7 +1156,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         String subtitle = node == null || node.subtitle == null ? "" : node.subtitle.getString();
         List<GuidePageLayout.Related> next = new ArrayList<>();
         List<GuidePageLayout.Related> requires = new ArrayList<>();
-        if (m != null && node != null) {
+        boolean showRelated = bookFeatures() == null || bookFeatures().showRelatedLinks();
+        if (showRelated && m != null && node != null) {
             for (ClientModel.Node dep : m.dependants.getOrDefault(nodeKey, List.of())) {
                 if (ClientProgress.visible(dep.key)) {
                     next.add(new GuidePageLayout.Related(dep.key, dep.title.getString(),
@@ -1356,7 +1360,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
                     () -> {
                         ProgressFeedback.click();
-                        Minecraft.getInstance().setScreen(new SettingsScreen(this));
+                        Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId));
                     });
         }
         GuidePageLayout.Rect backRect = h.back();
@@ -1471,14 +1475,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private void drawSpreadRelated(GuiGraphics g, SpreadPageLayout.RelatedBlock rel, ClientModel m, int mouseX,
                                    int mouseY) {
         GuidePageLayout.Rect r = rel.rect();
-        Ui.divider(g, r.x(), r.y(), r.w());
+        Ui.divider(g, r.x(), r.y() + 2, r.w());
         if (!rel.next().isEmpty()) {
-            Ui.text(g, font, Component.translatable("screen.kuronami_guide.page.next"), r.x(), r.y() + 19, Ui.DIM);
+            Ui.text(g, font, Component.translatable("screen.kuronami_guide.page.next"), r.x(), r.y() + 8, Ui.DIM);
             drawPills(g, rel.next(), 0, m, mouseX, mouseY);
         }
         if (!rel.requires().isEmpty()) {
             Ui.text(g, font, Component.translatable("screen.kuronami_guide.page.requires"), r.x(),
-                    rel.requires().get(0).y() - 12, Ui.DIM);
+                    rel.requires().get(0).y() - 11, Ui.DIM);
             drawPills(g, rel.requires(), 0, m, mouseX, mouseY);
         }
     }
@@ -1759,8 +1763,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             for (EntityHit hit : entityHits) {
                 if (hit.rect().contains(mx, my)) {
-                    dragEntity = hit.view();
-                    entityDragLastX = mx;
+                    startEntityDrag(hit.view(), mx);
                     return true;
                 }
             }
@@ -1866,7 +1869,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (settingsButtonShown() && h.settings() != null) {
             headerButton(g, "gear", h.settings(),
                     Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
-                    () -> Minecraft.getInstance().setScreen(new SettingsScreen(this)));
+                    () -> Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId)));
         }
         GuidePageLayout.Rect back = h.back();
         if (backShown()) {
@@ -2742,20 +2745,44 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     }
 
     /**
-     * The yaw an entity view shows now: the angle a drag left it at, else its written start
-     * ({@code defaultRotation}; {@code offset} lifts the preview vertically instead) turning at about
-     * thirty degrees a second while it rotates.
+     * The yaw an entity view shows now: the angle a drag left it at (resting, then turning on again after a
+     * pause), else its written start ({@code defaultRotation}; {@code offset} lifts the preview vertically
+     * instead) turning at about thirty degrees a second while it rotates.
      */
     private float entityRotation(GuidePageLayout.PlacedEntityView view) {
-        Float manual = entityAngles.get(view);
-        if (manual != null) {
-            return manual;
+        GuidePageLayout.EntitySpin spin = entitySpins.get(view);
+        if (spin != null) {
+            return spin.yawAt(System.currentTimeMillis(), view.rotate());
         }
         float rotation = view.defaultRotation();
         if (view.rotate()) {
             rotation += (System.currentTimeMillis() % 12000L) / 1000f * 30f;
         }
         return rotation;
+    }
+
+    /**
+     * A press on an entity view starts its drag at the angle it shows now, so the first move turns from what the
+     * player sees (also when the spread is drawn scaled and the press had to be converted back).
+     */
+    private void startEntityDrag(GuidePageLayout.PlacedEntityView view, double x) {
+        float current = entityRotation(view);
+        entitySpins.put(view, new GuidePageLayout.EntitySpin(current, true, 0L));
+        dragEntity = view;
+        entityDragLastX = x;
+    }
+
+    /** The hand let go: the view keeps the angle it was left at, then turns on again after the pause. */
+    private void endEntityDrag() {
+        if (dragEntity == null) {
+            return;
+        }
+        GuidePageLayout.EntitySpin spin = entitySpins.get(dragEntity);
+        if (spin != null) {
+            spin.dragging = false;
+            spin.releasedAtMs = System.currentTimeMillis();
+        }
+        dragEntity = null;
     }
 
     /**
@@ -3941,8 +3968,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             for (EntityHit hit : entityHits) {
                 if (hit.rect().contains(mx, my)) {
-                    dragEntity = hit.view();
-                    entityDragLastX = mouseX;
+                    startEntityDrag(hit.view(), mx);
                     return true;
                 }
             }
@@ -3985,8 +4011,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             double delta = cx - entityDragLastX;
             entityDragLastX = cx;
             float turn = (float) delta * 0.5f;
-            Float manual = entityAngles.get(dragEntity);
-            entityAngles.put(dragEntity, (manual != null ? manual : entityRotation(dragEntity)) - turn);
+            GuidePageLayout.EntitySpin spin = entitySpins.get(dragEntity);
+            if (spin == null) {
+                spin = new GuidePageLayout.EntitySpin(entityRotation(dragEntity), true, 0L);
+                entitySpins.put(dragEntity, spin);
+            }
+            spin.angle -= turn;
             return true;
         }
         if (dragScene != null) {
@@ -4004,7 +4034,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (searchOverlay().isOpen()) {
             draggingScroll = false;
             dragScene = null;
-            dragEntity = null;
+            endEntityDrag();
             return true;
         }
         if (spreadMode) {
@@ -4016,11 +4046,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 && GuideClientApi.releasePageRenderer(customContext, mouseX, mouseY, button)) {
             draggingScroll = false;
             dragScene = null;
-            dragEntity = null;
+            endEntityDrag();
             return true;
         }
         draggingScroll = false;
-        dragEntity = null;
+        endEntityDrag();
         GuideScene released = dragScene;
         dragScene = null;
         if (released != null && button == 0) {

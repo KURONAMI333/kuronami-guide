@@ -190,6 +190,11 @@ final class BookIndexLogic {
         return tasks || progressBar;
     }
 
+    /** Whether a book's settings are only the reader's: no tasks and no HUD, so quest-only rows are left out. */
+    static boolean isReadingOnlySettings(@Nullable ClientModel.BookFeatures f) {
+        return f != null && !f.tasks() && !f.hud();
+    }
+
     /** Whether a breadcrumb trimmed to its room still says something: false when only ellipses are left. */
     static boolean crumbHasText(@Nullable String trimmed) {
         if (trimmed == null) {

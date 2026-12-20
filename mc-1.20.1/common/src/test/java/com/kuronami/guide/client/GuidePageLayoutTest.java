@@ -998,4 +998,23 @@ class GuidePageLayoutTest {
         assertEquals(plain.cell(), plain.rowH());
         assertEquals(plain.pitch(), plain.rowPitch());
     }
+
+    @Test
+    void aHandTurnedEntityRestsThenTurnsOnFromItsAngle() {
+        GuidePageLayout.EntitySpin spin = new GuidePageLayout.EntitySpin(90f, true, 0L);
+        assertEquals(90f, spin.yawAt(10_000L, true), 0.001f, "while dragging the hand angle stands still");
+        spin.dragging = false;
+        spin.releasedAtMs = 10_000L;
+        assertEquals(90f, spin.yawAt(12_000L, true), 0.001f, "inside the pause nothing moves");
+        assertEquals(90f, spin.yawAt(13_000L, true), 0.001f, "the pause ends at exactly 3 seconds");
+        assertEquals(105f, spin.yawAt(13_500L, true), 0.001f, "half a second after: 15 degrees on");
+        assertEquals(120f, spin.yawAt(14_000L, true), 0.001f, "one second after: 30 degrees on");
+        assertEquals(90f, spin.yawAt(60_000L, false), 0.001f,
+                "a view written without rotate never turns on its own");
+        spin.angle = 120f;
+        spin.dragging = true;
+        assertEquals(120f, spin.yawAt(60_000L, true), 0.001f, "a new drag starts from the hand angle");
+        assertEquals(3000L, GuidePageLayout.ENTITY_RESUME_DELAY_MS);
+        assertEquals(30f, GuidePageLayout.ENTITY_SPIN_DEG_PER_SEC, 0.001f);
+    }
 }
