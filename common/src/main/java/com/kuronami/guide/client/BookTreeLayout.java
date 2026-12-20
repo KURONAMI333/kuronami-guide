@@ -309,7 +309,7 @@ final class BookTreeLayout {
         if (Math.abs(dy) < 1.5 || Math.abs(dx) < 1.5) {
             raw.add(new Pt(x1, y1));
             raw.add(new Pt(x2, y2));
-        } else if (Math.abs(dx) >= Math.abs(dy)) {
+        } else if (Math.abs(dx) + 1.0 >= Math.abs(dy)) {
             double c1x = x1 + dx * 0.55;
             double c2x = x2 - dx * 0.55;
             for (int i = 0; i <= 16; i++) {
@@ -330,6 +330,41 @@ final class BookTreeLayout {
         Pt before = points.get(points.size() - 2);
         double angle = Math.atan2(tip.y() - before.y(), tip.x() - before.x());
         return new EdgePath(List.copyOf(points), tip, angle);
+    }
+
+    /**
+     * Trims {@code cut} pixels of arc length off the tail of {@code points}, so the line shaft terminates neatly inside
+     * the arrowhead's base instead of poking through the tip. Returns an empty list when the whole polyline is shorter
+     * than {@code cut}.
+     */
+    static List<Pt> shortenTail(List<Pt> points, double cut) {
+        if (points == null || points.size() < 2) {
+            return List.of();
+        }
+        if (cut <= 0) {
+            return points;
+        }
+        double left = cut;
+        for (int i = points.size() - 1; i >= 1; i--) {
+            Pt b = points.get(i);
+            Pt a = points.get(i - 1);
+            double seg = Math.hypot(b.x() - a.x(), b.y() - a.y());
+            if (seg <= 1e-9) {
+                continue;
+            }
+            if (left < seg - 1e-6) {
+                double t = (seg - left) / seg;
+                Pt end = new Pt(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t);
+                List<Pt> out = new ArrayList<>(i + 1);
+                for (int j = 0; j < i; j++) {
+                    out.add(points.get(j));
+                }
+                out.add(end);
+                return List.copyOf(out);
+            }
+            left -= seg;
+        }
+        return List.of();
     }
 
     private static Pt cubic(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3,
