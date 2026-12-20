@@ -201,6 +201,226 @@ final class BookTreeLayout {
     record Tab(int index, int x, int y, int w, int h) {
     }
 
+    /** One ribbon bookmark on the book's left edge: the chapter's position and the box it is drawn in. */
+    record Ribbon(int index, int x, int y, int w, int h) {
+    }
+
+    /**
+     * A page of the left chapter ribbons: the ribbons drawn, the paging arrows (null when every chapter fits), the
+     * page in force and how many ribbons one page holds.
+     */
+    record RibbonBar(List<Ribbon> ribbons, GuidePageLayout.Rect upArrow, GuidePageLayout.Rect downArrow,
+                     int page, int pages, int perPage) {
+        boolean paged() {
+            return upArrow != null;
+        }
+    }
+
+    /** Ribbon bookmark sizes on the book's left edge: height, gap, resting width, selected width, arrow height. */
+    static final int RIBBON_H = 18;
+    static final int RIBBON_GAP = 3;
+    static final int RIBBON_W = 22;
+    static final int RIBBON_SELECTED_W = 26;
+    static final int RIBBON_ARROW_H = 12;
+    /** How far a ribbon's right end reaches into the book, past its left edge. */
+    static final int RIBBON_OVERLAP = 2;
+
+    /**
+     * Lays out the chapter ribbons on the book's left edge: every chapter centred when they fit, else as many as the
+     * space between two {@link #RIBBON_ARROW_H}-tall paging arrows holds, the page's group centred, with the page
+     * clamped to the pages that exist. A selected ribbon is {@link #RIBBON_SELECTED_W} wide (four pixels longer, so it
+     * stands out to the left) and every ribbon reaches {@link #RIBBON_OVERLAP} pixels into the book.
+     */
+    static RibbonBar leftChapterRibbons(int bookX, int bookY, int bookH, int chapterCount, int page,
+                                       int selectedIndex) {
+        if (chapterCount <= 0 || bookH <= 0) {
+            return new RibbonBar(List.of(), null, null, 0, 0, 0);
+        }
+        int top = bookY + 16;
+        int bottom = bookY + bookH - 16;
+        int room = Math.max(0, bottom - top);
+        if (room < RIBBON_H) {
+            return new RibbonBar(List.of(), null, null, 0, 0, 0);
+        }
+        int full = chapterCount * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP;
+        if (full <= room) {
+            List<Ribbon> ribbons = new ArrayList<>(chapterCount);
+            int y = top + (room - full) / 2;
+            for (int i = 0; i < chapterCount; i++) {
+                int w = i == selectedIndex ? RIBBON_SELECTED_W : RIBBON_W;
+                ribbons.add(new Ribbon(i, bookX - w + RIBBON_OVERLAP, y, w, RIBBON_H));
+                y += RIBBON_H + RIBBON_GAP;
+            }
+            return new RibbonBar(List.copyOf(ribbons), null, null, 0, 1, chapterCount);
+        }
+        int inner = room - 2 * (RIBBON_ARROW_H + RIBBON_GAP);
+        boolean arrows = inner >= RIBBON_H;
+        if (!arrows) {
+            // too short for two arrows and a ribbon: page without them, the selection still follows
+            inner = room;
+        }
+        int per = Math.max(1, (inner + RIBBON_GAP) / (RIBBON_H + RIBBON_GAP));
+        int pages = (chapterCount + per - 1) / per;
+        int p = Math.max(0, Math.min(page, pages - 1));
+        int shown = Math.min(per, chapterCount - p * per);
+        int groupH = shown * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP;
+        int y = top + (arrows ? RIBBON_ARROW_H + RIBBON_GAP : 0) + Math.max(0, (inner - groupH) / 2);
+        List<Ribbon> ribbons = new ArrayList<>(shown);
+        for (int i = 0; i < shown; i++) {
+            int index = p * per + i;
+            int w = index == selectedIndex ? RIBBON_SELECTED_W : RIBBON_W;
+            ribbons.add(new Ribbon(index, bookX - w + RIBBON_OVERLAP, y, w, RIBBON_H));
+            y += RIBBON_H + RIBBON_GAP;
+        }
+        return new RibbonBar(List.copyOf(ribbons),
+                arrows ? new GuidePageLayout.Rect(bookX - RIBBON_W + RIBBON_OVERLAP, top, RIBBON_W, RIBBON_ARROW_H) : null,
+                arrows ? new GuidePageLayout.Rect(bookX - RIBBON_W + RIBBON_OVERLAP, bottom - RIBBON_ARROW_H, RIBBON_W,
+                        RIBBON_ARROW_H) : null,
+                p, pages, per);
+    }
+
+    /** A point of an edge's polyline, in canvas pixels. */
+    record Pt(double x, double y) {
+    }
+
+    /** A drawn edge: its polyline, the arrowhead's tip and the direction it points in (radians). */
+    record EdgePath(List<Pt> points, @Nullable Pt arrowTip, double arrowAngle) {
+        boolean empty() {
+            return points.size() < 2 || arrowTip == null;
+        }
+    }
+
+    private static final EdgePath NO_EDGE = new EdgePath(List.of(), null, 0);
+
+    /**
+     * The path from one node's centre to another's: a clean straight line when the two are nearly level or plumb, else
+     * a smooth cubic S curve that leaves and arrives level (wide trees) or plumb (tall branches), sampled in 16 steps.
+     * The polyline is trimmed to start {@code r1 + 2} from the first centre and end {@code r2 + 3.5} short of the
+     * second, so the line meets the tile frames instead of running under them, and the arrowhead points at the
+     * second node. Nodes on top of each other (a self loop) draw nothing.
+     */
+    static EdgePath edgePath(double x1, double y1, double r1, double x2, double y2, double r2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        if (Math.hypot(dx, dy) < 1e-6) {
+            return NO_EDGE;
+        }
+        List<Pt> raw = new ArrayList<>(17);
+        if (Math.abs(dy) < 1.5 || Math.abs(dx) < 1.5) {
+            raw.add(new Pt(x1, y1));
+            raw.add(new Pt(x2, y2));
+        } else if (Math.abs(dx) >= Math.abs(dy)) {
+            double c1x = x1 + dx * 0.55;
+            double c2x = x2 - dx * 0.55;
+            for (int i = 0; i <= 16; i++) {
+                raw.add(cubic(x1, y1, c1x, y1, c2x, y2, x2, y2, i / 16.0));
+            }
+        } else {
+            double c1y = y1 + dy * 0.55;
+            double c2y = y2 - dy * 0.55;
+            for (int i = 0; i <= 16; i++) {
+                raw.add(cubic(x1, y1, x1, c1y, x2, c2y, x2, y2, i / 16.0));
+            }
+        }
+        List<Pt> points = trim(raw, x1, y1, Math.max(0, r1) + 2.0, x2, y2, Math.max(0, r2) + 3.5);
+        if (points.size() < 2) {
+            return NO_EDGE;
+        }
+        Pt tip = points.get(points.size() - 1);
+        Pt before = points.get(points.size() - 2);
+        double angle = Math.atan2(tip.y() - before.y(), tip.x() - before.x());
+        return new EdgePath(List.copyOf(points), tip, angle);
+    }
+
+    private static Pt cubic(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3,
+                            double t) {
+        double u = 1 - t;
+        double a = u * u * u;
+        double b = 3 * u * u * t;
+        double c = 3 * u * t * t;
+        double d = t * t * t;
+        return new Pt(a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3);
+    }
+
+    /** Keeps the part of the polyline whose distance from the first centre is at least {@code startCut} and from
+     *  the second at least {@code endCut}, cutting both ends exactly where the radius is crossed. */
+    private static List<Pt> trim(List<Pt> raw, double x1, double y1, double startCut, double x2, double y2,
+                                double endCut) {
+        List<Pt> forward = new ArrayList<>(raw.size());
+        Pt prev = raw.get(0);
+        boolean started = false;
+        for (Pt cur : raw) {
+            if (started) {
+                forward.add(cur);
+            } else if (Math.hypot(cur.x() - x1, cur.y() - y1) >= startCut) {
+                forward.add(atDistance(prev, cur, x1, y1, startCut));
+                forward.add(cur);
+                started = true;
+            }
+            prev = cur;
+        }
+        if (!started) {
+            return List.of();
+        }
+        List<Pt> backward = new ArrayList<>(forward.size());
+        prev = forward.get(forward.size() - 1);
+        started = false;
+        for (int i = forward.size() - 1; i >= 0; i--) {
+            Pt cur = forward.get(i);
+            if (started) {
+                backward.add(cur);
+            } else if (Math.hypot(cur.x() - x2, cur.y() - y2) >= endCut) {
+                backward.add(atDistance(prev, cur, x2, y2, endCut));
+                backward.add(cur);
+                started = true;
+            }
+            prev = cur;
+        }
+        if (!started) {
+            return List.of();
+        }
+        java.util.Collections.reverse(backward);
+        return backward;
+    }
+
+    /** The point on the segment {@code inside}-{@code outside} at exactly {@code target} from the centre. */
+    private static Pt atDistance(Pt inside, Pt outside, double cx, double cy, double target) {
+        double lo = 0;
+        double hi = 1;
+        for (int i = 0; i < 24; i++) {
+            double mid = (lo + hi) / 2;
+            double d = Math.hypot(inside.x() + (outside.x() - inside.x()) * mid - cx,
+                    inside.y() + (outside.y() - inside.y()) * mid - cy);
+            if (d < target) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        double t = (lo + hi) / 2;
+        return new Pt(inside.x() + (outside.x() - inside.x()) * t, inside.y() + (outside.y() - inside.y()) * t);
+    }
+
+    /**
+     * Whether the book's palette is a light paper one: decided by the luminance of the background against the text,
+     * so a resource pack or a new theme needs no list of names. A light background with dark ink is paper; a dark
+     * background with light ink is the forge-like default.
+     */
+    static boolean isLightPaperTheme(int backgroundArgb, int textArgb) {
+        return luminance(backgroundArgb) > luminance(textArgb);
+    }
+
+    private static double luminance(int argb) {
+        double r = linear(((argb >> 16) & 255) / 255.0);
+        double g = linear(((argb >> 8) & 255) / 255.0);
+        double b = linear((argb & 255) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linear(double c) {
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
     /**
      * A page of the chapter tab strip: the tabs drawn, the paging arrows (null when every tab fits), the page in
      * force and how many tabs one page holds.

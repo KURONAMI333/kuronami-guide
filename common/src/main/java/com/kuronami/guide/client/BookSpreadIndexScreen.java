@@ -35,7 +35,6 @@ public final class BookSpreadIndexScreen extends Screen {
     private static final int TREE_HEADER_H = 20;
     private static final int TREE_FIT_PADDING = 10;
     private static final float TREE_DRAG_THRESHOLD = 3.5f;
-    private static final float TREE_BELT_SPEED = 0.8f;
     private static final float TREE_MIN_ZOOM_OF_FIT = 0.65f;
     private static final float TREE_MAX_ZOOM = 2.2f;
 
@@ -63,6 +62,7 @@ public final class BookSpreadIndexScreen extends Screen {
     private int lastBookY;
     private int lastBookW;
     private int lastBookH;
+    private int lastTabLeft;
     private int lastTabRight;
     private GuidePageLayout.Rect lastLeft;
     private GuidePageLayout.Rect lastRight;
@@ -303,6 +303,7 @@ public final class BookSpreadIndexScreen extends Screen {
         lastBookY = (height - mt.bookH()) / 2;
         lastBookW = mt.bookW();
         lastBookH = mt.bookH();
+        lastTabLeft = lastBookX;
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
         FrameRenderContext bookCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
                 lastBookX, lastBookY, lastBookW, lastBookH, mouseX, mouseY, partialTick, elapsedSeconds());
@@ -320,7 +321,12 @@ public final class BookSpreadIndexScreen extends Screen {
             g.pose().scale(spreadScale, spreadScale, 1f);
             g.pose().translate(-width / 2f, -height / 2f, 0);
         }
-        BookAppearance.drawBook(g, resolved, lastBookX, lastBookY, mt);
+        if (bookTreeMode) {
+            // one seamless board: leather frame and corner fittings kept, the spine and its stitch left out
+            BookAppearance.drawBoard(g, resolved, lastBookX, lastBookY, mt);
+        } else {
+            BookAppearance.drawBook(g, resolved, lastBookX, lastBookY, mt);
+        }
 
         GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(lastBookX + mt.leftPage().x(),
                 lastBookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
@@ -1107,21 +1113,61 @@ public final class BookSpreadIndexScreen extends Screen {
         int[] sc = BookTreeLayout.toScreenScissor(canvas, width, height, spreadScale);
         g.flush();
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        drawCanvasGround(g, canvas, cam, light);
         drawTreeEdges(g, m, nodes, cam, canvas, hovered);
         drawTreeNodes(g, m, nodes, cam, canvas, hovered);
         g.flush();
         g.disableScissor();
         // a 3D block icon writes depth as deep as its tile: drop it so the header and the tooltip stay above the map
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        // the header's foot line goes over the map's edge, not inside its scissor
-        g.fill(lastLeft.x(), lastLeft.y() + TREE_HEADER_H - 1, lastLeft.right(), lastLeft.y() + TREE_HEADER_H,
-                Ui.HAIRLINE);
-        g.fill(lastRight.x(), lastRight.y() + TREE_HEADER_H - 1, lastRight.right(), lastRight.y() + TREE_HEADER_H,
-                Ui.HAIRLINE);
+        drawTreeRibbons(g, mouseX, mouseY, light);
         drawTreeReset(g, canvas, mouseX, mouseY);
     }
 
-    /** The header over both pages: the way back and the chapter on the left, the chapter tabs and the buttons on the right. */
+    /**
+     * The drawing-board ground inside the canvas: a faint blueprint dot grid that drifts with the map's pan and
+     * zoom, a soft vignette on the four edges, and a quiet 1px inset frame. It replaces the spine's shadow now that
+     * the spread is one board.
+     */
+    private void drawCanvasGround(GuiGraphics g, GuidePageLayout.Rect canvas, BookTreeLayout.Camera cam,
+                                  boolean light) {
+        int dot = light ? 0x145A4632 : 0x10FFFFFF;
+        int step = 24;
+        double ox = mod(canvas.w() / 2.0 - cam.panX() * cam.zoom(), step);
+        double oy = mod(canvas.h() / 2.0 - cam.panY() * cam.zoom(), step);
+        for (double x = ox; x < canvas.w(); x += step) {
+            int px = canvas.x() + (int) Math.round(x);
+            for (double y = oy; y < canvas.h(); y += step) {
+                int py = canvas.y() + (int) Math.round(y);
+                g.fill(px, py, px + 1, py + 1, dot);
+            }
+        }
+        int outer = light ? 0x1C4A3820 : 0x38000000;
+        int inner = light ? 0x004A3820 : 0x00000000;
+        for (int i = 0; i < 10; i++) {
+            int c = Tiles.mix(outer, inner, (i + 1) / 10f);
+            g.fill(canvas.x(), canvas.y() + i, canvas.right(), canvas.y() + i + 1, c);
+            g.fill(canvas.x(), canvas.bottom() - i - 1, canvas.right(), canvas.bottom() - i, c);
+            g.fill(canvas.x() + i, canvas.y(), canvas.x() + i + 1, canvas.bottom(), c);
+            g.fill(canvas.right() - i - 1, canvas.y(), canvas.right() - i, canvas.bottom(), c);
+        }
+        int line = light ? 0x2E8C7458 : Ui.HAIRLINE;
+        g.fill(canvas.x() + 1, canvas.y() + 1, canvas.right() - 1, canvas.y() + 2, line);
+        g.fill(canvas.x() + 1, canvas.bottom() - 2, canvas.right() - 1, canvas.bottom() - 1, line);
+        g.fill(canvas.x() + 1, canvas.y() + 1, canvas.x() + 2, canvas.bottom() - 1, line);
+        g.fill(canvas.right() - 2, canvas.y() + 1, canvas.right() - 1, canvas.bottom() - 1, line);
+    }
+
+    private static double mod(double value, double m) {
+        return ((value % m) + m) % m;
+    }
+
+    /**
+     * The header over both pages, now chapter-title only: the way back, the library (with several books), the
+     * chapter's icon and its title across the whole inner width. The chapter tabs and the search/settings buttons
+     * live on the book's outer edge ribbons instead.
+     */
     private void drawTreeHeader(GuiGraphics g, ClientModel m, int mouseX, int mouseY) {
         GuidePageLayout.Rect left = lastLeft;
         GuidePageLayout.Rect right = lastRight;
@@ -1150,45 +1196,40 @@ public final class BookSpreadIndexScreen extends Screen {
                 drawItem(g, chapter.icon, x, y + 3, 12);
             }
             x += 14;
-            int room = left.right() - x - 1;
+            int room = right.right() - x - 1;
             if (room > 4) {
-                Ui.text(g, font, boldFit(chapter.title.getString(), room), x, y + 5, Ui.BRIGHT);
+                // the whole inner width is the title's now: a long Japanese chapter name is never cut, it shrinks
+                String title = "§l" + chapter.title.getString();
+                float scale = Math.min(1f, room / (float) Math.max(1, Ui.textWidth(font, title)));
+                if (scale >= 1f) {
+                    Ui.text(g, font, title, x, y + 5, Ui.BRIGHT);
+                } else {
+                    Ui.textScaled(g, font, title, x, y + 5, scale, Ui.BRIGHT);
+                }
             }
         }
-        int edge = right.right();
-        if (chromeOn(frame.chrome().settingsButton())) {
-            iconButton(g, "gear", Ui.MUTED, edge - 18, y, 18, 11,
-                    List.of(Component.translatable("screen.kuronami_guide.settings")), mouseX, mouseY, () -> {
-                        ProgressFeedback.click();
-                        Minecraft.getInstance().setScreen(new SettingsScreen(this));
-                    });
-            edge -= 20;
-        }
-        iconButton(g, "search", Ui.MUTED, edge - 18, y, 18, 11,
-                List.of(Component.translatable("screen.kuronami_guide.search")), mouseX, mouseY,
-                () -> searchOverlay().open(this));
-        edge -= 20;
-        drawChapterTabs(g, right.x(), y, Math.max(0, edge - right.x()), mouseX, mouseY);
     }
 
-    /** The chapter icons in the header, paged by two arrows when the book has more chapters than the bar holds. */
-    private void drawChapterTabs(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        if (w <= 0 || bookChapters.isEmpty()) {
-            return;
-        }
+    /** The chapters the tab strips may show: every chapter in a reading book, the unhidden ones with progress. */
+    private List<ClientModel.Chapter> tabChapters() {
         boolean progress = chapterProgressShown();
-        // a chapter hidden as a whole gets no tab either, the same way the index's rows leave it out
         List<ClientModel.Chapter> tabs = new ArrayList<>(bookChapters.size());
         for (ClientModel.Chapter chapter : bookChapters) {
             if (!progress || !ClientProgress.chapterHidden(chapter.id)) {
                 tabs.add(chapter);
             }
         }
-        int tabW = 16;
-        int gap = 2;
-        int arrowW = 10;
-        BookTreeLayout.TabBar bar = BookTreeLayout.chapterTabs(x, y, w, tabs.size(), tabW, tabW,
-                gap, arrowW, treeTabPage);
+        return tabs;
+    }
+
+    /**
+     * The outer-edge ribbons of the map: the chapters as swallow-tailed bookmarks down the left frame (paged by two
+     * arrows when the book has more than fit) and the search and settings ribbons at the lower right, above the size
+     * switch. They carry the marks the header used to: the selected chapter stands out, a locked one is dimmed.
+     */
+    private void drawTreeRibbons(GuiGraphics g, int mouseX, int mouseY, boolean light) {
+        BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
+        List<ClientModel.Chapter> tabs = tabChapters();
         int selectedIndex = 0;
         for (int i = 0; i < tabs.size(); i++) {
             if (tabs.get(i).id.equals(selectedChapterId)) {
@@ -1196,70 +1237,171 @@ public final class BookSpreadIndexScreen extends Screen {
                 break;
             }
         }
+        BookTreeLayout.RibbonBar bar = BookTreeLayout.leftChapterRibbons(lastBookX, lastBookY, lastBookH,
+                tabs.size(), treeTabPage, selectedIndex);
         if (bar.perPage() > 0) {
             int followed = BookTreeLayout.followTabPage(treeTabPage, treeTabFollowId, selectedChapterId,
                     selectedIndex, bar.perPage(), tabs.size());
             if (followed != treeTabPage) {
                 treeTabPage = followed;
-                bar = BookTreeLayout.chapterTabs(x, y, w, tabs.size(), tabW, tabW, gap, arrowW, treeTabPage);
+                bar = BookTreeLayout.leftChapterRibbons(lastBookX, lastBookY, lastBookH, tabs.size(), treeTabPage,
+                        selectedIndex);
             }
             treeTabFollowId = selectedChapterId;
         }
         treeTabPage = bar.page();
-        if (bar.paged()) {
-            drawTabArrow(g, bar.leftArrow(), bar.page() > 0, -1, mouseX, mouseY);
-            drawTabArrow(g, bar.rightArrow(), bar.page() + 1 < bar.pages(), 1, mouseX, mouseY);
-        }
-        for (BookTreeLayout.Tab tab : bar.tabs()) {
-            ClientModel.Chapter chapter = tabs.get(tab.index());
+        boolean progress = chapterProgressShown();
+        for (BookTreeLayout.Ribbon ribbon : bar.ribbons()) {
+            ClientModel.Chapter chapter = tabs.get(ribbon.index());
             boolean selected = chapter.id.equals(selectedChapterId);
             boolean locked = progress && ClientProgress.chapterLocked(chapter.id);
-            boolean over = mouseX >= tab.x() && mouseX < tab.x() + tab.w()
-                    && mouseY >= tab.y() && mouseY < tab.y() + tab.h();
-            if (selected && !locked) {
-                Ui.surface(g, tab.x(), tab.y(), tab.w(), tab.h(), Ui.R2, Ui.OVERLAY_1);
-                g.fill(tab.x() + 2, tab.y() + tab.h() - 2, tab.x() + tab.w() - 2, tab.y() + tab.h(), Ui.ACCENT);
-            } else if (over) {
-                Ui.surface(g, tab.x(), tab.y(), tab.w(), tab.h(), Ui.R2, Ui.OVERLAY_0);
-            }
-            if (chapter.iconTexture != null) {
-                Tiles.textureIcon(g, chapter.iconTexture, tab.x() + 2, tab.y() + 2, 12);
-            } else if (!chapter.icon.isEmpty()) {
-                drawItem(g, chapter.icon, tab.x() + 2, tab.y() + 2, 12);
-            } else {
-                Tiles.icon(g, "book", tab.x() + 2, tab.y() + 2, 12, over && !locked ? Ui.BRIGHT : Ui.MUTED);
-            }
+            boolean over = mouseX >= ribbon.x() && mouseX < ribbon.x() + ribbon.w()
+                    && mouseY >= ribbon.y() && mouseY < ribbon.y() + ribbon.h();
+            drawChapterRibbon(g, ribbon, chapter, selected, locked, over, light);
+        }
+        if (bar.paged()) {
+            drawRibbonArrow(g, bar.upArrow(), bar.page() > 0, -1, mouseX, mouseY);
+            drawRibbonArrow(g, bar.downArrow(), bar.page() + 1 < bar.pages(), 1, mouseX, mouseY);
+        }
+        lastTabLeft = Math.min(lastTabLeft,
+                lastBookX - BookTreeLayout.RIBBON_SELECTED_W + BookTreeLayout.RIBBON_OVERLAP);
+        lastTabRight = Math.max(lastTabRight, lastBookX + lastBookW - 2 + BookTreeLayout.RIBBON_W);
+
+        int rx = lastBookX + lastBookW - 2;
+        int sizeY = lastBookY + lastBookH - 16 - 6;
+        int settingsY = sizeY - 4 - BookTreeLayout.RIBBON_H;
+        int searchY = settingsY - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H;
+        if (chromeOn(frame.chrome().settingsButton())) {
+            drawEdgeRibbon(g, rx, settingsY, "gear", Component.translatable("screen.kuronami_guide.settings"),
+                    light, mouseX, mouseY, () -> {
+                        ProgressFeedback.click();
+                        Minecraft.getInstance().setScreen(new SettingsScreen(this));
+                    });
+        }
+        drawEdgeRibbon(g, rx, searchY, "search", Component.translatable("screen.kuronami_guide.search"),
+                light, mouseX, mouseY, () -> searchOverlay().open(this));
+    }
+
+    /** One chapter ribbon: a swallow-tailed bookmark whose notch points into the frame, with its chapter icon. */
+    private void drawChapterRibbon(GuiGraphics g, BookTreeLayout.Ribbon ribbon, ClientModel.Chapter chapter,
+                                   boolean selected, boolean locked, boolean over, boolean light) {
+        int x = ribbon.x();
+        int y = ribbon.y();
+        int w = ribbon.w();
+        int h = ribbon.h();
+        drawRibbonShape(g, x, y, w, h, selected, locked, light, false);
+        int iw = 12;
+        int ix = x + 4 + (w - 4 - iw) / 2;
+        int iy = y + (h - iw) / 2;
+        if (chapter.iconTexture != null) {
+            Tiles.textureIcon(g, chapter.iconTexture, ix, iy, iw);
+        } else if (!chapter.icon.isEmpty()) {
+            drawItem(g, chapter.icon, ix, iy, iw);
+        } else {
+            Tiles.icon(g, "book", ix, iy, iw, over && !locked ? Ui.BRIGHT : Ui.MUTED);
+        }
+        if (locked) {
+            g.fill(ix, iy, ix + iw, iy + iw, Tiles.withAlpha(0xFF000000 | (Ui.GROUND & 0xFFFFFF), 0.55f));
+        }
+        if (over) {
+            hoverTip = List.of(chapter.title);
+        }
+        clicks.add(new Click(x, y, w, h, () -> {
             if (locked) {
-                // a not-yet-unlocked chapter keeps its seat but its face is dimmed, and it never opens
-                g.fill(tab.x() + 2, tab.y() + 2, tab.x() + 14, tab.y() + 14,
-                        Tiles.withAlpha(0xFF000000 | (Ui.GROUND & 0xFFFFFF), 0.55f));
+                ProgressFeedback.locked();
+            } else {
+                switchChapter(chapter);
             }
-            if (over) {
-                hoverTip = List.of(chapter.title);
+        }));
+    }
+
+    /**
+     * The ribbon's body: the themed leather or parchment fill, the stepped V notch at its outer end (4px deep at
+     * the middle), a 1px rim around it, a soft drop below it, and the accent root line of the selected one.
+     */
+    private void drawRibbonShape(GuiGraphics g, int x, int y, int w, int h, boolean selected, boolean locked,
+                                 boolean light, boolean rightward) {
+        int fill;
+        int rim;
+        if (light) {
+            fill = selected ? 0xFFF4EBD7 : 0xFFDDD0B6;
+            rim = selected ? Ui.ACCENT : 0xFF8C7458;
+        } else {
+            fill = selected ? 0xFF443528 : 0xFF302822;
+            rim = selected ? Ui.ACCENT : 0xFF6B5743;
+        }
+        if (locked) {
+            int sink = light ? 0xFF8A7B63 : 0xFF161310;
+            fill = Tiles.mix(fill, sink, 0.45f);
+            rim = Tiles.mix(rim, sink, 0.35f);
+        }
+        // a soft drop under the ribbon, then the body rows cut by the V notch
+        g.fill(x + 4, y + h, x + w, y + h + 1, 0x40000000);
+        for (int r = 0; r < h; r++) {
+            int cut = ribbonNotch(r, h);
+            if (rightward) {
+                g.fill(x, y + r, x + w - cut, y + r + 1, fill);
+            } else {
+                g.fill(x + cut, y + r, x + w, y + r + 1, fill);
             }
-            clicks.add(new Click(tab.x(), tab.y(), tab.w(), tab.h(), () -> {
-                if (locked) {
-                    ProgressFeedback.locked();
-                } else {
-                    switchChapter(chapter);
-                }
-            }));
+        }
+        // 1px rim: the two long sides, the root, and the stepped V edge
+        g.fill(x, y, x + w, y + 1, rim);
+        g.fill(x, y + h - 1, x + w, y + h, rim);
+        g.fill(rightward ? x : x + w - 1, y, rightward ? x + 1 : x + w, y + h, rim);
+        for (int r = 0; r < h; r++) {
+            int cut = ribbonNotch(r, h);
+            int vx = rightward ? x + w - cut - 1 : x + cut;
+            g.fill(vx, y + r, vx + 1, y + r + 1, rim);
+        }
+        if (selected) {
+            // the root line: the selected ribbon is bound into the book in the accent
+            int rootX = rightward ? x + 1 : x + w - 2;
+            g.fill(rootX, y + 2, rootX + 1, y + h - 2, Ui.ACCENT);
         }
     }
 
-    private void drawTabArrow(GuiGraphics g, GuidePageLayout.Rect r, boolean enabled, int dir, int mouseX, int mouseY) {
+    /** The V notch's depth for row {@code r}: none at the ribbon's ends, {@code 4px} at its middle. */
+    private static int ribbonNotch(int r, int h) {
+        if (h <= 1) {
+            return 0;
+        }
+        double t = Math.abs(2.0 * r / (h - 1) - 1);
+        return (int) Math.round(4 * (1 - t));
+    }
+
+    /** A paging arrow above or below the chapter ribbons, pointing up ({@code dir < 0}) or down. */
+    private void drawRibbonArrow(GuiGraphics g, GuidePageLayout.Rect r, boolean enabled, int dir, int mouseX,
+                                 int mouseY) {
         if (r == null) {
             return;
         }
         boolean over = enabled && mouseX >= r.x() && mouseX < r.right() && mouseY >= r.y() && mouseY < r.bottom();
-        Tiles.icon(g, dir < 0 ? "back" : "chevron_right", r.x() + (r.w() - 8) / 2f, r.y() + (r.h() - 8) / 2f,
-                8, !enabled ? Ui.DIM : over ? Ui.BRIGHT : Ui.MUTED);
+        g.pose().pushPose();
+        g.pose().translate(r.x() + r.w() / 2f, r.y() + r.h() / 2f, 0);
+        g.pose().mulPose(Axis.ZP.rotationDegrees(dir < 0 ? -90 : 90));
+        Tiles.icon(g, "chevron_right", -4, -4, 8, !enabled ? Ui.DIM : over ? Ui.BRIGHT : Ui.MUTED);
+        g.pose().popPose();
         if (enabled) {
             clicks.add(new Click(r.x(), r.y(), r.w(), r.h(), () -> {
                 treeTabPage = Math.max(0, treeTabPage + dir);
                 ProgressFeedback.click();
             }));
         }
+    }
+
+    /** One right-edge ribbon (search, settings): the swallow tail on its right end, the icon inset from it. */
+    private void drawEdgeRibbon(GuiGraphics g, int x, int y, String icon, Component tip, boolean light,
+                                int mouseX, int mouseY, Runnable action) {
+        int w = BookTreeLayout.RIBBON_W;
+        int h = BookTreeLayout.RIBBON_H;
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+        drawRibbonShape(g, x, y, w, h, false, false, light, true);
+        Tiles.icon(g, icon, x + (w - 4 - 12) / 2f, y + (h - 12) / 2f, 12, over ? Ui.BRIGHT : Ui.MUTED);
+        if (over) {
+            hoverTip = List.of(tip);
+        }
+        clicks.add(new Click(x, y, w, h, action));
     }
 
     /** A chapter switch from the header's tabs: the map refits and the book's page-turn plays. */
@@ -1277,13 +1419,14 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.applyBookLook(m == null ? null : m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
     }
 
-    /** One belt from an earlier node to the one it opens. */
-    private record TreeEdge(float x1, float y1, float x2, float y2, boolean lit) {
+    /** One edge from an earlier node to the one it opens: both centres and both drawn radii. */
+    private record TreeEdge(float x1, float y1, float r1, float x2, float y2, float r2, boolean lit) {
     }
 
     /**
-     * The requirement belts of the chapter, drawn centre to centre under the tiles the way the quest map draws them:
-     * casings first, then the resting belts, then the ones touching the hovered node (accented and flowing).
+     * The requirement lines of the chapter, drawn under the tiles: thin smooth curves that meet each tile's frame
+     * with a small arrowhead. Resting lines come first in their ink, then the ones touching the hovered node in the
+     * accent with a soft glow. The old chevron belts are gone.
      */
     private void drawTreeEdges(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
                                BookTreeLayout.Camera cam, GuidePageLayout.Rect canvas, String hovered) {
@@ -1292,6 +1435,7 @@ public final class BookSpreadIndexScreen extends Screen {
             here.add(n.key);
         }
         List<TreeEdge> edges = new ArrayList<>();
+        float zoom = (float) cam.zoom();
         for (ClientModel.Node n : nodes) {
             for (String r : n.requireKeys) {
                 ClientModel.Node p = m.nodesByKey.get(r);
@@ -1302,78 +1446,105 @@ public final class BookSpreadIndexScreen extends Screen {
                 edges.add(new TreeEdge(
                         (float) BookTreeLayout.screenX(cam, canvas.w(), p.x * BookTreeLayout.UNIT),
                         (float) BookTreeLayout.screenY(cam, canvas.h(), p.y * BookTreeLayout.UNIT),
+                        (float) (treeRadius(p) * zoom),
                         (float) BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT),
                         (float) BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT),
+                        (float) (treeRadius(n) * zoom),
                         lit));
             }
         }
         if (edges.isEmpty()) {
             return;
         }
-        float zoom = (float) cam.zoom();
-        float w = BeltMetrics.width((float) BookTreeLayout.NODE, zoom) * zoom;
-        float casing = BeltMetrics.casing((float) BookTreeLayout.NODE, zoom) * zoom;
-        int casingColor = Tiles.withAlpha(0xE6000000 | (Ui.GROUND & 0xFFFFFF), 0.85f);
-        float time = (net.minecraft.Util.getMillis() % 1_000_000L) / 1000f;
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        int ink = light ? 0xD97A634A : 0xD9745F4B;
         g.pose().pushPose();
         g.pose().translate(canvas.x(), canvas.y(), 0);
         for (TreeEdge e : edges) {
-            drawTreeEdge(g, e, w, casing, casingColor, 0, false);
-        }
-        for (TreeEdge e : edges) {
             if (!e.lit()) {
-                drawTreeEdge(g, e, w, casing, Ui.MUTED, time, true);
+                drawTreeCurve(g, e, ink, 1.7f, false);
             }
         }
         for (TreeEdge e : edges) {
             if (e.lit()) {
-                drawTreeEdge(g, e, w, casing, Ui.ACCENT, time, true);
+                drawTreeCurve(g, e, Ui.ACCENT, 2.2f, true);
             }
         }
         g.pose().popPose();
     }
 
-    private static void drawTreeEdge(GuiGraphics g, TreeEdge e, float w, float casingW, int color, float time,
-                                     boolean belt) {
-        float dx = e.x2() - e.x1();
-        float dy = e.y2() - e.y1();
-        float len = (float) Math.sqrt(dx * dx + dy * dy);
-        if (len < 1f) {
-            return;
-        }
-        g.pose().pushPose();
-        g.pose().translate(e.x1(), e.y1(), 0);
-        g.pose().mulPose(Axis.ZP.rotation((float) Math.atan2(dy, dx)));
-        if (!belt) {
-            drawTreeRun(g, 0, len, w + 2 * casingW, color);
-        } else {
-            // the chevrons are pinned to the map so parallel lines stay in step; the hovered ones flow
-            float along = (e.x1() * dx + e.y1() * dy) / len;
-            float phase = -along + (e.lit() ? time * TREE_BELT_SPEED * w : 0);
-            Tiles.belt(g, 0, len, w, phase, color);
-        }
-        g.pose().popPose();
+    /** The drawn half-extent of a node, diamond growth included (the layout's own rule). */
+    private static double treeRadius(ClientModel.Node n) {
+        return new BookTreeLayout.NodeBox(n.key, n.x, n.y, n.size, n.shape).radius();
     }
 
-    private static void drawTreeRun(GuiGraphics g, float from, float to, float w, int argb) {
-        if (to <= from || w <= 0) {
+    private static void drawTreeCurve(GuiGraphics g, TreeEdge e, int color, float w, boolean lit) {
+        BookTreeLayout.EdgePath path = BookTreeLayout.edgePath(e.x1(), e.y1(), e.r1(), e.x2(), e.y2(), e.r2());
+        if (path.empty()) {
+            return;
+        }
+        if (lit) {
+            drawTreePolyline(g, path.points(), 4.2f, Tiles.withAlpha(Ui.ACCENT, 0.25f), 0, 0);
+            drawTreePolyline(g, path.points(), w, color, 0, 0);
+        } else {
+            // a quiet 1px shadow under the ink, so the line lifts off the board
+            drawTreePolyline(g, path.points(), w + 1.2f, 0x40000000, 0.7f, 0.7f);
+            drawTreePolyline(g, path.points(), w, color, 0, 0);
+        }
+        drawTreeArrow(g, path.arrowTip(), (float) path.arrowAngle(), color);
+    }
+
+    /** A polyline of overlapping rotated strips: every joint is covered, so the curve has no 1px breaks. */
+    private static void drawTreePolyline(GuiGraphics g, List<BookTreeLayout.Pt> points, float w, int argb,
+                                         float ox, float oy) {
+        for (int i = 1; i < points.size(); i++) {
+            BookTreeLayout.Pt a = points.get(i - 1);
+            BookTreeLayout.Pt b = points.get(i);
+            float dx = (float) (b.x() - a.x());
+            float dy = (float) (b.y() - a.y());
+            float len = (float) Math.hypot(dx, dy);
+            if (len < 0.01f) {
+                continue;
+            }
+            g.pose().pushPose();
+            g.pose().translate((float) a.x() + ox - dx / len * w / 2f, (float) a.y() + oy - dy / len * w / 2f, 0);
+            g.pose().mulPose(Axis.ZP.rotation((float) Math.atan2(dy, dx)));
+            g.pose().scale((len + w) / 64f, w / 4f, 1);
+            g.fill(0, 0, 64, 4, argb);
+            g.pose().popPose();
+        }
+    }
+
+    /** A small sharp arrowhead at the line's end, pointing along it: five strips make the triangle. */
+    private static void drawTreeArrow(GuiGraphics g, BookTreeLayout.Pt tip, float angle, int argb) {
+        if (tip == null) {
             return;
         }
         g.pose().pushPose();
-        g.pose().translate(from, -w / 2f, 0);
-        g.pose().scale((to - from) / 64f, w / 4f, 1);
-        g.fill(0, 0, 64, 4, argb);
+        g.pose().translate((float) tip.x(), (float) tip.y(), 0);
+        g.pose().mulPose(Axis.ZP.rotation(angle));
+        for (int i = 0; i < 5; i++) {
+            float back = 4.5f * (i + 1) / 5f;
+            float half = 2.5f * (i + 1) / 5f;
+            int y0 = Math.round(-half);
+            int y1 = Math.max(y0 + 1, Math.round(half));
+            int x0 = Math.round(-back);
+            int x1 = Math.max(x0 + 1, Math.round(-back + 0.9f));
+            g.fill(x0, y0, x1, y1, argb);
+        }
         g.pose().popPose();
     }
 
     /**
-     * The chapter's tiles: in a reading book every node is open (no locks, bars or ticks), with the hovered one ringed
-     * and grown a little; a book with progress keeps the quest map's looks, locks, water and marks.
+     * The chapter's tiles in the calm book-tree plate: in a reading book every node is a plain themed tile (no locks,
+     * bars, ticks or reward dots), a book with progress keeps its states as edge colours and marks. The plate itself
+     * is {@link Tiles#bookTile}; the hovered one grows a little and gets its accent halo there.
      */
     private void drawTreeNodes(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
                                BookTreeLayout.Camera cam, GuidePageLayout.Rect canvas, String hovered) {
         boolean reading = !chapterProgressShown();
         boolean lockIcons = m.fileSettingsFor(bookId).lockIcons;
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         float zoom = (float) cam.zoom();
         g.pose().pushPose();
         g.pose().translate(canvas.x(), canvas.y(), 0);
@@ -1389,26 +1560,10 @@ public final class BookSpreadIndexScreen extends Screen {
             if (x + size < 0 || y + size < 0 || x > canvas.w() || y > canvas.h()) {
                 continue;
             }
-            String shape = Tiles.shapeOf(n.shape);
-            if (over) {
-                int rs = Tiles.drawnSize(shape, size);
-                int ro = (rs - size) / 2;
-                Tiles.ring(g, shape, x - ro - 3, y - ro - 3, rs + 6, rs + 6, Ui.ACCENT);
-            }
             Tiles.Look look = reading ? Tiles.Look.OPEN : ClientProgress.look(n.key);
-            Tiles.tile(g, shape, x, y, size, look,
-                    reading ? 0 : Motion.fill(n.key, ClientProgress.fraction(n.key)),
-                    ClientProgress.glyphFor(n), n.iconScale, false, n.key);
-            if (!reading && lockIcons && (look == Tiles.Look.LOCKED_NEAR || look == Tiles.Look.LOCKED_FAR)) {
-                g.pose().pushPose();
-                g.pose().translate(0, 0, Tiles.OVERLAY_Z + 1);
-                float d = Math.max(5, size * 0.32f);
-                Tiles.icon(g, "lock", x + size - d * 0.85f, y + d * 0.05f, d, Ui.MARK);
-                g.pose().popPose();
-            }
-            if (reading && unreadMarksShown() && !BookReadState.get().isRead(n.key, n.readByDefault)) {
-                diamond(g, x + size - 3, y + 3, 5, Ui.ACCENT);
-            }
+            double fraction = reading ? 0 : Motion.fill(n.key, ClientProgress.fraction(n.key));
+            Tiles.bookTile(g, n.shape, x, y, size, ClientProgress.glyphFor(n), n.iconScale, over, light, reading,
+                    look, fraction, lockIcons);
         }
         g.pose().popPose();
         if (hovered != null) {
@@ -1515,7 +1670,7 @@ public final class BookSpreadIndexScreen extends Screen {
         if (bookTreeMode && treePress(mx, my, button)) {
             return true;
         }
-        if (mx < lastBookX || mx >= lastTabRight || my < lastBookY || my >= lastBookY + lastBookH) {
+        if (mx < lastTabLeft || mx >= lastTabRight || my < lastBookY || my >= lastBookY + lastBookH) {
             close();
             return true;
         }

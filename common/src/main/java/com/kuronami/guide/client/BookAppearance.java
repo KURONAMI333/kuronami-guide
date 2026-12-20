@@ -393,6 +393,50 @@ final class BookAppearance {
         }
     }
 
+    /**
+     * Draws the standard sheet as one seamless board for the book-tree map: the leather frame, the four corner
+     * fittings and the four inner L-shaped corner ornaments at their natural pixels, the flat paper stretched between
+     * them, and none of the spine's stitch, valley folds or page shadows. It is {@link #drawBook}'s fifteen slices
+     * with the spine band left out: the left frame with its corner ornament ({@code 0..24}), the flat paper
+     * ({@code 24..166} spread over the whole inside) and the right frame with its corner ornament ({@code 352..376})
+     * across the top band ({@code 0..20}), the flat paper ({@code 20..196}) and the bottom band ({@code 196..220}). A
+     * book with its own non-sliceable picture keeps {@link #drawBook}.
+     */
+    static void drawBoard(GuiGraphics g, Resolved resolved, int bookX, int bookY, Metrics active) {
+        if (g == null || resolved == null || resolved.texture() == null || resolved.metrics() == null) {
+            return;
+        }
+        Metrics base = resolved.metrics();
+        if (!sliceable(base) || active == null || active.bookW() <= 48 || active.bookH() <= 44) {
+            drawBook(g, resolved, bookX, bookY, active);
+            return;
+        }
+        int[] srcX0 = {0, 24, 352};
+        int[] srcX1 = {24, 166, 376};
+        int[] dstX0 = {0, 24, active.bookW() - 24};
+        int[] dstX1 = {24, active.bookW() - 24, active.bookW()};
+        int[] srcY0 = {0, 20, 196};
+        int[] srcY1 = {20, 196, 220};
+        int[] dstY0 = {0, 20, active.bookH() - 24};
+        int[] dstY1 = {20, active.bookH() - 24, active.bookH()};
+        for (int yi = 0; yi < 3; yi++) {
+            int dh = dstY1[yi] - dstY0[yi];
+            int sh = srcY1[yi] - srcY0[yi];
+            if (dh <= 0 || sh <= 0) {
+                continue;
+            }
+            for (int xi = 0; xi < 3; xi++) {
+                int dw = dstX1[xi] - dstX0[xi];
+                int sw = srcX1[xi] - srcX0[xi];
+                if (dw <= 0 || sw <= 0) {
+                    continue;
+                }
+                g.blit(resolved.texture(), bookX + dstX0[xi], bookY + dstY0[yi], dw, dh,
+                        srcX0[xi], srcY0[yi], sw, sh, base.sheetW(), base.sheetH());
+            }
+        }
+    }
+
     /** The sheet's decorative rule centred on {@code cx} at {@code y}, clipped to {@code maxW}; a sheet
      *  carrying no rule in its picture falls back to the plain divider line. */
     static void drawSeparator(GuiGraphics g, Resolved resolved, int cx, int y, int maxW) {
