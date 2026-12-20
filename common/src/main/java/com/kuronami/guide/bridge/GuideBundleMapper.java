@@ -348,6 +348,9 @@ public final class GuideBundleMapper {
         out.addProperty("unread_marks", f.unreadMarks());
         out.addProperty("page_layout", f.pageLayout());
         out.addProperty("index_layout", f.indexLayout());
+        if (f.relatedLinks() != null) {
+            out.addProperty("related_links", f.relatedLinks());
+        }
         return out;
     }
 

@@ -203,6 +203,48 @@ class FeaturesPresetTest {
     }
 
     @Test
+    void relatedLinksFollowTheIndexLayoutUnlessWritten() {
+        assertTrue(Features.DEFAULT.showRelatedLinks());
+        assertEquals(null, Features.DEFAULT.relatedLinks());
+        assertFalse(Features.of(json("{\"index_layout\": \"book_tree\"}")).showRelatedLinks(),
+                "the book-tree map already shows the neighbours");
+        assertTrue(Features.of(json("{\"index_layout\": \"spread\"}")).showRelatedLinks());
+        assertTrue(Features.of(json("{\"index_layout\": \"book_tree\", \"related_links\": true}")).showRelatedLinks(),
+                "a written true wins over the book-tree default");
+        assertFalse(Features.of(json("{\"related_links\": false}")).showRelatedLinks(),
+                "a written false wins over the ordinary tree");
+        // an overlay that does not name it keeps the value in force
+        Features tree = Features.of(json("{\"index_layout\": \"book_tree\"}"));
+        assertFalse(tree.overlay(json("{\"hud\": true}")).showRelatedLinks());
+        // the client mirrors the same rule
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(json("{\"index_layout\": \"book_tree\"}"));
+        assertFalse(client.showRelatedLinks());
+        assertEquals(Boolean.TRUE,
+                ClientModel.BookFeatures.of(json("{\"related_links\": true}")).relatedLinks());
+    }
+
+    @Test
+    void relatedLinksTravelThroughTheBundle() {
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+                         "features": {"index_layout": "book_tree", "related_links": true}}
+                        """),
+                Map.of("chapters/p1.json", """
+                        {"book": "test:main", "items": {"press": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}
+                        """));
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+        JsonObject features = mapped.bundle().getAsJsonObject("book_settings")
+                .getAsJsonObject("test:main").getAsJsonObject("features");
+
+        assertTrue(features.has("related_links"));
+        assertTrue(features.get("related_links").getAsBoolean());
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(features);
+        assertTrue(client.showRelatedLinks());
+        assertEquals(ClientModel.BookFeatures.fromFeatures(data.books().get("test:main").features()), client);
+    }
+
+    @Test
     void unreadMarksFollowThePresetsAndIndividualKeys() {
         assertTrue(Features.DEFAULT.unreadMarks());
         assertTrue(Features.GUIDEBOOK.unreadMarks());

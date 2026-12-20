@@ -223,4 +223,18 @@ class BookSpreadIndexTest {
         // a book with no form written stays openable: the default is true
         assertEquals(all, BookIndexLogic.openableBooks(all, id -> null));
     }
+
+    @Test
+    void aReadingOnlyBookKeepsOnlyTheReadersSettings() {
+        // no tasks and no HUD: a guidebook or a minimal book keeps the reading rows only
+        assertTrue(BookIndexLogic.isReadingOnlySettings(ClientModel.BookFeatures.of(json("{\"tasks\": false, \"hud\": false}"))));
+        assertFalse(BookIndexLogic.isReadingOnlySettings(ClientModel.BookFeatures.of(json("{\"tasks\": true, \"hud\": false}"))));
+        assertFalse(BookIndexLogic.isReadingOnlySettings(ClientModel.BookFeatures.of(json("{\"tasks\": false, \"hud\": true}"))));
+        assertFalse(BookIndexLogic.isReadingOnlySettings(ClientModel.BookFeatures.DEFAULT), "a quest book keeps every row");
+        assertFalse(BookIndexLogic.isReadingOnlySettings(null), "an unknown book keeps every row");
+    }
+
+    private static JsonObject json(String text) {
+        return JsonParser.parseString(text).getAsJsonObject();
+    }
 }

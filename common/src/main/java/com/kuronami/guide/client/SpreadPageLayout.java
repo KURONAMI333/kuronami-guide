@@ -1279,7 +1279,7 @@ final class SpreadPageLayout {
             int i = 0;
             while (i < items.size()) {
                 if (!segStarted) {
-                    int pillY = segStart + (s == 0 ? 39 : 41);
+                    int pillY = segStart + 20;
                     if (pillY + PILL_H > page.contentBottom && page.hasContent) {
                         page = newPage(pages, m, measurer, input, scale, bookX, bookY);
                         segStart = page.cursor;
@@ -1318,10 +1318,10 @@ final class SpreadPageLayout {
                 }
                 lastBottom = segY + PILL_H;
                 segStarted = true;
-                segY = lastBottom + 4;
+                segY = lastBottom + 3;
             }
             if (s == 0 && !requires.isEmpty() && segStarted) {
-                segY = lastBottom + 22;
+                segY = lastBottom + 16;
             }
         }
         if (segStarted) {
