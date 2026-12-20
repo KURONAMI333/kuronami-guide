@@ -756,6 +756,7 @@
   "screen.kuronami_guide.book_entries": "Einträge",
   "screen.kuronami_guide.book_claim": "Einlösen",
   "screen.kuronami_guide.book_search": "Suchen",
+  "screen.kuronami_guide.book_tree_reset": "Ansicht zurücksetzen",
   "screen.kuronami_guide.command.title": "Befehl ausführen",
   "screen.kuronami_guide.command.run": "Ausführen",
   "screen.kuronami_guide.command.cancel": "Abbrechen",

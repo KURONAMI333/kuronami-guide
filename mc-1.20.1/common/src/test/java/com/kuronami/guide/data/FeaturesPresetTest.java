@@ -129,6 +129,19 @@ class FeaturesPresetTest {
     }
 
     @Test
+    void bookTreeIndexLayoutParses() {
+        assertEquals("book_tree", Features.of(json("{\"index_layout\": \"book_tree\"}")).indexLayout());
+        assertEquals("book_tree",
+                Features.ofBookJson(json("{\"features\": {\"index_layout\": \"book_tree\"}}")).indexLayout());
+        // the layouts that came before are unchanged
+        assertEquals("tree", Features.of(json("{\"index_layout\": \"tree\"}")).indexLayout());
+        assertEquals("spread", Features.of(json("{\"index_layout\": \"spread\"}")).indexLayout());
+        assertEquals("index", Features.of(json("{\"index_layout\": \"index\"}")).indexLayout());
+        // an unknown layout keeps the value already in force
+        assertEquals("tree", Features.of(json("{\"index_layout\": \"book\"}")).indexLayout());
+    }
+
+    @Test
     void unknownPresetIsIgnored() {
         assertEquals(Features.DEFAULT, Features.of(json("{\"preset\": \"bogus\"}")));
         assertEquals(Features.DEFAULT, Features.ofBookJson(json("{\"preset\": \"bogus\"}")));

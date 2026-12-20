@@ -1,5 +1,7 @@
 package com.kuronami.guide.client;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.kuronami.guide.progress.ProgressRules.State;
 import org.junit.jupiter.api.Test;
 
@@ -113,9 +115,40 @@ class BookSpreadIndexTest {
     void onlySpreadAndFlatIndexesRouteHere() {
         assertTrue(BookIndexLogic.routesToIndex("spread"));
         assertTrue(BookIndexLogic.routesToIndex("index"));
+        assertTrue(BookIndexLogic.routesToIndex("book_tree"));
         assertFalse(BookIndexLogic.routesToIndex("tree"));
         assertFalse(BookIndexLogic.routesToIndex(""));
         assertFalse(BookIndexLogic.routesToIndex(null));
+    }
+
+    @Test
+    void bookTreeIsItsOwnIndexLayout() {
+        assertTrue(BookIndexLogic.isBookTree("book_tree"));
+        assertFalse(BookIndexLogic.isBookTree("tree"));
+        assertFalse(BookIndexLogic.isBookTree("spread"));
+        assertFalse(BookIndexLogic.isBookTree("index"));
+        assertFalse(BookIndexLogic.isBookTree(""));
+        assertFalse(BookIndexLogic.isBookTree(null));
+    }
+
+    @Test
+    void bookTreeLayoutSurvivesTheBookMeta() {
+        // the client's JSON path as far as it runs without the game: the features object, then BookMeta's layout
+        // rules (ClientModel.bookMeta itself cannot load here: it drags the whole game-bound client class in)
+        ClientModel.BookMeta meta = metaFrom("{\"index_layout\": \"book_tree\"}");
+        assertEquals("book_tree", meta.indexLayout());
+        assertEquals("book_tree", BookIndexLogic.indexLayoutOf(meta.indexLayout()));
+        // an unknown name still falls back to the plain tree
+        assertEquals("tree", metaFrom("{\"index_layout\": \"bogus\"}").indexLayout());
+    }
+
+    /** A book's form from one features object, through the client's own JSON reader and BookMeta's constructor. */
+    private static ClientModel.BookMeta metaFrom(String featuresJson) {
+        JsonObject features = JsonParser.parseString(featuresJson).getAsJsonObject();
+        ClientModel.BookFeatures switches = ClientModel.BookFeatures.of(features);
+        return new ClientModel.BookMeta("kuronami_guide:test", "Test", null, null, switches.pageLayout(),
+                switches.indexLayout(), null, null, null, null, null, null, Map.of(), null, null, null,
+                BookShell.EMPTY, true, null, true, switches);
     }
 
     @Test
