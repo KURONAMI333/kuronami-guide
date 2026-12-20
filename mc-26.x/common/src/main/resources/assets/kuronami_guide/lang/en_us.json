@@ -757,6 +757,7 @@
   "screen.kuronami_guide.book_entries": "Entries",
   "screen.kuronami_guide.book_claim": "Claim",
   "screen.kuronami_guide.book_search": "Search",
+  "screen.kuronami_guide.book_tree_reset": "Reset view",
   "screen.kuronami_guide.command.title": "Run command",
   "screen.kuronami_guide.command.run": "Run",
   "screen.kuronami_guide.command.cancel": "Cancel",

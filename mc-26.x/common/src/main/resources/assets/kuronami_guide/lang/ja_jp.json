@@ -757,6 +757,7 @@
   "screen.kuronami_guide.book_entries": "項目",
   "screen.kuronami_guide.book_claim": "受取",
   "screen.kuronami_guide.book_search": "検索",
+  "screen.kuronami_guide.book_tree_reset": "表示を戻す",
   "screen.kuronami_guide.command.title": "コマンドを実行",
   "screen.kuronami_guide.command.run": "実行",
   "screen.kuronami_guide.command.cancel": "キャンセル",

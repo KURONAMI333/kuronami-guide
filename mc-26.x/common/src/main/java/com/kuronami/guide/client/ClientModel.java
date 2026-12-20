@@ -294,7 +294,7 @@ public final class ClientModel {
             if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
             }
-            if (!"spread".equals(indexLayout) && !"index".equals(indexLayout)) {
+            if (!"spread".equals(indexLayout) && !"index".equals(indexLayout) && !"book_tree".equals(indexLayout)) {
                 indexLayout = "tree";
             }
             macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
