@@ -1,6 +1,7 @@
 package com.kuronami.guide.data;
 
 import com.google.gson.JsonObject;
+import org.jetbrains.annotations.Nullable;
 
 /** What a book, chapter or item offers. A pure reading book turns tasks, rewards and points off. */
 public record Features(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -10,11 +11,11 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                        boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                        boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                        boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
-                       String indexLayout) {
+                       String indexLayout, @Nullable Boolean relatedLinks) {
 
     public static final Features DEFAULT = new Features(true, true, true, true, true, true, "same_tier", true,
             true, true, true, true, true, true, true, true, false, true, true, true, true, true, true,
-            "column", "tree");
+            "column", "tree", null);
 
     /** 既定のプリセットとして対外に公開する名。 */
     public static final String PRESET_QUEST_TREE = "quest_tree";
@@ -25,12 +26,12 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
     public static final Features GUIDEBOOK = new Features(
             false, true, true, true, false, false, "same_tier", false, false, false, false,
             false, false, false, true, true, false, true, true, true, true, true, true,
-            "spread", "spread");
+            "spread", "spread", null);
     /** 最小構成プリセットのベース値（個別キーが上書きする）。 */
     public static final Features MINIMAL = new Features(
             false, true, false, false, false, false, "same_tier", false, false, false, false,
             false, false, false, true, false, false, false, false, false, false, false, false,
-            "spread", "spread");
+            "spread", "spread", null);
 
     /** The form before page and index layouts existed: a plain column page and a tree index. */
     public Features(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -63,6 +64,32 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                 sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
                 true, true, pageLayout, indexLayout);
+    }
+
+    /** The form before {@code related_links} existed: the related items follow the index layout. */
+    public Features(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                    boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                    boolean tasks, boolean rewards, boolean points,
+                    boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                    boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                    boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                    boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                    String indexLayout) {
+        this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                sceneExpand, unreadMarks, pageLayout, indexLayout, null);
+    }
+
+    /**
+     * Whether a page shows its related items ("next" and "requires") at its foot: {@code related_links} when
+     * written, else on unless the index is the book-tree map, which already shows the neighbours.
+     */
+    public boolean showRelatedLinks() {
+        if (relatedLinks != null) {
+            return relatedLinks;
+        }
+        return !"book_tree".equals(indexLayout);
     }
 
     public Features {
@@ -128,7 +155,10 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 JsonHelp.boolOr(json, "scene_expand", effective.sceneExpand),
                 JsonHelp.boolOr(json, "unread_marks", effective.unreadMarks),
                 layoutOr(json, "page_layout", effective.pageLayout, "column", "spread", "split", "single", "canvas"),
-                layoutOr(json, "index_layout", effective.indexLayout, "tree", "spread", "index", "book_tree"));
+                layoutOr(json, "index_layout", effective.indexLayout, "tree", "spread", "index", "book_tree"),
+                json.has("related_links") && !json.get("related_links").isJsonNull()
+                        ? Boolean.valueOf(JsonHelp.boolOr(json, "related_links", true))
+                        : effective.relatedLinks);
     }
 
     /** A layout name the screen knows, or the value already in force: an unknown name never moves the book. */

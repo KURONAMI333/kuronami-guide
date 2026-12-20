@@ -578,7 +578,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             Tiles.icon(g, "gear", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> {
                 ProgressFeedback.click();
-                GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this));
+                        GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this, bookId));
             }));
             cursor -= 22;
         }
@@ -1270,7 +1270,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             drawEdgeRibbon(g, rx, settingsY, "gear", Component.translatable("screen.kuronami_guide.settings"),
                     light, mouseX, mouseY, () -> {
                         ProgressFeedback.click();
-                        GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this));
+                GuiCompat.setScreen(Minecraft.getInstance(), new SettingsScreen(this, bookId));
                     });
         }
         drawEdgeRibbon(g, rx, searchY, "search", Component.translatable("screen.kuronami_guide.search"),
