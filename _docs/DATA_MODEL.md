@@ -110,7 +110,7 @@ A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name
 - The title is the `groups.json` entry with the book's id (`title`); without one, the id shows. `icon` (`{"id": "..."}`) is the book's library icon; without one, the first chapter's icon stands in, then the guide book itself.
 - `chapters` lists the book's chapters by file name. Chapters that name the book join it too.
 - `theme` (a theme id) and `accent` (`"#RRGGBB"` or `"#AARRGGBB"`) restyle this book's screens.
-- `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread` or `index`. The other feature keys (for example `hud`, `tasks`, `rewards`) work as on the pack-wide settings screen.
+- `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread`, `index` or `book_tree` (the spread's pages drawn as one 2D tree map of the chapter, pannable and zoomable). The other feature keys (for example `hud`, `tasks`, `rewards`) work as on the pack-wide settings screen.
 
 ### On/off switches
 
@@ -143,6 +143,8 @@ A `preset` in the book JSON (top level, or inside `features`) picks the base val
 | `unread_marks` | true | true | false |
 | `page_layout` | `column` | `spread` | `spread` |
 | `index_layout` | `tree` | `spread` | `spread` |
+
+`index_layout: "book_tree"` opens the book on the spread too, drawing the chosen chapter as a 2D map of its nodes and requirement lines instead of entry rows; it is chosen per book and is not a preset value.
 
 `progress_bar: false` also hides the book progress bar and counts on the library, index and progress screens. `recipe_embeds: false` reserves no height for embedded recipes. The `scene_*` keys are the book-level defaults for 3D scenes (below).
 

@@ -128,7 +128,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 JsonHelp.boolOr(json, "scene_expand", effective.sceneExpand),
                 JsonHelp.boolOr(json, "unread_marks", effective.unreadMarks),
                 layoutOr(json, "page_layout", effective.pageLayout, "column", "spread", "split", "single", "canvas"),
-                layoutOr(json, "index_layout", effective.indexLayout, "tree", "spread", "index"));
+                layoutOr(json, "index_layout", effective.indexLayout, "tree", "spread", "index", "book_tree"));
     }
 
     /** A layout name the screen knows, or the value already in force: an unknown name never moves the book. */

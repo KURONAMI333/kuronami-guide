@@ -35,16 +35,25 @@ final class BookIndexLogic {
         return m == null ? null : m.bookMeta(bookId);
     }
 
-    /** The index layout that opens here ({@code spread} or {@code index}), or null for the tree. */
+    /** The index layout that opens here ({@code spread}, {@code index} or {@code book_tree}), or null for the tree. */
     static String indexLayoutOf(@Nullable ClientModel m, @Nullable String bookId) {
         ClientModel.BookMeta book = metaOf(m, bookId);
-        String layout = book == null ? null : book.indexLayout();
+        return indexLayoutOf(book == null ? null : book.indexLayout());
+    }
+
+    /** The same from one layout name, so the routing is checked without a client model. */
+    static String indexLayoutOf(@Nullable String layout) {
         return routesToIndex(layout) ? layout : null;
     }
 
     /** Whether an index layout opens on the spread index instead of the tree. */
     static boolean routesToIndex(@Nullable String indexLayout) {
-        return "spread".equals(indexLayout) || "index".equals(indexLayout);
+        return "spread".equals(indexLayout) || "index".equals(indexLayout) || isBookTree(indexLayout);
+    }
+
+    /** Whether the spread index draws the book's chapters as one 2D tree map instead of rows. */
+    static boolean isBookTree(@Nullable String indexLayout) {
+        return "book_tree".equals(indexLayout);
     }
 
     /** The theme a book's sheet is drawn in: the book's own when it names one, else the player's, never over contrast. */

@@ -259,7 +259,8 @@ everything else follows the table in [DATA_MODEL.md](DATA_MODEL.md) §Books.
 - `features` (25 keys): `open_without_book`, `book_item`, `lookup_key`, `sign`, `hud`, `quest_with_text`, `reveal`,
   `auto_claim`, `tasks`, `rewards`, `points`, `item_tooltips`, `viewer_tabs`, `progress_bar`, `recipe_embeds`,
   `scene_controls`, `scene_materials`, `scene_layers`, `scene_reset`, `scene_tooltip`, `scene_rotate`,
-  `scene_expand`, `unread_marks`, `page_layout`, `index_layout`. `progress_bar: false` hides the progress bars and counts on the
+  `scene_expand`, `unread_marks`, `page_layout`, `index_layout`. `index_layout` takes `tree`, `spread`, `index` or
+  `book_tree` (a pannable, zoomable 2D map of the chapter on the spread). `progress_bar: false` hides the progress bars and counts on the
   library, index and progress screens; `recipe_embeds: false` reserves no room for embedded recipes.
 - `frame.chrome` (12 keys): `bookmarks`, `page_numbers`, `arrows`, `header`, `search`, `size_toggle`,
   `library_button`, `back_button`, `breadcrumb`, `tree_button`, `settings_button`, `viewer_buttons`. Snake_case
