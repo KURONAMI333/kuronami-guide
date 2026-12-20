@@ -347,6 +347,128 @@ class BookTreeLayoutTest {
         assertEquals(0, BookTreeLayout.followTabPage(3, "ch-a", "ch-b", 2, 2, 0));
     }
 
+    // ------------------------------------------------------------------ left chapter ribbons
+
+    @Test
+    void ribbonsOfFiveChaptersFitWithoutPaging() {
+        BookTreeLayout.RibbonBar bar = BookTreeLayout.leftChapterRibbons(100, 0, 220, 5, 0, 2);
+        assertFalse(bar.paged());
+        assertNull(bar.upArrow());
+        assertNull(bar.downArrow());
+        assertEquals(5, bar.ribbons().size());
+        assertEquals(1, bar.pages());
+        assertEquals(5, bar.perPage());
+        for (BookTreeLayout.Ribbon ribbon : bar.ribbons()) {
+            assertTrue(ribbon.y() >= 16, "ribbon stays below the top fitting");
+            assertTrue(ribbon.y() + ribbon.h() <= 220 - 16, "ribbon stays above the bottom fitting");
+            assertEquals(18, ribbon.h());
+        }
+        assertEquals(3, bar.ribbons().get(3).y() - (bar.ribbons().get(2).y() + bar.ribbons().get(2).h()));
+    }
+
+    @Test
+    void theSelectedRibbonStandsFourPixelsFurtherOut() {
+        BookTreeLayout.RibbonBar bar = BookTreeLayout.leftChapterRibbons(100, 0, 220, 5, 0, 2);
+        BookTreeLayout.Ribbon selected = bar.ribbons().get(2);
+        BookTreeLayout.Ribbon plain = bar.ribbons().get(1);
+        assertEquals(BookTreeLayout.RIBBON_SELECTED_W, selected.w());
+        assertEquals(BookTreeLayout.RIBBON_W, plain.w());
+        assertEquals(BookTreeLayout.RIBBON_SELECTED_W - BookTreeLayout.RIBBON_W, plain.x() - selected.x());
+        // both reach the same 2px into the book
+        assertEquals(100 + BookTreeLayout.RIBBON_OVERLAP, selected.x() + selected.w());
+        assertEquals(100 + BookTreeLayout.RIBBON_OVERLAP, plain.x() + plain.w());
+    }
+
+    @Test
+    void twelveChaptersPageBetweenTwoArrows() {
+        BookTreeLayout.RibbonBar first = BookTreeLayout.leftChapterRibbons(100, 0, 220, 12, 0, 0);
+        assertTrue(first.paged());
+        assertNotNull(first.upArrow());
+        assertNotNull(first.downArrow());
+        assertEquals(2, first.pages());
+        assertEquals(7, first.perPage());
+        assertEquals(7, first.ribbons().size());
+        assertEquals(0, first.ribbons().get(0).index());
+        assertEquals(16, first.upArrow().y());
+        assertEquals(220 - 16 - BookTreeLayout.RIBBON_ARROW_H, first.downArrow().y());
+
+        BookTreeLayout.RibbonBar second = BookTreeLayout.leftChapterRibbons(100, 0, 220, 12, 1, 0);
+        assertEquals(1, second.page());
+        assertEquals(5, second.ribbons().size());
+        assertEquals(7, second.ribbons().get(0).index());
+
+        // the selection changed: the page jumps to the one holding it, and only then
+        assertEquals(1, BookTreeLayout.followTabPage(0, "ch-a", "ch-k", 10, first.perPage(), 12));
+        assertEquals(0, BookTreeLayout.followTabPage(0, "ch-k", "ch-k", 10, first.perPage(), 12));
+    }
+
+    // ------------------------------------------------------------------ edge paths
+
+    @Test
+    void aLevelEdgeIsAStraightTrimmedLine() {
+        BookTreeLayout.EdgePath path = BookTreeLayout.edgePath(0, 0, 10, 100, 0, 10);
+        assertFalse(path.empty());
+        assertEquals(2, path.points().size());
+        assertEquals(12, path.points().get(0).x(), 1e-3);
+        assertEquals(0, path.points().get(0).y(), 1e-3);
+        assertEquals(100 - 13.5, path.points().get(1).x(), 1e-3);
+        assertEquals(100 - 13.5, path.arrowTip().x(), 1e-3);
+        assertEquals(0, path.arrowAngle(), 1e-6);
+    }
+
+    @Test
+    void aPlumbEdgeIsAStraightTrimmedLine() {
+        BookTreeLayout.EdgePath path = BookTreeLayout.edgePath(0, 0, 10, 0, 100, 10);
+        assertEquals(2, path.points().size());
+        assertEquals(12, path.points().get(0).y(), 1e-3);
+        assertEquals(100 - 13.5, path.points().get(1).y(), 1e-3);
+        assertEquals(Math.PI / 2, path.arrowAngle(), 1e-6);
+    }
+
+    @Test
+    void aDiagonalEdgeIsASmoothSPlayingSixteenSteps() {
+        BookTreeLayout.EdgePath path = BookTreeLayout.edgePath(0, 0, 10, 100, 50, 10);
+        assertFalse(path.empty());
+        assertTrue(path.points().size() >= 10, "the S keeps many of its sampled steps after trimming");
+        double previous = Double.NEGATIVE_INFINITY;
+        for (BookTreeLayout.Pt p : path.points()) {
+            assertTrue(p.x() > previous, "the horizontal S moves forward monotonically");
+            previous = p.x();
+        }
+        BookTreeLayout.Pt first = path.points().get(0);
+        BookTreeLayout.Pt last = path.points().get(path.points().size() - 1);
+        assertEquals(12, Math.hypot(first.x(), first.y()), 1e-3);
+        assertEquals(13.5, Math.hypot(last.x() - 100, last.y() - 50), 1e-3);
+        assertTrue(Math.cos(path.arrowAngle()) > 0.5, "the arrow points towards the second node");
+        assertTrue(Math.sin(path.arrowAngle()) > 0, "and keeps the S's downward slant at the end");
+    }
+
+    @Test
+    void aTallBranchLeavesAndArrivesPlumb() {
+        BookTreeLayout.EdgePath path = BookTreeLayout.edgePath(0, 0, 10, 40, 200, 10);
+        assertFalse(path.empty());
+        BookTreeLayout.Pt first = path.points().get(0);
+        assertTrue(Math.abs(first.x()) < 1, "the tall branch leaves plumb");
+        assertEquals(12, Math.hypot(first.x(), first.y()), 1e-3);
+        assertTrue(path.points().size() >= 10);
+    }
+
+    @Test
+    void aSelfLoopDrawsNothing() {
+        assertTrue(BookTreeLayout.edgePath(50, 50, 10, 50, 50, 10).empty());
+        // overlapping nodes have no room for a line between the two frames either
+        assertTrue(BookTreeLayout.edgePath(0, 0, 10, 15, 0, 10).empty());
+    }
+
+    // ------------------------------------------------------------------ theme
+
+    @Test
+    void theThemeIsJudgedByBackgroundAgainstInk() {
+        assertTrue(BookTreeLayout.isLightPaperTheme(0xFFEDE4D0, 0xFF3A3128), "paper: light sheet, dark ink");
+        assertFalse(BookTreeLayout.isLightPaperTheme(0xFF141414, 0xFFDCDCDC), "forge: dark sheet, light ink");
+        assertFalse(BookTreeLayout.isLightPaperTheme(0xFF1C1C1C, 0xFFF4F4F4));
+    }
+
     /** Fifteen nodes on the Molta chapter's grid: x 0..8 by steps of two, y -3.75/0/3.75. */
     private static List<BookTreeLayout.NodeBox> moltaLike() {
         List<BookTreeLayout.NodeBox> nodes = new ArrayList<>();

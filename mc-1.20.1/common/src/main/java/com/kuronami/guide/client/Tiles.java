@@ -711,6 +711,127 @@ final class Tiles {
     }
 
     /**
+     * The book-tree map's node plate: a calm, theme-matched tile instead of the quest map's bright state surfaces.
+     * The same shapes, drawn-size growth and mask-derived icon square as {@link #tile} are reused, so every shape (a
+     * resource pack's included) keeps its icon inside it. Layers: a soft drop shadow, a metal or sepia outer edge, an
+     * engraved plate inset inside it, a warm accent halo under the pointer, and the node's icon. The palette follows
+     * the book: dark books get smoked bronze on charcoal, light paper books sepia ink on parchment. With
+     * {@code reading} nothing about progress is drawn at all (no locks, water, ticks or reward dots); otherwise the
+     * look tints the edge (done green, in-progress accent, closed desaturated) and the lock mark follows
+     * {@code lockIcons}.
+     */
+    static void bookTile(GuiGraphics g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
+                         boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
+                         boolean lockIcons) {
+        shape = shapeOf(shape);
+        int big = drawnSize(shape, s);
+        x -= (big - s) / 2;
+        y -= (big - s) / 2;
+        s = big;
+        int fill = lightTheme ? (hovered ? 0xFFEFE2C8 : 0xFFE3D4B7)
+                : (hovered ? 0xFF362D25 : 0xFF28221D);
+        int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF6E5840)
+                : (hovered ? Ui.ACCENT : mix(0xFF7B644B, Ui.ACCENT, 0.2f));
+        int shadow = lightTheme ? 0x28342412 : 0x66000000;
+        boolean locked = false;
+        boolean reward = false;
+        if (!reading && look != null) {
+            switch (look) {
+                case DONE_REWARD -> {
+                    rim = 0xFF4D8F54;
+                    reward = true;
+                }
+                case DONE -> rim = 0xFF4D8F54;
+                case PROGRESS -> rim = Ui.ACCENT;
+                case LOCKED_FAR, LOCKED_NEAR, EXCLUDED -> {
+                    locked = true;
+                    rim = mix(rim, lightTheme ? 0xFFB7A88C : 0xFF141210, 0.55f);
+                }
+                default -> {
+                }
+            }
+        }
+        shape(g, shape, x + 1, y + 2, s, s, shadow);
+        shape(g, shape, x, y, s, s, rim);
+        int inset = Math.max(2, Math.round(s * 0.11f));
+        int inner = Math.max(2, s - inset * 2);
+        shape(g, shape, x + inset, y + inset, inner, inner, fill);
+        // a hairline inside the plate: the plate reads as carved into the edge, not painted on it
+        ring(g, shape, x + inset, y + inset, inner, inner, withAlpha(0xFF000000, lightTheme ? 0.10f : 0.22f));
+        if (!reading && look == Look.PROGRESS && fraction > 0) {
+            shapeBottom(g, shape, x + inset, y + inset, inner, inner, fraction, withAlpha(Ui.ACCENT, 0.45f));
+        }
+        if (hovered) {
+            ring(g, shape, x - 2, y - 2, s + 4, s + 4, Ui.ACCENT);
+            ring(g, shape, x - 4, y - 4, s + 8, s + 8, withAlpha(Ui.ACCENT, 0.30f));
+        }
+        if (glyph != null && !glyph.empty()) {
+            Metrics m = Metrics.of(shape);
+            float size = (float) (Math.min(s * 0.8f, s * m.inner * 1.25f)
+                    * Math.max(0.25, Math.min(4, iconScale)));
+            float cx = x + s / 2f - size / 2f;
+            float cy = y + s * m.innerCentre - size / 2f;
+            ResourceLocation tex = glyph.texture();
+            if (tex == null && glyph.entity() != null) {
+                ResourceLocation face = faceTexture(glyph.entity());
+                if (face != null && textureSize(face)[0] > 0) {
+                    tex = face;
+                }
+            }
+            if (tex != null) {
+                textureIcon(g, tex, cx, cy, size);
+            } else if (glyph.symbol() != null) {
+                float mark = size * 0.7f;
+                icon(g, glyph.symbol(), x + s / 2f - mark / 2f, y + s * m.innerCentre - mark / 2f, mark,
+                        withAlpha(Ui.TEXT, locked ? 0.55f : 1f));
+            } else if (!glyph.stack().isEmpty()) {
+                float k = size / 16f;
+                g.pose().pushPose();
+                g.pose().translate(cx, cy, 0);
+                g.pose().scale(k, k, 1);
+                g.renderItem(glyph.stack(), 0, 0);
+                g.pose().popPose();
+            }
+        }
+        if (locked) {
+            // the closed node keeps its icon readable but settles it into the plate
+            shape(g, shape, x + inset, y + inset, inner, inner,
+                    withAlpha(0xFF141210, lightTheme ? 0.22f : 0.32f));
+        }
+        if (reward) {
+            g.pose().pushPose();
+            g.pose().translate(0, 0, OVERLAY_Z);
+            float d = Math.max(5, s * 0.3f);
+            icon(g, "dot", x + s - d * 0.8f, y - d * 0.2f, d, GOLD);
+            g.pose().popPose();
+        }
+        if (locked && lockIcons) {
+            g.pose().pushPose();
+            g.pose().translate(0, 0, OVERLAY_Z + 1);
+            float d = Math.max(5, s * 0.32f);
+            icon(g, "lock", x + s - d * 0.85f, y + d * 0.05f, d, Ui.MARK);
+            g.pose().popPose();
+        }
+    }
+
+    /** {@code a} blended towards {@code b} by {@code t} (0..1), alpha included. */
+    static int mix(int a, int b, float t) {
+        float k = Math.max(0, Math.min(1, t));
+        int aa = (a >>> 24) & 255;
+        int ar = (a >> 16) & 255;
+        int ag = (a >> 8) & 255;
+        int ab = a & 255;
+        int ba = (b >>> 24) & 255;
+        int br = (b >> 16) & 255;
+        int bg = (b >> 8) & 255;
+        int bb = b & 255;
+        return (Math.round(aa + (ba - aa) * k) << 24)
+                | (Math.round(ar + (br - ar) * k) << 16)
+                | (Math.round(ag + (bg - ag) * k) << 8)
+                | Math.round(ab + (bb - ab) * k);
+    }
+
+    /**
      * How far the shape's edge is from its centre in the direction ({@code dx}, {@code dy}), as a share of the tile's
      * size (0.5 = the box's side). Lines end their arrowheads here, so they meet a circle or a diamond where its edge is
      * and not where its bounding box would be.
