@@ -1419,8 +1419,8 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.applyBookLook(m == null ? null : m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
     }
 
-    /** One edge from an earlier node to the one it opens: both centres and both drawn radii. */
-    private record TreeEdge(float x1, float y1, float r1, float x2, float y2, float r2, boolean lit) {
+    /** One edge from an earlier node to the one it opens: both centres and both drawn radii (kept in double precision). */
+    private record TreeEdge(double x1, double y1, double r1, double x2, double y2, double r2, boolean lit) {
     }
 
     /**
@@ -1444,12 +1444,12 @@ public final class BookSpreadIndexScreen extends Screen {
                 }
                 boolean lit = hovered != null && (r.equals(hovered) || n.key.equals(hovered));
                 edges.add(new TreeEdge(
-                        (float) BookTreeLayout.screenX(cam, canvas.w(), p.x * BookTreeLayout.UNIT),
-                        (float) BookTreeLayout.screenY(cam, canvas.h(), p.y * BookTreeLayout.UNIT),
-                        (float) (treeRadius(p) * zoom),
-                        (float) BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT),
-                        (float) BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT),
-                        (float) (treeRadius(n) * zoom),
+                        BookTreeLayout.screenX(cam, canvas.w(), p.x * BookTreeLayout.UNIT),
+                        BookTreeLayout.screenY(cam, canvas.h(), p.y * BookTreeLayout.UNIT),
+                        treeRadius(p) * zoom,
+                        BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT),
+                        BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT),
+                        treeRadius(n) * zoom,
                         lit));
             }
         }
@@ -1483,21 +1483,37 @@ public final class BookSpreadIndexScreen extends Screen {
         if (path.empty()) {
             return;
         }
+        float arrowSize = lit ? 8.2f : 7.2f;
+        // stop the shaft just inside the dart's base notch (44/64 from tip) so it joins seamlessly and never pokes past
+        List<BookTreeLayout.Pt> shaft = BookTreeLayout.shortenTail(path.points(), arrowSize * (39.0 / 64.0));
+        float tipX = (float) path.arrowTip().x();
+        float tipY = (float) path.arrowTip().y();
+        float angle = (float) path.arrowAngle();
         if (lit) {
-            drawTreePolyline(g, path.points(), 4.2f, Tiles.withAlpha(Ui.ACCENT, 0.25f), 0, 0);
-            drawTreePolyline(g, path.points(), w, color, 0, 0);
+            drawTreePolyline(g, shaft, 4.2f, Tiles.withAlpha(Ui.ACCENT, 0.25f), 0, 0);
+            float glowSize = arrowSize + 2.4f;
+            float tipNudge = (glowSize - arrowSize) * 0.35f;
+            Tiles.arrow(g, tipX + (float) Math.cos(angle) * tipNudge, tipY + (float) Math.sin(angle) * tipNudge,
+                    angle, glowSize, Tiles.withAlpha(Ui.ACCENT, 0.28f));
+            drawTreePolyline(g, shaft, w, color, 0, 0);
+            Tiles.arrow(g, tipX, tipY, angle, arrowSize, color);
         } else {
-            // a quiet 1px shadow under the ink, so the line lifts off the board
-            drawTreePolyline(g, path.points(), w + 1.2f, 0x40000000, 0.7f, 0.7f);
-            drawTreePolyline(g, path.points(), w, color, 0, 0);
+            // a quiet 1px shadow under the ink and arrowhead, so the line lifts off the board
+            drawTreePolyline(g, shaft, w + 1.2f, 0x40000000, 0.7f, 0.7f);
+            Tiles.arrow(g, tipX + 0.7f, tipY + 0.7f, angle, arrowSize + 0.7f, 0x40000000);
+            drawTreePolyline(g, shaft, w, color, 0, 0);
+            Tiles.arrow(g, tipX, tipY, angle, arrowSize, color);
         }
-        drawTreeArrow(g, path.arrowTip(), (float) path.arrowAngle(), color);
     }
 
-    /** A polyline of overlapping rotated strips: every joint is covered, so the curve has no 1px breaks. */
+    /**
+     * A polyline of Y-centred rotated strips: inner joints overlap by {@code w/2} so curves never show 1px breaks,
+     * while the two outer ends stop cleanly at their exact endpoints.
+     */
     private static void drawTreePolyline(GuiGraphics g, List<BookTreeLayout.Pt> points, float w, int argb,
                                          float ox, float oy) {
-        for (int i = 1; i < points.size(); i++) {
+        int last = points.size() - 1;
+        for (int i = 1; i <= last; i++) {
             BookTreeLayout.Pt a = points.get(i - 1);
             BookTreeLayout.Pt b = points.get(i);
             float dx = (float) (b.x() - a.x());
@@ -1506,33 +1522,16 @@ public final class BookSpreadIndexScreen extends Screen {
             if (len < 0.01f) {
                 continue;
             }
+            float startCap = i == 1 ? 0f : w / 2f;
+            float endCap = i == last ? 0f : w / 2f;
             g.pose().pushPose();
-            g.pose().translate((float) a.x() + ox - dx / len * w / 2f, (float) a.y() + oy - dy / len * w / 2f, 0);
+            g.pose().translate((float) a.x() + ox - dx / len * startCap,
+                    (float) a.y() + oy - dy / len * startCap, 0);
             g.pose().mulPose(Axis.ZP.rotation((float) Math.atan2(dy, dx)));
-            g.pose().scale((len + w) / 64f, w / 4f, 1);
-            g.fill(0, 0, 64, 4, argb);
+            g.pose().scale((len + startCap + endCap) / 64f, w / 4f, 1);
+            g.fill(0, -2, 64, 2, argb);
             g.pose().popPose();
         }
-    }
-
-    /** A small sharp arrowhead at the line's end, pointing along it: five strips make the triangle. */
-    private static void drawTreeArrow(GuiGraphics g, BookTreeLayout.Pt tip, float angle, int argb) {
-        if (tip == null) {
-            return;
-        }
-        g.pose().pushPose();
-        g.pose().translate((float) tip.x(), (float) tip.y(), 0);
-        g.pose().mulPose(Axis.ZP.rotation(angle));
-        for (int i = 0; i < 5; i++) {
-            float back = 4.5f * (i + 1) / 5f;
-            float half = 2.5f * (i + 1) / 5f;
-            int y0 = Math.round(-half);
-            int y1 = Math.max(y0 + 1, Math.round(half));
-            int x0 = Math.round(-back);
-            int x1 = Math.max(x0 + 1, Math.round(-back + 0.9f));
-            g.fill(x0, y0, x1, y1, argb);
-        }
-        g.pose().popPose();
     }
 
     /**

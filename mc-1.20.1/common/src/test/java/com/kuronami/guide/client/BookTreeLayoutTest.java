@@ -460,6 +460,43 @@ class BookTreeLayoutTest {
         assertTrue(BookTreeLayout.edgePath(0, 0, 10, 15, 0, 10).empty());
     }
 
+    @Test
+    void fortyFiveDegreeBranchesAreVerticallySymmetric() {
+        // Molta tier4-like: (0,0) -> (2.5, -2.5) and (0,0) -> (2.5, +2.5) at screen scale, even with sub-pixel ULP drift
+        double d = 2.5 * BookTreeLayout.UNIT;
+        BookTreeLayout.EdgePath up = BookTreeLayout.edgePath(0, 0, 10, d, -(d + 1e-4), 10);
+        BookTreeLayout.EdgePath down = BookTreeLayout.edgePath(0, 0, 10, d, d, 10);
+        assertFalse(up.empty());
+        assertFalse(down.empty());
+        assertEquals(up.points().size(), down.points().size());
+        for (int i = 0; i < up.points().size(); i++) {
+            assertEquals(up.points().get(i).x(), down.points().get(i).x(), 1e-3, "x symmetry at " + i);
+            assertEquals(-up.points().get(i).y(), down.points().get(i).y(), 1e-3, "y symmetry at " + i);
+        }
+        assertEquals(up.arrowTip().x(), down.arrowTip().x(), 1e-3);
+        assertEquals(-up.arrowTip().y(), down.arrowTip().y(), 1e-3);
+        assertEquals(-up.arrowAngle(), down.arrowAngle(), 1e-3);
+    }
+
+    @Test
+    void shortenTailTrimsPolylineByExactArcLength() {
+        List<BookTreeLayout.Pt> line = List.of(new BookTreeLayout.Pt(0, 0), new BookTreeLayout.Pt(20, 0));
+        List<BookTreeLayout.Pt> cut = BookTreeLayout.shortenTail(line, 4.5);
+        assertEquals(2, cut.size());
+        assertEquals(15.5, cut.get(1).x(), 1e-6);
+        assertEquals(0, cut.get(1).y(), 1e-6);
+
+        // across a corner: 10px right then 10px down, trim 12px -> stops at (8, 0)
+        List<BookTreeLayout.Pt> bent = List.of(
+                new BookTreeLayout.Pt(0, 0), new BookTreeLayout.Pt(10, 0), new BookTreeLayout.Pt(10, 10));
+        List<BookTreeLayout.Pt> cutBent = BookTreeLayout.shortenTail(bent, 12.0);
+        assertEquals(2, cutBent.size());
+        assertEquals(8.0, cutBent.get(1).x(), 1e-6);
+        assertEquals(0.0, cutBent.get(1).y(), 1e-6);
+
+        assertTrue(BookTreeLayout.shortenTail(line, 25.0).isEmpty());
+    }
+
     // ------------------------------------------------------------------ theme
 
     @Test
