@@ -365,6 +365,26 @@ final class Tiles {
         g.pose().popMatrix();
     }
 
+    /**
+     * Smooth, symmetric arrowhead sprite ({@code textures/gui/line/arrow.png}, 64px white mask whose tip sits at
+     * {@code (60, 32)} pointing along {@code +x}), rotated to {@code angle} (radians) with its tip anchored exactly at
+     * {@code (tipX, tipY)}.
+     */
+    static void arrow(GuiGraphicsExtractor g, float tipX, float tipY, float angle, float size, int argb) {
+        if (size <= 0.01f) {
+            return;
+        }
+        Identifier tex = guiTexture("line/arrow");
+        prepare(tex);
+        g.pose().pushMatrix();
+        g.pose().translate(tipX, tipY);
+        g.pose().rotate(angle);
+        g.pose().translate(-size * (60f / 64f), -size * 0.5f);
+        g.pose().scale(size / 64f, size / 64f);
+        GuiCompat.blitTinted(g, tex, 0, 0, 0, 0, 64, 64, 64, 64, 64, 64, argb);
+        g.pose().popMatrix();
+    }
+
     private static final Set<Identifier> PREPARED_REPEAT = new java.util.HashSet<>();
 
     /** Smooth, repeating along the belt and clamped across it. */
