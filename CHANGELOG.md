@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- In-book 2D chapter tree (`features.index_layout: "book_tree"`):
+  - Opens chapters as an interactive zoomable, pannable 2D progression map inside a seamless single-board book frame (preserving the leather border, corner fittings, and symmetric inner corner ornaments with no spine stitch), complete with a subtle blueprint dot grid, reset button, and single-click navigation into entry pages and back.
+  - Moves chapter tabs to outer-left dovetail ribbon bookmarks (selected chapter stands out further; many chapters page vertically with arrows) and places search and settings on matching outer-right ribbons, freeing the full inner header width for chapter titles.
+  - Renders book-tree node plates from each shape's Euclidean distance field so every shape — including non-convex gears — gets uniform sculpted bronze/charcoal or sepia/parchment rim bevels, recessed inner plates, and a clean uniformly dilated outer hover glow.
+  - Draws dependency connections as smooth curved paths with symmetric antialiased arrowheads trimmed cleanly at the base, and guarantees vertical symmetry on 45-degree branches.
+- Book-bound settings screen:
+  - Opening settings from inside a book now keeps that book's leather binding, paper palette, and world backdrop instead of switching to a dark full-screen overlay, returning smoothly on `<`, outside click, `Esc`, or `Backspace`.
+  - Pure reading books (`tasks: false` and `hud: false`) hide quest-only notification, tracker, rail, and auto-pin rows, keeping only reading-relevant preferences.
+- Related-entry footer & 3D entity previews:
+  - Added `features.related_links` (boolean) to control trailing "Next / Requires" pills on entry pages; defaults to off on `book_tree` books (where the chapter map already shows every neighbour) and on everywhere else, with tighter, cleaner spacing when shown.
+  - `{entity_view:...}` 3D previews now smoothly resume automatic rotation from the hand-turned angle after 3 seconds without interaction instead of remaining frozen after a drag.
+
 ## 2.1.4
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
