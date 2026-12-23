@@ -12,7 +12,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -472,7 +471,7 @@ public final class GuideSceneWidget {
         }
     }
 
-    /** A scene block's clean tooltip: its name, how many of it this scene shows, and its mod when it has one. */
+    /** A scene block's clean tooltip: its name and how many of it this scene shows. */
     private static List<Component> sceneHoverTip(GuideScene scene, BlockState state) {
         return sceneHoverTip(scene, state, true);
     }
@@ -483,10 +482,6 @@ public final class GuideSceneWidget {
         int count = withCount ? scene.countOf(state.getBlock()) : 0;
         if (count > 0) {
             tip.add(Component.literal("×" + count));
-        }
-        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (id != null && !"minecraft".equals(id.getNamespace())) {
-            tip.add(Component.literal(id.getNamespace()));
         }
         return tip;
     }

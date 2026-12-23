@@ -48,4 +48,24 @@ final class InventoryButtonLayout {
     static boolean creativeFits(int leftPos, int topPos) {
         return topPos >= 48;
     }
+
+    // Inventory shelf: a compact grid at the left edge, below FTB Library's sidebar when it is installed.
+    static final int SHELF_SIZE = 20;
+    static final int SHELF_GAP = 2;
+    static final int SHELF_MARGIN = 4;
+    static final int SHELF_COLS = 4;
+
+    static int shelfX(int index) {
+        return SHELF_MARGIN + (index % SHELF_COLS) * (SHELF_SIZE + SHELF_GAP);
+    }
+
+    static int shelfY(int index, boolean ftbSidebarLoaded) {
+        int top = ftbSidebarLoaded ? 26 : SHELF_MARGIN;
+        return top + (index / SHELF_COLS) * (SHELF_SIZE + SHELF_GAP);
+    }
+
+    /** False when the shelf would overlap the panel's left edge, such as while the recipe book is open. */
+    static boolean shelfFits(int x, int leftPos) {
+        return x + SHELF_SIZE <= leftPos - 2;
+    }
 }

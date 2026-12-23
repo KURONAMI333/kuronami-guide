@@ -159,6 +159,20 @@ class GuidePageLayoutTest {
     }
 
     @Test
+    void aTableKeepsItsShortColumnAndSpendsTheRestOnTheLongOne() {
+        PageDoc.Table table = new PageDoc.Table(
+                List.of(
+                        List.of(FtbText.Token.text("a".repeat(6))),
+                        List.of(FtbText.Token.text("b".repeat(68)))),
+                List.of(),
+                List.of(PageDoc.Align.LEFT, PageDoc.Align.LEFT));
+        List<Integer> widths = GuidePageLayout.tableColumnWidths(table, 140, new Fake(), 1f);
+
+        assertEquals(List.of(44, 96), widths);
+        assertEquals(140, widths.get(0) + widths.get(1));
+    }
+
+    @Test
     void sheetMetricsAtTheWidestSize() {
         GuidePageLayout.Page page = layout(960, 540, related("next", 2), related("req", 2), 0);
         assertEquals(420, page.sheet().w());

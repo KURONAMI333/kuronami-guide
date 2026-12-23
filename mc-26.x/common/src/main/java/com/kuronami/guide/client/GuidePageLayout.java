@@ -1439,24 +1439,74 @@ final class GuidePageLayout {
             for (int n : natural) {
                 sum += n;
             }
-            int total = 0;
-            for (int c = 0; c < cols; c++) {
-                widths[c] = Math.max(TABLE_MIN_COL_W, Math.round(natural[c] * (float) availW / Math.max(1, sum)));
-                total += widths[c];
-            }
-            int diff = availW - total;
-            while (diff != 0) {
-                int pick = 0;
-                for (int c = 1; c < cols; c++) {
-                    if (widths[c] > widths[pick]) {
-                        pick = c;
+            if (sum <= availW) {
+                int total = 0;
+                int widest = 0;
+                for (int c = 0; c < cols; c++) {
+                    widths[c] = natural[c] + (int) ((long) (availW - sum) * natural[c] / sum);
+                    total += widths[c];
+                    if (widths[c] > widths[widest]) {
+                        widest = c;
                     }
                 }
-                if (diff < 0 && widths[pick] <= TABLE_MIN_COL_W) {
-                    break;
+                widths[widest] += availW - total;
+            } else {
+                int fairShare = availW / cols;
+                boolean[] shortCol = new boolean[cols];
+                int fixedSum = 0;
+                int unlocked = 0;
+                int weight = 0;
+                for (int c = 0; c < cols; c++) {
+                    shortCol[c] = natural[c] <= fairShare;
+                    if (shortCol[c]) {
+                        fixedSum += natural[c];
+                    } else {
+                        unlocked++;
+                        weight += Math.min(natural[c], availW);
+                    }
                 }
-                widths[pick] += Integer.signum(diff);
-                diff -= Integer.signum(diff);
+                int remaining = availW - fixedSum;
+                if (unlocked == 0 || remaining < unlocked * TABLE_MIN_COL_W) {
+                    java.util.Arrays.fill(shortCol, false);
+                    fixedSum = 0;
+                    unlocked = cols;
+                    weight = 0;
+                    for (int c = 0; c < cols; c++) {
+                        weight += Math.min(natural[c], availW);
+                    }
+                    remaining = availW;
+                }
+                int total = 0;
+                int widest = 0;
+                for (int c = 0; c < cols; c++) {
+                    if (shortCol[c]) {
+                        widths[c] = natural[c];
+                    } else {
+                        widths[c] = Math.max(TABLE_MIN_COL_W,
+                                (int) ((long) remaining * Math.min(natural[c], availW) / Math.max(1, weight)));
+                    }
+                    total += widths[c];
+                    if (widths[c] > widths[widest]) {
+                        widest = c;
+                    }
+                }
+                int diff = availW - total;
+                if (diff > 0) {
+                    widths[widest] += diff;
+                }
+                while (diff < 0) {
+                    int pick = -1;
+                    for (int c = 0; c < cols; c++) {
+                        if (widths[c] > TABLE_MIN_COL_W && (pick < 0 || widths[c] > widths[pick])) {
+                            pick = c;
+                        }
+                    }
+                    if (pick < 0) {
+                        break;
+                    }
+                    widths[pick]--;
+                    diff++;
+                }
             }
         }
         List<Integer> out = new ArrayList<>(cols);

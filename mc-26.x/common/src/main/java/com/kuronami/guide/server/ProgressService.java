@@ -6,6 +6,8 @@ import net.minecraft.server.permissions.Permissions;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.kuronami.guide.data.Book;
+import com.kuronami.guide.data.Features;
 import com.kuronami.guide.data.GuideData;
 import com.kuronami.guide.data.Item;
 import com.kuronami.guide.data.Stage;
@@ -69,6 +71,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Optional;
 import java.util.WeakHashMap;
@@ -571,6 +574,9 @@ public final class ProgressService {
         if (p.bookGiven() || !ServerConfig.giveBookOnFirstJoin() || ModItems.guideBook() == null) {
             return;
         }
+        if (!shouldGiveStarterBook(guide().books().values(), !rules().model().chapters.isEmpty())) {
+            return;
+        }
         ItemStack book = new ItemStack(ModItems.guideBook());
         if (!player.getInventory().add(book)) {
             Drops.drop(player, book, false);
@@ -581,11 +587,22 @@ public final class ProgressService {
     }
 
     /**
+     * Whether a pack wants its guide book handed out on first join: a pack without books only gets one once it has
+     * chapters to show, and a pack with books only when one of them is a book the item can actually open.
+     */
+    static boolean shouldGiveStarterBook(Collection<Book> books, boolean hasChapters) {
+        return StarterBookRule.shouldGive(books, hasChapters);
+    }
+
+    /**
      * Drops the guide book for a dead player when the server config asks for it (2026-10-22). Keep-inventory means
      * the player keeps the book, so dropping another one would leave them with two.
      */
     public static void onDeath(ServerPlayer player) {
         boolean keep = player.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY);
+        if (!shouldGiveStarterBook(guide().books().values(), !rules().model().chapters.isEmpty())) {
+            return;
+        }
         if (!DeathRules.dropBook(ServerConfig.dropBookOnDeath(), keep, false) || ModItems.guideBook() == null) {
             return;
         }

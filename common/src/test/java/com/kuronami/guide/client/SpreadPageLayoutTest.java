@@ -438,6 +438,35 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void aShortParagraphThatMissesThePageFootMovesWholeToTheNextPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6), lines(3))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertEquals(1, all.get(1).blocks().size());
+        GuidePageLayout.PlacedParagraph moved =
+                (GuidePageLayout.PlacedParagraph) all.get(1).blocks().get(0);
+        assertEquals(3, moved.lines().size());
+        assertEquals(all.get(1).contentRect().y(), moved.y());
+    }
+
+    @Test
+    void aShortBulletThatMissesThePageFootMovesWholeToTheNextPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                lines(6),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("a".repeat(48)))))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertEquals(1, all.get(1).blocks().size());
+        GuidePageLayout.PlacedBullet bullet =
+                (GuidePageLayout.PlacedBullet) all.get(1).blocks().get(0);
+        assertEquals(all.get(1).contentRect().y(), bullet.y());
+        assertTrue(bullet.lines().size() >= 2 && bullet.lines().size() <= 4);
+    }
+
+    @Test
     void theEnlargedBookFitsFarMoreOnOneSpread() {
         BookAppearance.Metrics big = BookAppearance.responsive(854, 480,
                 BookAppearance.Metrics.DEFAULT, false);

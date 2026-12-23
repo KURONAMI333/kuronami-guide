@@ -25,6 +25,13 @@ public class ForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public String modDisplayName(String modId) {
+        return ModList.get().getModContainerById(modId)
+                .map(container -> container.getModInfo().getDisplayName())
+                .orElse(null);
+    }
+
+    @Override
     public boolean isDevelopmentEnvironment() {
         return !FMLLoader.isProduction();
     }

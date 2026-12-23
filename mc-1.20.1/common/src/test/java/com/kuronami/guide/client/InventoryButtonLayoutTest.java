@@ -42,4 +42,29 @@ class InventoryButtonLayoutTest {
         assertTrue(!InventoryButtonLayout.creativeFits(200, 47));
         assertTrue(!InventoryButtonLayout.creativeFits(200, 40));
     }
+    @Test
+    void shelfPacksFourColumnsFromTheLeftEdge() {
+        assertEquals(4, InventoryButtonLayout.shelfX(0));
+        assertEquals(26, InventoryButtonLayout.shelfX(1));
+        assertEquals(70, InventoryButtonLayout.shelfX(3));
+        assertEquals(4, InventoryButtonLayout.shelfX(4));
+        assertEquals(4, InventoryButtonLayout.shelfY(0, false));
+        assertEquals(4, InventoryButtonLayout.shelfY(3, false));
+        assertEquals(26, InventoryButtonLayout.shelfY(4, false));
+    }
+
+    @Test
+    void shelfMovesBelowFtbLibrarysSidebarWhenItIsInstalled() {
+        assertEquals(26, InventoryButtonLayout.shelfY(0, true));
+        assertEquals(26, InventoryButtonLayout.shelfY(3, true));
+        assertEquals(48, InventoryButtonLayout.shelfY(4, true));
+    }
+
+    @Test
+    void shelfHidesWhenThePanelNoLongerLeavesRoomAtTheLeftEdge() {
+        assertTrue(InventoryButtonLayout.shelfFits(4, 26));
+        assertTrue(!InventoryButtonLayout.shelfFits(4, 25));
+        assertTrue(InventoryButtonLayout.shelfFits(70, 92));
+        assertTrue(!InventoryButtonLayout.shelfFits(70, 91));
+    }
 }

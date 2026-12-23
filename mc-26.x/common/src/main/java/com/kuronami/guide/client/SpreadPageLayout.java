@@ -405,6 +405,20 @@ final class SpreadPageLayout {
         if (lines.isEmpty()) {
             return cur;
         }
+        if (cur.hasContent && lines.size() <= 3) {
+            // A short paragraph is one thought: if it does not fit what is left of this page but fits a fresh page
+            // whole, it moves there unsplit instead of leaving one stray line at the foot.
+            int wholeGap = gapBefore(cur, paragraph.paragraphBreak() ? 6 : 4);
+            int wholeH = heightOf(lines, lines.get(0).y());
+            if (cur.cursor + wholeGap + wholeH > cur.contentBottom) {
+                PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                if (wholeH <= peek.emptyBodyH()) {
+                    cur = peek;
+                } else {
+                    pages.remove(pages.size() - 1);
+                }
+            }
+        }
         int from = 0;
         boolean firstChunk = true;
         while (from < lines.size()) {
@@ -444,6 +458,19 @@ final class SpreadPageLayout {
             return cur;
         }
         int lineH = measurer.lineHeight(scale);
+        if (cur.hasContent && lines.size() <= 4) {
+            // A short bullet is one thought: if it does not fit what is left of this page but fits a fresh page
+            // whole, it moves there unsplit instead of leaving one stray line at the foot.
+            int wholeH = heightOf(lines, lines.get(0).y());
+            if (cur.cursor + 4 + wholeH > cur.contentBottom) {
+                PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                if (wholeH <= peek.emptyBodyH()) {
+                    cur = peek;
+                } else {
+                    pages.remove(pages.size() - 1);
+                }
+            }
+        }
         int from = 0;
         boolean firstChunk = true;
         while (from < lines.size()) {

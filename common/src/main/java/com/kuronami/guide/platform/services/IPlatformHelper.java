@@ -2,6 +2,7 @@ package com.kuronami.guide.platform.services;
 
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -11,6 +12,12 @@ public interface IPlatformHelper {
     String getPlatformName();
 
     boolean isModLoaded(String modId);
+
+    /** The display name the mod gives itself, or null when that mod is not loaded. */
+    @Nullable
+    default String modDisplayName(String modId) {
+        return null;
+    }
 
     boolean isDevelopmentEnvironment();
 

@@ -226,6 +226,17 @@ public class ProgressScreen extends GuideScreen {
         String last = currentChapterId();
         ClientModel.Chapter chapter = last == null || m == null ? null
                 : m.chapters.stream().filter(c -> c.id.equals(last)).findFirst().orElse(null);
+        if (holdingBook && chapter == null && m != null) {
+            List<BookIndexLogic.VisibleBook> visible = BookIndexLogic.visibleBooks(m);
+            List<BookIndexLogic.VisibleBook> itemBooks = BookIndexLogic.itemOpenableBooks(visible, m::bookMeta);
+            if (itemBooks.size() == 1) {
+                openOnlyBook(m, itemBooks.get(0).bookId());
+                return;
+            }
+            if (itemBooks.isEmpty() && !visible.isEmpty()) {
+                return;
+            }
+        }
         if (chapter != null && BookIndexLogic.indexLayoutOf(m,
                 BookIndexLogic.effectiveBookId(chapter)) != null) {
             BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
@@ -271,14 +282,23 @@ public class ProgressScreen extends GuideScreen {
     public static void openBook(String bookId) {
         ClientModel m = ClientProgress.model();
         if (bookId == null || bookId.isEmpty()) {
-            int visible = m == null ? 0 : BookIndexLogic.visibleBooks(m).size();
-            if (visible >= 2) {
+            List<BookIndexLogic.VisibleBook> visible = m == null ? List.of() : BookIndexLogic.visibleBooks(m);
+            List<BookIndexLogic.VisibleBook> itemBooks = BookIndexLogic.itemOpenableBooks(visible,
+                    id -> m == null ? null : m.bookMeta(id));
+            if (itemBooks.size() >= 2) {
                 if (refused()) {
                     return;
                 }
                 PendingToasts.suspendOnce();
                 ProgressFeedback.click();
                 GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(null));
+                return;
+            }
+            if (itemBooks.size() == 1) {
+                openBook(itemBooks.get(0).bookId());
+                return;
+            }
+            if (itemBooks.isEmpty() && !visible.isEmpty()) {
                 return;
             }
             // the player holds the book item, so even a book that asked not to open without it may open here
@@ -344,7 +364,7 @@ public class ProgressScreen extends GuideScreen {
         if (m == null || refused()) {
             return;
         }
-        if (BookIndexLogic.visibleBooks(m).size() < 2) {
+        if (BookIndexLogic.itemOpenableBooks(BookIndexLogic.visibleBooks(m), m::bookMeta).size() < 2) {
             open(true);
             return;
         }

@@ -1,8 +1,9 @@
 package com.kuronami.guide.client;
 
-import com.kuronami.guide.Constants;
+import com.kuronami.guide.item.ModItems;
 import com.kuronami.guide.mixin.AbstractContainerScreenAccessor;
-import net.minecraft.client.Minecraft;
+import com.kuronami.guide.platform.Services;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.ImageButton;
@@ -14,103 +15,102 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * The guide book button above the player preview in the survival inventory (2026-10-22), made the way vanilla's recipe
- * book button is: a 20×18 {@link ImageButton}. Its frame is vanilla's {@code widget/button} sprite and its mark is the
- * guide book item, so a resource pack that restyles buttons or the book restyles this too (2026-10-22: the first,
- * own beige frame did not fit the inventory).
+ * The shelf of visible guide books along the left edge of the survival and creative inventories. Each button is a
+ * vanilla {@link ImageButton} holding its book's icon, tooltip, and direct open action. The shelf is positioned from
+ * the inventory panel every frame so it follows panel movement and clears FTB Library's sidebar when present.
  * <p>
- * It reads {@code leftPos}/{@code topPos} every frame, so opening the recipe book (which moves the inventory) and
- * resizing keep it over the preview. The player chose this spot (2026-10-22), so it stays even when FTB Library adds
- * our entry to its sidebar as well; the client setting {@code inventory_button} turns this one off, and FTB's own
- * sidebar settings turn that one off.
+ * The client setting {@code inventory_button} turns the whole shelf off; FTB's own sidebar settings only affect its
+ * separate entry.
  */
 public final class InventoryQuestButton extends ImageButton {
 
-    /** Vanilla's own button frame, so the button follows whatever the resource pack does to buttons. */
+    /** Vanilla's own button frame, so the shelf follows whatever the resource pack does to buttons. */
     private static final WidgetSprites SPRITES = new WidgetSprites(
             Identifier.withDefaultNamespace("widget/button"),
             Identifier.withDefaultNamespace("widget/button_highlighted"));
-    private static final Identifier BOOK = Identifier.fromNamespaceAndPath(Constants.MOD_ID, "guide_book");
     private final AbstractContainerScreen<?> screen;
-    private final boolean creative;
+    private final BookIndexLogic.VisibleBook book;
+    private final int index;
+    private final boolean ftbSidebarLoaded;
 
-    private InventoryQuestButton(AbstractContainerScreen<?> screen) {
-        super(0, 0, InventoryButtonLayout.WIDTH, InventoryButtonLayout.HEIGHT, SPRITES,
-                button -> ProgressScreen.open(),
-                Component.translatable("item.kuronami_guide.guide_book"));
+    private InventoryQuestButton(AbstractContainerScreen<?> screen, BookIndexLogic.VisibleBook book,
+                                 int index, boolean ftbSidebarLoaded) {
+        super(0, 0, InventoryButtonLayout.SHELF_SIZE, InventoryButtonLayout.SHELF_SIZE, SPRITES,
+                button -> ProgressScreen.openBook(book.bookId()),
+                Component.literal(book.title()));
         this.screen = screen;
-        this.creative = screen instanceof CreativeModeInventoryScreen;
-        setTooltip(Tooltip.create(Component.translatable("item.kuronami_guide.guide_book")));
+        this.book = book;
+        this.index = index;
+        this.ftbSidebarLoaded = ftbSidebarLoaded;
+        setTooltip(Tooltip.create(tooltip(book)));
         followPanel();
     }
 
-    /** Adds the button to the survival and creative inventories, once. Other screens are left alone. */
+    /** Adds one button per visible guide book to the survival and creative inventories. */
     public static void add(Screen screen, Consumer<AbstractButton> add) {
         if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
                 || !ClientConfig.inventoryButton()) {
             return;
         }
-        add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen));
+        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(ClientProgress.model());
+        boolean ftbSidebarLoaded = Services.PLATFORM.isModLoaded("ftblibrary")
+                || Services.PLATFORM.isModLoaded("emi");
+        for (int i = 0; i < books.size(); i++) {
+            add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
+                    i, ftbSidebarLoaded));
+        }
+    }
+
+    private static Component tooltip(BookIndexLogic.VisibleBook book) {
+        Component title = Component.literal(book.title());
+        String modName = InventoryBookNames.modName(book.bookId(), Services.PLATFORM::modDisplayName);
+        if (modName == null) {
+            return title;
+        }
+        return Component.empty().append(title)
+                .append(Component.literal("\n"))
+                .append(Component.literal(modName).withStyle(ChatFormatting.BLUE));
     }
 
     private void followPanel() {
-        AbstractContainerScreenAccessor a = (AbstractContainerScreenAccessor) screen;
-        int leftPos = a.kGuide$leftPos();
-        int topPos = a.kGuide$topPos();
-        if (creative) {
-            setX(InventoryButtonLayout.creativeX(leftPos, topPos));
-            setY(InventoryButtonLayout.creativeY(leftPos, topPos));
-            visible = InventoryButtonLayout.creativeFits(leftPos, topPos);
-        } else {
-            setX(InventoryButtonLayout.x(leftPos));
-            setY(InventoryButtonLayout.y(topPos));
-            visible = InventoryButtonLayout.fits(topPos);
-        }
+        int x = InventoryButtonLayout.shelfX(index);
+        setX(x);
+        setY(InventoryButtonLayout.shelfY(index, ftbSidebarLoaded));
+        visible = InventoryButtonLayout.shelfFits(x,
+                ((AbstractContainerScreenAccessor) screen).kGuide$leftPos());
     }
 
     @Override
     public void playDownSound(net.minecraft.client.sounds.SoundManager handler) {
-        // ProgressScreen.open() plays the book's own click (or locked) sound.
+        // ProgressScreen.openBook() plays the book's own click sound.
     }
 
-    private static ClientModel openableModel;
-    private static boolean hasOpenable;
-
-    /** Whether any book may open without its item; the answer is kept per model, since it is asked every frame. */
-    private static boolean hasOpenableBook() {
-        ClientModel m = ClientProgress.model();
-        if (m != openableModel) {
-            openableModel = m;
-            hasOpenable = !BookIndexLogic.openableBooks(m).isEmpty();
+    private ItemStack icon() {
+        ClientModel model = ClientProgress.model();
+        ItemStack icon = model == null ? ItemStack.EMPTY : model.bookIcon(book.bookId());
+        if (icon.isEmpty() && !book.chapters().isEmpty()) {
+            icon = book.chapters().get(0).displayIcon();
         }
-        return hasOpenable;
-    }
-
-    @Override
-    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        // a book that asked not to open without its item leaves the button with nothing to open
-        return hasOpenableBook() && super.mouseClicked(event, doubleClick);
+        if (icon.isEmpty()) {
+            icon = ModItems.guideBook() != null ? new ItemStack(ModItems.guideBook()) : new ItemStack(Items.BOOK);
+        }
+        return icon;
     }
 
     @Override
     public void extractContents(GuiGraphicsExtractor g) {
         followPanel();
-        // no openable book: draw nothing (not the frame, mark or tooltip). The widget stays visible so the
-        // next frame is drawn again once a book arrives: AbstractWidget.render is final, so it cannot be
-        // hidden per frame and shown again from here.
-        if (!hasOpenableBook()) {
+        if (!visible) {
             return;
         }
         super.extractContents(g);
-        var bookItem = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(BOOK);
-        g.item(new net.minecraft.world.item.ItemStack(bookItem != null ? bookItem : net.minecraft.world.item.Items.BOOK),
-                getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);
-        if (ClientProgress.claimableCount() > 0) {
-            Tiles.icon(g, "dot", getX() + getWidth() - 6, getY(), 6, Tiles.GOLD);
-        }
+        g.item(icon(), getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);
     }
 }

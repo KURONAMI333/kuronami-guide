@@ -3149,7 +3149,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
     }
 
-    /** A scene block's clean tooltip: its name, how many of it this scene shows, and its mod when it has one. */
+    /** A scene block's clean tooltip: its name and how many of it this scene shows. */
     private static List<Component> sceneHoverTip(GuideScene scene, BlockState state) {
         return sceneHoverTip(scene, state, true);
     }
@@ -3160,10 +3160,6 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         int count = withCount ? scene.countOf(state.getBlock()) : 0;
         if (count > 0) {
             tip.add(Component.literal("×" + count));
-        }
-        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (id != null && !"minecraft".equals(id.getNamespace())) {
-            tip.add(Component.literal(id.getNamespace()));
         }
         return tip;
     }

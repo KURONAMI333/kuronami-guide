@@ -4,7 +4,6 @@ import com.kuronami.guide.scene.GuideScene;
 import com.kuronami.guide.scene.SceneOptions;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -160,10 +159,6 @@ public final class GuideSceneScreen extends Screen {
             if (count > 0) {
                 tip.add(Component.literal("×" + count));
             }
-        }
-        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (id != null && !"minecraft".equals(id.getNamespace())) {
-            tip.add(Component.literal(id.getNamespace()));
         }
         return tip;
     }

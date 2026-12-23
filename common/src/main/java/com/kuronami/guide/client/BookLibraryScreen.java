@@ -48,7 +48,11 @@ public final class BookLibraryScreen extends Screen {
     /** The books this library offers: every visible one, or only those that may open without the item. */
     private List<BookIndexLogic.VisibleBook> books() {
         ClientModel m = ClientProgress.model();
-        return withoutBook ? BookIndexLogic.openableBooks(m) : BookIndexLogic.visibleBooks(m);
+        if (withoutBook) {
+            return BookIndexLogic.openableBooks(m);
+        }
+        return BookIndexLogic.itemOpenableBooks(BookIndexLogic.visibleBooks(m),
+                id -> m == null ? null : m.bookMeta(id));
     }
 
     @Override
