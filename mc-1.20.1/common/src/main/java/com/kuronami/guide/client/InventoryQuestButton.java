@@ -16,14 +16,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * The shelf of visible guide books along the left edge of the survival and creative inventories. Each button is a
- * vanilla {@link ImageButton} holding its book's icon, tooltip, and direct open action. The shelf is positioned from
- * the inventory panel every frame so it follows panel movement and clears FTB Library's sidebar when present.
+ * The shelf of visible guide books along the top-left edge of the survival and creative inventories.
+ * Every visible book — including standalone MOD guidebooks with {@code open_without_book: false} — gets a
+ * one-click icon button here so players never have their hotbar cluttered with starter books on first join.
  * <p>
  * The client setting {@code inventory_button} turns the whole shelf off; FTB's own sidebar settings only affect its
  * separate entry.
@@ -32,39 +33,57 @@ public final class InventoryQuestButton extends ImageButton {
 
     private static final ResourceLocation WIDGETS = new ResourceLocation("minecraft", "textures/gui/widgets.png");
     private final AbstractContainerScreen<?> screen;
+    @Nullable
     private final BookIndexLogic.VisibleBook book;
     private final int index;
     private final boolean ftbSidebarLoaded;
+    private final Tooltip activeTooltip;
 
-    private InventoryQuestButton(AbstractContainerScreen<?> screen, BookIndexLogic.VisibleBook book,
+    private InventoryQuestButton(AbstractContainerScreen<?> screen, @Nullable BookIndexLogic.VisibleBook book,
                                  int index, boolean ftbSidebarLoaded) {
-        super(0, 0, InventoryButtonLayout.SHELF_SIZE, InventoryButtonLayout.SHELF_SIZE, 0, 46, 20,
-                WIDGETS, 256, 256, button -> ProgressScreen.openBook(book.bookId()),
-                Component.literal(book.title()));
+        super(0, 0, InventoryButtonLayout.SHELF_SIZE, InventoryButtonLayout.SHELF_SIZE, 0, 66, 20,
+                WIDGETS, 256, 256,
+                button -> {
+                    if (book != null) {
+                        ProgressScreen.openBook(book.bookId());
+                    } else {
+                        ProgressScreen.open();
+                    }
+                },
+                book != null ? Component.literal(book.title())
+                        : Component.translatable("item.kuronami_guide.guide_book"));
         this.screen = screen;
         this.book = book;
         this.index = index;
         this.ftbSidebarLoaded = ftbSidebarLoaded;
-        setTooltip(Tooltip.create(tooltip(book)));
+        this.activeTooltip = Tooltip.create(tooltip(book));
         followPanel();
     }
 
-    /** Adds one button per visible guide book to the survival and creative inventories. */
+    /** Adds one button per visible guide book (or one generic button for ungrouped chapters) to inventory screens. */
     public static void add(Screen screen, Consumer<AbstractButton> add) {
         if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
                 || !ClientConfig.inventoryButton()) {
             return;
         }
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(ClientProgress.model());
+        ClientModel model = ClientProgress.model();
+        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(model);
         boolean ftbSidebarLoaded = Services.PLATFORM.isModLoaded("ftblibrary")
                 || Services.PLATFORM.isModLoaded("emi");
-        for (int i = 0; i < books.size(); i++) {
-            add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
-                    i, ftbSidebarLoaded));
+        if (!books.isEmpty()) {
+            for (int i = 0; i < books.size(); i++) {
+                add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
+                        i, ftbSidebarLoaded));
+            }
+        } else if (model != null && !model.chapters.isEmpty()) {
+            add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, null, 0, ftbSidebarLoaded));
         }
     }
 
-    private static Component tooltip(BookIndexLogic.VisibleBook book) {
+    private static Component tooltip(@Nullable BookIndexLogic.VisibleBook book) {
+        if (book == null) {
+            return Component.translatable("item.kuronami_guide.guide_book");
+        }
         Component title = Component.literal(book.title());
         String modName = InventoryBookNames.modName(book.bookId(), Services.PLATFORM::modDisplayName);
         if (modName == null) {
@@ -75,12 +94,20 @@ public final class InventoryQuestButton extends ImageButton {
                 .append(Component.literal(modName).withStyle(ChatFormatting.BLUE));
     }
 
-    private void followPanel() {
+    private boolean shelfFits() {
+        int x = InventoryButtonLayout.shelfX(index);
+        int leftPos = ((AbstractContainerScreenAccessor) screen).kGuide$leftPos();
+        int availLeft = InventoryButtonLayout.availableLeft(screen.width, leftPos, screen instanceof InventoryScreen);
+        return InventoryButtonLayout.shelfFits(x, availLeft);
+    }
+
+    private boolean followPanel() {
         int x = InventoryButtonLayout.shelfX(index);
         setX(x);
         setY(InventoryButtonLayout.shelfY(index, ftbSidebarLoaded));
-        visible = InventoryButtonLayout.shelfFits(x,
-                ((AbstractContainerScreenAccessor) screen).kGuide$leftPos());
+        boolean fits = shelfFits();
+        setTooltip(fits ? activeTooltip : null);
+        return fits;
     }
 
     @Override
@@ -88,10 +115,15 @@ public final class InventoryQuestButton extends ImageButton {
         // ProgressScreen.openBook() plays the book's own click sound.
     }
 
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        return followPanel() && super.mouseClicked(mouseX, mouseY, button);
+    }
+
     private ItemStack icon() {
         ClientModel model = ClientProgress.model();
-        ItemStack icon = model == null ? ItemStack.EMPTY : model.bookIcon(book.bookId());
-        if (icon.isEmpty() && !book.chapters().isEmpty()) {
+        ItemStack icon = book == null || model == null ? ItemStack.EMPTY : model.bookIcon(book.bookId());
+        if (icon.isEmpty() && book != null && !book.chapters().isEmpty()) {
             icon = book.chapters().get(0).displayIcon();
         }
         if (icon.isEmpty()) {
@@ -102,11 +134,12 @@ public final class InventoryQuestButton extends ImageButton {
 
     @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        followPanel();
-        if (!visible) {
+        // Keep visible = true so closing the recipe book immediately restores the shelf on the next frame.
+        if (!followPanel()) {
             return;
         }
-        super.renderWidget(g, mouseX, mouseY, partialTick);
+        int v = isHoveredOrFocused() ? 86 : 66;
+        g.blitNineSliced(WIDGETS, getX(), getY(), getWidth(), getHeight(), 4, 200, 20, 0, v);
         g.renderItem(icon(), getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);
     }
 }

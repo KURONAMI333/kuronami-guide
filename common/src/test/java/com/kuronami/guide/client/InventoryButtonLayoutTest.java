@@ -67,4 +67,16 @@ class InventoryButtonLayoutTest {
         assertTrue(InventoryButtonLayout.shelfFits(70, 92));
         assertTrue(!InventoryButtonLayout.shelfFits(70, 91));
     }
+
+    @Test
+    void availableLeftRespectsOpenRecipeBookInSurvivalInventory() {
+        // Closed at 427 wide: centered panel sits at x=125 -> full 125px left room
+        assertEquals(125, InventoryButtonLayout.availableLeft(427, 125, true));
+        // Open at 427 wide: panel shifts right to x=202 -> recipe book takes 151px -> left edge is 51
+        assertEquals(51, InventoryButtonLayout.availableLeft(427, 202, true));
+        assertTrue(InventoryButtonLayout.shelfFits(4, 51));
+        assertTrue(!InventoryButtonLayout.shelfFits(48, 51));
+        // Creative screen has no recipe book shift
+        assertEquals(202, InventoryButtonLayout.availableLeft(427, 202, false));
+    }
 }

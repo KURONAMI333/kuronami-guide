@@ -652,8 +652,17 @@ final class SpreadPageLayout {
     /** What the first line (or the whole of a dwelling block) costs below a heading, gap included. */
     private static int firstLineNeed(PageDoc.Block block, GuidePageLayout.Measurer measurer, float scale, int contentW) {
         if (block instanceof PageDoc.Paragraph p) {
+            List<GuidePageLayout.Line> pLines = flow(p.tokens(), 0, contentW, scale, 0, 4, measurer);
+            int gap = p.paragraphBreak() ? 6 : 4;
+            if (!pLines.isEmpty() && pLines.size() <= 3) {
+                return gap + heightOf(pLines, pLines.get(0).y());
+            }
             return (p.paragraphBreak() ? 10 : 4) + measurer.lineHeight(scale);
-        } else if (block instanceof PageDoc.Bullet ignored) {
+        } else if (block instanceof PageDoc.Bullet b) {
+            List<GuidePageLayout.Line> bLines = flow(b.tokens(), 10, Math.max(40, contentW - 10), scale, 0, 4, measurer);
+            if (!bLines.isEmpty() && bLines.size() <= 4) {
+                return 4 + heightOf(bLines, bLines.get(0).y());
+            }
             return 4 + measurer.lineHeight(scale);
         } else if (block instanceof PageDoc.Callout ignored) {
             return 12 + 8 + measurer.lineHeight(scale);

@@ -685,4 +685,24 @@ class SpreadPageLayoutTest {
         }
         assertEquals(120, total, "every item lands exactly once");
     }
+
+    @Test
+    void aHeadingCarriesWithItsShortParagraphInsteadOfOrphaning() {
+        // Fill most of page 1 so a heading + 1 line would fit, but a 3-line paragraph will carry whole.
+        List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Paragraph(List.of(FtbText.Token.text(
+                        "word ".repeat(35).trim())), false),
+                new PageDoc.Heading(2, List.of(FtbText.Token.text("Section"))),
+                new PageDoc.Paragraph(List.of(FtbText.Token.text(
+                        "short ".repeat(14).trim())), true));
+        SpreadPageLayout.Document doc = layout(MEASURER, input(blocks));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+        for (SpreadPageLayout.PageSide side : all) {
+            if (!side.blocks().isEmpty()) {
+                GuidePageLayout.Placed last = side.blocks().get(side.blocks().size() - 1);
+                assertTrue(!(last instanceof GuidePageLayout.PlacedHeading),
+                        "heading must not sit orphaned at the bottom of page " + side.pageNumber());
+            }
+        }
+    }
 }

@@ -222,11 +222,19 @@ public class ProgressScreen extends Screen {
         String last = currentChapterId();
         ClientModel.Chapter chapter = last == null || m == null ? null
                 : m.chapters.stream().filter(c -> c.id.equals(last)).findFirst().orElse(null);
-        if (holdingBook && chapter == null && m != null) {
+        if (holdingBook && m != null) {
+            if (chapter != null) {
+                String rememberedBook = BookIndexLogic.effectiveBookId(chapter);
+                if (rememberedBook != null && BookIndexLogic.allowsBookItem(m, rememberedBook)) {
+                    openBook(rememberedBook);
+                    return;
+                }
+                chapter = null;
+            }
             List<BookIndexLogic.VisibleBook> visible = BookIndexLogic.visibleBooks(m);
             List<BookIndexLogic.VisibleBook> itemBooks = BookIndexLogic.itemOpenableBooks(visible, m::bookMeta);
             if (itemBooks.size() == 1) {
-                openOnlyBook(m, itemBooks.get(0).bookId());
+                openBook(itemBooks.get(0).bookId());
                 return;
             }
             if (itemBooks.isEmpty() && !visible.isEmpty()) {

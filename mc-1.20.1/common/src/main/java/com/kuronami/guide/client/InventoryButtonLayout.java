@@ -64,6 +64,19 @@ final class InventoryButtonLayout {
         return top + (index / SHELF_COLS) * (SHELF_SIZE + SHELF_GAP);
     }
 
+    static final int RECIPE_BOOK_WIDTH = 151;
+    private static final int SURVIVAL_PANEL_WIDTH = 176;
+
+    /**
+     * Leftmost x occupied by the inventory UI (panel, or recipe book when open and shifting the survival panel right).
+     */
+    static int availableLeft(int screenWidth, int leftPos, boolean survivalInventory) {
+        if (survivalInventory && leftPos > (screenWidth - SURVIVAL_PANEL_WIDTH) / 2 + 20) {
+            return Math.max(0, leftPos - RECIPE_BOOK_WIDTH);
+        }
+        return leftPos;
+    }
+
     /** False when the shelf would overlap the panel's left edge, such as while the recipe book is open. */
     static boolean shelfFits(int x, int leftPos) {
         return x + SHELF_SIZE <= leftPos - 2;
