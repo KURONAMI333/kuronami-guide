@@ -138,8 +138,9 @@ public final class InventoryQuestButton extends ImageButton {
         if (!followPanel()) {
             return;
         }
-        int v = isHoveredOrFocused() ? 86 : 66;
-        g.blitNineSliced(WIDGETS, getX(), getY(), getWidth(), getHeight(), 4, 200, 20, 0, v);
+        if (isHoveredOrFocused()) {
+            g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0x44FFFFFF);
+        }
         g.renderItem(icon(), getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);
     }
 }

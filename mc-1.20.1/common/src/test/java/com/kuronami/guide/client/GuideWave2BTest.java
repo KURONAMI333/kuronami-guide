@@ -234,7 +234,7 @@ class GuideWave2BTest {
         PageDoc.EntityView small = (PageDoc.EntityView) parse(
                 "{entity_view:minecraft:pig scale=0.01 height=10}").get(0);
         assertEquals(0.1f, small.scale());
-        assertEquals(60, small.height());
+        assertEquals(40, small.height());
     }
 
     // --------------------------------------------------------------- image parsing

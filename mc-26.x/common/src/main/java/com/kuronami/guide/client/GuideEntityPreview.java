@@ -204,11 +204,13 @@ final class GuideEntityPreview {
                 livingState.eyeHeight = livingState.eyeHeight / livingState.scale;
                 livingState.scale = 1.0F;
             }
+            float pitchDeg = bbH < bbW * 0.85f ? 32f : 14f;
             Quaternionf yaw = new Quaternionf().rotateY(Mth.DEG_TO_RAD * rotationDeg);
-            Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI);
+            Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI)
+                    .rotateX(Mth.DEG_TO_RAD * (-pitchDeg));
             rotation.mul(yaw);
-            // the portrait translation that lands the feet at {@code y + h - 2 - offset * size} inside the box
-            float translateY = (h / 2f - 2f) / size - offset;
+            // centre the entity vertically inside the box instead of gluing flat mobs to the bottom edge
+            float translateY = (bbH / 2f) - offset;
             Vector3f translation = new Vector3f(0.0F, translateY, 0.0F);
             g.entity(state, size, translation, rotation, yaw, x, y, x + w, y + h);
             return true;

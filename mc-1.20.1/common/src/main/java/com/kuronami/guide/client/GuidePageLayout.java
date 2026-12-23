@@ -1648,7 +1648,7 @@ final class GuidePageLayout {
      */
     static PlacedEntityView layoutEntityViewAt(PageDoc.EntityView view, int x, int y, int availW,
                                                Measurer measurer, float scale) {
-        int boxH = Math.max(60, Math.min(220, view.height()));
+        int boxH = Math.max(40, Math.min(220, view.height()));
         int boxW = Math.max(1, Math.min(availW, Math.max(90, Math.round(150 * view.scale()))));
         int boxX = x + Math.max(0, (availW - boxW) / 2);
         int labelY = y + boxH + 3;

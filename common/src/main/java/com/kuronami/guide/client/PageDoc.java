@@ -112,7 +112,7 @@ final class PageDoc {
             if (height <= 0) {
                 height = 100;
             }
-            height = Math.max(60, Math.min(220, height));
+            height = Math.max(40, Math.min(220, height));
             name = name == null ? "" : name;
             nbt = nbt == null ? "" : nbt;
         }

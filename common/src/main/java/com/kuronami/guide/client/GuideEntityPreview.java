@@ -142,7 +142,8 @@ final class GuideEntityPreview {
         float fit = Math.min(w / (bbW * 2.2f), h / (bbH * 1.15f));
         float size = Math.max(1f, fit * Math.max(0.1f, scale));
         float cx = x + w / 2f;
-        float anchorY = y + h - 2f - offset * size;
+        float drawnH = bbH * size;
+        float anchorY = y + (h + drawnH) / 2f - offset * size;
 
         float savedYRot = entity.getYRot();
         float savedXRot = entity.getXRot();
@@ -173,7 +174,9 @@ final class GuideEntityPreview {
             }
             entity.setYRot(0f);
             entity.setXRot(0f);
+            float pitchDeg = bbH < bbW * 0.85f ? 32f : 14f;
             Quaternionf quat = new Quaternionf().rotateZ((float) Math.PI)
+                    .rotateX(Mth.DEG_TO_RAD * (-pitchDeg))
                     .rotateY(Mth.DEG_TO_RAD * rotationDeg);
             pose.pushPose();
             pushed = true;
