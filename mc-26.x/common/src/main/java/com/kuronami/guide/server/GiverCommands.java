@@ -41,20 +41,18 @@ import java.util.stream.Stream;
  */
 final class GiverCommands {
 
-    private static final SuggestionProvider<CommandSourceStack> TARGETS = (c, b) -> {
+    private static final SuggestionProvider<CommandSourceStack> TARGETS = Suggest.provider((server, player, c, b) -> {
         ProgressModel model = ProgressService.rules().model();
         return Suggest.suggest(
                 Stream.concat(model.chapters.keySet().stream(), model.nodes.keySet().stream()), b);
-    };
+    });
 
     private GiverCommands() {
     }
 
     static LiteralCommandNode<CommandSourceStack> node() {
         return Commands.literal("giver")
-                .requires(src -> com.kuronami.guide.giver.GiverPolicy.mayManage(
-                        src.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER),
-                        src.getPlayer() != null))
+                .requires(Require.permission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                 .then(Commands.literal("set")
                         .then(Commands.argument("target", IdentifierArgument.id()).suggests(TARGETS)
                                 .executes(GiverCommands::set)))

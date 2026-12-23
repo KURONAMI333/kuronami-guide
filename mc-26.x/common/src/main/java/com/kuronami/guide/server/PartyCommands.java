@@ -3,7 +3,6 @@ package com.kuronami.guide.server;
 import com.kuronami.guide.team.PartyData;
 import com.kuronami.guide.team.PartyStore;
 import com.kuronami.guide.team.TeamResolver;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -41,15 +40,17 @@ final class PartyCommands {
                 .then(Commands.literal("create").executes(PartyCommands::create))
                 .then(Commands.literal("invite")
                         .then(Commands.argument("player", EntityArgument.player())
-                                .suggests((c, b) -> Suggest.suggest(
-                                        c.getSource().getServer().getPlayerList().getPlayers().stream()
-                                                .map(p -> p.getGameProfile().name()), b))
+                                .suggests(Suggest.provider((server, player, c, b) -> Suggest.suggest(
+                                        server == null ? java.util.stream.Stream.<String>empty()
+                                                : server.getPlayerList().getPlayers().stream()
+                                                        .map(p -> p.getGameProfile().name()), b)))
                                 .executes(PartyCommands::invite)))
                 .then(Commands.literal("accept").executes(PartyCommands::accept))
                 .then(Commands.literal("leave").executes(PartyCommands::leave))
                 .then(Commands.literal("kick")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((c, b) -> Suggest.suggest(rosterNames(c.getSource()), b))
+                        .then(Commands.argument("player", CmdArgs.word())
+                                .suggests(Suggest.provider((server, player, c, b) -> Suggest.suggest(
+                                        rosterNames(server, player), b)))
                                 .executes(PartyCommands::kick)))
                 .then(Commands.literal("disband").executes(PartyCommands::disband))
                 .then(Commands.literal("info").executes(PartyCommands::info));
@@ -109,13 +110,13 @@ final class PartyCommands {
     }
 
     /** Names of the caller's party members, offline ones included, for suggestions. */
-    private static java.util.List<String> rosterNames(CommandSourceStack src) {
-        ServerPlayer self = src.getPlayer();
-        PartyData.Party party = self == null ? null : data(src).partyOf(self.getUUID());
+    private static java.util.List<String> rosterNames(MinecraftServer server, ServerPlayer self) {
+        PartyData.Party party = server == null || self == null ? null
+                : PartyStore.get(server).data().partyOf(self.getUUID());
         java.util.List<String> out = new java.util.ArrayList<>();
         if (party != null) {
             for (UUID id : party.members) {
-                out.add(nameOf(src.getServer(), id));
+                out.add(nameOf(server, id));
             }
         }
         return out;
@@ -126,11 +127,11 @@ final class PartyCommands {
         ServerPlayer actor = src.getPlayerOrException();
         MinecraftServer server = src.getServer();
         PartyData.Party old = data(src).partyOf(actor.getUUID());
-        UUID target = old == null ? null : PartyData.findMember(old, StringArgumentType.getString(c, "player"),
+        UUID target = old == null ? null : PartyData.findMember(old, CmdArgs.getString(c, "player"),
                 id -> nameOf(server, id));
         if (target == null) {
             src.sendFailure(PartyActions.message(new PartyActions.Outcome(
-                    PartyActions.Kind.KICK_FAILED, StringArgumentType.getString(c, "player"))));
+                    PartyActions.Kind.KICK_FAILED, CmdArgs.getString(c, "player"))));
             return 0;
         }
         return answer(src, PartyActions.kick(server, actor.getUUID(), target));

@@ -58,13 +58,13 @@ import java.util.stream.Stream;
  */
 final class AdminCommands {
 
-    private static final SuggestionProvider<CommandSourceStack> TABLES = (c, b) -> {
+    private static final SuggestionProvider<CommandSourceStack> TABLES = Suggest.provider((server, player, c, b) -> {
         JsonObject tables = ProgressData.mergedBundle().getAsJsonObject("reward_tables");
         return Suggest.suggest(tables == null ? List.of() : tables.keySet(), b);
-    };
-    private static final SuggestionProvider<CommandSourceStack> TARGETS = (c, b) -> Suggest.suggest(
+    });
+    private static final SuggestionProvider<CommandSourceStack> TARGETS = Suggest.provider((server, player, c, b) -> Suggest.suggest(
             java.util.stream.Stream.concat(ProgressService.rules().model().chapters.keySet().stream(),
-                    ProgressService.rules().model().nodes.keySet().stream()), b);
+                    ProgressService.rules().model().nodes.keySet().stream()), b));
     private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private AdminCommands() {
@@ -72,18 +72,18 @@ final class AdminCommands {
 
     static void register(CommandDispatcher<CommandSourceStack> d) {
         d.register(Commands.literal(Constants.COMMAND)
-                .then(Commands.literal("open_book").requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("open_book").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .executes(AdminCommands::openBook)
                         .then(Commands.argument("target", IdentifierArgument.id()).suggests(TARGETS)
                                 .executes(AdminCommands::openBookAt)))
-                .then(Commands.literal("chapter").requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("chapter").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("generate")
                                 .then(Commands.literal("creative").executes(AdminCommands::chapterFromCreative))
                                 .then(Commands.literal("inventory").executes(AdminCommands::chapterFromInventory))
                                 .then(Commands.literal("container")
                                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                                 .executes(AdminCommands::chapterFromContainer)))))
-                .then(Commands.literal("table").requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("table").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("export")
                                 .then(Commands.argument("table", IdentifierArgument.id()).suggests(TABLES)
                                         .executes(c -> exportTable(c, null))
@@ -95,9 +95,9 @@ final class AdminCommands {
                                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                                 .executes(c -> importTable(c, BlockPosArgument.getLoadedBlockPos(c, "pos"))))))
                         .then(Commands.literal("delete_empty").executes(AdminCommands::deleteEmptyTables)))
-                .then(Commands.literal("clear_display_cache").requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("clear_display_cache").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .executes(AdminCommands::clearDisplayCache))
-                .then(Commands.literal("cleanup_translations").requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("cleanup_translations").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("show").executes(c -> cleanupTranslations(c, false)))
                         .then(Commands.literal("execute").executes(c -> cleanupTranslations(c, true)))));
     }
