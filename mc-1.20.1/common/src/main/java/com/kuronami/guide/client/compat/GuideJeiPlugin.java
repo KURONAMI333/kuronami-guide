@@ -3,6 +3,7 @@ package com.kuronami.guide.client.compat;
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.ClientProgress;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
@@ -13,6 +14,7 @@ import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.drawable.IScalableDrawable;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.gui.inputs.IJeiUserInput;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IFocus;
@@ -23,6 +25,7 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.registration.IAdvancedRegistration;
+import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -31,6 +34,9 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -108,6 +114,22 @@ public final class GuideJeiPlugin implements IModPlugin {
     @Override
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
         registration.addRecipeCatalyst(QuestViewerRecipe.book(), QuestViewerJeiCategory.TYPE);
+    }
+
+    @Override
+    public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+        registration.addGuiContainerHandler(InventoryScreen.class, new IGuiContainerHandler<>() {
+            @Override
+            public List<Rect2i> getGuiExtraAreas(InventoryScreen screen) {
+                return InventoryQuestButton.exclusionRects(screen);
+            }
+        });
+        registration.addGuiContainerHandler(CreativeModeInventoryScreen.class, new IGuiContainerHandler<>() {
+            @Override
+            public List<Rect2i> getGuiExtraAreas(CreativeModeInventoryScreen screen) {
+                return InventoryQuestButton.exclusionRects(screen);
+            }
+        });
     }
 
     @Override

@@ -2,7 +2,9 @@ package com.kuronami.guide.client;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InventoryButtonLayoutTest {
@@ -78,5 +80,24 @@ class InventoryButtonLayoutTest {
         assertTrue(!InventoryButtonLayout.shelfFits(48, 51));
         // Creative screen has no recipe book shift
         assertEquals(202, InventoryButtonLayout.availableLeft(427, 202, false));
+    }
+
+    @Test
+    void shelfExclusionBoundsAnchorAtScreenLeftAndFollowVisibleButtons() {
+        // Single book at (4,4)..(24,24) -> exclusion box (0,0,26,26)
+        assertArrayEquals(new int[]{0, 0, 26, 26},
+                InventoryButtonLayout.shelfExclusionBounds(1, 427, 125, true, false));
+        // Six books -> 4 cols (maxRight=90), 2 rows (maxBottom=46) -> (0,0,92,48)
+        assertArrayEquals(new int[]{0, 0, 92, 48},
+                InventoryButtonLayout.shelfExclusionBounds(6, 427, 125, true, false));
+        // Below FTB Library sidebar -> starts at y=24 (26-2), height 24 (24..48)
+        assertArrayEquals(new int[]{0, 24, 26, 24},
+                InventoryButtonLayout.shelfExclusionBounds(1, 427, 125, true, true));
+        // Recipe book open shrinking availableLeft to 51 -> only 2 cols fit (x=4..24, x=26..46 -> maxRight=46)
+        assertArrayEquals(new int[]{0, 0, 48, 26},
+                InventoryButtonLayout.shelfExclusionBounds(4, 427, 202, true, false));
+        // Zero buttons or too narrow -> no exclusion area
+        assertNull(InventoryButtonLayout.shelfExclusionBounds(0, 427, 125, true, false));
+        assertNull(InventoryButtonLayout.shelfExclusionBounds(1, 427, 20, false, false));
     }
 }

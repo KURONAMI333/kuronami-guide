@@ -13,6 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -81,6 +82,32 @@ public final class InventoryQuestButton extends ImageButton {
         } else if (model != null && !model.chapters.isEmpty()) {
             add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, null, 0, ftbSidebarLoaded));
         }
+    }
+
+    /**
+     * Bounding rectangle(s) of the currently visible shelf buttons for recipe-viewer exclusion zones (JEI/EMI) so
+     * bookmark overlays never render on top of the guide shelf.
+     */
+    public static List<Rect2i> exclusionRects(@Nullable Screen screen) {
+        if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
+                || !ClientConfig.inventoryButton()) {
+            return List.of();
+        }
+        ClientModel model = ClientProgress.model();
+        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(model);
+        int count = !books.isEmpty() ? books.size() : (model != null && !model.chapters.isEmpty() ? 1 : 0);
+        if (count <= 0) {
+            return List.of();
+        }
+        boolean ftbSidebarLoaded = Services.PLATFORM.isModLoaded("ftblibrary")
+                || Services.PLATFORM.isModLoaded("emi");
+        int leftPos = ((AbstractContainerScreenAccessor) screen).kGuide$leftPos();
+        int[] bounds = InventoryButtonLayout.shelfExclusionBounds(
+                count, screen.width, leftPos, screen instanceof InventoryScreen, ftbSidebarLoaded);
+        if (bounds == null) {
+            return List.of();
+        }
+        return List.of(new Rect2i(bounds[0], bounds[1], bounds[2], bounds[3]));
     }
 
     private static Component tooltip(@Nullable BookIndexLogic.VisibleBook book) {

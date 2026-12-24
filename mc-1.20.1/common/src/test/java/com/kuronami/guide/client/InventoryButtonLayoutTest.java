@@ -2,7 +2,9 @@ package com.kuronami.guide.client;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InventoryButtonLayoutTest {
@@ -66,5 +68,19 @@ class InventoryButtonLayoutTest {
         assertTrue(!InventoryButtonLayout.shelfFits(4, 25));
         assertTrue(InventoryButtonLayout.shelfFits(70, 92));
         assertTrue(!InventoryButtonLayout.shelfFits(70, 91));
+    }
+
+    @Test
+    void shelfExclusionBoundsAnchorAtScreenLeftAndFollowVisibleButtons() {
+        assertArrayEquals(new int[]{0, 0, 26, 26},
+                InventoryButtonLayout.shelfExclusionBounds(1, 427, 125, true, false));
+        assertArrayEquals(new int[]{0, 0, 92, 48},
+                InventoryButtonLayout.shelfExclusionBounds(6, 427, 125, true, false));
+        assertArrayEquals(new int[]{0, 24, 26, 24},
+                InventoryButtonLayout.shelfExclusionBounds(1, 427, 125, true, true));
+        assertArrayEquals(new int[]{0, 0, 48, 26},
+                InventoryButtonLayout.shelfExclusionBounds(4, 427, 202, true, false));
+        assertNull(InventoryButtonLayout.shelfExclusionBounds(0, 427, 125, true, false));
+        assertNull(InventoryButtonLayout.shelfExclusionBounds(1, 427, 20, false, false));
     }
 }

@@ -81,4 +81,43 @@ final class InventoryButtonLayout {
     static boolean shelfFits(int x, int leftPos) {
         return x + SHELF_SIZE <= leftPos - 2;
     }
+
+    /**
+     * Screen-edge bounding box {@code [x, y, width, height]} occupied by the visible shelf buttons for recipe-viewer
+     * exclusion areas, or {@code null} when no button fits. Anchored at {@code x = 0} (matching FTB Library's
+     * sidebar convention).
+     */
+    static int[] shelfExclusionBounds(int buttonCount, int screenWidth, int leftPos,
+                                      boolean survivalInventory, boolean ftbSidebarLoaded) {
+        if (buttonCount <= 0) {
+            return null;
+        }
+        int availLeft = availableLeft(screenWidth, leftPos, survivalInventory);
+        int maxRight = -1;
+        int maxBottom = -1;
+        int minY = Integer.MAX_VALUE;
+        for (int i = 0; i < buttonCount; i++) {
+            int bx = shelfX(i);
+            if (!shelfFits(bx, availLeft)) {
+                continue;
+            }
+            int by = shelfY(i, ftbSidebarLoaded);
+            if (bx + SHELF_SIZE > maxRight) {
+                maxRight = bx + SHELF_SIZE;
+            }
+            if (by + SHELF_SIZE > maxBottom) {
+                maxBottom = by + SHELF_SIZE;
+            }
+            if (by < minY) {
+                minY = by;
+            }
+        }
+        if (maxRight < 0) {
+            return null;
+        }
+        int top = ftbSidebarLoaded ? Math.max(0, minY - 2) : 0;
+        int width = maxRight + 2;
+        int height = (maxBottom + 2) - top;
+        return new int[]{0, top, width, height};
+    }
 }

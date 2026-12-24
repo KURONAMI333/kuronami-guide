@@ -2,6 +2,7 @@ package com.kuronami.guide.client.compat;
 
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
@@ -11,12 +12,14 @@ import dev.emi.emi.api.EmiRegistry;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.EmiStackInteraction;
+import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.api.widget.WidgetHolder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTextTooltip;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -56,6 +59,11 @@ public class GuideEmiPlugin implements EmiPlugin {
                 registry.addRecipe(new QuestViewerEmiRecipe(recipe));
             }
         }
+        registry.addGenericExclusionArea((screen, consumer) -> {
+            for (Rect2i r : InventoryQuestButton.exclusionRects(screen)) {
+                consumer.accept(new Bounds(r.getX(), r.getY(), r.getWidth(), r.getHeight()));
+            }
+        });
         QuestViewerData.setRefreshHook(GuideEmiPlugin::reload);
         RecipeViewer.Holder.set("emi", new Viewer());
     }
