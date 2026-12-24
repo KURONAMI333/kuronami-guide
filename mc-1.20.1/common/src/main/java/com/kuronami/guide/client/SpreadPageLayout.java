@@ -404,7 +404,7 @@ final class SpreadPageLayout {
             List<GuidePageLayout.Piece> pieces = new ArrayList<>(line.pieces().size());
             for (GuidePageLayout.Piece piece : line.pieces()) {
                 pieces.add(new GuidePageLayout.Piece(piece.token(), piece.text(), piece.x() + dx,
-                        piece.y() + dy, piece.w(), piece.h(), piece.icon()));
+                        piece.y() + dy, piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
             }
             out.add(new GuidePageLayout.Line(line.y() + dy, line.h(), List.copyOf(pieces)));
         }
@@ -1507,7 +1507,7 @@ final class SpreadPageLayout {
             List<GuidePageLayout.Piece> pieces = new ArrayList<>(line.pieces().size());
             for (GuidePageLayout.Piece piece : line.pieces()) {
                 pieces.add(new GuidePageLayout.Piece(piece.token(), piece.text(), piece.x() + shift, piece.y(),
-                        piece.w(), piece.h(), piece.icon()));
+                        piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
             }
             out.add(new GuidePageLayout.Line(line.y(), line.h(), List.copyOf(pieces)));
         }

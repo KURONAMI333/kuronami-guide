@@ -53,6 +53,8 @@ final class GuidePageLayout {
     /** A row column narrower than this stacks the row instead of squeezing the text. */
     static final int ROW_MIN_COL_W = 60;
     static final int STRIP_GAP = 25;
+    /** The gap between an inline tooltip's texture icon and its label. */
+    static final int TIP_ICON_GAP = 2;
 
     private GuidePageLayout() {
     }
@@ -224,7 +226,10 @@ final class GuidePageLayout {
      * One run of one drawn line. A TEXT piece draws {@code text}; an inline item is an {@code icon} piece (its
      * {@code text} empty) followed by the item's name as a plain piece carrying the same token.
      */
-    record Piece(FtbText.Token token, String text, int x, int y, int w, int h, boolean icon) {
+    record Piece(FtbText.Token token, String text, int x, int y, int w, int h, boolean icon, boolean tipIcon) {
+        Piece(FtbText.Token token, String text, int x, int y, int w, int h, boolean icon) {
+            this(token, text, x, y, w, h, icon, false);
+        }
     }
 
     record Line(int y, int h, List<Piece> pieces) {
@@ -466,7 +471,7 @@ final class GuidePageLayout {
                     List<Piece> pieces = new ArrayList<>(line.pieces().size());
                     for (Piece piece : line.pieces()) {
                         pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
-                                piece.w(), piece.h(), piece.icon()));
+                                piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
                     }
                     lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
                 }
@@ -497,7 +502,7 @@ final class GuidePageLayout {
                         List<Piece> pieces = new ArrayList<>(line.pieces().size());
                         for (Piece piece : line.pieces()) {
                             pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
-                                    piece.w(), piece.h(), piece.icon()));
+                                    piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
                         }
                         lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
                     }
@@ -518,7 +523,7 @@ final class GuidePageLayout {
                 List<Piece> pieces = new ArrayList<>(line.pieces().size());
                 for (Piece piece : line.pieces()) {
                     pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
-                            piece.w(), piece.h(), piece.icon()));
+                            piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
                 }
                 moved.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
             }
@@ -536,7 +541,7 @@ final class GuidePageLayout {
                     List<Piece> pieces = new ArrayList<>(line.pieces().size());
                     for (Piece piece : line.pieces()) {
                         pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
-                                piece.w(), piece.h(), piece.icon()));
+                                piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
                     }
                     lines.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
                 }
@@ -1349,7 +1354,7 @@ final class GuidePageLayout {
             List<Piece> pieces = new ArrayList<>(line.pieces().size());
             for (Piece piece : line.pieces()) {
                 pieces.add(new Piece(piece.token(), piece.text(), piece.x() + shift, piece.y(), piece.w(),
-                        piece.h(), piece.icon()));
+                        piece.h(), piece.icon(), piece.tipIcon()));
             }
             out.add(new Line(line.y(), line.h(), List.copyOf(pieces)));
         }
@@ -1527,7 +1532,9 @@ final class GuidePageLayout {
                 case ITEM_NAME -> w += measurer.width(itemLabel(token, measurer), scale);
                 case ENTITY -> w += 14;
                 case KEYBIND -> w += measurer.width(measurer.keybindText(token.target()), scale) + 8;
-                case TOOLTIP, COMMAND -> w += measurer.width(token.text(), scale);
+                case TOOLTIP -> w += measurer.width(token.text(), scale)
+                        + (token.tooltipIcon().isEmpty() ? 0 : tipIconSize(scale) + TIP_ICON_GAP);
+                case COMMAND -> w += measurer.width(token.text(), scale);
                 case QUEST, RECIPE, OPEN_URL -> {
                     String label = token.text() == null || token.text().isBlank()
                             ? measurer.display(token) : token.text();
@@ -2100,7 +2107,7 @@ final class GuidePageLayout {
             List<Piece> pieces = new ArrayList<>(line.pieces().size());
             for (Piece piece : line.pieces()) {
                 pieces.add(new Piece(piece.token(), piece.text(), piece.x() + dx, piece.y() + dy,
-                        piece.w(), piece.h(), piece.icon()));
+                        piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
             }
             out.add(new Line(line.y() + dy, line.h(), List.copyOf(pieces)));
         }
@@ -2380,7 +2387,9 @@ final class GuidePageLayout {
                     if (text.isEmpty()) {
                         continue;
                     }
-                    if (cx > x && shouldBreakBeforeRun(text, cx, right, Math.max(1, width), measurer, scale)) {
+                    boolean hasIcon = !token.tooltipIcon().isEmpty();
+                    int lead = hasIcon ? tipIconSize(scale) + TIP_ICON_GAP : 0;
+                    if (cx > x && shouldBreakBeforeRun(text, cx + lead, right, Math.max(1, width), measurer, scale)) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
                         y += advance;
@@ -2388,7 +2397,8 @@ final class GuidePageLayout {
                         cx = x;
                         text = stripLeadingSpaces(text);
                     }
-                    List<String> parts = measurer.wrap(text, Math.max(1, right - cx), Math.max(1, width), scale);
+                    List<String> parts = measurer.wrap(text, Math.max(1, right - cx - lead), Math.max(1, width),
+                            scale);
                     for (int i = 0; i < parts.size(); i++) {
                         if (i > 0) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
@@ -2399,8 +2409,9 @@ final class GuidePageLayout {
                         }
                         String part = parts.get(i);
                         int w = measurer.width(part, scale);
-                        pieces.add(new Piece(token, part, cx, y, w, lineH, false));
-                        cx += w;
+                        boolean tipIcon = i == 0 && hasIcon;
+                        pieces.add(new Piece(token, part, cx, y, tipIcon ? w + lead : w, lineH, false, tipIcon));
+                        cx += tipIcon ? w + lead : w;
                     }
                 }
                 case COMMAND -> {
@@ -2514,6 +2525,11 @@ final class GuidePageLayout {
     /** The head an inline icon must keep on its line: up to one leading space plus the next run's opening. */
     private static int keepWithIconWidth(String text, Measurer measurer, float scale, int width) {
         return keepPrefixWidth(text, measurer, scale, width, true, true);
+    }
+
+    /** The pixel size of an inline tooltip icon at {@code scale}: never smaller than 8px. */
+    static int tipIconSize(float scale) {
+        return Math.max(8, Math.round(9.0F * scale));
     }
 
     /** The head of a link label that must fit on the current line before the label may start there. */

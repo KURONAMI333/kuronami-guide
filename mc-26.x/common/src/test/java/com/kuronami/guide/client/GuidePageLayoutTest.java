@@ -1017,4 +1017,58 @@ class GuidePageLayoutTest {
         assertEquals(3000L, GuidePageLayout.ENTITY_RESUME_DELAY_MS);
         assertEquals(30f, GuidePageLayout.ENTITY_SPIN_DEG_PER_SEC, 0.001f);
     }
+
+    @Test
+    void aTooltipWithAnIconReservesRoomForItAndDrawsItOnlyOnce() {
+        FtbText.Token tip = FtbText.Token.tooltip("alpha beta gamma delta", "hover",
+                "test:textures/gui/icon.png");
+        int iconSize = GuidePageLayout.tipIconSize(1f);
+        assertEquals(9, iconSize);
+        assertEquals(8, GuidePageLayout.tipIconSize(0.5f));
+        assertEquals(18, GuidePageLayout.tipIconSize(2f));
+        List<GuidePageLayout.Line> lines = GuidePageLayout.flow(
+                List.of(tip), 0, 40, 1f, 0, 0, MEASURER);
+        assertTrue(lines.size() >= 2, "the label wraps at 40px: " + lines);
+        GuidePageLayout.Piece first = lines.get(0).pieces().get(0);
+        assertTrue(first.tipIcon(), "the leading piece carries the icon: " + first);
+        assertEquals(0, first.x());
+        assertEquals(iconSize + GuidePageLayout.TIP_ICON_GAP + MEASURER.width(first.text(), 1f), first.w(),
+                "the leading piece's width includes the icon and its gap");
+        int iconPieces = 0;
+        for (GuidePageLayout.Line line : lines) {
+            for (int i = 0; i < line.pieces().size(); i++) {
+                GuidePageLayout.Piece piece = line.pieces().get(i);
+                if (piece.tipIcon()) {
+                    iconPieces++;
+                    assertTrue(line == lines.get(0) && i == 0, "only the first piece draws the icon: " + line);
+                }
+            }
+        }
+        assertEquals(1, iconPieces, "the icon is never drawn twice across wrapped lines");
+        assertFalse(lines.get(1).pieces().get(0).tipIcon());
+        List<GuidePageLayout.Line> plain = GuidePageLayout.flow(
+                List.of(FtbText.Token.tooltip("alpha beta gamma delta", "hover")), 0, 40, 1f, 0, 0, MEASURER);
+        assertFalse(plain.stream().flatMap(l -> l.pieces().stream()).anyMatch(GuidePageLayout.Piece::tipIcon));
+    }
+
+    @Test
+    void aTooltipWithAnIconWidensItsTableCell() {
+        PageDoc.Table plainTable = new PageDoc.Table(
+                List.of(
+                        List.of(FtbText.Token.tooltip("alpha", "hover")),
+                        List.of(FtbText.Token.text("b".repeat(68)))),
+                List.of(),
+                List.of(PageDoc.Align.LEFT, PageDoc.Align.LEFT));
+        PageDoc.Table iconTable = new PageDoc.Table(
+                List.of(
+                        List.of(FtbText.Token.tooltip("alpha", "hover", "test:textures/gui/icon.png")),
+                        List.of(FtbText.Token.text("b".repeat(68)))),
+                List.of(),
+                List.of(PageDoc.Align.LEFT, PageDoc.Align.LEFT));
+        List<Integer> plain = GuidePageLayout.tableColumnWidths(plainTable, 140, MEASURER, 1f);
+        List<Integer> icon = GuidePageLayout.tableColumnWidths(iconTable, 140, MEASURER, 1f);
+        assertEquals(plain.get(0) + GuidePageLayout.tipIconSize(1f) + GuidePageLayout.TIP_ICON_GAP,
+                icon.get(0), "the table cell reserves the icon plus its gap");
+    }
+
 }

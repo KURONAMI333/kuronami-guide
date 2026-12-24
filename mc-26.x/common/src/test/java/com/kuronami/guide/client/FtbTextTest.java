@@ -253,6 +253,45 @@ class FtbTextTest {
                 "a word that fits the rest of the line stays");
     }
 
+
+    @Test
+    void aTooltipDrawsAnOptionalTextureIconBeforeItsLabel() {
+        List<FtbText.Token> t = tokens("{tip:Label|Hover|rice_to_meet_you:textures/mob_effect/upstream.png}");
+        assertEquals(1, t.size());
+        FtbText.Token tip = t.get(0);
+        assertEquals(FtbText.Token.Kind.TOOLTIP, tip.kind());
+        assertEquals("Label", tip.text());
+        assertEquals("Hover", tip.target());
+        assertEquals("rice_to_meet_you:textures/mob_effect/upstream.png", tip.tooltipIcon());
+        assertEquals("ns:textures/a.png", FtbText.Token.tooltip("L", "H", "ns:textures/a.png").tooltipIcon());
+    }
+
+    @Test
+    void aTwoArgumentTooltipHasNoIcon() {
+        FtbText.Token tip = tokens("{tip:Label|Hover}").get(0);
+        assertEquals(FtbText.Token.Kind.TOOLTIP, tip.kind());
+        assertEquals("Label", tip.text());
+        assertEquals("Hover", tip.target());
+        assertEquals("", tip.tooltipIcon());
+        assertEquals("", FtbText.Token.tooltip("Label", "Hover").tooltipIcon());
+    }
+
+    @Test
+    void anInvalidTooltipIconPathStaysPartOfTheHoverText() {
+        for (String bad : List.of(
+                "ns:no_extension",
+                "ns:textures/a b.png",
+                "ns:../secret.png",
+                "https://example.com/a.png",
+                "Ns:textures/a.png",
+                "ns:textures/A.png")) {
+            FtbText.Token tip = tokens("{tip:Label|Hover|" + bad + "}").get(0);
+            assertEquals(FtbText.Token.Kind.TOOLTIP, tip.kind(), bad);
+            assertEquals("Hover|" + bad, tip.target(), bad);
+            assertEquals("", tip.tooltipIcon(), bad);
+        }
+    }
+
     private static int visibleWidth(String s) {
         return s.replaceAll("§.", "").length();
     }

@@ -878,19 +878,33 @@ public final class GuidePageView {
                     Ui.textScaled(g, font, piece.text(), px + 4, py, scale, Ui.TEXT);
                     continue;
                 }
+                int textX = px;
+                int textW = pw;
+                if (token.kind() == FtbText.Token.Kind.TOOLTIP && piece.tipIcon()) {
+                    int iconSize = GuidePageLayout.tipIconSize(scale);
+                    Identifier tex = Identifier.tryParse(token.tooltipIcon());
+                    if (tex != null) {
+                        int[] dims = Tiles.textureSize(tex);
+                        if (dims[0] > 0 && dims[1] > 0) {
+                            GuiCompat.blit(g, tex, px, py + (ph - iconSize) / 2, 0f, 0f, iconSize, iconSize, dims[0], dims[1], dims[0], dims[1]);
+                        }
+                    }
+                    textX = px + iconSize + GuidePageLayout.TIP_ICON_GAP;
+                    textW = Math.max(0, pw - iconSize - GuidePageLayout.TIP_ICON_GAP);
+                }
                 boolean link = token.kind() == FtbText.Token.Kind.QUEST
                         || token.kind() == FtbText.Token.Kind.RECIPE
                         || token.kind() == FtbText.Token.Kind.OPEN_URL;
                 int color = link || token.kind() == FtbText.Token.Kind.COMMAND ? Ui.ACCENT : baseColor;
                 if (italic) {
-                    Ui.textScaled(g, font, Ui.italic(piece.text()), px, py, scale, color);
+                    Ui.textScaled(g, font, Ui.italic(piece.text()), textX, py, scale, color);
                 } else if (boldTint && !link && (piece.text().indexOf("§l") >= 0 || piece.text().indexOf("§L") >= 0)) {
-                    Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                    Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
                 } else {
-                    Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                    Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
                 }
                 if (token.kind() == FtbText.Token.Kind.TOOLTIP) {
-                    g.fill(px, py + ph - 1, px + pw, py + ph, Ui.DIM);
+                    g.fill(textX, py + ph - 1, textX + textW, py + ph, Ui.DIM);
                     if (over) {
                         hoverTip = List.of(Component.literal(FtbText.legacyColors(token.target())));
                     }

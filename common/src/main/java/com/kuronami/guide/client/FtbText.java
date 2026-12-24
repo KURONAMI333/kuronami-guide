@@ -122,7 +122,18 @@ final class FtbText {
 
         /** A hover tip: {@code text} is the drawn label, {@code target} the legacy-coloured hover text. */
         static Token tooltip(String label, String hover) {
-            return new Token(Kind.TOOLTIP, label, hover, 0, 0, 1, Map.of());
+            return tooltip(label, hover, "");
+        }
+
+        /** A hover tip with an optional inline texture icon drawn before the label. */
+        static Token tooltip(String label, String hover, String icon) {
+            Map<String, String> args = icon == null || icon.isEmpty() ? Map.of() : Map.of("icon", icon);
+            return new Token(Kind.TOOLTIP, label, hover, 0, 0, 1, args);
+        }
+
+        /** The inline icon texture of a tooltip token, or {@code ""} when it draws none. */
+        String tooltipIcon() {
+            return args.getOrDefault("icon", "");
         }
 
         /** A command link: {@code target} is the command as written, {@code text} the label it shows. */
@@ -534,8 +545,19 @@ final class FtbText {
                 return null;
             }
             String label = rest.substring(0, split).strip();
-            String hover = rest.substring(split + 1).strip();
-            return label.isEmpty() || hover.isEmpty() ? null : Token.tooltip(label, hover);
+            String after = rest.substring(split + 1).strip();
+            String hover = after;
+            String icon = "";
+            int bar = after.indexOf('|');
+            if (bar >= 0) {
+                String candidateHover = after.substring(0, bar).strip();
+                String candidateIcon = after.substring(bar + 1).strip();
+                if (!candidateHover.isEmpty() && validTipIcon(candidateIcon)) {
+                    hover = candidateHover;
+                    icon = candidateIcon;
+                }
+            }
+            return label.isEmpty() || hover.isEmpty() ? null : Token.tooltip(label, hover, icon);
         }
         if (body.startsWith("command:")) {
             return command(body.substring("command:".length()));
@@ -1031,6 +1053,19 @@ final class FtbText {
             return null;
         }
         return Token.command(cmd, label.isEmpty() ? cmd : label);
+    }
+
+    /** A tooltip icon: a namespaced {@code .png} texture path with no whitespace and no parent segment. */
+    private static boolean validTipIcon(String icon) {
+        if (icon.isEmpty() || !icon.endsWith(".png") || icon.contains("..")) {
+            return false;
+        }
+        for (int i = 0; i < icon.length(); i++) {
+            if (Character.isWhitespace(icon.charAt(i))) {
+                return false;
+            }
+        }
+        return IMAGE_TARGET.matcher(icon).matches();
     }
 
     /** A link token's body is {@code target} or {@code target label}. */

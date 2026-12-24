@@ -2207,6 +2207,20 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     Ui.textScaled(g, font, piece.text(), px + 4, py, scale, Ui.TEXT);
                     continue;
                 }
+                int textX = px;
+                int textW = pw;
+                if (kind == FtbText.Token.Kind.TOOLTIP && piece.tipIcon()) {
+                    int iconSize = GuidePageLayout.tipIconSize(scale);
+                    ResourceLocation tex = ResourceLocation.tryParse(token.tooltipIcon());
+                    if (tex != null) {
+                        int[] dims = Tiles.textureSize(tex);
+                        if (dims[0] > 0 && dims[1] > 0) {
+                            g.blit(tex, px, py + (ph - iconSize) / 2, iconSize, iconSize, 0, 0, dims[0], dims[1], dims[0], dims[1]);
+                        }
+                    }
+                    textX = px + iconSize + GuidePageLayout.TIP_ICON_GAP;
+                    textW = Math.max(0, pw - iconSize - GuidePageLayout.TIP_ICON_GAP);
+                }
                 boolean link = kind == FtbText.Token.Kind.QUEST || kind == FtbText.Token.Kind.RECIPE
                         || kind == FtbText.Token.Kind.OPEN_URL;
                 int color = baseColor;
@@ -2217,15 +2231,15 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     color = Ui.ACCENT;
                 }
                 if (italic) {
-                    Ui.textScaled(g, font, Ui.italic(piece.text()), px, py, scale, color);
+                    Ui.textScaled(g, font, Ui.italic(piece.text()), textX, py, scale, color);
                 } else if (boldTint && !link && (Ui.PAGE_BOLD >>> 24) > 0
                         && (piece.text().indexOf("§l") >= 0 || piece.text().indexOf("§L") >= 0)) {
-                    Ui.textScaled(g, font, Ui.emphasizeBold(piece.text(), Ui.PAGE_BOLD), px, py, scale, color);
+                    Ui.textScaled(g, font, Ui.emphasizeBold(piece.text(), Ui.PAGE_BOLD), textX, py, scale, color);
                 } else {
-                    Ui.textScaled(g, font, piece.text(), px, py, scale, color);
+                    Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
                 }
                 if (kind == FtbText.Token.Kind.TOOLTIP) {
-                    g.fill(px, py + ph - 1, px + pw, py + ph, Ui.DIM);
+                    g.fill(textX, py + ph - 1, textX + textW, py + ph, Ui.DIM);
                     if (over) {
                         hoverTip = List.of(Component.literal(FtbText.legacyColors(token.target())));
                     }
@@ -2439,7 +2453,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     text = "§l" + text;
                 }
                 pieces.add(new GuidePageLayout.Piece(piece.token(), text, piece.x() + dx, piece.y(),
-                        piece.w(), piece.h(), piece.icon()));
+                        piece.w(), piece.h(), piece.icon(), piece.tipIcon()));
             }
             out.add(new GuidePageLayout.Line(line.y(), line.h(), List.copyOf(pieces)));
         }
