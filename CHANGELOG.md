@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1
+
+Minecraft 26.4 (NeoForge and Fabric) server compatibility hotfix. Minecraft 1.20.1, 1.21.1, and 26.1.2–26.3 remain on 2.2.0 with no changes.
+
+- Fixed a dedicated server startup crash on Minecraft 26.4 (`UnsupportedOperationException` during command registration) by routing `/kguide` command arguments, server-only suggestions, and permission checks through Minecraft 26.4's `SerializableArgument`, `SuggestionProviders.serverOnly`, and `PermissionProviderCheck` APIs.
+
 ## 2.2.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
