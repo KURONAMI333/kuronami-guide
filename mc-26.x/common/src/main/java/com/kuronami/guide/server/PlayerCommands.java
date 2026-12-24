@@ -11,11 +11,6 @@ import com.kuronami.guide.progress.PlayerProgress;
 import com.kuronami.guide.progress.ProgressRules;
 import com.kuronami.guide.team.TeamResolver;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.FloatArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -66,20 +61,20 @@ import java.util.function.BiConsumer;
  */
 final class PlayerCommands {
 
-    private static final SuggestionProvider<CommandSourceStack> CHAPTERS = (c, b) ->
-            Suggest.suggest(ProgressService.rules().model().chapters.keySet(), b);
-    private static final SuggestionProvider<CommandSourceStack> BOOKS = (c, b) ->
-            Suggest.suggest(ProgressData.guide().books().keySet(), b);
-    private static final SuggestionProvider<CommandSourceStack> SKILL_CHAPTERS = (c, b) ->
+    private static final SuggestionProvider<CommandSourceStack> CHAPTERS = Suggest.provider((server, player, c, b) ->
+            Suggest.suggest(ProgressService.rules().model().chapters.keySet(), b));
+    private static final SuggestionProvider<CommandSourceStack> BOOKS = Suggest.provider((server, player, c, b) ->
+            Suggest.suggest(ProgressData.guide().books().keySet(), b));
+    private static final SuggestionProvider<CommandSourceStack> SKILL_CHAPTERS = Suggest.provider((server, player, c, b) ->
             Suggest.suggest(ProgressService.rules().model().chapters.values().stream()
-                    .filter(ProgressModel.Chapter::isSkills).map(ch -> ch.id), b);
-    private static final SuggestionProvider<CommandSourceStack> ANY = (c, b) -> Suggest.suggest(
+                    .filter(ProgressModel.Chapter::isSkills).map(ch -> ch.id), b));
+    private static final SuggestionProvider<CommandSourceStack> ANY = Suggest.provider((server, player, c, b) -> Suggest.suggest(
             java.util.stream.Stream.concat(ProgressService.rules().model().chapters.keySet().stream(),
-                    ProgressService.rules().model().nodes.keySet().stream()), b);
-    private static final SuggestionProvider<CommandSourceStack> NODES = (c, b) ->
-            Suggest.suggest(ProgressService.rules().model().nodes.keySet(), b);
+                    ProgressService.rules().model().nodes.keySet().stream()), b));
+    private static final SuggestionProvider<CommandSourceStack> NODES = Suggest.provider((server, player, c, b) ->
+            Suggest.suggest(ProgressService.rules().model().nodes.keySet(), b));
     /** Quests and each of their tasks, in the {@code node#index} form the detector stores. */
-    private static final SuggestionProvider<CommandSourceStack> DETECTOR_TARGETS = (c, b) -> {
+    private static final SuggestionProvider<CommandSourceStack> DETECTOR_TARGETS = Suggest.provider((server, player, c, b) -> {
         List<String> targets = new ArrayList<>();
         for (ProgressModel.Node n : ProgressService.rules().model().nodes.values()) {
             targets.add(n.key);
@@ -88,7 +83,7 @@ final class PlayerCommands {
             }
         }
         return Suggest.suggest(targets, b);
-    };
+    });
 
     private PlayerCommands() {
     }
@@ -96,7 +91,7 @@ final class PlayerCommands {
     static void register(CommandDispatcher<CommandSourceStack> d) {
         // the root is shared with ProgressCommands (party commands are open to everyone), so each admin literal carries its own gate
         d.register(Commands.literal(Constants.COMMAND)
-                .then(Commands.literal("reset").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("reset").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .executes(c -> each(c, (p, pr) -> resetAll(p, pr), (p, pr) -> {
                                     clearOwnClaims(p, pr);
@@ -110,45 +105,45 @@ final class PlayerCommands {
                                             pr.clearPersonalNode(id(c));
                                             resetGuideItems(p, id(c));
                                         })))))
-                .then(Commands.literal("complete").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("complete").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(NODES)
                                         .executes(c -> each(c, (p, pr) -> complete(p, pr, id(c)))))))
-                .then(Commands.literal("complete_all").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("complete_all").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .executes(c -> each(c, PlayerCommands::completeAll))))
-                .then(Commands.literal("progress").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("progress").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(NODES)
-                                        .then(Commands.argument("task", IntegerArgumentType.integer(1))
-                                                .then(Commands.argument("value", LongArgumentType.longArg(0))
+                                        .then(Commands.argument("task", CmdArgs.integer(1))
+                                                .then(Commands.argument("value", CmdArgs.longArg(0))
                                                         .executes(c -> each(c, (p, pr) -> setProgress(c, pr))))))))
-                .then(Commands.literal("book_lock").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("book_lock").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.literal("on").executes(c -> bookLock(c, true)))
                                 .then(Commands.literal("off").executes(c -> bookLock(c, false)))))
-                .then(Commands.literal("book").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("book").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("book_id", IdentifierArgument.id()).suggests(BOOKS)
                                 .executes(c -> giveBook(c, IdentifierArgument.getId(c, "book_id").toString()))))
-                .then(Commands.literal("respec").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("respec").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(SKILL_CHAPTERS)
                                         .executes(c -> each(c, (p, pr) -> respec(p, pr, id(c)))))))
-                .then(Commands.literal("lock").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("lock").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(CHAPTERS)
                                         .executes(c -> each(c, (p, pr) -> chapterOpen(c, p, pr, false))))))
-                .then(Commands.literal("unlock").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("unlock").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(CHAPTERS)
                                         .executes(c -> each(c, (p, pr) -> chapterOpen(c, p, pr, true))))))
-                .then(Commands.literal("points").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("points").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(SKILL_CHAPTERS)
-                                        .then(Commands.argument("amount", IntegerArgumentType.integer())
+                                        .then(Commands.argument("amount", CmdArgs.integer())
                                                 .executes(c -> each(c, (p, pr) -> pr.bonus.merge(ProgressRules.key(chapter(c)),
-                                                        IntegerArgumentType.getInteger(c, "amount"), Integer::sum)))))))
-                .then(Commands.literal("block").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                                                        CmdArgs.getInteger(c, "amount"), Integer::sum)))))))
+                .then(Commands.literal("block").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("task")
                                 .then(Commands.argument("players", EntityArgument.players())
                                         .then(Commands.argument("node", IdentifierArgument.id()).suggests(NODES)
@@ -161,21 +156,21 @@ final class PlayerCommands {
                                                         .then(teleport((c, destination) ->
                                                                 giveBarrier(c, "node", id(c, "node"), destination)))))
                                         .then(Commands.literal("stage")
-                                                .then(Commands.argument("stage", StringArgumentType.word())
+                                                .then(Commands.argument("stage", CmdArgs.word())
                                                         .executes(c -> giveBarrier(c, "stage",
-                                                                StringArgumentType.getString(c, "stage"), null))
+                                                                CmdArgs.getString(c, "stage"), null))
                                                         .then(teleport((c, destination) -> giveBarrier(c, "stage",
-                                                                StringArgumentType.getString(c, "stage"), destination)))))))
+                                                                CmdArgs.getString(c, "stage"), destination)))))))
                         .then(Commands.literal("detector")
                                 .then(Commands.argument("players", EntityArgument.players())
-                                        .then(Commands.argument("target", StringArgumentType.string()).suggests(DETECTOR_TARGETS)
+                                        .then(Commands.argument("target", CmdArgs.string()).suggests(DETECTOR_TARGETS)
                                                 .executes(c -> giveDetector(c,
-                                                        StringArgumentType.getString(c, "target"), 8))
-                                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 64))
+                                                        CmdArgs.getString(c, "target"), 8))
+                                                .then(Commands.argument("radius", CmdArgs.integer(1, 64))
                                                         .executes(c -> giveDetector(c,
-                                                                StringArgumentType.getString(c, "target"),
-                                                                IntegerArgumentType.getInteger(c, "radius"))))))))
-                .then(Commands.literal("rewards").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                                                                CmdArgs.getString(c, "target"),
+                                                                CmdArgs.getInteger(c, "radius"))))))))
+                .then(Commands.literal("rewards").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("block")
                                 .then(Commands.argument("players", GameProfileArgument.gameProfile())
                                         .executes(c -> rewardsBlocked(c, true))))
@@ -185,24 +180,24 @@ final class PlayerCommands {
                         .then(Commands.literal("status")
                                 .then(Commands.argument("players", EntityArgument.players())
                                         .executes(PlayerCommands::rewardsStatus))))
-                .then(Commands.literal("team_stage").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("team_stage").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("add")
                                 .then(Commands.argument("players", EntityArgument.players())
-                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                        .then(Commands.argument("stage", CmdArgs.word())
                                                 .executes(c -> each(c, (p, pr) -> teamStage(p, pr,
-                                                        StringArgumentType.getString(c, "stage"), true))))))
+                                                        CmdArgs.getString(c, "stage"), true))))))
                         .then(Commands.literal("remove")
                                 .then(Commands.argument("players", EntityArgument.players())
-                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                        .then(Commands.argument("stage", CmdArgs.word())
                                                 .executes(c -> each(c, (p, pr) -> teamStage(p, pr,
-                                                        StringArgumentType.getString(c, "stage"), false)))))))
-                .then(Commands.literal("experience").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                                                        CmdArgs.getString(c, "stage"), false)))))))
+                .then(Commands.literal("experience").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .then(Commands.argument("id", IdentifierArgument.id()).suggests(SKILL_CHAPTERS)
-                                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0))
+                                        .then(Commands.argument("amount", CmdArgs.doubleArg(0))
                                                 .executes(c -> each(c, (p, pr) -> {
                                                     int levels = ProgressService.rules().addExperience(pr, chapter(c),
-                                                            DoubleArgumentType.getDouble(c, "amount"));
+                                                            CmdArgs.getDouble(c, "amount"));
                                                     if (levels > 0) {
                                                         ProgressService.event(p, pr, "level", chapter(c).id + "/");
                                                     }
@@ -385,11 +380,11 @@ final class PlayerCommands {
         if (n == null) {
             throw new IllegalArgumentException("Unknown node " + nodeId);
         }
-        int index = IntegerArgumentType.getInteger(c, "task") - 1;
+        int index = CmdArgs.getInteger(c, "task") - 1;
         if (index < 0 || index >= n.tasks.size()) {
             throw new IllegalArgumentException("Node " + nodeId + " has no task " + (index + 1));
         }
-        long value = TaskWrite.clamped(n.tasks.get(index), LongArgumentType.getLong(c, "value"));
+        long value = TaskWrite.clamped(n.tasks.get(index), CmdArgs.getLong(c, "value"));
         if (ProgressData.guide().item(n.key) != null
                 && c.getSource().getEntity() instanceof ServerPlayer actor) {
             ProgressService.setGuideTask(actor, n.key, index, value);
@@ -513,7 +508,7 @@ final class PlayerCommands {
 
     private static int giveBlock(CommandContext<CommandSourceStack> c, boolean task) throws CommandSyntaxException {
         boolean stage = !task && c.getNodes().stream().anyMatch(n -> "stage".equals(n.getNode().getName()));
-        String key = stage ? StringArgumentType.getString(c, "stage") : id(c, "node");
+        String key = stage ? CmdArgs.getString(c, "stage") : id(c, "node");
         if (!stage && !ProgressService.rules().model().nodes.containsKey(key)) {
             // a chapter id is not a node: the gate asks whether the quest itself was completed
             return unknown(c, key);
@@ -622,16 +617,16 @@ final class PlayerCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> facing(TeleportAction action, boolean relative) {
         return Commands.literal("facing")
-                .then(Commands.argument("yaw", FloatArgumentType.floatArg(-180F, 180F))
-                        .then(Commands.argument("pitch", FloatArgumentType.floatArg(-90F, 90F))
+                .then(Commands.argument("yaw", CmdArgs.floatArg(-180F, 180F))
+                        .then(Commands.argument("pitch", CmdArgs.floatArg(-90F, 90F))
                                 .executes(c -> action.apply(c, destination(c, relative, true)))));
     }
 
     private static BarrierTeleport destination(CommandContext<CommandSourceStack> c, boolean relative, boolean withFacing) {
         BlockPos pos = BlockPosArgument.getBlockPos(c, "pos");
         String dimension = IdentifierArgument.getId(c, "dimension").toString();
-        Float yaw = withFacing ? FloatArgumentType.getFloat(c, "yaw") : null;
-        Float pitch = withFacing ? FloatArgumentType.getFloat(c, "pitch") : null;
+        Float yaw = withFacing ? CmdArgs.getFloat(c, "yaw") : null;
+        Float pitch = withFacing ? CmdArgs.getFloat(c, "pitch") : null;
         return new BarrierTeleport(relative, dimension, pos.getX(), pos.getY(), pos.getZ(), yaw, pitch);
     }
 

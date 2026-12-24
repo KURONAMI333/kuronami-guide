@@ -17,7 +17,6 @@ import com.kuronami.guide.migration.NbtJson;
 import com.kuronami.guide.migration.PuffishMigration;
 import com.kuronami.guide.progress.TeamStoreData;
 import com.kuronami.guide.team.TeamResolver;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
@@ -70,7 +69,7 @@ final class MigrationCommands {
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> node() {
-        return Commands.literal("migrate").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_OWNER))
+        return Commands.literal("migrate").requires(Require.permission(Permissions.COMMANDS_OWNER))
                 .then(source("ftbquests", "ftbquests", MigrationCommands::ftbquests))
                 .then(source("puffish", null, MigrationCommands::puffish));
     }
@@ -82,14 +81,14 @@ final class MigrationCommands {
         root.then(Commands.literal("dry_run").executes(c -> run.run(c, defaultNamespace, Mode.DRY_RUN)));
         root.then(Commands.literal("apply").executes(c -> run.run(c, defaultNamespace, Mode.APPLY))
                 .then(Commands.literal("force").executes(c -> run.run(c, defaultNamespace, Mode.FORCE))));
-        root.then(Commands.argument("namespace", StringArgumentType.word())
-                .executes(c -> run.run(c, StringArgumentType.getString(c, "namespace"), Mode.DRY_RUN))
+        root.then(Commands.argument("namespace", CmdArgs.word())
+                .executes(c -> run.run(c, CmdArgs.getString(c, "namespace"), Mode.DRY_RUN))
                 .then(Commands.literal("dry_run")
-                        .executes(c -> run.run(c, StringArgumentType.getString(c, "namespace"), Mode.DRY_RUN)))
+                        .executes(c -> run.run(c, CmdArgs.getString(c, "namespace"), Mode.DRY_RUN)))
                 .then(Commands.literal("apply")
-                        .executes(c -> run.run(c, StringArgumentType.getString(c, "namespace"), Mode.APPLY))
+                        .executes(c -> run.run(c, CmdArgs.getString(c, "namespace"), Mode.APPLY))
                         .then(Commands.literal("force")
-                                .executes(c -> run.run(c, StringArgumentType.getString(c, "namespace"), Mode.FORCE)))));
+                                .executes(c -> run.run(c, CmdArgs.getString(c, "namespace"), Mode.FORCE)))));
         return root;
     }
 
