@@ -2185,6 +2185,23 @@ public final class ProgressService {
         return REVISIONS.getOrDefault(player, 0L);
     }
 
+    /** Sends a fresh view when an advancement changes a quest's {@code reached_when} guidance mark. */
+    public static void onAdvancementChanged(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        boolean guides = false;
+        for (com.kuronami.guide.data.Item item : ProgressData.guideRules().data().items().values()) {
+            if (item.reachedWhen() != null) {
+                guides = true;
+                break;
+            }
+        }
+        if (guides) {
+            markDirty(player);
+        }
+    }
+
     /** Experience is shared too: every member is marked, but only for the 10-tick (non-urgent) send. */
     static void markExperienceDirty(ServerPlayer player) {
         for (ServerPlayer member : TeamResolver.onlineMembers(player.server, player.getUUID())) {

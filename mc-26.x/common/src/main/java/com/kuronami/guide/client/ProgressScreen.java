@@ -247,7 +247,9 @@ public class ProgressScreen extends GuideScreen {
         }
         if (chapter != null && BookIndexLogic.indexLayoutOf(m,
                 BookIndexLogic.effectiveBookId(chapter)) != null) {
-            BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
+            String wanted = BookIndexLogic.effectiveBookId(chapter);
+            ClientModel.BookMeta meta = m.bookMeta(wanted);
+            BookSpreadIndexScreen.open(null, wanted, meta != null && meta.softProgress() ? null : chapter.id);
             return;
         }
         ProgressFeedback.click();
@@ -270,8 +272,9 @@ public class ProgressScreen extends GuideScreen {
                 break;
             }
         }
+        ClientModel.BookMeta meta = m.bookMeta(bookId);
         if (BookIndexLogic.indexLayoutOf(m, bookId) != null) {
-            BookSpreadIndexScreen.open(null, bookId, chapterId);
+            BookSpreadIndexScreen.open(null, bookId, meta != null && meta.softProgress() ? null : chapterId);
         } else {
             openTree(bookId, chapterId);
         }
@@ -357,7 +360,7 @@ public class ProgressScreen extends GuideScreen {
             }
         }
         if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
-            BookSpreadIndexScreen.open(null, wanted, entry.id);
+            BookSpreadIndexScreen.open(null, wanted, meta != null && meta.softProgress() ? null : entry.id);
         } else {
             openTree(wanted, entry.id);
         }
@@ -3029,6 +3032,11 @@ public class ProgressScreen extends GuideScreen {
     /** Keeps the open chapter by id, and per book, so another MOD's chapters never shift ours. */
     private static void rememberChapter(ClientModel.Chapter ch) {
         rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
+    }
+
+    /** Returns the last chapter id remembered for {@code bookId} in this session, or null. */
+    static String rememberedChapter(String bookId) {
+        return bookId == null || bookId.isEmpty() ? null : lastChapterByBook.get(bookId);
     }
 
     /** Keeps a chapter by book and chapter id, for screens that open a chapter without a tree-selected chapter. */

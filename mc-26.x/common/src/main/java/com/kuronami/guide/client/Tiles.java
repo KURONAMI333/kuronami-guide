@@ -736,6 +736,22 @@ final class Tiles {
     static void bookTile(GuiGraphicsExtractor g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
                          boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
                          boolean lockIcons) {
+        bookTile(g, shape, x, y, s, glyph, iconScale, hovered, lightTheme, reading, look, fraction, lockIcons, 0);
+    }
+
+    /** The palette's quiet reached mark for soft-progress books: sage on charcoal, moss ink on parchment. */
+    static int softReachedInk(boolean lightTheme) {
+        return lightTheme ? 0xFF476348 : 0xFF9CB49C;
+    }
+
+    /**
+     * As above, plus the soft-progress marks: {@code softMark} 1 is a reached node (a quiet rim towards
+     * {@link #softReachedInk} and a small tick in the bottom-right), 2 is the next stop (a steady accent
+     * halo and rim even without the pointer). 0 keeps the ordinary tile.
+     */
+    static void bookTile(GuiGraphicsExtractor g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
+                         boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
+                         boolean lockIcons, int softMark) {
         shape = shapeOf(shape);
         int big = drawnSize(shape, s);
         x -= (big - s) / 2;
@@ -746,6 +762,11 @@ final class Tiles {
                 : (hovered ? 0xFF362D25 : 0xFF28221D);
         int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF735B42)
                 : (hovered ? Ui.ACCENT : mix(0xFF886E50, Ui.ACCENT, 0.16f));
+        if (softMark == 2) {
+            rim = mix(rim, Ui.ACCENT, 0.65f);
+        } else if (softMark == 1) {
+            rim = mix(rim, softReachedInk(lightTheme), 0.65f);
+        }
         int shadow = lightTheme ? 0x24342412 : 0x6B000000;
         boolean locked = false;
         boolean reward = false;
@@ -766,10 +787,11 @@ final class Tiles {
             }
         }
         shape(g, shape, x + 1, y + 2, s, s, shadow);
-        if (hovered && m.halo != null && m.haloPad > 0) {
+        if ((hovered || softMark == 2) && m.halo != null && m.haloPad > 0) {
             int p = Math.round(s * m.haloPad);
+            float a = softMark == 2 ? (hovered ? 0.55f : 0.35f) : (lightTheme ? 0.50f : 0.60f);
             tinted(g, m.halo, x - p, y - p, s + p * 2, s + p * 2, 0, 1,
-                    withAlpha(Ui.ACCENT, lightTheme ? 0.50f : 0.60f));
+                    withAlpha(Ui.ACCENT, a));
         }
         shape(g, shape, x, y, s, s, rim);
         if (m.rimLight != null) {
@@ -827,6 +849,13 @@ final class Tiles {
             g.pose().translate(0, 0);
             float d = Math.max(5, s * 0.3f);
             icon(g, "dot", x + s - d * 0.8f, y - d * 0.2f, d, GOLD);
+            g.pose().popMatrix();
+        }
+        if (softMark == 1) {
+            g.pose().pushMatrix();
+            g.pose().translate(0, 0);
+            float d = Math.max(6, s * 0.34f);
+            icon(g, "tick", x + s - d * 0.95f, y + s - d * 0.95f, d, softReachedInk(lightTheme));
             g.pose().popMatrix();
         }
         if (locked && lockIcons) {

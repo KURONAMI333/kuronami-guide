@@ -257,6 +257,117 @@ final class BookIndexLogic {
         return Math.max(1, (footerY - startY + rowGap) / step);
     }
 
+    // ------------------------------------------------------------------ soft guide
+
+    /** How a chapter stands in a soft-progress book: no guidance quests, holding the next stop, or all reached. */
+    enum SoftChapterState { NONE, CURRENT, REACHED }
+
+    /** One quest offered to the soft guide: its key, its chapter, and whether it carries a {@code reached_when}. */
+    record SoftGuideEntry(String key, String chapterId, boolean hasReachedWhen) {
+    }
+
+    /** The next stop and each chapter's soft mark, computed from the entries and the server's reached keys. */
+    record SoftGuideState(@Nullable String currentKey, @Nullable String currentChapterId,
+                          Map<String, SoftChapterState> chapterStates) {
+        public SoftChapterState chapterState(String chapterId) {
+            SoftChapterState state = chapterStates.get(chapterId);
+            return state == null ? SoftChapterState.NONE : state;
+        }
+    }
+
+    /** The first guiding quest not yet reached is the next stop; chapters follow from that stop and their reached sets. */
+    static SoftGuideState softGuideCurrent(List<SoftGuideEntry> entries, Predicate<String> isReached) {
+        SoftGuideEntry current = null;
+        if (entries != null) {
+            for (SoftGuideEntry entry : entries) {
+                if (entry != null && entry.hasReachedWhen() && !isReached.test(entry.key())) {
+                    current = entry;
+                    break;
+                }
+            }
+        }
+        Map<String, Integer> guided = new LinkedHashMap<>();
+        Map<String, Integer> reachedCount = new LinkedHashMap<>();
+        if (entries != null) {
+            for (SoftGuideEntry entry : entries) {
+                if (entry == null || !entry.hasReachedWhen()) {
+                    continue;
+                }
+                guided.merge(entry.chapterId(), 1, Integer::sum);
+                if (isReached.test(entry.key())) {
+                    reachedCount.merge(entry.chapterId(), 1, Integer::sum);
+                }
+            }
+        }
+        Map<String, SoftChapterState> states = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : guided.entrySet()) {
+            String chapterId = e.getKey();
+            int total = e.getValue();
+            int reached = reachedCount.getOrDefault(chapterId, 0);
+            SoftChapterState state;
+            if (total <= 0) {
+                state = SoftChapterState.NONE;
+            } else if (current != null && java.util.Objects.equals(current.chapterId(), chapterId)) {
+                state = SoftChapterState.CURRENT;
+            } else if (reached >= total) {
+                state = SoftChapterState.REACHED;
+            } else {
+                state = SoftChapterState.NONE;
+            }
+            states.put(chapterId, state);
+        }
+        if (current != null && !states.containsKey(current.chapterId())) {
+            states.put(current.chapterId(), SoftChapterState.CURRENT);
+        }
+        return new SoftGuideState(current == null ? null : current.key(),
+                current == null ? null : current.chapterId(), Map.copyOf(states));
+    }
+
+    /** The same over a parsed model: each chapter's nodes in book order become the guide entries. */
+    static SoftGuideState softGuideOf(List<ClientModel.Chapter> chapters,
+                                      Function<ClientModel.Chapter, List<ClientModel.Node>> nodesOf,
+                                      Predicate<String> isReached) {
+        List<SoftGuideEntry> entries = new ArrayList<>();
+        if (chapters != null) {
+            for (ClientModel.Chapter chapter : chapters) {
+                List<ClientModel.Node> nodes = nodesOf == null ? null : nodesOf.apply(chapter);
+                if (nodes == null) {
+                    continue;
+                }
+                for (ClientModel.Node node : nodes) {
+                    if (node != null) {
+                        entries.add(new SoftGuideEntry(node.key, chapter.id, node.hasReachedWhen));
+                    }
+                }
+            }
+        }
+        return softGuideCurrent(entries, isReached);
+    }
+
+    /**
+     * Which chapter the soft index opens first: an explicit chapter argument wins, then the chapter of the next
+     * stop when it differs from the last shown soft chapter, then the remembered chapter, then the first chapter.
+     */
+    @Nullable
+    static String pickSoftGuideChapter(@Nullable String chapterIdParam, @Nullable String lastSoftChapterId,
+                                       @Nullable String currentSoftChapterId, @Nullable String rememberedChapterId,
+                                       List<String> availableChapterIds) {
+        if (availableChapterIds == null || availableChapterIds.isEmpty()) {
+            return chapterIdParam;
+        }
+        if (chapterIdParam != null && availableChapterIds.contains(chapterIdParam)) {
+            return chapterIdParam;
+        }
+        if (currentSoftChapterId != null && availableChapterIds.contains(currentSoftChapterId)
+                && !currentSoftChapterId.equals(lastSoftChapterId)) {
+            return currentSoftChapterId;
+        }
+        if (rememberedChapterId != null && availableChapterIds.contains(rememberedChapterId)) {
+            return rememberedChapterId;
+        }
+        return availableChapterIds.get(0);
+    }
+
     // ------------------------------------------------------------------ pure helpers
 
     /** One chapter's counts: how many entries it holds, finished, claimable and not yet opened. */

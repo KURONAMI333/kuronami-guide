@@ -185,8 +185,11 @@ public final class GuideBundleMapper {
         String path = "chapters." + chapter.name() + ".items." + item.id();
         JsonObject node = item.raw().deepCopy();
         for (String key : List.of("stages", "ranks", "tasks", "rewards", "cost", "requires", "opens",
-                "lifetime", "repeat", "page", "summary")) {
+                "lifetime", "repeat", "page", "summary", "reached_when")) {
             node.remove(key);
+        }
+        if (item.reachedWhen() != null) {
+            node.addProperty("has_reached_when", true);
         }
         Stage first = item.stages().isEmpty() ? null : item.stages().get(0);
 
@@ -352,6 +355,7 @@ public final class GuideBundleMapper {
             out.addProperty("related_links", f.relatedLinks());
         }
         out.addProperty("inventory_button", f.inventoryButton());
+        out.addProperty("soft_progress", f.softProgress());
         return out;
     }
 

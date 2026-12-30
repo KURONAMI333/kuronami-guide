@@ -243,7 +243,10 @@ public class ProgressScreen extends Screen {
         }
         if (chapter != null && BookIndexLogic.indexLayoutOf(m,
                 BookIndexLogic.effectiveBookId(chapter)) != null) {
-            BookSpreadIndexScreen.open(null, BookIndexLogic.effectiveBookId(chapter), chapter.id);
+            String chapterBook = BookIndexLogic.effectiveBookId(chapter);
+            ClientModel.BookMeta chapterMeta = m.bookMeta(chapterBook);
+            boolean softChapter = chapterMeta != null && chapterMeta.softProgress();
+            BookSpreadIndexScreen.open(null, chapterBook, softChapter ? null : chapter.id);
             return;
         }
         ProgressFeedback.click();
@@ -266,8 +269,9 @@ public class ProgressScreen extends Screen {
                 break;
             }
         }
+        ClientModel.BookMeta softMeta = m.bookMeta(bookId);
         if (BookIndexLogic.indexLayoutOf(m, bookId) != null) {
-            BookSpreadIndexScreen.open(null, bookId, chapterId);
+            BookSpreadIndexScreen.open(null, bookId, softMeta != null && softMeta.softProgress() ? null : chapterId);
         } else {
             openTree(bookId, chapterId);
         }
@@ -353,7 +357,8 @@ public class ProgressScreen extends Screen {
             }
         }
         if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
-            BookSpreadIndexScreen.open(null, wanted, entry.id);
+            BookSpreadIndexScreen.open(null, wanted,
+                    meta != null && meta.softProgress() ? null : entry.id);
         } else {
             openTree(wanted, entry.id);
         }
@@ -3026,6 +3031,11 @@ public class ProgressScreen extends Screen {
     /** Keeps the open chapter by id, and per book, so another MOD's chapters never shift ours. */
     private static void rememberChapter(ClientModel.Chapter ch) {
         rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
+    }
+
+    /** The chapter last left open in a book, or null when none was remembered yet. */
+    static @Nullable String rememberedChapter(String bookId) {
+        return bookId == null ? null : lastChapterByBook.get(bookId);
     }
 
     /** Keeps a chapter by book and chapter id, for screens that open a chapter without a tree-selected chapter. */

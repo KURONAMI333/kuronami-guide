@@ -24,5 +24,16 @@ public abstract class AdvancementCriterionMixin {
         if (cir.getReturnValueZ() && player != null && advancement != null && advancement.id() != null) {
             SkillExperience.onCriterion(player, advancement.id(), criterionName);
         }
+        if (cir.getReturnValueZ() && player != null) {
+            com.kuronami.guide.server.ProgressService.onAdvancementChanged(player);
+        }
+    }
+
+    @Inject(method = "revoke", at = @At("RETURN"))
+    private void kGuide$revokeCriterion(AdvancementHolder advancement, String criterionName,
+                                        CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ() && player != null) {
+            com.kuronami.guide.server.ProgressService.onAdvancementChanged(player);
+        }
     }
 }

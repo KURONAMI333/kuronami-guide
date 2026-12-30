@@ -139,6 +139,7 @@ public final class GuideDataValidator {
             for (Item item : chapter.items().values()) {
                 String itemPath = "chapters." + chapter.name() + ".items." + item.id();
                 check(item.visible(), Context.VISIBLE, itemPath + ".visible", chapter, file);
+                check(item.reachedWhen(), Context.OPENS, itemPath + ".reached_when", chapter, file);
                 for (Stage stage : item.stages()) {
                     String stagePath = itemPath + ".stages[" + stage.index() + "]";
                     check(stage.opens(), Context.OPENS, stagePath + ".opens", chapter, file);

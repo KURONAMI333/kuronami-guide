@@ -767,5 +767,6 @@
   "screen.kuronami_guide.page.scene_stack": "Стек",
   "screen.kuronami_guide.page.scene_blocks": "Материалы",
   "screen.kuronami_guide.page.scene_expand": "Увеличить",
-  "screen.kuronami_guide.page.scene_back": "Назад"
+  "screen.kuronami_guide.page.scene_back": "Назад",
+  "screen.kuronami_guide.soft_next": "Далее: %s"
 }

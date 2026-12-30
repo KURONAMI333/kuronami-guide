@@ -380,6 +380,11 @@ public final class ClientProgress {
         return view.state(key);
     }
 
+    /** Whether the server reads this quest's {@code reached_when} guidance condition as met. */
+    public static boolean isGuideReached(String key) {
+        return view.isGuideReached(key);
+    }
+
     /** The server's answer for the respec button; the snapshot has no rules to decide it. */
     public static boolean canRespec(String chapterId) {
         return view.canRespec(chapterId);
@@ -580,6 +585,7 @@ public final class ClientProgress {
         NodeQuickCard.clearPageContent();
         ClientCues.clear();
         ProgressScreen.clearViews();
+        BookSpreadIndexScreen.clearSoftChapterMemory();
         ProgressHud.clear();
         Motion.clear();
         QuestViewerData.clear();

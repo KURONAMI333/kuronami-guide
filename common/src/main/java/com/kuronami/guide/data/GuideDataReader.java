@@ -428,8 +428,11 @@ public final class GuideDataReader {
                 stages.add(new Stage(0, open, skeletonTasks, skeletonCost, skeletonRewards, page, summary, lifetime, o));
             }
         }
+        Condition reachedWhen = JsonHelp.exists(o, "reached_when")
+                ? Condition.withItemRefsResolved(Condition.of(o.get("reached_when")), namespace, chapterId)
+                : null;
         return new Item(id, key, chapterId, namespace, o, visible, List.copyOf(stages),
-                features.overlay(JsonHelp.obj(o, "features")), JsonHelp.boolOr(o, "shared", true));
+                features.overlay(JsonHelp.obj(o, "features")), JsonHelp.boolOr(o, "shared", true), reachedWhen);
     }
 
     /**

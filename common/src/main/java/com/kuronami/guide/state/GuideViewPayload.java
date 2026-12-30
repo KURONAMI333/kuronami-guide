@@ -39,6 +39,7 @@ public final class GuideViewPayload {
         JsonArray completed = new JsonArray();
         JsonArray unlocked = new JsonArray();
         JsonArray stages = new JsonArray();
+        JsonArray guideReached = new JsonArray();
 
         // one memo for the whole payload: a hidden branch is worked out once instead of once per item
         Map<String, Boolean> visibleMemo = new LinkedHashMap<>();
@@ -57,6 +58,9 @@ public final class GuideViewPayload {
             }
             views.add(key, v);
 
+            if (item.reachedWhen() != null && rules.evaluate(item.reachedWhen(), state, actor, now)) {
+                guideReached.add(key);
+            }
             if (rules.visible(state, actor, now, item, visibleMemo)) {
                 visible.add(key);
                 if (view.state() != GuideRules.State.LOCKED) {
@@ -160,6 +164,9 @@ public final class GuideViewPayload {
         out.add("completions", completions);
         out.add("completed", completed);
         out.add("completed_at", completedAt);
+        if (!guideReached.isEmpty()) {
+            out.add("guide_reached", guideReached);
+        }
 
         state.stagesSeen(actor, GuideState.Scope.PLAYER).forEach(stages::add);
         state.stagesSeen(actor, GuideState.Scope.TEAM).forEach(stages::add);

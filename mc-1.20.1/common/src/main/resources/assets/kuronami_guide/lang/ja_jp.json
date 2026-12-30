@@ -754,6 +754,7 @@
   "screen.kuronami_guide.book_bookmark_remove": "栞を外す",
   "screen.kuronami_guide.book_resize": "拡大",
   "screen.kuronami_guide.book_progress": "進捗",
+  "screen.kuronami_guide.soft_next": "つぎへ：%s",
   "screen.kuronami_guide.book_chapters": "章",
   "screen.kuronami_guide.book_entries": "項目",
   "screen.kuronami_guide.book_claim": "受取",

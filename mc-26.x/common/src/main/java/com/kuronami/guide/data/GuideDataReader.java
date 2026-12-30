@@ -385,6 +385,7 @@ public final class GuideDataReader {
         // relative item_stage refs resolve against this chapter here, with the validator's own rule, so the runtime
         // never looks up a spelling the checker accepted but the engine cannot find
         Condition visible = Condition.withItemRefsResolved(Condition.of(o.get("visible")), namespace, chapterId);
+        Condition reachedWhen = Condition.withItemRefsResolved(Condition.of(o.get("reached_when")), namespace, chapterId);
         Condition open = Condition.withItemRefsResolved(
                 JsonHelp.exists(o, "opens") ? Condition.of(o.get("opens"))
                         : requires(o.get("requires"), namespace, chapterId, chapterValue),
@@ -429,7 +430,7 @@ public final class GuideDataReader {
             }
         }
         return new Item(id, key, chapterId, namespace, o, visible, List.copyOf(stages),
-                features.overlay(JsonHelp.obj(o, "features")), JsonHelp.boolOr(o, "shared", true));
+                features.overlay(JsonHelp.obj(o, "features")), JsonHelp.boolOr(o, "shared", true), reachedWhen);
     }
 
     /**

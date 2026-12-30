@@ -271,6 +271,32 @@ class FeaturesPresetTest {
     }
 
     @Test
+    void softProgressDefaultsOffAndTravelsThroughTheBundle() {
+        assertFalse(Features.DEFAULT.softProgress());
+        assertFalse(Features.GUIDEBOOK.softProgress());
+        assertFalse(Features.MINIMAL.softProgress());
+        assertTrue(Features.of(json("{\"soft_progress\": true}")).softProgress());
+        assertFalse(Features.of(json("{\"preset\": \"minimal\", \"soft_progress\": true}")).overlay(
+                json("{\"soft_progress\": false}")).softProgress());
+
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "features": {"soft_progress": true}}
+                        """),
+                Map.of("chapters/p1.json", """
+                        {"book": "test:main", "items": {"press": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}
+                        """));
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+        JsonObject features = mapped.bundle().getAsJsonObject("book_settings")
+                .getAsJsonObject("test:main").getAsJsonObject("features");
+        assertTrue(features.has("soft_progress"));
+        assertTrue(features.get("soft_progress").getAsBoolean());
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(features);
+        assertTrue(client.softProgress());
+        assertEquals(ClientModel.BookFeatures.fromFeatures(data.books().get("test:main").features()), client);
+    }
+
+    @Test
     void inventoryButtonFollowsThePresetsAndIndividualKeys() {
         assertTrue(Features.DEFAULT.inventoryButton());
         assertTrue(Features.GUIDEBOOK.inventoryButton());

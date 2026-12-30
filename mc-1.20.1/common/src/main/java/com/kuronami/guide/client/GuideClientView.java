@@ -42,6 +42,7 @@ public final class GuideClientView {
     private final Set<String> chapterHidden = new HashSet<>();
     private final Set<String> completed = new HashSet<>();
     private final Set<String> stages = new HashSet<>();
+    private final Set<String> guideReached = new HashSet<>();
 
     private GuideClientView(JsonObject json) {
         PlayerProgress plain = new PlayerProgress();
@@ -145,6 +146,12 @@ public final class GuideClientView {
                 chapterHidden.add(text(e));
             }
         });
+        array(json, "guide_reached").forEach(e -> {
+            String key = text(e);
+            if (key != null) {
+                guideReached.add(key);
+            }
+        });
         array(json, "completed").forEach(e -> {
             String key = text(e);
             if (key != null) {
@@ -189,6 +196,16 @@ public final class GuideClientView {
 
     public ProgressRules.State state(String key) {
         return states.getOrDefault(key, ProgressRules.State.LOCKED);
+    }
+
+    /** The quest keys whose {@code reached_when} guidance condition the server currently reads as met. */
+    public Set<String> guideReached() {
+        return java.util.Collections.unmodifiableSet(guideReached);
+    }
+
+    /** Whether the server sent this quest key in {@code guide_reached}. */
+    public boolean isGuideReached(String key) {
+        return key != null && guideReached.contains(key);
     }
 
     /** The stage the server sent for this key, or -1 when it is not a v2 guide item. */

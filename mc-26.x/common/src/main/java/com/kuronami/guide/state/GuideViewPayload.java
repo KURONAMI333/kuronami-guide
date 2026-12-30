@@ -39,6 +39,7 @@ public final class GuideViewPayload {
         JsonArray completed = new JsonArray();
         JsonArray unlocked = new JsonArray();
         JsonArray stages = new JsonArray();
+        JsonArray guideReached = new JsonArray();
 
         // one memo for the whole payload: a hidden branch is worked out once instead of once per item
         Map<String, Boolean> visibleMemo = new LinkedHashMap<>();
@@ -66,6 +67,9 @@ public final class GuideViewPayload {
             if (view.state() == GuideRules.State.DONE || view.state() == GuideRules.State.CLAIM) {
                 // a collectable item is completed too, as in v1's completed set
                 completed.add(key);
+            }
+            if (item.reachedWhen() != null && rules.evaluate(item.reachedWhen(), state, actor, now)) {
+                guideReached.add(key);
             }
             completions.addProperty(key, state.completions(actor, key, rules.itemScope(item)));
             GuideState.StepTime at = state.stageTime(actor, key, rules.itemScope(item),
@@ -160,6 +164,9 @@ public final class GuideViewPayload {
         out.add("completions", completions);
         out.add("completed", completed);
         out.add("completed_at", completedAt);
+        if (!guideReached.isEmpty()) {
+            out.add("guide_reached", guideReached);
+        }
 
         state.stagesSeen(actor, GuideState.Scope.PLAYER).forEach(stages::add);
         state.stagesSeen(actor, GuideState.Scope.TEAM).forEach(stages::add);

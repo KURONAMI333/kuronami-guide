@@ -767,5 +767,6 @@
   "screen.kuronami_guide.page.scene_stack": "누적",
   "screen.kuronami_guide.page.scene_blocks": "재료",
   "screen.kuronami_guide.page.scene_expand": "확대",
-  "screen.kuronami_guide.page.scene_back": "뒤로"
+  "screen.kuronami_guide.page.scene_back": "뒤로",
+  "screen.kuronami_guide.soft_next": "다음: %s"
 }

@@ -11,11 +11,12 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                        boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                        boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                        boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
-                       String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton) {
+                       String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton,
+                       boolean softProgress) {
 
     public static final Features DEFAULT = new Features(true, true, true, true, true, true, "same_tier", true,
             true, true, true, true, true, true, true, true, false, true, true, true, true, true, true,
-            "column", "tree", null, true);
+            "column", "tree", null, true, false);
 
     /** 既定のプリセットとして対外に公開する名。 */
     public static final String PRESET_QUEST_TREE = "quest_tree";
@@ -26,12 +27,12 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
     public static final Features GUIDEBOOK = new Features(
             false, true, true, true, false, false, "same_tier", false, false, false, false,
             false, false, false, true, true, false, true, true, true, true, true, true,
-            "spread", "spread", null, true);
+            "spread", "spread", null, true, false);
     /** 最小構成プリセットのベース値（個別キーが上書きする）。 */
     public static final Features MINIMAL = new Features(
             false, true, false, false, false, false, "same_tier", false, false, false, false,
             false, false, false, true, false, false, false, false, false, false, false, false,
-            "spread", "spread", null, false);
+            "spread", "spread", null, false, false);
 
     /** The form before page and index layouts existed: a plain column page and a tree index. */
     public Features(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -39,7 +40,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                     boolean tasks, boolean rewards, boolean points) {
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                 tasks, rewards, points, true, true, true, true, true, false, true, true, true, true,
-                true, true, "column", "tree", null, true);
+                true, true, "column", "tree", null, true, false);
     }
 
     /** The form before the feature switches existed: the new switches default on. */
@@ -49,7 +50,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                     String indexLayout) {
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                 tasks, rewards, points, true, true, true, true, true, false, true, true, true, true,
-                true, true, pageLayout, indexLayout, null, true);
+                true, true, pageLayout, indexLayout, null, true, false);
     }
 
     /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
@@ -63,7 +64,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                 tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                 sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                true, true, pageLayout, indexLayout, null, true);
+                true, true, pageLayout, indexLayout, null, true, false);
     }
 
     /** The form before {@code related_links} existed: the related items follow the index layout. */
@@ -78,7 +79,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                 tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                 sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                sceneExpand, unreadMarks, pageLayout, indexLayout, null, true);
+                sceneExpand, unreadMarks, pageLayout, indexLayout, null, true, false);
     }
 
     /** The form before {@code inventory_button} existed: the inventory shelf defaults on. */
@@ -93,7 +94,7 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
         this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                 tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                 sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true);
+                sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true, false);
     }
 
     /**
@@ -174,7 +175,8 @@ public record Features(boolean openWithoutBook, boolean bookItem, boolean lookup
                 json.has("related_links") && !json.get("related_links").isJsonNull()
                         ? Boolean.valueOf(JsonHelp.boolOr(json, "related_links", true))
                         : effective.relatedLinks,
-                JsonHelp.boolOr(json, "inventory_button", effective.inventoryButton));
+                JsonHelp.boolOr(json, "inventory_button", effective.inventoryButton),
+                JsonHelp.boolOr(json, "soft_progress", effective.softProgress));
     }
 
     /** A layout name the screen knows, or the value already in force: an unknown name never moves the book. */

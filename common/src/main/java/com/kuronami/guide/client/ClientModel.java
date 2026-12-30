@@ -218,10 +218,11 @@ public final class ClientModel {
                                boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                                boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                                boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
-                               String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton) {
+                               String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton,
+                               boolean softProgress) {
         public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
                 "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
-                true, true, true, true, "column", "tree", null, true);
+                true, true, true, true, "column", "tree", null, true, false);
 
         /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
         public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -234,7 +235,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    true, true, pageLayout, indexLayout, null, true);
+                    true, true, pageLayout, indexLayout, null, true, false);
         }
 
         /** The form before {@code related_links} existed: the related items follow the index layout. */
@@ -249,7 +250,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    sceneExpand, unreadMarks, pageLayout, indexLayout, null, true);
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, null, true, false);
         }
 
         /** The form before {@code inventory_button} existed: the inventory shelf defaults on. */
@@ -264,7 +265,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true);
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true, false);
         }
 
         public BookFeatures {
@@ -301,7 +302,7 @@ public final class ClientModel {
                     f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
                     f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
                     f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout(), f.relatedLinks(),
-                    f.inventoryButton());
+                    f.inventoryButton(), f.softProgress());
         }
 
         public com.kuronami.guide.data.Features toFeatures() {
@@ -309,7 +310,7 @@ public final class ClientModel {
                     questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
                     progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
                     sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout,
-                    relatedLinks, inventoryButton);
+                    relatedLinks, inventoryButton, softProgress);
         }
 
         /** These switches with another features object's named keys (and its preset, if any) laid over them. */
@@ -348,6 +349,11 @@ public final class ClientModel {
             if (shell.sounds().flip() != null) {
                 flipSound = shell.sounds().flip();
             }
+        }
+
+        /** Whether this book draws its progress as soft guidance instead of locked gates. */
+        public boolean softProgress() {
+            return features != null && features.softProgress();
         }
 
         /** A book's form written before page macros existed: no macros. */
@@ -993,6 +999,8 @@ public final class ClientModel {
         public final int detailWidth;
         /** {@code visibility.hide_lock_icon}: this node draws no lock badge. */
         public final boolean hideLockIcon;
+        /** The server says this quest carries a {@code reached_when} guidance condition. */
+        public final boolean hasReachedWhen;
         /** {@code hide_from_recipe_viewer}; null = follow the file's {@code default_quest_disable_jei}. */
         public final Boolean hideFromRecipeViewer;
         /** {@code guide_page}: the page a guide mod opens for this quest, "" when unset. */
@@ -1046,6 +1054,7 @@ public final class ClientModel {
             this.size = size;
             this.optional = o.has("optional") && o.get("optional").isJsonPrimitive() && o.get("optional").getAsBoolean();
             this.readByDefault = ProgressModel.boolOf(o, "read_by_default");
+            this.hasReachedWhen = ProgressModel.boolOf(o, "has_reached_when");
             this.cost = PackNumbers.intOr(o.get("cost"), 0);
             this.flexible = flexible(o, ch);
             this.sequentialTasks = ProgressModel.boolOr(o, "sequential_tasks", ch.defaultSequentialTasks);

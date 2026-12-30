@@ -309,4 +309,52 @@ class FeaturesPresetTest {
         assertTrue(client.hud());
         assertEquals(server, client.toFeatures());
     }
+
+    @Test
+    void softProgressDefaultsOffAndTravelsThroughBundle() {
+        assertFalse(Features.DEFAULT.softProgress());
+        assertFalse(Features.GUIDEBOOK.softProgress());
+        assertFalse(Features.MINIMAL.softProgress());
+        assertFalse(ClientModel.BookFeatures.DEFAULT.softProgress());
+
+        Features on = Features.of(json("{\"preset\": \"guidebook\", \"soft_progress\": true}"));
+        assertTrue(on.softProgress());
+        assertFalse(on.tasks());
+
+        Features older = new Features(true, true, true, true, true, true, "same_tier", true,
+                true, true, true, true, true, true, true, true, false, true, true, true, true,
+                true, true, "column", "tree", null, true);
+        assertFalse(older.softProgress());
+
+        ClientModel.BookFeatures olderClient = new ClientModel.BookFeatures(true, true, true, true, true, true,
+                "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
+                true, true, true, true, "column", "tree", null, true);
+        assertFalse(olderClient.softProgress());
+
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+                         "preset": "guidebook", "features": {"soft_progress": true}}
+                        """),
+                Map.of("chapters/p1.json", """
+                        {"book": "test:main", "items": {"press": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}
+                        """));
+        assertTrue(data.books().get("test:main").features().softProgress());
+
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+        JsonObject features = mapped.bundle().getAsJsonObject("book_settings")
+                .getAsJsonObject("test:main").getAsJsonObject("features");
+        assertTrue(features.has("soft_progress"));
+        assertTrue(features.get("soft_progress").getAsBoolean());
+
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(features);
+        assertTrue(client.softProgress());
+        assertEquals(ClientModel.BookFeatures.fromFeatures(data.books().get("test:main").features()), client);
+        assertTrue(client.toFeatures().softProgress());
+
+        ClientModel.BookMeta meta = new ClientModel.BookMeta("test:main", "Main", null, null,
+                client.pageLayout(), client.indexLayout(), null, null, null, null, null, null,
+                Map.of(), null, null, null, null, false, null, false, client);
+        assertTrue(meta.softProgress());
+    }
 }

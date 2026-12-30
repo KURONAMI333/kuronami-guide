@@ -229,6 +229,10 @@ public final class GuideBundleMapper {
             node.addProperty("summary", first.summary());
         }
         node.add("features", features(item.features()));
+        node.remove("reached_when");
+        if (item.reachedWhen() != null) {
+            node.addProperty("has_reached_when", true);
+        }
 
         if (item.stages().size() > 1) {
             JsonArray ranks = new JsonArray();
@@ -352,6 +356,7 @@ public final class GuideBundleMapper {
             out.addProperty("related_links", f.relatedLinks());
         }
         out.addProperty("inventory_button", f.inventoryButton());
+        out.addProperty("soft_progress", f.softProgress());
         return out;
     }
 

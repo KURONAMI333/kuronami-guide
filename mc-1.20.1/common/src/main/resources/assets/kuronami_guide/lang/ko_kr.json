@@ -754,6 +754,7 @@
   "screen.kuronami_guide.book_bookmark_remove": "책갈피 제거",
   "screen.kuronami_guide.book_resize": "확대",
   "screen.kuronami_guide.book_progress": "진행도",
+  "screen.kuronami_guide.soft_next": "다음: %s",
   "screen.kuronami_guide.book_chapters": "장",
   "screen.kuronami_guide.book_entries": "항목",
   "screen.kuronami_guide.book_claim": "받기",

@@ -42,6 +42,7 @@ public final class GuideClientView {
     private final Set<String> chapterHidden = new HashSet<>();
     private final Set<String> completed = new HashSet<>();
     private final Set<String> stages = new HashSet<>();
+    private final Set<String> guideReached = new HashSet<>();
 
     private GuideClientView(JsonObject json) {
         PlayerProgress plain = new PlayerProgress();
@@ -162,6 +163,12 @@ public final class GuideClientView {
         array(json, "recent").forEach(e -> {
             if (text(e) != null) {
                 plain.recent.addLast(text(e));
+            }
+        });
+        array(json, "guide_reached").forEach(e -> {
+            String key = text(e);
+            if (key != null) {
+                guideReached.add(key);
             }
         });
         JsonObject flags = obj(json, "flags");
@@ -304,6 +311,21 @@ public final class GuideClientView {
 
     public Set<String> stages() {
         return stages;
+    }
+
+    /** The quest keys whose {@code reached_when} guidance condition the server currently reads as met. */
+    public Set<String> guideReached() {
+        return java.util.Collections.unmodifiableSet(guideReached);
+    }
+
+    /** Whether the server evaluated {@code reached_when} as true for this guide item. */
+    public boolean isGuideReached(String key) {
+        return key != null && guideReached.contains(key);
+    }
+
+    /** Alias for {@link #isGuideReached(String)}. */
+    public boolean guideReached(String key) {
+        return isGuideReached(key);
     }
 
     private static ProgressRules.State stateOf(String name) {

@@ -87,6 +87,13 @@ public final class BookSpreadIndexScreen extends Screen {
     private double treePressX;
     private double treePressY;
     private BookTreeLayout.Camera treeDragStart;
+    /** The chapter last opened per soft-progress book, so one book does not carry its memory into another. */
+    private static final java.util.Map<String, String> LAST_SOFT_CHAPTER = new java.util.HashMap<>();
+
+    /** Clears the soft-progress chapter memory when the player leaves the world. */
+    static void clearSoftChapterMemory() {
+        LAST_SOFT_CHAPTER.clear();
+    }
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -225,6 +232,24 @@ public final class BookSpreadIndexScreen extends Screen {
     private String pickChapter(ClientModel m) {
         if (m == null || bookChapters.isEmpty()) {
             return null;
+        }
+        if (softProgressActive()) {
+            String book = effectiveBookId(bookChapters.get(0));
+            List<String> ids = new ArrayList<>();
+            for (ClientModel.Chapter chapter : bookChapters) {
+                if (!ClientProgress.chapterAlwaysHidden(chapter.id)) {
+                    ids.add(chapter.id);
+                }
+            }
+            String currentSoftChapter = softGuide().currentChapterId();
+            String picked = BookIndexLogic.pickSoftGuideChapter(chapterIdParam, LAST_SOFT_CHAPTER.get(book),
+                    currentSoftChapter, ProgressScreen.rememberedChapter(book), ids);
+            if (currentSoftChapter != null && book != null) {
+                LAST_SOFT_CHAPTER.put(book, currentSoftChapter);
+            }
+            if (picked != null) {
+                return picked;
+            }
         }
         for (ClientModel.Chapter chapter : bookChapters) {
             if (chapter.id.equals(chapterIdParam) && !ClientProgress.chapterAlwaysHidden(chapter.id)) {
@@ -374,9 +399,11 @@ public final class BookSpreadIndexScreen extends Screen {
         GuidePageLayout.Rect c = lastLeft;
         int y = drawBookHeader(g, mt, c, mouseX, mouseY, true);
         int footerY = c.y() + c.h() - FOOTER_H;
+        int lift = softNextShown() ? 20 : 0;
         if (introMode) {
             drawIntro(g, mt, c, y, footerY);
-            drawBookProgress(g, m, c.x(), footerY - 22, c.w());
+            drawBookProgress(g, m, c.x(), footerY - 22 - lift, c.w());
+            drawSoftNext(g, m, c.x(), c.w(), footerY, mouseX, mouseY);
             return;
         }
         if (progressBarShown()) {
@@ -386,7 +413,7 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_chapters"), c.x() + c.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
-        int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+        int cap = rowCapacity(y, footerY - lift, ROW_H, ROW_GAP);
         chapterPage = clampPage(chapterPage, bookChapters.size(), cap);
         for (ClientModel.Chapter chapter : pageSlice(bookChapters, chapterPage, cap)) {
             drawChapterRow(g, m, chapter, c.x(), y, c.w(), mouseX, mouseY);
@@ -395,13 +422,12 @@ public final class BookSpreadIndexScreen extends Screen {
         drawPager(g, mt, c.x(), footerY + 1, c.w(), chapterPage, pageCount(bookChapters.size(), cap),
                 () -> chapterPage = clampPage(chapterPage - 1, bookChapters.size(), cap), mouseX, mouseY,
                 () -> chapterPage = clampPage(chapterPage + 1, bookChapters.size(), cap));
+        drawSoftNext(g, m, c.x(), c.w(), footerY, mouseX, mouseY);
     }
 
     private void drawIntro(GuiGraphics g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int y, int footerY) {
-        BookAppearance.Separator sep = mt.separator();
-        BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y, c.w());
-        y += sep.h() + 8;
-        int limit = footerY - 30;
+        y += 4;
+        int limit = footerY - (softNextShown() ? 50 : 30);
         for (String line : GuidePageLayout.wrapLines(meta == null || meta.landingText() == null ? "" : meta.landingText(),
                 c.w(), c.w(), s -> Ui.textWidthScaled(font, s, 1f))) {
             if (y + 9 > limit) {
@@ -464,10 +490,8 @@ public final class BookSpreadIndexScreen extends Screen {
                 && (query == null || query.isBlank());
         if (landing) {
             // the pamphlet opening: the book's own words on the left page, the entries on the right
-            BookAppearance.Separator sep = mt.separator();
-            BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y, left.w());
-            int ly = y + sep.h() + 8;
-            int limit = footerY - 30;
+            int ly = y + 4;
+            int limit = footerY - (softNextShown() ? 50 : 30);
             for (String line : GuidePageLayout.wrapLines(meta.landingText(), left.w(), left.w(),
                     s -> Ui.textWidthScaled(font, s, 1f))) {
                 if (ly + 9 > limit) {
@@ -476,7 +500,8 @@ public final class BookSpreadIndexScreen extends Screen {
                 Ui.text(g, font, line, left.x(), ly, Ui.TEXT);
                 ly += 13;
             }
-            drawBookProgress(g, m, left.x(), footerY - 22, left.w());
+            drawBookProgress(g, m, left.x(), footerY - 22 - (softNextShown() ? 20 : 0), left.w());
+            drawSoftNext(g, m, left.x(), left.w(), footerY, mouseX, mouseY);
             drawSearchField(g, right, mouseX, mouseY);
             int rightY = right.y() + 18;
             Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), right.x() + right.w() / 2, rightY, Ui.BRIGHT);
@@ -613,6 +638,75 @@ public final class BookSpreadIndexScreen extends Screen {
         return BookIndexLogic.chapterProgressShown(meta == null ? null : meta.features());
     }
 
+    private boolean softProgressActive() {
+        return meta != null && meta.softProgress();
+    }
+
+    private SoftGuideState softGuide() {
+        ClientModel m = ClientProgress.model();
+        if (m == null) {
+            return new SoftGuideState(null, null, java.util.Map.of());
+        }
+        return BookIndexLogic.softGuideOf(bookChapters, chapter -> entriesOf(chapter),
+                ClientProgress::isGuideReached);
+    }
+
+    private boolean softNextShown() {
+        return softProgressActive() && softGuide().currentKey() != null;
+    }
+
+    /** A small right-pointing chevron drawn pixel by pixel (the soft-progress "next" mark). */
+    private static void softChevron(GuiGraphics g, int x, int y, int color) {
+        for (int r = 0; r < 7; r++) {
+            int w = r <= 3 ? r + 1 : 7 - r;
+            g.fill(x, y + r, x + w, y + r + 1, color);
+        }
+    }
+
+    private void drawSoftMark(GuiGraphics g, int x, int y, SoftChapterState state) {
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        if (state == SoftChapterState.CURRENT) {
+            softChevron(g, x + 3, y, Ui.ACCENT);
+        } else if (state == SoftChapterState.REACHED) {
+            Tiles.icon(g, "tick", x, y, 10, Tiles.softReachedInk(light));
+        }
+    }
+
+    /** The left page's quiet next-stop bar above the pager; shows only when the soft current stop is known. */
+    private void drawSoftNext(GuiGraphics g, ClientModel m, int x, int w, int footerY, int mouseX, int mouseY) {
+        if (!softProgressActive() || m == null) {
+            return;
+        }
+        String key = softGuide().currentKey();
+        if (key == null) {
+            return;
+        }
+        ClientModel.Node node = m.nodesByKey.get(key);
+        if (node == null) {
+            return;
+        }
+        int barY = footerY - 18;
+        int h = 16;
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
+        Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, x, barY, w, h, Ui.R2, Ui.HAIRLINE);
+        String full = "\u25b8 "
+                + Component.translatable("screen.kuronami_guide.soft_next", node.title.getString()).getString();
+        String shown = trim(full, Math.max(12, w - 12));
+        Ui.text(g, font, shown, x + 6, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
+        if (over) {
+            hoverTip = List.of(Component.literal(full));
+        }
+        clicks.add(new Click(x, barY, w, h, () -> {
+            ClientModel.Chapter owner = m.chapterOf.get(node.key);
+            if (owner != null) {
+                ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
+            }
+            ProgressFeedback.click();
+            GuidePageScreen.open(this, node.key);
+        }));
+    }
+
     /** The book's progress: its label and value over the bar. */
     private void drawBookProgress(GuiGraphics g, ClientModel m, int x, int y, int w) {
         if (!progressBarShown()) {
@@ -655,9 +749,11 @@ public final class BookSpreadIndexScreen extends Screen {
             states.add(ClientProgress.state(node.key));
             read.add(store.isRead(node.key, node.readByDefault));
         }
+        boolean soft = softProgressActive();
+        SoftChapterState softState = soft ? softGuide().chapterState(chapter.id) : SoftChapterState.NONE;
         Stats stats = stats(states, read);
         ChapterBadge badge = badgeFor(stats);
-        int badgeW = badgeWidth(g, badge, stats);
+        int badgeW = soft ? (softState == SoftChapterState.NONE ? 0 : 12) : badgeWidth(g, badge, stats);
         if (chapter.iconTexture != null) {
             Tiles.textureIcon(g, chapter.iconTexture, x, y + 2, 12);
         } else if (!chapter.icon.isEmpty()) {
@@ -665,9 +761,13 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         int tx = x + 16;
         String title = trim(chapter.title.getString(), Math.max(12, w - 16 - badgeW - 4));
-        boolean locked = ClientProgress.chapterLocked(chapter.id);
+        boolean locked = !soft && ClientProgress.chapterLocked(chapter.id);
         Ui.text(g, font, selected && !locked ? boldFit(title, Math.max(12, w - 16 - badgeW - 4)) : title, tx, y + 4, locked ? Ui.DIM : selected ? Ui.BRIGHT : Ui.TEXT);
-        drawChapterBadge(g, badge, stats, x + w - badgeW, y + 3, badgeW);
+        if (soft) {
+            drawSoftMark(g, x + w - 12, y + 4, softState);
+        } else {
+            drawChapterBadge(g, badge, stats, x + w - badgeW, y + 3, badgeW);
+        }
         clicks.add(new Click(x, y, w, ROW_H, () -> {
             selectedChapterId = chapter.id;
             ProgressScreen.rememberChapter(bookId, chapter.id);
@@ -680,9 +780,18 @@ public final class BookSpreadIndexScreen extends Screen {
 
     private void drawEntryRow(GuiGraphics g, ClientModel m, ClientModel.Node node, int x, int y, int w,
                               int mouseX, int mouseY) {
-        boolean locked = ProgressScreen.refusesDetails(node);
+        boolean soft = softProgressActive();
+        SoftGuideState guide = soft ? softGuide() : null;
+        boolean current = soft && node.key.equals(guide.currentKey());
+        boolean reached = soft && ClientProgress.isGuideReached(node.key);
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
+        if (current) {
+            g.fill(x, y, x + w, y + ROW_H, Tiles.withAlpha(Ui.ACCENT, light ? 0.14f : 0.13f));
+        }
+        boolean locked = !soft && ProgressScreen.refusesDetails(node);
         EntryBadge badge = entryBadge(ClientProgress.state(node.key), BookReadState.get().isRead(node.key, node.readByDefault));
-        int badgeW = entryBadgeWidth(g, badge);
+        int badgeW = soft ? (current || reached ? 12 : 0) : entryBadgeWidth(g, badge);
         if (node.iconTexture != null) {
             Tiles.textureIcon(g, node.iconTexture, x, y + 2, 12);
         } else if (node.iconEntity != null) {
@@ -692,11 +801,18 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         int tx = x + 16;
         String title = trim(node.title.getString(), Math.max(12, w - 16 - badgeW - 4));
-        boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
         Ui.text(g, font, title, tx, y + 4, locked ? Ui.DIM : over ? Ui.BRIGHT : Ui.TEXT);
-        drawEntryBadge(g, badge, node, x + w - badgeW, y + 2, badgeW);
+        if (soft) {
+            if (current) {
+                softChevron(g, x + w - 11, y + 5, Ui.ACCENT);
+            } else if (reached) {
+                Tiles.icon(g, "tick", x + w - 10, y + 3, 10, Tiles.softReachedInk(light));
+            }
+        } else {
+            drawEntryBadge(g, badge, node, x + w - badgeW, y + 2, badgeW);
+        }
         clicks.add(new Click(x, y, w, ROW_H, () -> {
-            if (ProgressScreen.refusesDetails(node)) {
+            if (!soft && ProgressScreen.refusesDetails(node)) {
                 ProgressFeedback.locked();
             } else {
                 ClientModel.Chapter owner = m.chapterOf.get(node.key);
@@ -843,7 +959,7 @@ public final class BookSpreadIndexScreen extends Screen {
     /** The mark-all-read tick: a quiet framed chip at the foot, shown only while something is still unread. */
     private void markAllReadButton(GuiGraphics g, int x, int y, int mouseX, int mouseY,
                                    List<String> keys, java.util.Set<String> readByDefault) {
-        if (!unreadMarksShown()) {
+        if (!unreadMarksShown() || softProgressActive()) {
             return;
         }
         boolean anyUnread = false;
@@ -1212,7 +1328,7 @@ public final class BookSpreadIndexScreen extends Screen {
 
     /** The chapters the tab strips may show: every chapter in a reading book, the unhidden ones with progress. */
     private List<ClientModel.Chapter> tabChapters() {
-        boolean progress = chapterProgressShown();
+        boolean progress = chapterProgressShown() && !softProgressActive();
         List<ClientModel.Chapter> tabs = new ArrayList<>(bookChapters.size());
         for (ClientModel.Chapter chapter : bookChapters) {
             if (!progress || !ClientProgress.chapterHidden(chapter.id)) {
@@ -1250,7 +1366,7 @@ public final class BookSpreadIndexScreen extends Screen {
             treeTabFollowId = selectedChapterId;
         }
         treeTabPage = bar.page();
-        boolean progress = chapterProgressShown();
+        boolean progress = chapterProgressShown() && !softProgressActive();
         for (BookTreeLayout.Ribbon ribbon : bar.ribbons()) {
             ClientModel.Chapter chapter = tabs.get(ribbon.index());
             boolean selected = chapter.id.equals(selectedChapterId);
@@ -1302,6 +1418,14 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         if (locked) {
             g.fill(ix, iy, ix + iw, iy + iw, Tiles.withAlpha(0xFF000000 | (Ui.GROUND & 0xFFFFFF), 0.55f));
+        }
+        if (softProgressActive()) {
+            SoftChapterState softState = softGuide().chapterState(chapter.id);
+            if (softState == SoftChapterState.CURRENT) {
+                softChevron(g, x + w - 10, y + 5, Ui.ACCENT);
+            } else if (softState == SoftChapterState.REACHED) {
+                Tiles.icon(g, "tick", x + w - 11, y + 4, 8, Tiles.softReachedInk(light));
+            }
         }
         if (over) {
             hoverTip = List.of(chapter.title);
@@ -1541,8 +1665,10 @@ public final class BookSpreadIndexScreen extends Screen {
      */
     private void drawTreeNodes(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
                                BookTreeLayout.Camera cam, GuidePageLayout.Rect canvas, String hovered) {
-        boolean reading = !chapterProgressShown();
-        boolean lockIcons = m.fileSettingsFor(bookId).lockIcons;
+        boolean soft = softProgressActive();
+        SoftGuideState guide = soft ? softGuide() : null;
+        boolean reading = !chapterProgressShown() || soft;
+        boolean lockIcons = !soft && m.fileSettingsFor(bookId).lockIcons;
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         float zoom = (float) cam.zoom();
         g.pose().pushPose();
@@ -1561,8 +1687,16 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             Tiles.Look look = reading ? Tiles.Look.OPEN : ClientProgress.look(n.key);
             double fraction = reading ? 0 : Motion.fill(n.key, ClientProgress.fraction(n.key));
+            int softMark = 0;
+            if (soft) {
+                if (n.key.equals(guide.currentKey())) {
+                    softMark = 2;
+                } else if (ClientProgress.isGuideReached(n.key)) {
+                    softMark = 1;
+                }
+            }
             Tiles.bookTile(g, n.shape, x, y, size, ClientProgress.glyphFor(n), n.iconScale, over, light, reading,
-                    look, fraction, lockIcons);
+                    look, fraction, lockIcons, softMark);
         }
         g.pose().popPose();
         if (hovered != null) {

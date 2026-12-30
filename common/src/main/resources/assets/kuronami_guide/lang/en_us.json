@@ -754,6 +754,7 @@
   "screen.kuronami_guide.book_bookmark_remove": "Remove bookmark",
   "screen.kuronami_guide.book_resize": "Enlarge",
   "screen.kuronami_guide.book_progress": "Progress",
+  "screen.kuronami_guide.soft_next": "Next: %s",
   "screen.kuronami_guide.book_chapters": "Chapters",
   "screen.kuronami_guide.book_entries": "Entries",
   "screen.kuronami_guide.book_claim": "Claim",

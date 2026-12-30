@@ -2166,6 +2166,22 @@ public final class ProgressService {
         flush(player);
     }
 
+    /**
+     * Re-sends the view when an advancement criterion changed and any guide item tracks {@code reached_when}
+     * (no toast, no sound, no save write).
+     */
+    public static void onAdvancementChanged(ServerPlayer player) {
+        if (player == null || ServerPlayers.isFake(player)) {
+            return;
+        }
+        for (Item item : guide().items().values()) {
+            if (item.reachedWhen() != null) {
+                markDirty(player);
+                return;
+            }
+        }
+    }
+
     /** Marks every online member of the player's team, because the change was to shared progress. */
     static void markDirty(ServerPlayer player) {
         // the player itself is always marked: at login it is not in the player list yet, so the team lookup misses it

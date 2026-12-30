@@ -362,6 +362,11 @@ public final class ClientProgress {
         return view.unlocked(key);
     }
 
+    /** Whether the server marked this soft-progress guide item as reached for the player. */
+    public static boolean isGuideReached(String key) {
+        return key != null && view.guideReached(key);
+    }
+
     /** The client's copy of a quest barrier: the same rule the server uses, from the sent sets. */
     public static boolean barrierAllows(String mode, String key) {
         if (key == null || key.isEmpty()) {
@@ -577,6 +582,7 @@ public final class ClientProgress {
         NodeQuickCard.clearPageContent();
         ClientCues.clear();
         ProgressScreen.clearViews();
+        BookSpreadIndexScreen.clearSoftChapterMemory();
         ProgressHud.clear();
         Motion.clear();
         QuestViewerData.clear();
