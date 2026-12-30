@@ -633,12 +633,23 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         return meta != null && meta.softProgress();
     }
 
+    private SoftGuideState cachedSoftGuide;
+    private long cachedSoftRevision = Long.MIN_VALUE;
+    private List<ClientModel.Chapter> cachedSoftChapters;
+
     private SoftGuideState softGuide() {
         ClientModel m = ClientProgress.model();
         if (m == null) {
             return new SoftGuideState(null, null, java.util.Map.of());
         }
-        return BookIndexLogic.softGuideOf(bookChapters, this::entriesOf, ClientProgress::isGuideReached);
+        long rev = ClientProgress.revision();
+        if (cachedSoftGuide != null && cachedSoftRevision == rev && cachedSoftChapters == bookChapters) {
+            return cachedSoftGuide;
+        }
+        cachedSoftGuide = BookIndexLogic.softGuideOf(bookChapters, this::entriesOf, ClientProgress::isGuideReached);
+        cachedSoftRevision = rev;
+        cachedSoftChapters = bookChapters;
+        return cachedSoftGuide;
     }
 
     private boolean softNextShown() {

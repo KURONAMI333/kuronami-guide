@@ -2185,20 +2185,17 @@ public final class ProgressService {
         return REVISIONS.getOrDefault(player, 0L);
     }
 
-    /** Sends a fresh view when an advancement changes a quest's {@code reached_when} guidance mark. */
+    /** Sends a fresh view to this player when an advancement changes a guide item's {@code reached_when} mark. */
     public static void onAdvancementChanged(ServerPlayer player) {
-        if (player == null) {
+        if (player == null || player.connection == null || ServerPlayers.isFake(player)) {
             return;
         }
-        boolean guides = false;
         for (com.kuronami.guide.data.Item item : ProgressData.guideRules().data().items().values()) {
             if (item.reachedWhen() != null) {
-                guides = true;
-                break;
+                DIRTY.put(player.getUUID(), true);
+                REVISIONS.merge(player.getUUID(), 1L, Long::sum);
+                return;
             }
-        }
-        if (guides) {
-            markDirty(player);
         }
     }
 

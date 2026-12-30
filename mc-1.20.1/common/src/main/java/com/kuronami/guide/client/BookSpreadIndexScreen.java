@@ -527,7 +527,8 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), left.x() + left.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, left.x() + left.w() / 2, y + 9, left.w());
         y += 19;
-        int leftCap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+        int lift = softNextShown() ? 20 : 0;
+        int leftCap = rowCapacity(y, footerY - lift, ROW_H, ROW_GAP);
         int perSpread = leftCap + rowCapacity(right.y() + 37, footerY, ROW_H, ROW_GAP);
         flatPage = clampPage(flatPage, filtered.size(), perSpread);
         int from = flatPage * perSpread;
@@ -536,6 +537,7 @@ public final class BookSpreadIndexScreen extends Screen {
             drawEntryRow(g, m, filtered.get(i), left.x(), rowY, left.w(), mouseX, mouseY);
             rowY += ROW_H + ROW_GAP;
         }
+        drawSoftNext(g, m, left.x(), left.w(), footerY, mouseX, mouseY);
         drawSearchField(g, right, mouseX, mouseY);
         int rightY = right.y() + 18;
         boolean rightHas = from + leftCap < filtered.size();
@@ -627,28 +629,42 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private boolean unreadMarksShown() {
-        return meta == null || meta.features() == null || meta.features().unreadMarks();
+        return !softProgressActive()
+                && (meta == null || meta.features() == null || meta.features().unreadMarks());
     }
 
     private boolean progressBarShown() {
-        return meta == null || meta.features() == null || meta.features().progressBar();
+        return !softProgressActive()
+                && (meta == null || meta.features() == null || meta.features().progressBar());
     }
 
     private boolean chapterProgressShown() {
-        return BookIndexLogic.chapterProgressShown(meta == null ? null : meta.features());
+        return !softProgressActive()
+                && BookIndexLogic.chapterProgressShown(meta == null ? null : meta.features());
     }
 
     private boolean softProgressActive() {
         return meta != null && meta.softProgress();
     }
 
+    private SoftGuideState cachedSoftGuide;
+    private long cachedSoftRevision = Long.MIN_VALUE;
+    private List<ClientModel.Chapter> cachedSoftChapters;
+
     private SoftGuideState softGuide() {
         ClientModel m = ClientProgress.model();
         if (m == null) {
             return new SoftGuideState(null, null, java.util.Map.of());
         }
-        return BookIndexLogic.softGuideOf(bookChapters, chapter -> entriesOf(chapter),
+        long rev = ClientProgress.revision();
+        if (cachedSoftGuide != null && cachedSoftRevision == rev && cachedSoftChapters == bookChapters) {
+            return cachedSoftGuide;
+        }
+        cachedSoftGuide = BookIndexLogic.softGuideOf(bookChapters, chapter -> entriesOf(chapter),
                 ClientProgress::isGuideReached);
+        cachedSoftRevision = rev;
+        cachedSoftChapters = bookChapters;
+        return cachedSoftGuide;
     }
 
     private boolean softNextShown() {
@@ -1888,7 +1904,7 @@ public final class BookSpreadIndexScreen extends Screen {
             if (!node.key.equals(hit)) {
                 continue;
             }
-            if (!ProgressScreen.refusesDetails(node)) {
+            if (softProgressActive() || !ProgressScreen.refusesDetails(node)) {
                 ClientModel.Chapter chapter = selectedChapter();
                 if (chapter != null) {
                     ProgressScreen.rememberChapter(BookIndexLogic.effectiveBookId(chapter), chapter.id);

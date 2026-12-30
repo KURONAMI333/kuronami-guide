@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Top-left inventory book shelf & clean first join:
+  - Displays icon-only buttons for every visible guide book along the top-left edge of survival and creative inventories, clearing the recipe book automatically when opened and registering exclusion zones with JEI, EMI, and REI (1.21.1).
+  - Added `features.inventory_button` (boolean; defaults to `true` on `quest_tree` and `guidebook`, `false` on `minimal`) to control whether a book appears on the inventory shelf.
+  - Stopped handing out a duplicate generic starter book on first join when standalone guidebooks handle their own access (`StarterBookRule`).
+- Complete hiding of internal pack/editor items from player inventories and recipe viewers:
+  - Removed all 11 internal items (`guide_book`, `quest_task_block`, `quest_barrier`, `quest_detector`, `task_screen_1/3/5/7`, `task_screen_configurator`, `loot_crate_opener`, `loot_crate`) from creative tabs (including Operator Utilities), tagged them with `c:hidden_from_recipe_viewers`, hid their plain stacks in JEI, EMI, and REI, and suppressed empty quest/crate categories and workstations when no quests or crates exist.
+  - Removed the generic `guide_book` crafting recipe and recipe-unlock advancement so picking up a vanilla book never unlocks an unused guide book recipe.
+  - Registry entries, existing worlds, `/give`, and `/kguide book` remain 100% intact; added OP command `/kguide admin_item <item>` (permission level 2, full MC 26.4 command validation support) for pack authors.
+- Lock-free soft guidance (`features.soft_progress`):
+  - Added opt-in `features.soft_progress` (default `false`) and per-entry `reached_when` conditions (reusing the existing condition schema, evaluated server-side and synced live on advancement grant/revoke via `guide_reached` with zero save growth, zero chat spam, and zero toasts).
+  - Keeps every chapter and entry freely readable with no locks, no `0/N` progress bars, and no unread diamond noise, highlighting reached entries with a calm ink check (`✓`), the next recommended entry with a subtle accent bookmark (`▸`) and light row tint, and a one-click `▸ Next: <entry>` shortcut at the foot of the cover and left page.
+  - Automatically lands on the newly active chapter when reopening the book after advancing, ignores reference chapters without `reached_when`, and integrates naturally with `book_tree` (subtle reached rim/tick and accent halo on the active node).
+- Guidebook polish:
+  - Fixed a duplicate ornamental separator line on the book cover (`introMode` and flat-index landing page).
+  - Added inline texture icon support in tooltip tokens, angled centered `{entity_view:...}` rendering, improved table widths, 1.20.1 nine-slice rendering, and scene tooltip polish.
+
 ## 2.2.1
 
 Minecraft 26.4 (NeoForge and Fabric) server compatibility hotfix. Minecraft 1.20.1, 1.21.1, and 26.1.2–26.3 remain on 2.2.0 with no changes.

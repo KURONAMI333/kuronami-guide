@@ -2167,16 +2167,17 @@ public final class ProgressService {
     }
 
     /**
-     * Re-sends the view when an advancement criterion changed and any guide item tracks {@code reached_when}
-     * (no toast, no sound, no save write).
+     * Re-sends the view to this player when an advancement criterion changed and any guide item tracks
+     * {@code reached_when} (no toast, no sound, no save write).
      */
     public static void onAdvancementChanged(ServerPlayer player) {
-        if (player == null || ServerPlayers.isFake(player)) {
+        if (player == null || player.connection == null || ServerPlayers.isFake(player)) {
             return;
         }
         for (Item item : guide().items().values()) {
             if (item.reachedWhen() != null) {
-                markDirty(player);
+                DIRTY.put(player.getUUID(), true);
+                REVISIONS.merge(player.getUUID(), 1L, Long::sum);
                 return;
             }
         }
