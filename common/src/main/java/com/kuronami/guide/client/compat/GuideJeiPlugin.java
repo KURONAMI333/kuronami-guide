@@ -9,6 +9,7 @@ import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
 import com.kuronami.guide.client.viewer.QuestViewerIndex;
 import com.kuronami.guide.client.viewer.QuestViewerIndex.Hit;
+import com.kuronami.guide.item.HiddenItems;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
@@ -139,6 +140,14 @@ public final class GuideJeiPlugin implements IModPlugin {
         categoryEmbeds.clear();
         recipeIndex = null;
         try {
+            List<ItemStack> hidden = HiddenItems.allStacks();
+            if (!hidden.isEmpty()) {
+                try {
+                    runtime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, hidden);
+                } catch (RuntimeException ex) {
+                    Constants.LOG.warn("JEI could not hide the guide's admin items", ex);
+                }
+            }
             RecipeViewer.Holder.set("jei", new RecipeViewer() {
             @Override
             public void showRecipes(ItemStack stack) {
@@ -720,11 +729,14 @@ public final class GuideJeiPlugin implements IModPlugin {
                 return List.of();
             }
             if (focus.getRole() == RecipeIngredientRole.CATALYST) {
-                if (stack.is(QuestViewerRecipe.book().getItem())) {
-                    return List.of(QuestViewerJeiCategory.TYPE);
+                List<RecipeType<?>> types = new java.util.ArrayList<>(2);
+                if (stack.is(QuestViewerRecipe.book().getItem()) && !all().isEmpty()) {
+                    types.add(QuestViewerJeiCategory.TYPE);
                 }
-                return stack.is(ViewerIcons.crate().getItem())
-                        ? List.of(CrateViewerJeiCategory.TYPE) : List.of();
+                if (stack.is(ViewerIcons.crate().getItem()) && !crateRecipes().isEmpty()) {
+                    types.add(CrateViewerJeiCategory.TYPE);
+                }
+                return types;
             }
             var index = QuestViewerData.index();
             var query = QuestViewerData.query(stack);

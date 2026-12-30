@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "%s のクエストリンクを解除しました",
   "commands.kuronami_guide.giver.none": "%s にはクエストリンクがありません",
   "commands.kuronami_guide.giver.player_only": "クエストギバーを変更できるのはプレイヤーだけです",
+  "commands.kuronami_guide.admin_item.given": "%s を渡しました",
+  "commands.kuronami_guide.admin_item.unknown": "不明な管理アイテム: %s",
   "commands.kuronami_guide.giver.list.header": "クエストギバー: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "リンクされたクエストギバーはありません",

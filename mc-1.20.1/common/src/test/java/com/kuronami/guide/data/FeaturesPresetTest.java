@@ -269,4 +269,42 @@ class FeaturesPresetTest {
         assertTrue(client.hud());
         assertEquals(server, client.toFeatures());
     }
+
+    @Test
+    void inventoryButtonFollowsThePresetsAndIndividualKeys() {
+        assertTrue(Features.DEFAULT.inventoryButton());
+        assertTrue(Features.GUIDEBOOK.inventoryButton());
+        assertFalse(Features.MINIMAL.inventoryButton());
+        assertFalse(Features.of(json("{\"inventory_button\": false}")).inventoryButton());
+        assertTrue(Features.of(json("{\"preset\": \"minimal\", \"inventory_button\": true}")).inventoryButton());
+        assertFalse(Features.of(json("{\"preset\": \"guidebook\", \"inventory_button\": false}")).inventoryButton());
+        // an overlay that does not name it keeps the value in force
+        assertFalse(Features.MINIMAL.overlay(json("{\"hud\": true}")).inventoryButton());
+
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(json("{\"inventory_button\": false}"));
+        assertFalse(client.inventoryButton());
+        assertFalse(ClientModel.BookFeatures.fromFeatures(Features.MINIMAL).inventoryButton());
+        assertTrue(ClientModel.BookFeatures.fromFeatures(Features.GUIDEBOOK).inventoryButton());
+        assertEquals(Features.MINIMAL, ClientModel.BookFeatures.fromFeatures(Features.MINIMAL).toFeatures());
+        assertEquals(Features.GUIDEBOOK, ClientModel.BookFeatures.fromFeatures(Features.GUIDEBOOK).toFeatures());
+    }
+
+    @Test
+    void inventoryButtonTravelsThroughTheBundle() {
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+                         "features": {"inventory_button": false}}
+                        """),
+                Map.of("chapters/p1.json", """
+                        {"book": "test:main", "items": {"press": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}
+                        """));
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+        JsonObject features = mapped.bundle().getAsJsonObject("book_settings")
+                .getAsJsonObject("test:main").getAsJsonObject("features");
+        assertTrue(features.has("inventory_button"));
+        assertFalse(features.get("inventory_button").getAsBoolean());
+        assertEquals(ClientModel.BookFeatures.fromFeatures(data.books().get("test:main").features()),
+                ClientModel.BookFeatures.of(features));
+    }
 }

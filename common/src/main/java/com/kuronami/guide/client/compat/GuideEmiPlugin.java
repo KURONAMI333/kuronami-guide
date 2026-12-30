@@ -6,6 +6,7 @@ import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
+import com.kuronami.guide.item.HiddenItems;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
@@ -44,18 +45,27 @@ public class GuideEmiPlugin implements EmiPlugin {
 
     @Override
     public void register(EmiRegistry registry) {
-        registry.addCategory(QuestViewerEmiCategory.CATEGORY);
-        registry.addCategory(CrateViewerEmiCategory.CATEGORY);
-        registry.addWorkstation(QuestViewerEmiCategory.CATEGORY, EmiStack.of(QuestViewerRecipe.book()));
-        registry.addWorkstation(CrateViewerEmiCategory.CATEGORY, EmiStack.of(ViewerIcons.crate()));
-        for (var crate : CrateViewerData.all()) {
-            if (!crate.contents().isEmpty()) {
+        for (ItemStack hidden : HiddenItems.allStacks()) {
+            registry.removeEmiStacks(EmiStack.of(hidden));
+        }
+        // a category with nothing to show is not registered at all (no empty tab in EMI's list)
+        List<CrateViewerData.Recipe> crates = CrateViewerData.all().stream()
+                .filter(crate -> !crate.contents().isEmpty()).toList();
+        if (!crates.isEmpty()) {
+            registry.addCategory(CrateViewerEmiCategory.CATEGORY);
+            registry.addWorkstation(CrateViewerEmiCategory.CATEGORY, EmiStack.of(ViewerIcons.crate()));
+            for (CrateViewerData.Recipe crate : crates) {
                 registry.addRecipe(new CrateViewerEmiRecipe(crate));
             }
         }
-        for (var hit : QuestViewerData.index().hits()) {
-            QuestViewerRecipe recipe = new QuestViewerRecipe(hit);
-            if (!recipe.stacks().isEmpty()) {
+        List<QuestViewerRecipe> quests = QuestViewerData.index().hits().stream()
+                .map(QuestViewerRecipe::new)
+                .filter(recipe -> !recipe.stacks().isEmpty())
+                .toList();
+        if (!quests.isEmpty()) {
+            registry.addCategory(QuestViewerEmiCategory.CATEGORY);
+            registry.addWorkstation(QuestViewerEmiCategory.CATEGORY, EmiStack.of(QuestViewerRecipe.book()));
+            for (QuestViewerRecipe recipe : quests) {
                 registry.addRecipe(new QuestViewerEmiRecipe(recipe));
             }
         }

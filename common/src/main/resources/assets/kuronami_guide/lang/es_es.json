@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "Se ha quitado el vínculo de búsqueda de %s",
   "commands.kuronami_guide.giver.none": "%s no tiene ningún vínculo de búsqueda",
   "commands.kuronami_guide.giver.player_only": "Solo un jugador puede cambiar un dador de búsquedas",
+  "commands.kuronami_guide.admin_item.given": "Se entregó %s",
+  "commands.kuronami_guide.admin_item.unknown": "Objeto de administración desconocido: %s",
   "commands.kuronami_guide.giver.list.header": "Entregadores de misiones: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "No hay ningún entregador de misiones vinculado",

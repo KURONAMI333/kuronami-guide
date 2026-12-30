@@ -6,6 +6,7 @@ import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
 import com.kuronami.guide.client.viewer.QuestViewerData;
+import com.kuronami.guide.item.HiddenItems;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.EmiPlugin;
 import dev.emi.emi.api.EmiRegistry;
@@ -44,18 +45,29 @@ public class GuideEmiPlugin implements EmiPlugin {
 
     @Override
     public void register(EmiRegistry registry) {
-        registry.addCategory(QuestViewerEmiCategory.CATEGORY);
-        registry.addCategory(CrateViewerEmiCategory.CATEGORY);
-        registry.addWorkstation(QuestViewerEmiCategory.CATEGORY, EmiStack.of(QuestViewerRecipe.book()));
-        registry.addWorkstation(CrateViewerEmiCategory.CATEGORY, EmiStack.of(ViewerIcons.crate()));
-        for (var crate : CrateViewerData.all()) {
-            if (!crate.contents().isEmpty()) {
+        for (ItemStack hidden : HiddenItems.allStacks()) {
+            registry.removeEmiStacks(EmiStack.of(hidden));
+        }
+        List<CrateViewerData.Recipe> crates = CrateViewerData.all().stream()
+                .filter(crate -> !crate.contents().isEmpty()).toList();
+        if (!crates.isEmpty()) {
+            registry.addCategory(CrateViewerEmiCategory.CATEGORY);
+            registry.addWorkstation(CrateViewerEmiCategory.CATEGORY, EmiStack.of(ViewerIcons.crate()));
+            for (var crate : crates) {
                 registry.addRecipe(new CrateViewerEmiRecipe(crate));
             }
         }
+        List<QuestViewerRecipe> quests = new ArrayList<>();
         for (var hit : QuestViewerData.index().hits()) {
             QuestViewerRecipe recipe = new QuestViewerRecipe(hit);
             if (!recipe.stacks().isEmpty()) {
+                quests.add(recipe);
+            }
+        }
+        if (!quests.isEmpty()) {
+            registry.addCategory(QuestViewerEmiCategory.CATEGORY);
+            registry.addWorkstation(QuestViewerEmiCategory.CATEGORY, EmiStack.of(QuestViewerRecipe.book()));
+            for (QuestViewerRecipe recipe : quests) {
                 registry.addRecipe(new QuestViewerEmiRecipe(recipe));
             }
         }

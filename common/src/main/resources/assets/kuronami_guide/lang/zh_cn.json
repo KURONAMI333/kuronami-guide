@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "已清除 %s 的任务链接",
   "commands.kuronami_guide.giver.none": "%s 没有任务链接",
   "commands.kuronami_guide.giver.player_only": "只有玩家可以更改任务发放者",
+  "commands.kuronami_guide.admin_item.given": "已给予 %s",
+  "commands.kuronami_guide.admin_item.unknown": "未知的管理物品：%s",
   "commands.kuronami_guide.giver.list.header": "任务给予者: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "没有已链接的任务给予者",

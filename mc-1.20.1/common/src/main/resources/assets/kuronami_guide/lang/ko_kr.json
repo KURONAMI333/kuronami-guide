@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "%s의 퀘스트 연결을 해제했습니다",
   "commands.kuronami_guide.giver.none": "%s에는 퀘스트 연결이 없습니다",
   "commands.kuronami_guide.giver.player_only": "퀘스트 제공자는 플레이어만 변경할 수 있습니다",
+  "commands.kuronami_guide.admin_item.given": "%s 지급됨",
+  "commands.kuronami_guide.admin_item.unknown": "알 수 없는 관리 아이템: %s",
   "commands.kuronami_guide.giver.list.header": "퀘스트 지급자: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "연결된 퀘스트 지급자가 없습니다",

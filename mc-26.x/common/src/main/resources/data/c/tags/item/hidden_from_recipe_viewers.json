@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "kuronami_guide:guide_book",
+    "kuronami_guide:quest_task_block",
+    "kuronami_guide:quest_barrier",
+    "kuronami_guide:quest_detector",
+    "kuronami_guide:task_screen_1",
+    "kuronami_guide:task_screen_3",
+    "kuronami_guide:task_screen_5",
+    "kuronami_guide:task_screen_7",
+    "kuronami_guide:task_screen_configurator",
+    "kuronami_guide:loot_crate_opener",
+    "kuronami_guide:loot_crate"
+  ]
+}

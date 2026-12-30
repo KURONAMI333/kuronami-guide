@@ -351,6 +351,7 @@ public final class GuideBundleMapper {
         if (f.relatedLinks() != null) {
             out.addProperty("related_links", f.relatedLinks());
         }
+        out.addProperty("inventory_button", f.inventoryButton());
         return out;
     }
 

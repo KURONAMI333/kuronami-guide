@@ -37,7 +37,6 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
@@ -54,7 +53,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -211,22 +209,6 @@ public class GuideFabric implements ModInitializer {
                 id("loot_crate_opener"),
                 BlockEntityType.Builder.of(LootCrateOpenerBlockEntity::new, LOOT_CRATE_OPENER_BLOCK).build(null));
         ModBlockEntities.setLootCrateOpener(openerBe);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(e -> {
-            e.accept(GUIDE_BOOK);
-            e.accept(QUEST_TASK_ITEM);
-            e.accept(QUEST_BARRIER_ITEM);
-            e.accept(QUEST_DETECTOR_ITEM);
-            e.accept(TASK_SCREEN_1_ITEM);
-            e.accept(TASK_SCREEN_3_ITEM);
-            e.accept(TASK_SCREEN_5_ITEM);
-            e.accept(TASK_SCREEN_7_ITEM);
-            e.accept(TASK_SCREEN_CONFIGURATOR);
-            e.accept(LOOT_CRATE_OPENER_ITEM);
-            e.accept(LOOT_CRATE);
-            for (net.minecraft.world.item.ItemStack crate : LootCrates.creativeStacks()) {
-                e.accept(crate);
-            }
-        });
         // legacy channel receivers (this Fabric API predates payload types): decode on the network
         // thread, then hand the payload to the server thread, where common code runs
         registerC2S(id("action"), ActionPayload::decode, CommonClass::onAction);

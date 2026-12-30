@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "Le lien de quête de %s a été retiré",
   "commands.kuronami_guide.giver.none": "%s n'a aucun lien de quête",
   "commands.kuronami_guide.giver.player_only": "Seul un joueur peut modifier un donneur de quêtes",
+  "commands.kuronami_guide.admin_item.given": "%s donné",
+  "commands.kuronami_guide.admin_item.unknown": "Objet d’administration inconnu : %s",
   "commands.kuronami_guide.giver.list.header": "Donneurs de quêtes : %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "Aucun donneur de quête n'est lié",

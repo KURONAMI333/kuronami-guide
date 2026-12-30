@@ -41,7 +41,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -234,25 +233,6 @@ public class Guide {
         LOOT_CONDITIONS.register(modBus);
         TRIGGERS.register(modBus);
         ModDataComponents.setLootCrate(LOOT_CRATE_COMPONENT);
-        modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.OP_BLOCKS) {
-                e.accept(GUIDE_BOOK);
-                e.accept(QUEST_TASK_ITEM);
-                e.accept(QUEST_BARRIER_ITEM);
-                e.accept(QUEST_DETECTOR_ITEM);
-                e.accept(TASK_SCREEN_1_ITEM);
-                e.accept(TASK_SCREEN_3_ITEM);
-                e.accept(TASK_SCREEN_5_ITEM);
-                e.accept(TASK_SCREEN_7_ITEM);
-                e.accept(TASK_SCREEN_CONFIGURATOR);
-                e.accept(LOOT_CRATE_OPENER_ITEM);
-                e.accept(LOOT_CRATE);
-                for (net.minecraft.world.item.ItemStack crate
-                        : com.kuronami.guide.server.LootCrates.creativeStacks()) {
-                    e.accept(crate);
-                }
-            }
-        });
         modBus.addListener(Guide::registerPayloads);
         modBus.addListener(Guide::registerCapabilities);
         NeoForge.EVENT_BUS.addListener(Guide::addReloadListener);

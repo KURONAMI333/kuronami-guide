@@ -71,10 +71,12 @@ public final class InventoryQuestButton extends ImageButton {
             return;
         }
         ClientModel model = ClientProgress.model();
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(model);
+        List<BookIndexLogic.VisibleBook> allBooks = BookIndexLogic.visibleBooks(model);
         boolean ftbSidebarLoaded = Services.PLATFORM.isModLoaded("ftblibrary")
                 || Services.PLATFORM.isModLoaded("emi");
-        if (!books.isEmpty()) {
+        if (!allBooks.isEmpty()) {
+            // the shelf shows only the books whose form allows it: an empty shelf stays empty (no generic button)
+            List<BookIndexLogic.VisibleBook> books = BookIndexLogic.shelfBooks(model);
             for (int i = 0; i < books.size(); i++) {
                 add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
                         i, ftbSidebarLoaded));
@@ -94,8 +96,9 @@ public final class InventoryQuestButton extends ImageButton {
             return List.of();
         }
         ClientModel model = ClientProgress.model();
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(model);
-        int count = !books.isEmpty() ? books.size() : (model != null && !model.chapters.isEmpty() ? 1 : 0);
+        List<BookIndexLogic.VisibleBook> allBooks = BookIndexLogic.visibleBooks(model);
+        int count = !allBooks.isEmpty() ? BookIndexLogic.shelfBooks(model).size()
+                : (model != null && !model.chapters.isEmpty() ? 1 : 0);
         if (count <= 0) {
             return List.of();
         }

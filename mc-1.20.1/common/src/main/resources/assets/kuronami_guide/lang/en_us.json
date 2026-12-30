@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "Cleared the quest link from %s",
   "commands.kuronami_guide.giver.none": "%s has no quest link",
   "commands.kuronami_guide.giver.player_only": "Only a player can change a quest giver",
+  "commands.kuronami_guide.admin_item.given": "Gave %s",
+  "commands.kuronami_guide.admin_item.unknown": "Unknown admin item: %s",
   "commands.kuronami_guide.giver.list.header": "Quest givers: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "No quest giver is linked",

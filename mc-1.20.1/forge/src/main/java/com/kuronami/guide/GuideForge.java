@@ -48,7 +48,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -59,7 +58,6 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.event.AddReloadListenerEvent;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
@@ -284,24 +282,6 @@ public class GuideForge {
         BLOCK_ENTITIES.register(modBus);
         ITEMS.register(modBus);
         LOOT_CONDITIONS.register(modBus);
-        modBus.addListener((BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.OP_BLOCKS) {
-                e.accept(GUIDE_BOOK);
-                e.accept(QUEST_TASK_ITEM);
-                e.accept(QUEST_BARRIER_ITEM);
-                e.accept(QUEST_DETECTOR_ITEM);
-                e.accept(TASK_SCREEN_1_ITEM);
-                e.accept(TASK_SCREEN_3_ITEM);
-                e.accept(TASK_SCREEN_5_ITEM);
-                e.accept(TASK_SCREEN_7_ITEM);
-                e.accept(TASK_SCREEN_CONFIGURATOR);
-                e.accept(LOOT_CRATE_OPENER_ITEM);
-                e.accept(LOOT_CRATE);
-                for (net.minecraft.world.item.ItemStack crate : LootCrates.creativeStacks()) {
-                    e.accept(crate);
-                }
-            }
-        });
         registerS2C(SyncPayload.class, SyncPayload::decode);
         registerS2C(CrateLootPayload.class, CrateLootPayload::decode);
         registerS2C(ProgressPayload.class, ProgressPayload::decode);

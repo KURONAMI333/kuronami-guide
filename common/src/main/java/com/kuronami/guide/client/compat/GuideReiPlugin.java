@@ -2,8 +2,11 @@ package com.kuronami.guide.client.compat;
 
 import com.kuronami.guide.Constants;
 import com.kuronami.guide.client.EmbeddedRecipe;
+import com.kuronami.guide.client.InventoryQuestButton;
 import com.kuronami.guide.client.RecipePanelStyle;
 import com.kuronami.guide.client.RecipeViewer;
+import com.kuronami.guide.client.viewer.QuestViewerData;
+import com.kuronami.guide.item.HiddenItems;
 import me.shedaniel.math.Point;
 import me.shedaniel.math.Rectangle;
 import me.shedaniel.rei.api.client.ClientHelper;
@@ -13,10 +16,12 @@ import me.shedaniel.rei.api.client.gui.widgets.Slot;
 import me.shedaniel.rei.api.client.gui.widgets.Tooltip;
 import me.shedaniel.rei.api.client.gui.widgets.TooltipContext;
 import me.shedaniel.rei.api.client.gui.widgets.Widget;
+import me.shedaniel.rei.api.client.entry.filtering.base.BasicFilteringRule;
 import me.shedaniel.rei.api.client.plugins.REIClientPlugin;
 import me.shedaniel.rei.api.client.registry.category.CategoryRegistry;
 import me.shedaniel.rei.api.client.registry.display.DisplayCategory;
 import me.shedaniel.rei.api.client.registry.display.DisplayRegistry;
+import me.shedaniel.rei.api.client.registry.screen.ExclusionZones;
 import me.shedaniel.rei.api.client.registry.screen.ScreenRegistry;
 import me.shedaniel.rei.api.client.view.ViewSearchBuilder;
 import me.shedaniel.rei.api.common.display.Display;
@@ -28,6 +33,9 @@ import me.shedaniel.rei.api.common.util.EntryStacks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -49,7 +57,39 @@ public class GuideReiPlugin implements REIClientPlugin {
     public void registerCategories(CategoryRegistry registry) {
         registry.add(new QuestViewerReiCategory());
         registry.add(new CrateViewerReiCategory());
-        registry.addWorkstations(QuestViewerReiCategory.ID, EntryStacks.of(QuestViewerRecipe.book()));
+        if (!QuestViewerData.index().hits().isEmpty()) {
+            registry.addWorkstations(QuestViewerReiCategory.ID, EntryStacks.of(QuestViewerRecipe.book()));
+        }
+    }
+
+    @Override
+    public void registerBasicEntryFiltering(BasicFilteringRule<?> rule) {
+        rule.hide(GuideReiPlugin::hiddenStacks);
+    }
+
+    /** The hidden items as REI entry stacks, for the entry list filter. */
+    private static List<EntryStack<?>> hiddenStacks() {
+        List<EntryStack<?>> out = new ArrayList<>();
+        for (ItemStack stack : HiddenItems.allStacks()) {
+            out.add(EntryStacks.of(stack));
+        }
+        return out;
+    }
+
+    @Override
+    public void registerExclusionZones(ExclusionZones zones) {
+        zones.register(InventoryScreen.class, screen -> rectangles(InventoryQuestButton.exclusionRects(screen)));
+        zones.register(CreativeModeInventoryScreen.class,
+                screen -> rectangles(InventoryQuestButton.exclusionRects(screen)));
+    }
+
+    /** The shelf's areas as REI's rectangles (REI overlays must not draw over the buttons). */
+    private static List<Rectangle> rectangles(List<Rect2i> areas) {
+        List<Rectangle> out = new ArrayList<>(areas.size());
+        for (Rect2i area : areas) {
+            out.add(new Rectangle(area.getX(), area.getY(), area.getWidth(), area.getHeight()));
+        }
+        return out;
     }
 
     @Override

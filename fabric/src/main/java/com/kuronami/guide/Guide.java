@@ -37,7 +37,6 @@ import com.kuronami.guide.network.TeamPayload;
 import com.kuronami.guide.server.TaskScreenService;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -61,7 +60,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.advancements.CriterionTrigger;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.level.block.Block;
@@ -219,23 +217,6 @@ public class Guide implements ModInitializer {
                 ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "loot_crate_opener"),
                 BlockEntityType.Builder.of(LootCrateOpenerBlockEntity::new, LOOT_CRATE_OPENER_BLOCK).build(null));
         ModBlockEntities.setLootCrateOpener(openerBe);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(e -> {
-            e.accept(GUIDE_BOOK);
-            e.accept(QUEST_TASK_ITEM);
-            e.accept(QUEST_BARRIER_ITEM);
-            e.accept(QUEST_DETECTOR_ITEM);
-            e.accept(TASK_SCREEN_1_ITEM);
-            e.accept(TASK_SCREEN_3_ITEM);
-            e.accept(TASK_SCREEN_5_ITEM);
-            e.accept(TASK_SCREEN_7_ITEM);
-            e.accept(TASK_SCREEN_CONFIGURATOR);
-            e.accept(LOOT_CRATE_OPENER_ITEM);
-            e.accept(LOOT_CRATE);
-            for (net.minecraft.world.item.ItemStack crate
-                    : com.kuronami.guide.server.LootCrates.creativeStacks()) {
-                e.accept(crate);
-            }
-        });
         // the guide_book item is synced, so the client mod is required (like FTB Quests)
         PayloadTypeRegistry.playS2C().register(SyncPayload.TYPE, SyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(ProgressPayload.TYPE, ProgressPayload.STREAM_CODEC);

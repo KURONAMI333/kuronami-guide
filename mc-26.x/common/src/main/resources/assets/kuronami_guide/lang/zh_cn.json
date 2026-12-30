@@ -650,6 +650,8 @@
   "commands.kuronami_guide.translations.removed": "Removed %s stale translations from %s files",
   "commands.kuronami_guide.translations.remaining": "%s stale translations remain in read-only packs",
   "commands.kuronami_guide.translations.failed": "Could not clean translations: %s",
+  "commands.kuronami_guide.admin_item.given": "已给予 %s",
+  "commands.kuronami_guide.admin_item.unknown": "未知的管理物品：%s",
   "sidebar_button.kuronami_guide.guide_book": "指南书",
   "kuronami_guide.viewer.category.quests": "任务",
   "emi.category.kuronami_guide.quest": "任务",

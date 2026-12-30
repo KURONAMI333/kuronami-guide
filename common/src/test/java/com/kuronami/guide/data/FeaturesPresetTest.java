@@ -269,4 +269,39 @@ class FeaturesPresetTest {
         assertTrue(client.hud());
         assertEquals(server, client.toFeatures());
     }
+
+    @Test
+    void inventoryButtonFollowsThePresetsAndIndividualKeys() {
+        assertTrue(Features.DEFAULT.inventoryButton());
+        assertTrue(Features.GUIDEBOOK.inventoryButton());
+        assertFalse(Features.MINIMAL.inventoryButton());
+        assertFalse(Features.of(json("{\"inventory_button\": false}")).inventoryButton());
+        assertTrue(Features.of(json("{\"preset\": \"minimal\", \"inventory_button\": true}")).inventoryButton());
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(json("{\"inventory_button\": false}"));
+        assertFalse(client.inventoryButton());
+        assertTrue(ClientModel.BookFeatures.DEFAULT.inventoryButton());
+        assertEquals(client,
+                ClientModel.BookFeatures.fromFeatures(Features.of(json("{\"inventory_button\": false}"))));
+    }
+
+    @Test
+    void inventoryButtonTravelsThroughTheBundle() {
+        GuideData data = GuideDataReader.read("test",
+                Map.of("books/main.json", """
+                        {"icon": {"id": "minecraft:book"}, "chapters": ["p1"],
+                         "features": {"inventory_button": false}}
+                        """),
+                Map.of("chapters/p1.json", """
+                        {"book": "test:main", "items": {"press": {"stages": [{"tasks": [{"type": "checkmark"}]}]}}}
+                        """));
+        GuideBundleMapper.Result mapped = GuideBundleMapper.map(data, new JsonObject());
+        JsonObject features = mapped.bundle().getAsJsonObject("book_settings")
+                .getAsJsonObject("test:main").getAsJsonObject("features");
+        assertTrue(features.has("inventory_button"));
+        assertFalse(features.get("inventory_button").getAsBoolean());
+        ClientModel.BookFeatures client = ClientModel.BookFeatures.of(features);
+        assertFalse(client.inventoryButton());
+        assertEquals(ClientModel.BookFeatures.fromFeatures(data.books().get("test:main").features()), client);
+        assertEquals(data.books().get("test:main").features(), client.toFeatures());
+    }
 }

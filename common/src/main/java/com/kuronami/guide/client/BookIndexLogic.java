@@ -126,6 +126,30 @@ final class BookIndexLogic {
     }
 
     /**
+     * The visible books the inventory shelf shows: those whose form allows it (features.inventory_button,
+     * on unless the author turned it off). A book with no known form is kept.
+     */
+    static List<VisibleBook> shelfBooks(@Nullable ClientModel m) {
+        return shelfBooks(m, ClientProgress::chapterAlwaysHidden);
+    }
+
+    static List<VisibleBook> shelfBooks(@Nullable ClientModel m, Predicate<String> alwaysHidden) {
+        return shelfBooks(visibleBooks(m, alwaysHidden), bookId -> m == null ? null : m.bookMeta(bookId));
+    }
+
+    /** The same over an already-built book list and form lookup, so the filter is checked without a client. */
+    static List<VisibleBook> shelfBooks(List<VisibleBook> books, Function<String, ClientModel.BookMeta> metaOf) {
+        List<VisibleBook> out = new ArrayList<>();
+        for (VisibleBook book : books) {
+            ClientModel.BookMeta meta = metaOf.apply(book.bookId());
+            if (meta == null || meta.inventoryButton()) {
+                out.add(book);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
      * The visible books that may open without their item ({@code features.open_without_book}, true unless the
      * author turned it off): the key and the inventory button open exactly these.
      */

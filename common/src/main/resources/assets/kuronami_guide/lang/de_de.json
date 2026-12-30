@@ -622,6 +622,8 @@
   "commands.kuronami_guide.giver.cleared": "Quest-Verknüpfung von %s entfernt",
   "commands.kuronami_guide.giver.none": "%s hat keine Quest-Verknüpfung",
   "commands.kuronami_guide.giver.player_only": "Nur ein Spieler kann einen Questgeber ändern",
+  "commands.kuronami_guide.admin_item.given": "%s gegeben",
+  "commands.kuronami_guide.admin_item.unknown": "Unbekannter Admin-Gegenstand: %s",
   "commands.kuronami_guide.giver.list.header": "Questgeber: %s",
   "commands.kuronami_guide.giver.list.entry": "%s -> %s",
   "commands.kuronami_guide.giver.list.empty": "Kein Questgeber ist verknüpft",

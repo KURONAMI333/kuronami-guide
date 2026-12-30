@@ -70,10 +70,11 @@ public final class InventoryQuestButton extends ImageButton {
             return;
         }
         ClientModel model = ClientProgress.model();
-        List<BookIndexLogic.VisibleBook> books = BookIndexLogic.visibleBooks(model);
+        List<BookIndexLogic.VisibleBook> allBooks = BookIndexLogic.visibleBooks(model);
         boolean ftbSidebarLoaded = Services.PLATFORM.isModLoaded("ftblibrary")
                 || Services.PLATFORM.isModLoaded("emi");
-        if (!books.isEmpty()) {
+        if (!allBooks.isEmpty()) {
+            List<BookIndexLogic.VisibleBook> books = BookIndexLogic.shelfBooks(model);
             for (int i = 0; i < books.size(); i++) {
                 add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
                         i, ftbSidebarLoaded));

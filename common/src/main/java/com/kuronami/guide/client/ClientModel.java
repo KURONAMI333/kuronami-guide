@@ -218,10 +218,10 @@ public final class ClientModel {
                                boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
                                boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                                boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
-                               String indexLayout, @Nullable Boolean relatedLinks) {
+                               String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton) {
         public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
                 "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
-                true, true, true, true, "column", "tree", null);
+                true, true, true, true, "column", "tree", null, true);
 
         /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
         public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -234,7 +234,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    true, true, pageLayout, indexLayout, null);
+                    true, true, pageLayout, indexLayout, null, true);
         }
 
         /** The form before {@code related_links} existed: the related items follow the index layout. */
@@ -249,7 +249,22 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    sceneExpand, unreadMarks, pageLayout, indexLayout, null);
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, null, true);
+        }
+
+        /** The form before {@code inventory_button} existed: the inventory shelf defaults on. */
+        public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                            boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                            boolean tasks, boolean rewards, boolean points,
+                            boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                            boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                            boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                            boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                            String indexLayout, @Nullable Boolean relatedLinks) {
+            this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                    tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                    sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true);
         }
 
         public BookFeatures {
@@ -285,7 +300,8 @@ public final class ClientModel {
                     f.questWithText(), f.reveal(), f.autoClaim(), f.tasks(), f.rewards(), f.points(),
                     f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
                     f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
-                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout(), f.relatedLinks());
+                    f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout(), f.relatedLinks(),
+                    f.inventoryButton());
         }
 
         public com.kuronami.guide.data.Features toFeatures() {
@@ -293,7 +309,7 @@ public final class ClientModel {
                     questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
                     progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
                     sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout,
-                    relatedLinks);
+                    relatedLinks, inventoryButton);
         }
 
         /** These switches with another features object's named keys (and its preset, if any) laid over them. */
@@ -470,6 +486,11 @@ public final class ClientModel {
         /** Whether a page of this book shows its related items at its foot. */
         public boolean showRelatedLinks() {
             return features.showRelatedLinks();
+        }
+
+        /** Whether the inventory shelf shows this book's button ({@code features.inventory_button}). */
+        public boolean inventoryButton() {
+            return features.inventoryButton();
         }
     }
 

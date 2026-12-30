@@ -7,6 +7,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.item.HiddenItems;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -65,6 +66,8 @@ final class AdminCommands {
     private static final SuggestionProvider<CommandSourceStack> TARGETS = Suggest.provider((server, player, c, b) -> Suggest.suggest(
             java.util.stream.Stream.concat(ProgressService.rules().model().chapters.keySet().stream(),
                     ProgressService.rules().model().nodes.keySet().stream()), b));
+    private static final SuggestionProvider<CommandSourceStack> ADMIN_ITEMS = Suggest.provider(
+            (server, player, c, b) -> Suggest.suggest(HiddenItems.ADMIN_ITEM_NAMES, b));
     private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private AdminCommands() {
@@ -99,7 +102,10 @@ final class AdminCommands {
                         .executes(AdminCommands::clearDisplayCache))
                 .then(Commands.literal("cleanup_translations").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
                         .then(Commands.literal("show").executes(c -> cleanupTranslations(c, false)))
-                        .then(Commands.literal("execute").executes(c -> cleanupTranslations(c, true)))));
+                        .then(Commands.literal("execute").executes(c -> cleanupTranslations(c, true))))
+                .then(Commands.literal("admin_item").requires(Require.permission(Permissions.COMMANDS_GAMEMASTER))
+                        .then(Commands.argument("item", CmdArgs.word()).suggests(ADMIN_ITEMS)
+                                .executes(AdminCommands::giveAdminItem))));
     }
 
     private static int openBook(CommandContext<CommandSourceStack> c) {
@@ -128,6 +134,27 @@ final class AdminCommands {
     private static int playerOnly(CommandContext<CommandSourceStack> c) {
         c.getSource().sendFailure(Component.translatable("commands.kuronami_guide.giver.player_only"));
         return 0;
+    }
+
+    /** Gives one hidden pack item to the player running the command; an overflowing stack drops at their feet. */
+    private static int giveAdminItem(CommandContext<CommandSourceStack> c) {
+        ServerPlayer player = c.getSource().getPlayer();
+        if (player == null) {
+            return playerOnly(c);
+        }
+        String name = CmdArgs.getString(c, "item");
+        Item item = HiddenItems.adminItem(name);
+        if (item == null) {
+            c.getSource().sendFailure(Component.translatable("commands.kuronami_guide.admin_item.unknown", name));
+            return 0;
+        }
+        ItemStack stack = new ItemStack(item);
+        Component shown = stack.getHoverName();
+        if (!player.getInventory().add(stack) || !stack.isEmpty()) {
+            Drops.drop(player, stack, false);
+        }
+        c.getSource().sendSuccess(() -> Component.translatable("commands.kuronami_guide.admin_item.given", shown), true);
+        return 1;
     }
 
     private static int chapterFromCreative(CommandContext<CommandSourceStack> c) {

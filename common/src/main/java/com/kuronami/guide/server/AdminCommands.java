@@ -5,8 +5,10 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.item.HiddenItems;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
@@ -47,6 +49,7 @@ import java.util.stream.Stream;
  * commands. Writes go through {@link EditorService}, so the same validation, revisions and publish path apply.
  * <pre>
  * /kguide open_book [chapter or node]
+ * /kguide admin_item &lt;item&gt;
  * /kguide chapter generate creative|inventory|container &lt;pos&gt;
  * /kguide table export &lt;table&gt; [pos]
  * /kguide table import &lt;name&gt; [pos]
@@ -75,6 +78,10 @@ final class AdminCommands {
                         .executes(AdminCommands::openBook)
                         .then(Commands.argument("target", ResourceLocationArgument.id()).suggests(TARGETS)
                                 .executes(AdminCommands::openBookAt)))
+                .then(Commands.literal("admin_item").requires(src -> src.hasPermission(2))
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(HiddenItems.ADMIN_ITEM_NAMES, b))
+                                .executes(AdminCommands::giveAdminItem)))
                 .then(Commands.literal("chapter").requires(src -> src.hasPermission(2))
                         .then(Commands.literal("generate")
                                 .then(Commands.literal("creative").executes(AdminCommands::chapterFromCreative))
@@ -121,6 +128,26 @@ final class AdminCommands {
             src.sendFailure(Component.translatable("commands.kuronami_guide.giver.unknown", target));
             return 0;
         }
+        return 1;
+    }
+
+    private static int giveAdminItem(CommandContext<CommandSourceStack> c) {
+        ServerPlayer player = c.getSource().getPlayer();
+        if (player == null) {
+            return playerOnly(c);
+        }
+        String name = StringArgumentType.getString(c, "item");
+        Item item = HiddenItems.adminItem(name);
+        if (item == null) {
+            c.getSource().sendFailure(Component.translatable("commands.kuronami_guide.admin_item.unknown", name));
+            return 0;
+        }
+        ItemStack stack = new ItemStack(item);
+        if (!player.getInventory().add(stack) || !stack.isEmpty()) {
+            player.drop(stack, false);
+        }
+        c.getSource().sendSuccess(() -> Component.translatable("commands.kuronami_guide.admin_item.given",
+                item.getDescription()), true);
         return 1;
     }
 
