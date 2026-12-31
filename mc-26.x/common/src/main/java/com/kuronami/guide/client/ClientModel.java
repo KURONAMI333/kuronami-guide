@@ -274,9 +274,14 @@ public final class ClientModel {
         }
     }
 
-    /** Parses the optional {@code settings.library} object; returns {@link LibrarySettings#EMPTY} when absent. */
+    private @Nullable LibrarySettings cachedLibrarySettings;
+
+    /** Parses and caches the optional {@code settings.library} object; returns {@link LibrarySettings#EMPTY} when absent. */
     public LibrarySettings librarySettings() {
-        return LibrarySettings.parse(settingsJson, this::translate);
+        if (cachedLibrarySettings == null) {
+            cachedLibrarySettings = LibrarySettings.parse(settingsJson, this::translate);
+        }
+        return cachedLibrarySettings;
     }
 
     /** Item stack icon for {@code settings.library.icon}, or empty when unset or texture-based. */

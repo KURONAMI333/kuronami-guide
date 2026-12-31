@@ -266,7 +266,7 @@ public class ProgressScreen extends Screen {
             net.minecraft.client.Minecraft.getInstance().setScreen(new ProgressScreen());
             return;
         }
-        String remembered = lastChapterByBook.get(bookId);
+        String remembered = rememberedChapter(bookId);
         String chapterId = chapters.get(0).id;
         for (ClientModel.Chapter chapter : chapters) {
             if (chapter.id.equals(remembered)) {
@@ -332,7 +332,7 @@ public class ProgressScreen extends Screen {
             return;
         }
         // come back to the chapter this book was left on, else its first
-        String remembered = lastChapterByBook.get(bookId);
+        String remembered = rememberedChapter(bookId);
         ClientModel.Chapter entry = chapters.get(0);
         for (ClientModel.Chapter chapter : chapters) {
             if (chapter.id.equals(remembered)) {
@@ -3068,9 +3068,13 @@ public class ProgressScreen extends Screen {
         rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
     }
 
-    /** The chapter last left open in a book, or null when none was remembered yet. */
+    /** The chapter last left open in a book (session cache, falling back to persisted client history). */
     static @Nullable String rememberedChapter(String bookId) {
-        return bookId == null ? null : lastChapterByBook.get(bookId);
+        if (bookId == null || bookId.isEmpty()) {
+            return null;
+        }
+        String mem = lastChapterByBook.get(bookId);
+        return mem != null ? mem : BookOpenHistory.get().lastChapter(bookId);
     }
 
     /** Keeps a chapter by book and chapter id, for screens that open a chapter without a tree-selected chapter. */
@@ -3081,6 +3085,7 @@ public class ProgressScreen extends Screen {
         lastChapterKey = chapterId;
         if (bookId != null && !bookId.isEmpty()) {
             lastChapterByBook.put(bookId, chapterId);
+            BookOpenHistory.get().recordChapter(bookId, chapterId);
         }
     }
 

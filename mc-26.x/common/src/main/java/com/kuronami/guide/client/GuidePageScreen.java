@@ -1213,9 +1213,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         RecipeViewer viewer = RecipeViewer.Holder.get();
         BookShell.ChromeSpec pageChrome = effectivePageChrome();
         boolean showTree = !pureGuideBookType && chromeOn(pageChrome.treeButton());
-        // a guidebook keeps the index icon only when the chapter crumb is not already the way back (avoids duplicating library)
-        boolean showIndex = !guideBookType || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
         boolean showLibrary = hasLibraryButton(m, pageChrome);
+        // keep the index icon unless a breadcrumb already leads back to the chapter (and pure guidebook or library button is shown)
+        boolean showIndex = (!pureGuideBookType && !(guideBookType && showLibrary))
+                || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
         String goalText = goalHintText();
         int goalH = goalText != null ? GOAL_BAR_H : 0;
         SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
@@ -1910,7 +1911,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         if (h.library() != null) {
             headerButton(g, "book", h.library(),
                     Component.translatable("screen.kuronami_guide.book_library"), mouseX, mouseY,
-                    () -> GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(this)));
+                    () -> {
+                        ProgressFeedback.click();
+                        GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(this));
+                    });
         }
         if (treeButtonShown() && h.tree() != null) {
             if (guideBookType) {

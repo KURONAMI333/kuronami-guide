@@ -14,8 +14,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -28,6 +30,7 @@ public final class BookOpenHistory {
 
     private final Path file;
     private final Set<String> openedBooks = new LinkedHashSet<>();
+    private final Map<String, String> lastChapters = new LinkedHashMap<>();
     private @Nullable String lastBookId;
 
     private static BookOpenHistory shared;
@@ -70,9 +73,26 @@ public final class BookOpenHistory {
         return lastBookId;
     }
 
+    /** The most recently visited chapter id for {@code bookId}, or null when none has been recorded. */
+    public synchronized @Nullable String lastChapter(@Nullable String bookId) {
+        return bookId == null || bookId.isBlank() ? null : lastChapters.get(bookId);
+    }
+
+    /** Persists the last visited chapter id for {@code bookId} so restarts resume the same book and chapter. */
+    public synchronized void recordChapter(@Nullable String bookId, @Nullable String chapterId) {
+        if (bookId == null || bookId.isBlank() || chapterId == null || chapterId.isBlank()) {
+            return;
+        }
+        if (!chapterId.equals(lastChapters.get(bookId))) {
+            lastChapters.put(bookId, chapterId);
+            save();
+        }
+    }
+
     /** Clears recorded history (used by tests or explicit client reset). */
     public synchronized void clear() {
         openedBooks.clear();
+        lastChapters.clear();
         lastBookId = null;
         save();
     }
@@ -131,10 +151,22 @@ public final class BookOpenHistory {
                     String last = obj.get("last_book").getAsString().trim();
                     lastBookId = last.isEmpty() ? null : last;
                 }
+                if (obj.has("last_chapters") && obj.get("last_chapters").isJsonObject()) {
+                    for (Map.Entry<String, JsonElement> e : obj.getAsJsonObject("last_chapters").entrySet()) {
+                        if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null
+                                && e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isString()) {
+                            String ch = e.getValue().getAsString().trim();
+                            if (!ch.isEmpty()) {
+                                lastChapters.put(e.getKey().trim(), ch);
+                            }
+                        }
+                    }
+                }
             }
         } catch (IOException | RuntimeException ex) {
             warn("Could not read book history {}, starting fresh: {}", file, ex.toString());
             openedBooks.clear();
+            lastChapters.clear();
             lastBookId = null;
         }
     }
@@ -150,6 +182,11 @@ public final class BookOpenHistory {
             out.add("opened", arr);
             if (lastBookId != null) {
                 out.addProperty("last_book", lastBookId);
+            }
+            if (!lastChapters.isEmpty()) {
+                JsonObject chObj = new JsonObject();
+                lastChapters.forEach(chObj::addProperty);
+                out.add("last_chapters", chObj);
             }
             if (file.getParent() != null) {
                 Files.createDirectories(file.getParent());

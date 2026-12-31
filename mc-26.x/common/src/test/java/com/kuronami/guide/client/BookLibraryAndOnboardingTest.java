@@ -178,14 +178,20 @@ final class BookLibraryAndOnboardingTest {
                 BookOpenHistory.selectInitialBook("featured_or_last", null, books, "pack:chronicle"));
 
         h1.recordOpen("pack:chronicle");
+        h1.recordChapter("pack:chronicle", "pack:ch2");
         h1.recordOpen("pack:b");
+        h1.recordChapter("pack:b", "pack:b_ch3");
         assertTrue(h1.hasOpenedBook("pack:chronicle"));
         assertEquals("pack:b", h1.lastBookId());
+        assertEquals("pack:ch2", h1.lastChapter("pack:chronicle"));
+        assertEquals("pack:b_ch3", h1.lastChapter("pack:b"));
 
-        // Reload from disk verifies atomic persistence
+        // Reload from disk verifies atomic persistence of opened set, last book, and per-book last chapter
         BookOpenHistory h2 = new BookOpenHistory(file);
         assertTrue(h2.hasOpenedBook("pack:chronicle"));
         assertEquals("pack:b", h2.lastBookId());
+        assertEquals("pack:ch2", h2.lastChapter("pack:chronicle"));
+        assertEquals("pack:b_ch3", h2.lastChapter("pack:b"));
 
         // Subsequent opens with history
         assertNull(BookOpenHistory.selectInitialBook("library", h2.lastBookId(), books, "pack:chronicle"));
@@ -292,5 +298,28 @@ final class BookLibraryAndOnboardingTest {
         assertEquals(1, InventoryButtonLayout.shelfButtonCount(1, true, false));
         assertEquals(0, InventoryButtonLayout.shelfButtonCount(0, true, false));
         assertEquals(1, InventoryButtonLayout.shelfButtonCount(0, true, true));
+    }
+
+    @Test
+    void libraryLayoutAndBookHistoryGuaranteeReadOnlyPlayerUiAndCorruptRecovery(@TempDir Path tempDir) throws Exception {
+        // Corrupt history file never throws and resets cleanly
+        Path corrupt = tempDir.resolve("corrupt-history.json");
+        java.nio.file.Files.writeString(corrupt, "{not valid json");
+        BookOpenHistory recovered = new BookOpenHistory(corrupt);
+        assertNull(recovered.lastBookId());
+        assertNull(recovered.lastChapter("pack:a"));
+        recovered.recordOpen("pack:a");
+        recovered.recordChapter("pack:a", "pack:ch1");
+        assertEquals("pack:ch1", new BookOpenHistory(corrupt).lastChapter("pack:a"));
+
+        // Player-only library plan exposes strictly back, search, categories, and book cards (zero admin/editor chrome)
+        BookLibraryLayout.Plan plan = BookLibraryLayout.layout(640, 360, false, false, List.of(
+                new BookLibraryLayout.BookSpec("pack:a", true, null, true, false),
+                new BookLibraryLayout.BookSpec("pack:b", false, "Ref", true, false)
+        ));
+        assertNull(plan.backButton());
+        assertNotNull(plan.searchButton());
+        assertEquals(2, plan.cards().size());
+        assertEquals(1, plan.categories().size());
     }
 }

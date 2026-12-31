@@ -269,7 +269,7 @@ public class ProgressScreen extends GuideScreen {
             GuiCompat.setScreen(Minecraft.getInstance(), new ProgressScreen());
             return;
         }
-        String remembered = lastChapterByBook.get(bookId);
+        String remembered = rememberedChapter(bookId);
         String chapterId = chapters.get(0).id;
         for (ClientModel.Chapter chapter : chapters) {
             if (chapter.id.equals(remembered)) {
@@ -335,7 +335,7 @@ public class ProgressScreen extends GuideScreen {
             return;
         }
         // come back to the chapter this book was left on, else its first
-        String remembered = lastChapterByBook.get(bookId);
+        String remembered = rememberedChapter(bookId);
         ClientModel.Chapter entry = chapters.get(0);
         for (ClientModel.Chapter chapter : chapters) {
             if (chapter.id.equals(remembered)) {
@@ -3069,9 +3069,13 @@ public class ProgressScreen extends GuideScreen {
         rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
     }
 
-    /** Returns the last chapter id remembered for {@code bookId} in this session, or null. */
+    /** Returns the last chapter id remembered for {@code bookId} (session cache, falling back to persisted client history). */
     static String rememberedChapter(String bookId) {
-        return bookId == null || bookId.isEmpty() ? null : lastChapterByBook.get(bookId);
+        if (bookId == null || bookId.isEmpty()) {
+            return null;
+        }
+        String mem = lastChapterByBook.get(bookId);
+        return mem != null ? mem : BookOpenHistory.get().lastChapter(bookId);
     }
 
     /** Keeps a chapter by book and chapter id, for screens that open a chapter without a tree-selected chapter. */
@@ -3082,6 +3086,7 @@ public class ProgressScreen extends GuideScreen {
         lastChapterKey = chapterId;
         if (bookId != null && !bookId.isEmpty()) {
             lastChapterByBook.put(bookId, chapterId);
+            BookOpenHistory.get().recordChapter(bookId, chapterId);
         }
     }
 

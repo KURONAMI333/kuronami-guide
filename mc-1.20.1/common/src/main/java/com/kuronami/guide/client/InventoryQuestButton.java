@@ -109,9 +109,10 @@ public final class InventoryQuestButton extends ImageButton {
         }
         ClientModel model = ClientProgress.model();
         List<BookIndexLogic.VisibleBook> allBooks = BookIndexLogic.visibleBooks(model);
-        int count = !allBooks.isEmpty()
-                ? BookIndexLogic.shelfBooks(model).size()
-                : (model != null && !model.chapters.isEmpty() ? 1 : 0);
+        int shelfSize = !allBooks.isEmpty() ? BookIndexLogic.shelfBooks(model).size() : 0;
+        boolean libMode = model != null && model.librarySettings().isLibraryInventoryButton();
+        int count = InventoryButtonLayout.shelfButtonCount(shelfSize, libMode,
+                allBooks.isEmpty() && model != null && !model.chapters.isEmpty());
         if (count <= 0) {
             return List.of();
         }

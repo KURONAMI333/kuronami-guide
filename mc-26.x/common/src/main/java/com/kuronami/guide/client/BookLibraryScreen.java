@@ -177,8 +177,10 @@ public final class BookLibraryScreen extends GuideScreen {
             boolean hasSoftNext = false;
             if (meta != null && meta.softProgress()) {
                 BookIndexLogic.SoftGuideState sg = ClientProgress.softGuideState(book.bookId());
-                softStates.put(book.bookId(), sg);
-                hasSoftNext = sg.currentKey() != null && m.nodesByKey.containsKey(sg.currentKey());
+                if (sg != null) {
+                    softStates.put(book.bookId(), sg);
+                    hasSoftNext = sg.currentKey() != null && m != null && m.nodesByKey.containsKey(sg.currentKey());
+                }
             }
             specs.add(new BookLibraryLayout.BookSpec(book.bookId(), featured,
                     meta == null ? null : meta.category(), hasSummary, hasSoftNext));
@@ -353,7 +355,7 @@ public final class BookLibraryScreen extends GuideScreen {
         int cursorX = textX + 13 + Ui.textWidth(font, chCount) + 10;
 
         boolean soft = meta != null && meta.softProgress();
-        if (soft && sg != null) {
+        if (soft) {
             int[] counts = softCounts(book);
             int rightLimit = cx + cw - 10;
             if (counts[0] > 0) {
@@ -362,7 +364,7 @@ public final class BookLibraryScreen extends GuideScreen {
                 Ui.text(g, font, badge, rightLimit - bw, footY + 1, Tiles.softReachedInk(light));
                 rightLimit -= bw + 10;
             }
-            String curKey = sg.currentKey();
+            String curKey = sg == null ? null : sg.currentKey();
             ClientModel.Node curNode = (curKey == null || m == null) ? null : m.nodesByKey.get(curKey);
             if (curNode != null && rightLimit - cursorX > 48) {
                 drawChevron(g, cursorX, footY + 2, Ui.ACCENT);
@@ -468,7 +470,7 @@ public final class BookLibraryScreen extends GuideScreen {
         int total = 0;
         for (ClientModel.Chapter chapter : book.chapters()) {
             for (ClientModel.Node node : chapter.nodes.values()) {
-                if (node.hasReachedWhen) {
+                if (node.hasReachedWhen && ClientProgress.visible(node.key)) {
                     total++;
                     if (ClientProgress.isGuideReached(node.key)) {
                         reached++;
@@ -484,6 +486,9 @@ public final class BookLibraryScreen extends GuideScreen {
         int total = 0;
         for (ClientModel.Chapter chapter : book.chapters()) {
             for (ClientModel.Node node : chapter.nodes.values()) {
+                if (!ClientProgress.visible(node.key)) {
+                    continue;
+                }
                 total++;
                 if (ClientProgress.state(node.key) == State.DONE) {
                     done++;
