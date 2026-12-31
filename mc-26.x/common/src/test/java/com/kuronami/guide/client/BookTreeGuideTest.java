@@ -141,4 +141,88 @@ final class BookTreeGuideTest {
         assertNull(ClientText.resolveChapterSubtitle(
                 "", true, "example", "foundry", lang::get));
     }
+
+    private record StubNode(String key, double x, double y, List<String> reqs) {
+    }
+
+    @Test
+    void orderNodesPlacesTreeRootBeforeUpperBranchAndGuidesSoftProgressFromRoot() {
+        StubNode root = new StubNode("ch:root", 0.0, 0.0, List.of());
+        StubNode upper = new StubNode("ch:upper", 2.5, -1.1, List.of("ch:root"));
+        StubNode lower = new StubNode("ch:lower", 2.5, 1.1, List.of("ch:root"));
+        StubNode merge = new StubNode("ch:merge", 5.0, 0.0, List.of("ch:upper", "ch:lower"));
+
+        // Shuffled input with upper branch first (smaller y than root)
+        List<StubNode> ordered = BookIndexLogic.orderNodes(
+                List.of(upper, merge, lower, root),
+                StubNode::key, StubNode::x, StubNode::y, StubNode::reqs);
+        assertEquals(List.of("ch:root", "ch:upper", "ch:lower", "ch:merge"),
+                ordered.stream().map(StubNode::key).toList());
+
+        // Soft guide selects root first, then upper branch, then lower, then merge
+        List<BookIndexLogic.SoftGuideEntry> guideEntries = ordered.stream()
+                .map(n -> new BookIndexLogic.SoftGuideEntry(n.key(), "ch", true))
+                .toList();
+        assertEquals("ch:root", BookIndexLogic.softGuideCurrent(guideEntries, k -> false).currentKey());
+        assertEquals("ch:upper", BookIndexLogic.softGuideCurrent(guideEntries, "ch:root"::equals).currentKey());
+        assertEquals("ch:lower", BookIndexLogic.softGuideCurrent(guideEntries,
+                k -> "ch:root".equals(k) || "ch:upper".equals(k)).currentKey());
+        assertEquals("ch:merge", BookIndexLogic.softGuideCurrent(guideEntries,
+                k -> !"ch:merge".equals(k)).currentKey());
+    }
+
+    @Test
+    void orderNodesHandlesCyclesDeterministicallyWithoutDroppingEntries() {
+        StubNode entry = new StubNode("ch:entry", -2.0, 0.0, List.of());
+        StubNode a = new StubNode("ch:a", 0.0, 0.0, List.of("ch:b"));
+        StubNode b = new StubNode("ch:b", 2.0, 0.0, List.of("ch:a"));
+        StubNode tail = new StubNode("ch:tail", 4.0, 0.0, List.of("ch:b"));
+
+        List<StubNode> ordered = BookIndexLogic.orderNodes(
+                List.of(tail, b, a, entry),
+                StubNode::key, StubNode::x, StubNode::y, StubNode::reqs);
+        assertEquals(List.of("ch:entry", "ch:a", "ch:b", "ch:tail"),
+                ordered.stream().map(StubNode::key).toList());
+    }
+
+    @Test
+    void orderNodesPreservesRowMajorOrderForCatalogGridWithoutInChapterEdges() {
+        StubNode r0c0 = new StubNode("cat:a", 0.0, 0.0, List.of("other_ch:prereq"));
+        StubNode r0c1 = new StubNode("cat:b", 1.0, 0.0, List.of("cat:b")); // self-loop ignored
+        StubNode r1c0 = new StubNode("cat:c", 0.0, 1.0, List.of());
+        StubNode r1c1 = new StubNode("cat:d", 1.0, 1.0, List.of());
+
+        List<StubNode> ordered = BookIndexLogic.orderNodes(
+                List.of(r1c1, r0c1, r1c0, r0c0),
+                StubNode::key, StubNode::x, StubNode::y, StubNode::reqs);
+        assertEquals(List.of("cat:a", "cat:b", "cat:c", "cat:d"),
+                ordered.stream().map(StubNode::key).toList());
+    }
+
+    @Test
+    void currentNodePillPrefersWiderClearanceAboveUpperBranchAndAppliesFourPxMargin() {
+        int canvasW = 300;
+        int canvasH = 160;
+        int pillW = 72;
+        int pillH = 13;
+
+        // Upper-branch tile at y=50: another tile sits in the diamond centre below (y=78, clear by 12px for below pill,
+        // while space above has >40px clearance). Both below and above pass 4px pad, so wider clearance chooses above.
+        GuidePageLayout.Rect lowerBranch = new GuidePageLayout.Rect(140, 96, 20, 20);
+        GuidePageLayout.Rect leftRoot = new GuidePageLayout.Rect(92, 72, 20, 20);
+        GuidePageLayout.Rect pill = BookTreeLayout.currentNodePill(
+                140, 50, 20, pillW, pillH, canvasW, canvasH, List.of(lowerBranch, leftRoot));
+        assertEquals(50 - 3 - pillH, pill.y(), "Upper branch should prefer wider open space above");
+
+        // Tight neighbour within 4px margin below (gap = 2px) -> rejected by 4px padding, flips above
+        GuidePageLayout.Rect nearBelow = new GuidePageLayout.Rect(140, 88, 20, 20);
+        GuidePageLayout.Rect padded = BookTreeLayout.currentNodePill(
+                140, 50, 20, pillW, pillH, canvasW, canvasH, List.of(nearBelow));
+        assertEquals(50 - 3 - pillH, padded.y());
+
+        // Equal/no neighbours -> still prefers below
+        GuidePageLayout.Rect open = BookTreeLayout.currentNodePill(
+                140, 60, 20, pillW, pillH, canvasW, canvasH, List.of());
+        assertEquals(60 + 20 + 3, open.y());
+    }
 }

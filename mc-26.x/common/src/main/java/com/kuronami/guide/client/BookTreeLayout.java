@@ -338,11 +338,14 @@ final class BookTreeLayout {
         return Math.max(0, Math.min(maxGap, fit));
     }
 
+    private static final int PILL_OTHER_PAD = 4;
+
     /**
      * Places the single current-node pill (soft-progress recommended entry) inside a canvas of size
      * {@code canvasW x canvasH}: centred horizontally on the tile (clamped to {@code [3, canvasW - pillW - 3]}),
-     * preferring directly below the tile ({@code tileY + tileSize + 3}) and flipping directly above
-     * ({@code tileY - 3 - pillH}) when below would clip the canvas or collide with another node tile.
+     * preferring below/above with a {@value #PILL_OTHER_PAD}px clearance margin around neighbouring tiles. When both
+     * below and above are clear, chooses the side with larger minimum clearance to neighbouring tiles (below on ties),
+     * falling back to right/left clear slots before unpadded or clamped placement.
      */
     static GuidePageLayout.Rect currentNodePill(int tileX, int tileY, int tileSize, int pillW, int pillH,
                                                 int canvasW, int canvasH,
@@ -363,20 +366,41 @@ final class BookTreeLayout {
                 && right.y() >= 2 && right.bottom() <= canvasH - 2;
         boolean leftIn = left.x() >= 2 && left.right() <= canvasW - 2
                 && left.y() >= 2 && left.bottom() <= canvasH - 2;
-        boolean belowClear = belowIn && !intersectsAny(below, otherTileBoxes);
-        boolean aboveClear = aboveIn && !intersectsAny(above, otherTileBoxes);
-        boolean rightClear = rightIn && !intersectsAny(right, otherTileBoxes);
-        boolean leftClear = leftIn && !intersectsAny(left, otherTileBoxes);
-        if (belowClear) {
+
+        boolean belowPadClear = belowIn && !intersectsAny(below, otherTileBoxes, PILL_OTHER_PAD);
+        boolean abovePadClear = aboveIn && !intersectsAny(above, otherTileBoxes, PILL_OTHER_PAD);
+        if (belowPadClear && abovePadClear) {
+            return minClearance(above, otherTileBoxes) > minClearance(below, otherTileBoxes) ? above : below;
+        }
+        if (belowPadClear) {
             return below;
         }
-        if (aboveClear) {
+        if (abovePadClear) {
             return above;
         }
-        if (rightClear) {
+        boolean rightPadClear = rightIn && !intersectsAny(right, otherTileBoxes, PILL_OTHER_PAD);
+        boolean leftPadClear = leftIn && !intersectsAny(left, otherTileBoxes, PILL_OTHER_PAD);
+        if (rightPadClear && leftPadClear) {
+            return minClearance(left, otherTileBoxes) > minClearance(right, otherTileBoxes) ? left : right;
+        }
+        if (rightPadClear) {
             return right;
         }
-        if (leftClear) {
+        if (leftPadClear) {
+            return left;
+        }
+
+        // Relaxed pass without extra 4px margin when the layout is very tight
+        if (belowIn && !intersectsAny(below, otherTileBoxes, 0)) {
+            return below;
+        }
+        if (aboveIn && !intersectsAny(above, otherTileBoxes, 0)) {
+            return above;
+        }
+        if (rightIn && !intersectsAny(right, otherTileBoxes, 0)) {
+            return right;
+        }
+        if (leftIn && !intersectsAny(left, otherTileBoxes, 0)) {
             return left;
         }
         if (belowIn) {
@@ -389,17 +413,36 @@ final class BookTreeLayout {
         return new GuidePageLayout.Rect(x, clampedY, pw, ph);
     }
 
-    private static boolean intersectsAny(GuidePageLayout.Rect r, @Nullable List<GuidePageLayout.Rect> others) {
+    private static boolean intersectsAny(GuidePageLayout.Rect r, @Nullable List<GuidePageLayout.Rect> others, int pad) {
         if (others == null || others.isEmpty()) {
             return false;
         }
         for (GuidePageLayout.Rect o : others) {
-            if (o != null && r.x() < o.right() && r.right() > o.x()
-                    && r.y() < o.bottom() && r.bottom() > o.y()) {
+            if (o != null && r.x() < o.right() + pad && r.right() > o.x() - pad
+                    && r.y() < o.bottom() + pad && r.bottom() > o.y() - pad) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static double minClearance(GuidePageLayout.Rect r, @Nullable List<GuidePageLayout.Rect> others) {
+        if (others == null || others.isEmpty()) {
+            return Double.MAX_VALUE;
+        }
+        double best = Double.MAX_VALUE;
+        for (GuidePageLayout.Rect o : others) {
+            if (o == null) {
+                continue;
+            }
+            double dx = Math.max(0.0, Math.max(o.x() - r.right(), r.x() - o.right()));
+            double dy = Math.max(0.0, Math.max(o.y() - r.bottom(), r.y() - o.bottom()));
+            double dist = Math.hypot(dx, dy);
+            if (dist < best) {
+                best = dist;
+            }
+        }
+        return best;
     }
 
     /** A point of an edge's polyline, in canvas pixels. */

@@ -486,7 +486,7 @@ public final class ClientProgress {
                     out.add(n);
                 }
             }
-            return out;
+            return BookIndexLogic.orderChapterNodes(out);
         }, ClientProgress::isGuideReached);
     }
 

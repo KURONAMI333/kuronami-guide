@@ -1182,8 +1182,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
                 out.add(node);
             }
         }
-        out.sort(java.util.Comparator.comparingDouble((ClientModel.Node n) -> n.y).thenComparingDouble(n -> n.x));
-        return out;
+        return BookIndexLogic.orderChapterNodes(out);
     }
 
     private List<ClientModel.Node> filterEntries(List<ClientModel.Node> entries) {

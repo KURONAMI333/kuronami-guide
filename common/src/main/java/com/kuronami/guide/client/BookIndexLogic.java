@@ -4,13 +4,20 @@ import com.kuronami.guide.progress.ProgressRules.State;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 /**
  * The spread index's pure half: which book a chapter belongs to, which chapters a book holds, how its pages
@@ -255,6 +262,138 @@ final class BookIndexLogic {
     static int rowCapacity(int startY, int footerY, int rowH, int rowGap) {
         int step = Math.max(1, rowH + rowGap);
         return Math.max(1, (footerY - startY + rowGap) / step);
+    }
+
+    /**
+     * Orders one chapter's visible entries deterministically for both {@code soft_progress} traversal and
+     * {@code spread}/{@code index} listings:
+     * <ul>
+     *   <li>When at least one dependency edge connects two visible entries in the chapter (a 2D tree), runs Kahn's
+     *       topological sort breaking zero-in-degree ties by {@code (x, y, key)} so an upper branch never overtakes
+     *       its entry root. Any remaining cycle members are appended in {@code (x, y, key)} order so no entry is
+     *       ever dropped.</li>
+     *   <li>When no in-chapter dependency edges exist (a flat catalog grid), preserves classic {@code (y, x, key)}
+     *       row-major order.</li>
+     * </ul>
+     */
+    static <T> List<T> orderNodes(List<T> nodes,
+                                  Function<? super T, String> keyOf,
+                                  ToDoubleFunction<? super T> xOf,
+                                  ToDoubleFunction<? super T> yOf,
+                                  Function<? super T, ? extends Collection<String>> requireKeysOf) {
+        if (nodes == null || nodes.size() <= 1) {
+            return nodes == null ? List.of() : List.copyOf(nodes);
+        }
+        Map<String, T> byKey = new LinkedHashMap<>(nodes.size() * 2);
+        List<T> unkeyed = new ArrayList<>();
+        for (T node : nodes) {
+            if (node == null) {
+                continue;
+            }
+            String key = keyOf.apply(node);
+            if (key == null) {
+                unkeyed.add(node);
+            } else {
+                byKey.putIfAbsent(key, node);
+            }
+        }
+        List<T> unique = new ArrayList<>(byKey.values());
+        unique.addAll(unkeyed);
+        if (unique.size() <= 1) {
+            return List.copyOf(unique);
+        }
+
+        Map<String, List<String>> children = new HashMap<>(byKey.size() * 2);
+        Map<String, Integer> inDegree = new HashMap<>(byKey.size() * 2);
+        for (String key : byKey.keySet()) {
+            inDegree.put(key, 0);
+        }
+        int edgeCount = 0;
+        for (Map.Entry<String, T> entry : byKey.entrySet()) {
+            String key = entry.getKey();
+            Collection<String> reqs = requireKeysOf.apply(entry.getValue());
+            if (reqs == null || reqs.isEmpty()) {
+                continue;
+            }
+            Set<String> seenParents = new HashSet<>();
+            for (String parent : reqs) {
+                if (parent == null || parent.equals(key) || !byKey.containsKey(parent) || !seenParents.add(parent)) {
+                    continue;
+                }
+                children.computeIfAbsent(parent, k -> new ArrayList<>()).add(key);
+                inDegree.put(key, inDegree.get(key) + 1);
+                edgeCount++;
+            }
+        }
+
+        Comparator<T> byYX = Comparator.<T>comparingDouble(yOf)
+                .thenComparingDouble(xOf)
+                .thenComparing(n -> {
+                    String k = keyOf.apply(n);
+                    return k == null ? "" : k;
+                });
+        if (edgeCount == 0) {
+            unique.sort(byYX);
+            return List.copyOf(unique);
+        }
+
+        Comparator<String> byXYKey = (a, b) -> {
+            T na = byKey.get(a);
+            T nb = byKey.get(b);
+            int cmp = Double.compare(xOf.applyAsDouble(na), xOf.applyAsDouble(nb));
+            if (cmp != 0) {
+                return cmp;
+            }
+            cmp = Double.compare(yOf.applyAsDouble(na), yOf.applyAsDouble(nb));
+            return cmp != 0 ? cmp : a.compareTo(b);
+        };
+        PriorityQueue<String> ready = new PriorityQueue<>(byXYKey);
+        for (Map.Entry<String, Integer> entry : inDegree.entrySet()) {
+            if (entry.getValue() == 0) {
+                ready.add(entry.getKey());
+            }
+        }
+        List<T> ordered = new ArrayList<>(unique.size());
+        Set<String> emitted = new HashSet<>(byKey.size() * 2);
+        while (!ready.isEmpty()) {
+            String key = ready.poll();
+            if (!emitted.add(key)) {
+                continue;
+            }
+            ordered.add(byKey.get(key));
+            List<String> next = children.get(key);
+            if (next != null) {
+                for (String child : next) {
+                    int deg = inDegree.get(child) - 1;
+                    inDegree.put(child, deg);
+                    if (deg == 0) {
+                        ready.add(child);
+                    }
+                }
+            }
+        }
+        if (emitted.size() < byKey.size()) {
+            List<String> cycleLeft = new ArrayList<>(byKey.size() - emitted.size());
+            for (String key : byKey.keySet()) {
+                if (!emitted.contains(key)) {
+                    cycleLeft.add(key);
+                }
+            }
+            cycleLeft.sort(byXYKey);
+            for (String key : cycleLeft) {
+                ordered.add(byKey.get(key));
+            }
+        }
+        if (!unkeyed.isEmpty()) {
+            unkeyed.sort(Comparator.<T>comparingDouble(xOf).thenComparingDouble(yOf));
+            ordered.addAll(unkeyed);
+        }
+        return List.copyOf(ordered);
+    }
+
+    /** Convenience overload ordering {@link ClientModel.Node} instances within a chapter. */
+    static List<ClientModel.Node> orderChapterNodes(List<ClientModel.Node> nodes) {
+        return orderNodes(nodes, n -> n.key, n -> n.x, n -> n.y, n -> n.requireKeys);
     }
 
     // ------------------------------------------------------------------ soft guide

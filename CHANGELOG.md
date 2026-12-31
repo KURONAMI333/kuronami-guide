@@ -15,8 +15,10 @@ All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26
   - Chapters now resolve an optional one-line `subtitle` (inline JSON string/key first, falling back to `progression.<ns>.<chapter>.subtitle` across data-pack and resource-pack language files; an explicit empty string suppresses fallback) and expose it via `GuideDataView.chapterSubtitle(chapterId)`.
   - Displayed cleanly as a second muted header line in `book_tree` (expanding the header only when present, with hover tooltip on ellipsis) and as a two-line tooltip on left chapter ribbons and spread chapter rows.
 - Three-tier lock-free visual hierarchy & current-node pill in `book_tree`:
-  - Refined `soft_progress: true` nodes into three lock-free tiers: reached entries (calm ink rim and check), the single recommended entry (strong accent rim, gentle breathing halo, and a single floating label pill that avoids clipping and neighbouring tiles across below/above/side placement), and unreached future entries (softly muted veil that immediately clears on hover, remaining freely clickable).
+  - Refined `soft_progress: true` nodes into three lock-free tiers: reached entries (calm ink rim and check), the single recommended entry (strong accent rim, gentle breathing halo, and a single floating label pill that keeps a 4px breathing margin and picks the wider open side around branching tiles), and unreached future entries (softly muted veil that immediately clears on hover, remaining freely clickable).
   - Matched requirement curves with three subtle ink tiers (reached-to-reached, reached-to-current accent guide, and muted future paths) and raised left chapter ribbon soft marks above 3D block icons.
+- Topological entry ordering for 2D tree chapters:
+  - Chapters with in-chapter dependency edges now sort entries topologically (breaking ties left-to-right by `(x, y, key)` and handling cycles safely) across `book_tree`, `spread` lists, and `soft_progress` guidance so upper branches never precede their entry root, while dependency-free catalog grids keep classic `(y, x, key)` order.
 
 ## 2.4.0
 
