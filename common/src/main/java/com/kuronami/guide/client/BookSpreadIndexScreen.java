@@ -1993,7 +1993,8 @@ public final class BookSpreadIndexScreen extends Screen {
                 otherTiles.add(new GuidePageLayout.Rect(tx, ty, big, big));
             }
         }
-        if (currentNode == null) {
+        if (currentNode == null
+                || curX + curSize < 0 || curY + curSize < 0 || curX > canvas.w() || curY > canvas.h()) {
             return;
         }
         String rawTitle = ClientProgress.displayTitle(currentNode).getString();

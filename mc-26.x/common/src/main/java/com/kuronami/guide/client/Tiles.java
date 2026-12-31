@@ -860,11 +860,8 @@ final class Tiles {
         }
         if (softFuture) {
             // future stop in soft-progress: gentle ambient veil (brighter than locked, no lock icon), clears on hover
-            g.pose().pushMatrix();
-            g.pose().translate(0, 0);
             tinted(g, m.face, x, y, s, s, 0, 1,
                     withAlpha(lightTheme ? 0xFFE5D7BC : 0xFF1A1613, lightTheme ? 0.24f : 0.28f));
-            g.pose().popMatrix();
         } else if (locked) {
             // the closed node keeps its icon readable but settles it into the plate
             g.pose().pushMatrix();
