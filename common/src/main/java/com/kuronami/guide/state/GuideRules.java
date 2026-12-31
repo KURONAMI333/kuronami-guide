@@ -109,8 +109,10 @@ public final class GuideRules {
         if (gameConditions == null || advancementId == null || advancementId.isBlank()) {
             return false;
         }
-        Condition.Leaf leaf = new Condition.Leaf("advancement", null, advancementId, null, null, null,
-                new JsonObject());
+        JsonObject raw = new JsonObject();
+        raw.addProperty("type", "advancement");
+        raw.addProperty("advancement", advancementId);
+        Condition.Leaf leaf = new Condition.Leaf("advancement", null, advancementId, null, null, null, raw);
         return Boolean.TRUE.equals(gameConditions.evaluate(leaf, state, actor, now));
     }
 

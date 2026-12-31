@@ -167,7 +167,11 @@ class AdvancementRefsSyncTest {
                 Map.of("chapters/c.json", "{\"book\": \"test:main\", \"items\": {}}"));
         Set<String> completed = Set.of("minecraft:story/root");
         GuideRules advRules = new GuideRules(advData, Set.of(), (leaf, state, actor, now) ->
-                "advancement".equals(leaf.type()) && completed.contains(leaf.value()));
+                "advancement".equals(leaf.type())
+                        && leaf.raw() != null
+                        && "advancement".equals(leaf.raw().get("type").getAsString())
+                        && leaf.value().equals(leaf.raw().get("advancement").getAsString())
+                        && completed.contains(leaf.value()));
 
         assertEquals(Set.of("minecraft:story/root", "test:later"), advRules.referencedAdvancements());
         assertTrue(advRules.hasAdvancementHooks());
