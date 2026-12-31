@@ -326,7 +326,7 @@ entity.mouseClicked(mouseX, mouseY, button);      // Dragged / Released for turn
 entity.resetView();
 ```
 
-Draws a 3D entity preview into any rectangle without a chrome frame, supporting `normal`, `silhouette` and `ink` styles plus optional ARGB tinting, drag-to-rotate with automatic rotation resuming 3 seconds after release, and lazy reloading when synced data updates. Available from `GuideApi.apiVersion() >= 4` (`GuideApi.Feature.CODEX_HOOKS`).
+Draws a 3D entity preview into any rectangle without a chrome frame, supporting `normal`, `silhouette` and `ink` styles plus optional ARGB tinting, drag-to-rotate with automatic rotation resuming 3 seconds after release, and lazy reloading when synced data updates. On Minecraft 1.20.1 and 1.21.1, `silhouette`, `ink` and `tint` tint vertex colors directly; on Minecraft 26.1.2–26.4, `silhouette` and `ink` adjust `EntityRenderState.lightCoords` (`tint` is ignored on 26.x). Available from `GuideApi.apiVersion() >= 4` (`GuideApi.Feature.CODEX_HOOKS`).
 
 ### `GuideRecipeWidget`
 

@@ -907,7 +907,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             if (showRelated) {
                 for (ClientModel.Node dep : m.dependants.getOrDefault(nodeKey, List.of())) {
                     if (ClientProgress.visible(dep.key)) {
-                        next.add(new GuidePageLayout.Related(dep.key, dep.title.getString(),
+                        next.add(new GuidePageLayout.Related(dep.key, ClientProgress.displayTitle(dep).getString(),
                                 statusIcon(ClientProgress.state(dep.key)) != null));
                     }
                 }
@@ -915,7 +915,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     for (String key : node.requireKeys) {
                         ClientModel.Node req = m.nodesByKey.get(key);
                         if (req != null && ClientProgress.visible(key)) {
-                            requires.add(new GuidePageLayout.Related(key, req.title.getString(),
+                            requires.add(new GuidePageLayout.Related(key, ClientProgress.displayTitle(req).getString(),
                                     statusIcon(ClientProgress.state(key)) != null));
                         }
                     }
@@ -1174,7 +1174,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (showRelated && m != null && node != null) {
             for (ClientModel.Node dep : m.dependants.getOrDefault(nodeKey, List.of())) {
                 if (ClientProgress.visible(dep.key)) {
-                    next.add(new GuidePageLayout.Related(dep.key, dep.title.getString(),
+                    next.add(new GuidePageLayout.Related(dep.key, ClientProgress.displayTitle(dep).getString(),
                             statusIcon(ClientProgress.state(dep.key)) != null));
                 }
             }
@@ -1182,7 +1182,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 for (String key : node.requireKeys) {
                     ClientModel.Node req = m.nodesByKey.get(key);
                     if (req != null && ClientProgress.visible(key)) {
-                        requires.add(new GuidePageLayout.Related(key, req.title.getString(),
+                        requires.add(new GuidePageLayout.Related(key, ClientProgress.displayTitle(req).getString(),
                                 statusIcon(ClientProgress.state(key)) != null));
                     }
                 }

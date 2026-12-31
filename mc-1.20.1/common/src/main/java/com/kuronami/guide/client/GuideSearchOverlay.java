@@ -121,9 +121,16 @@ final class GuideSearchOverlay {
             if (!ClientProgress.visible(node.key)) {
                 continue;
             }
-            String title = node.title.getString();
+            boolean unknown = ClientProgress.isUnknownActive(node);
+            String title = ClientProgress.displayTitle(node).getString();
             String chapterTitle = chapter.title.getString();
-            StringBuilder extra = new StringBuilder(node.searchText());
+            StringBuilder extra = new StringBuilder();
+            if (unknown) {
+                appendFolded(extra, chapterTitle);
+                out.add(new GuideSearchModal.Entry(node.key, title, chapterTitle, extra.toString(), ""));
+                continue;
+            }
+            extra.append(node.searchText());
             appendFolded(extra, chapterTitle);
             if (node.subtitle != null) {
                 appendFolded(extra, node.subtitle.getString());

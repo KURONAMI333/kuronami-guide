@@ -18,9 +18,12 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -68,6 +71,9 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
     private boolean playedOpenSound;
     private GuideSearchOverlay search;
     private String builtFor;
+    private String builtForBook;
+    private final Map<Integer, Integer> savedStripScroll = new HashMap<>();
+    private final Map<Integer, String> savedStripSelected = new HashMap<>();
     private final Set<String> expandedChapters = new LinkedHashSet<>();
     private final List<Slot> slots = new ArrayList<>();
     private final List<Tip> tips = new ArrayList<>();
@@ -384,10 +390,34 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
         if (key.equals(builtFor)) {
             return;
         }
+        if (Objects.equals(bookId, builtForBook)) {
+            for (int i = 0; i < slots.size(); i++) {
+                Slot prev = slots.get(i);
+                if ("nav".equals(prev.spec.kind()) && "strip".equalsIgnoreCase(prev.spec.mode())) {
+                    savedStripScroll.put(i, prev.scroll);
+                    if (prev.stripLastSelected != null) {
+                        savedStripSelected.put(i, prev.stripLastSelected);
+                    }
+                }
+            }
+        } else {
+            savedStripScroll.clear();
+            savedStripSelected.clear();
+            builtForBook = bookId;
+        }
         builtFor = key;
         slots.clear();
-        for (BookShell.SlotSpec spec : frameSpec.slots()) {
+        List<BookShell.SlotSpec> specs = frameSpec.slots();
+        for (int idx = 0; idx < specs.size(); idx++) {
+            BookShell.SlotSpec spec = specs.get(idx);
             Slot slot = new Slot(spec);
+            if ("nav".equals(spec.kind()) && "strip".equalsIgnoreCase(spec.mode())) {
+                Integer prevScroll = savedStripScroll.get(idx);
+                if (prevScroll != null) {
+                    slot.scroll = prevScroll;
+                }
+                slot.stripLastSelected = savedStripSelected.get(idx);
+            }
             switch (spec.kind()) {
                 case "body" -> slot.body = GuidePageWidget.forEntry(nodeKey)
                         .excludeKinds(new LinkedHashSet<>(spec.exclude()))
@@ -1767,7 +1797,8 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
             return true;
         }
         boolean handled = false;
-        for (Slot slot : slots) {
+        Runnable pendingAction = null;
+        for (Slot slot : List.copyOf(slots)) {
             if (slot.body != null) {
                 handled |= slot.body.mouseReleased(mouseX, mouseY, button);
             }
@@ -1781,19 +1812,22 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
                 boolean wasMoved = slot.stripDragMoved || Math.abs(mouseX - slot.stripDragStartX) > 3.5;
                 slot.stripDragging = false;
                 slot.stripDragMoved = false;
-                if (!wasMoved) {
+                if (!wasMoved && pendingAction == null) {
                     int mx = (int) mouseX;
                     int my = (int) mouseY;
                     for (int i = slot.hits.size() - 1; i >= 0; i--) {
                         Hit hit = slot.hits.get(i);
                         if (hit.contains(mx, my)) {
-                            hit.action().run();
+                            pendingAction = hit.action();
                             break;
                         }
                     }
                 }
                 handled = true;
             }
+        }
+        if (pendingAction != null) {
+            pendingAction.run();
         }
         return handled || super.mouseReleased(mouseX, mouseY, button);
     }
@@ -1818,7 +1852,8 @@ final class CanvasBookScreen extends GuideScreen implements com.kuronami.guide.a
             if ("nav".equals(slot.spec.kind())) {
                 if ("strip".equalsIgnoreCase(slot.spec.mode())) {
                     double delta = Math.abs(deltaX) > 0.01 ? deltaX : deltaY;
-                    int step = Math.max(24, propInt(slot.spec, "card_w", 56) / 2);
+                    int clampedCardW = Math.max(28, Math.min(160, propInt(slot.spec, "card_w", 56)));
+                    int step = Math.max(24, clampedCardW / 2);
                     slot.scroll = Math.max(0, Math.min(slot.maxScroll,
                             slot.scroll - (int) Math.round(delta * step)));
                     return true;

@@ -1064,13 +1064,20 @@ public final class BookSpreadIndexScreen extends Screen {
                 Ui.surface(g, x, y, strip.w(), strip.h(), 0,
                         over ? Ui.OVERLAY_1 : flat[BookBookmarks.colorIndex(slot) % flat.length]);
             }
-            if (node.iconTexture != null) {
+            boolean unk = ClientProgress.isUnknownActive(node);
+            if (unk && node.unknownIconTexture != null) {
+                Tiles.textureIcon(g, node.unknownIconTexture, x + (strip.w() - 12) / 2f, y + (strip.h() - 12) / 2f, 12);
+            } else if (unk && node.unknownIconEntity != null) {
+                Tiles.textureIcon(g, node.unknownIconEntity, x + (strip.w() - 12) / 2f, y + (strip.h() - 12) / 2f, 12);
+            } else if (unk && !node.unknownIcon.isEmpty()) {
+                drawItem(g, node.unknownIcon, x + (strip.w() - 12) / 2, y + (strip.h() - 12) / 2, 12);
+            } else if (node.iconTexture != null) {
                 Tiles.textureIcon(g, node.iconTexture, x + (strip.w() - 12) / 2f, y + (strip.h() - 12) / 2f, 12);
             } else if (!node.icon.isEmpty()) {
                 drawItem(g, node.icon, x + (strip.w() - 12) / 2, y + (strip.h() - 12) / 2, 12);
             }
             if (over) {
-                hoverTip = List.of(node.title);
+                hoverTip = List.of(ClientProgress.displayTitle(node));
             }
             clicks.add(new Click(x, y, strip.w(), strip.h(), () -> GuidePageScreen.open(this, key)));
             slot++;
@@ -1094,7 +1101,7 @@ public final class BookSpreadIndexScreen extends Screen {
     private List<ClientModel.Node> filterEntries(List<ClientModel.Node> entries) {
         List<String> titles = new ArrayList<>(entries.size());
         for (ClientModel.Node node : entries) {
-            titles.add(node.title.getString());
+            titles.add(ClientProgress.displayTitle(node).getString());
         }
         List<Integer> hits = matchingIndices(titles, query);
         List<ClientModel.Node> out = new ArrayList<>(hits.size());

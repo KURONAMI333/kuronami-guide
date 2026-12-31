@@ -270,7 +270,7 @@ public final class GuidePageView {
         boolean hasIcon = !node.icon.isEmpty();
         boolean hasViewer = viewerReady;
         String chapterTitle = chapter == null || chapter.title == null ? "" : chapter.title.getString();
-        String title = node.title == null ? "" : node.title.getString();
+        String title = ClientProgress.displayTitle(node).getString();
         String subtitle = node.subtitle == null ? "" : node.subtitle.getString();
         String flavor = node.flavor == null ? null : node.flavor.getString();
         String flavorBy = node.flavorBy == null ? null : node.flavorBy.getString();
@@ -491,7 +491,7 @@ public final class GuidePageView {
         List<GuidePageLayout.Line> lines = new ArrayList<>();
         int y = header.titleY();
         if (header.titleH() > 0) {
-            String title = node() == null || node().title == null ? "" : "§l" + node().title.getString();
+            String title = node() == null ? "" : "§l" + ClientProgress.displayTitle(node()).getString();
             List<String> wrapped = pageWidthLines(title, header.titleW(), header.titleScale());
             for (String line : wrapped) {
                 lines.add(textLine(line, header.titleX(), y, header.titleScale()));

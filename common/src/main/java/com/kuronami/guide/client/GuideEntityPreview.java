@@ -218,7 +218,7 @@ final class GuideEntityPreview {
             MultiBufferSource buffers = customRender
                     ? new TintedBufferSource(g.bufferSource(), mode, resolvedTint)
                     : g.bufferSource();
-            int packedLight = "silhouette".equals(mode) ? LIGHT : LIGHT;
+            int packedLight = LIGHT;
             RenderSystem.runAsFancy(() -> dispatcher.render(entity, 0.0, 0.0, 0.0, 0f, 1f, pose,
                     buffers, packedLight));
             g.flush();
