@@ -102,7 +102,7 @@ public final class GuideApi {
         PARTS,
         /** Whole custom pages: {@code GuideClientApi.registerPageRenderer} on the client. */
         CUSTOM_PAGES,
-        /** Codex & world-immersion hooks (v2.4.0): advancement sync, entity styles/widget, unknown/stamps, strip nav. */
+        /** Codex and world-immersion hooks (v2.4.0): advancement sync, entity styles/widget, unknown/stamps, strip nav. */
         CODEX_HOOKS
     }
 
