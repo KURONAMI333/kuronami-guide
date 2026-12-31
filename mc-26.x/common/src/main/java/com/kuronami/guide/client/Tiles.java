@@ -304,6 +304,18 @@ final class Tiles {
         tinted(g, guiTexture("shape/" + shapeOf(shape)), x, y, w, h, from, to, argb);
     }
 
+    /**
+     * Pixel-snapped drawn size for {@code Ui.PIXEL} marks: snaps to whole multiples of the texture's own grid only
+     * when that grid is close to the requested size; high-resolution fallback textures (e.g. 64x64 marks drawn at 9px)
+     * keep {@code requested} untouched so icons never blow up to 64px.
+     */
+    static float pixelIconDrawnSize(float requested, int texSize) {
+        if (texSize <= 0 || texSize > requested * 1.5f) {
+            return requested;
+        }
+        return texSize * Math.max(1, Math.round(requested / (float) texSize));
+    }
+
     /** A mark (textures/gui/icon): tick, cross, lock, link, plus, minus, center, head, dot, pin. */
     static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) {
         Identifier tex = guiTexture("icon/" + name);
@@ -316,10 +328,10 @@ final class Tiles {
         }
         if (Ui.PIXEL) {
             // a pixel mark is drawn at whole multiples of its own grid, centred in the box asked for, so its pixels
-            // stay square and match the font's
+            // stay square and match the font's; high-res fallbacks (64x64) stay at the requested size
             int n = textureSize(tex)[0];
-            if (n > 0) {
-                float drawn = n * Math.max(1, Math.round(size / n));
+            float drawn = pixelIconDrawnSize(size, n);
+            if (drawn != size) {
                 x = Math.round(x + (size - drawn) / 2f);
                 y = Math.round(y + (size - drawn) / 2f);
                 size = drawn;

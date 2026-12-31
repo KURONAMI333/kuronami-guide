@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.6.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Multi-book library hub refresh (`BookLibraryScreen` & `BookLibraryLayout`):
+  - Added optional pack-wide `settings.library` configuration (`title`, `subtitle`, `open_mode`, `inventory_button`, `icon`, `backdrop`, and `palette`) so multi-book packs can present a themed library hub over a translucent world scrim, with grid-aligned back and cross-book full-text search (`Ctrl+K`) buttons.
+  - Added optional book metadata (`summary` with `progression.<ns>.book.<name>.summary` fallback, `role: "featured" | "handbook"`, `category` section grouping, and texture `icon` support), rendering featured books as full-width hero banners above a responsive 2–3 column handbook grid.
+  - Removed quest green progress bars on `soft_progress: true` and `features.progress_bar: false` guidebooks in the library (showing only a quiet `✓ reached/total` count when reached entries exist).
+- Consolidated single-slot library button in inventory (`settings.library.inventory_button: "library"`):
+  - Multi-book packs can collapse the top-left inventory shelf into a single library hub button (with custom item/texture `icon` fallback and 2-line title/subtitle tooltip), updating JEI/EMI/REI exclusion bounds to match.
+- First-open onboarding, permanent library navigation, and cross-book `{link:...}`:
+  - Added lightweight client-side opening history (`config/kuronami_guide-history.json`) supporting `settings.library.open_mode` (`"library"`, `"last_or_library"`, `"featured_or_last"`) and per-book `first_open: "cover"` (opening `book_tree` books on their cover with a Chapter Tree button on first visit, then directly in `book_tree` thereafter).
+  - Added a permanent Library button to both spread and single-page article headers whenever 2+ books are visible.
+  - Added `{link:<target> [label]}` as a first-class alias for `{quest:...}` with three-stage resolution (entry with `#section` → chapter → book), full cross-book Back restoration, always-visible subtle accent underlines (solid on hover), and destination hover tooltips.
+- `book_tree` milestone labels & automatic hover summaries:
+  - Added optional `node_labels` (`"current"`, `"milestones"`, `"all"`) on books and chapters plus per-node `show_label`, placing quiet collision-free secondary labels at readable zoom (`>= 0.65`) while preserving the primary current-node pill.
+  - Automatically extracts a clean one-line plain summary from an entry's description when `subtitle` is omitted (never leaking hidden text while `unknown_when` is active).
+- Article goal hint bar & pixel-style icon sizing fix:
+  - Added optional per-node `goal` (falling back to `progression.<ns>.<chapter>.<node>.goal`) and `features.show_goal_hint` (default `true`), rendering a subtle one-line goal bar under article headers in `soft_progress: true` books (`▸ Goal: ...` updating live to `✓ ...` when reached).
+  - Fixed high-resolution fallback icons (e.g. 64×64 marks drawn at 9–12px) blowing up to 64×64px when `palette.pixel_style: true` is active.
+
 ## 2.5.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

@@ -207,6 +207,11 @@ public class ProgressScreen extends GuideScreen {
             List<BookIndexLogic.VisibleBook> openable = m == null ? List.of() : BookIndexLogic.openableBooks(m);
             // the key and the inventory button open no book that asked not to open without its item
             if (openable.size() >= 2) {
+                String chosen = pickInitialBookForOpenMode(m, openable);
+                if (chosen != null) {
+                    openOnlyBook(m, chosen);
+                    return;
+                }
                 PendingToasts.suspendOnce();
                 ProgressFeedback.click();
                 GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(null, true));
@@ -300,6 +305,11 @@ public class ProgressScreen extends GuideScreen {
                 if (refused()) {
                     return;
                 }
+                String chosen = pickInitialBookForOpenMode(m, itemBooks);
+                if (chosen != null) {
+                    openBook(chosen);
+                    return;
+                }
                 PendingToasts.suspendOnce();
                 ProgressFeedback.click();
                 GuiCompat.setScreen(Minecraft.getInstance(), new BookLibraryScreen(null));
@@ -336,17 +346,19 @@ public class ProgressScreen extends GuideScreen {
         String wanted = BookIndexLogic.effectiveBookId(entry);
         ClientModel.BookMeta meta = m.bookMeta(wanted);
         BookShell shell = meta == null ? BookShell.EMPTY
-                : meta.shell().resolved(Minecraft.getInstance().getResourceManager());
+                : meta.shell().resolved(net.minecraft.client.Minecraft.getInstance().getResourceManager());
         // the same suspension the index and page entries make: moving between book screens flushes no toasts
         PendingToasts.suspendOnce();
         java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
                 shell.screen(), new BookScreenFactory.Context(null, wanted, entry.id, null));
         if (bookScreen.isPresent()) {
+            BookOpenHistory.get().recordOpen(wanted);
             GuiCompat.setScreen(Minecraft.getInstance(), bookScreen.get());
             return;
         }
         // a canvas book draws its own screen from its frame's slots
         if (CanvasBookScreen.openIfCanvas(null, wanted, entry.id, null)) {
+            BookOpenHistory.get().recordOpen(wanted);
             return;
         }
         boolean split = meta != null && ("split".equals(meta.pageLayout())
@@ -355,6 +367,7 @@ public class ProgressScreen extends GuideScreen {
             // a split book opens straight on its two panes, at the first node it can show
             String first = firstDisplayableNode(m, entry, wanted);
             if (first != null) {
+                BookOpenHistory.get().recordOpen(wanted);
                 GuidePageScreen.open(null, first);
                 return;
             }
@@ -362,8 +375,30 @@ public class ProgressScreen extends GuideScreen {
         if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
             BookSpreadIndexScreen.open(null, wanted, meta != null && meta.softProgress() ? null : entry.id);
         } else {
+            BookOpenHistory.get().recordOpen(wanted);
             openTree(wanted, entry.id);
         }
+    }
+
+    @Nullable
+    private static String pickInitialBookForOpenMode(@Nullable ClientModel m,
+                                                     List<BookIndexLogic.VisibleBook> candidates) {
+        if (m == null || candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        List<String> ids = new ArrayList<>(candidates.size());
+        String featuredId = null;
+        for (BookIndexLogic.VisibleBook b : candidates) {
+            ids.add(b.bookId());
+            if (featuredId == null) {
+                ClientModel.BookMeta meta = m.bookMeta(b.bookId());
+                if (meta != null && meta.isFeatured()) {
+                    featuredId = b.bookId();
+                }
+            }
+        }
+        return BookOpenHistory.selectInitialBook(m.librarySettings().openMode(),
+                BookOpenHistory.get().lastBookId(), ids, featuredId);
     }
 
     /**

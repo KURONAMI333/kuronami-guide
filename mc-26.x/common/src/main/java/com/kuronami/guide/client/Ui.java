@@ -449,6 +449,11 @@ final class Ui {
         applyLook(bookTheme, bookAccentHex, BookShell.EMPTY, null, null);
     }
 
+    /** Applies a theme/accent together with a standalone vessel palette (used by the pack library hub). */
+    static void applyBookLook(String bookTheme, String bookAccentHex, BookShell shell) {
+        applyLook(bookTheme, bookAccentHex, shell == null ? BookShell.EMPTY : shell, null, null);
+    }
+
     /**
      * The same for one book's whole meta: its theme and accent plus its vessel palette (external palette file, inline
      * colours, radius, pixel style) and its recipe-panel colours. Every MOD's book is applied on its own, so the

@@ -445,6 +445,75 @@ final class BookTreeLayout {
         return best;
     }
 
+    /** Minimum camera zoom at which secondary (non-current) tree node labels are drawn. */
+    static final double MIN_SECONDARY_LABEL_ZOOM = 0.65;
+
+    /** One candidate node asking for a subtle static label under or above its tile. */
+    record LabelCandidate(String key, GuidePageLayout.Rect tileRect, int labelW, int labelH) {
+    }
+
+    /** One non-overlapping secondary label placed in canvas-local coordinates. */
+    record PlacedLabel(String key, GuidePageLayout.Rect rect) {
+    }
+
+    /**
+     * Places quiet secondary labels for milestone / labelled tree nodes without ever overlapping the primary
+     * {@code currentPillRect}, any visible tile, or any earlier placed label. Returns empty when zoomed out below
+     * {@value #MIN_SECONDARY_LABEL_ZOOM} so dense overviews stay uncluttered.
+     */
+    static List<PlacedLabel> secondaryLabels(List<LabelCandidate> candidates,
+                                             List<GuidePageLayout.Rect> allTileRects,
+                                             @Nullable GuidePageLayout.Rect currentPillRect,
+                                             int canvasW, int canvasH, double zoom) {
+        if (zoom < MIN_SECONDARY_LABEL_ZOOM || candidates == null || candidates.isEmpty()
+                || canvasW <= 8 || canvasH <= 8) {
+            return List.of();
+        }
+        List<PlacedLabel> placed = new ArrayList<>();
+        List<GuidePageLayout.Rect> occupiedLabels = new ArrayList<>();
+        if (currentPillRect != null) {
+            occupiedLabels.add(currentPillRect);
+        }
+        for (LabelCandidate c : candidates) {
+            if (c == null || c.tileRect() == null || c.labelW() <= 0 || c.labelH() <= 0) {
+                continue;
+            }
+            GuidePageLayout.Rect t = c.tileRect();
+            if (t.right() <= 0 || t.bottom() <= 0 || t.x() >= canvasW || t.y() >= canvasH) {
+                continue;
+            }
+            int lw = Math.min(c.labelW(), Math.max(1, canvasW - 4));
+            int lh = c.labelH();
+            int cx = t.x() + t.w() / 2;
+            int lx = Math.max(2, Math.min(cx - lw / 2, Math.max(2, canvasW - lw - 2)));
+            GuidePageLayout.Rect below = new GuidePageLayout.Rect(lx, t.bottom() + 2, lw, lh);
+            GuidePageLayout.Rect above = new GuidePageLayout.Rect(lx, t.y() - 2 - lh, lw, lh);
+            GuidePageLayout.Rect chosen = null;
+            if (fitsSecondary(below, canvasW, canvasH, allTileRects, occupiedLabels)) {
+                chosen = below;
+            } else if (fitsSecondary(above, canvasW, canvasH, allTileRects, occupiedLabels)) {
+                chosen = above;
+            }
+            if (chosen != null) {
+                placed.add(new PlacedLabel(c.key(), chosen));
+                occupiedLabels.add(chosen);
+            }
+        }
+        return List.copyOf(placed);
+    }
+
+    private static boolean fitsSecondary(GuidePageLayout.Rect r, int canvasW, int canvasH,
+                                         List<GuidePageLayout.Rect> allTiles,
+                                         List<GuidePageLayout.Rect> occupiedLabels) {
+        if (r.x() < 2 || r.y() < 2 || r.right() > canvasW - 2 || r.bottom() > canvasH - 2) {
+            return false;
+        }
+        if (intersectsAny(r, allTiles, 1)) {
+            return false;
+        }
+        return !intersectsAny(r, occupiedLabels, 2);
+    }
+
     /** A point of an edge's polyline, in canvas pixels. */
     record Pt(double x, double y) {
     }

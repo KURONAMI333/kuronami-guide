@@ -166,6 +166,11 @@ otherwise entries (`tabs` defaults to chapters, `grid` to entries). `strip` supp
 `gap` (default 6, clamped 0..32), `show_labels` (default true) and `show_arrows` (default true), with mouse-wheel
 horizontal scrolling, left/right buttons, drag-to-scroll and automatic follow on entry selection.
 
+**Multi-book library hub & onboarding (v2.6.0).**
+- **Pack-wide `settings.library`**: `settings.json` accepts an optional `"library"` object (`title`, `subtitle`, `open_mode`: `"library"` | `"last_or_library"` | `"featured_or_last"`, `inventory_button`: `"books"` | `"library"`, `icon`, `backdrop`, and `palette`) so multi-book packs can showcase a themed translucent library hub, consolidate the top-left inventory shelf into a single library button when 2+ books exist, and control whether repeat opens return to the last book or the library.
+- **Book metadata & first-open welcome**: individual `books/<id>.json` files accept optional `summary` (falling back to `progression.<ns>.book.<name>.summary`), `role` (`"featured"` hero banner or `"handbook"` grid card), `category` (groups handbooks under section headings), `first_open` (`"default"` or `"cover"` — opens a `book_tree` book on its cover once with a Chapter Tree button, then opens `book_tree` on repeat visits), and `node_labels` (`"current"` | `"milestones"` | `"all"`).
+- **Article goal hints & permanent library return**: nodes accept an optional `"goal"` line (falling back to `progression.<ns>.<chapter>.<node>.goal`) shown under article headers in `soft_progress: true` books unless `features.show_goal_hint` is `false`, and article headers include a permanent library button whenever 2+ books are visible.
+
 **Chapter tree guidebook mode (v2.5.0).**
 `features.index_layout: "book_tree"` combines the 2D chapter progression map with a one-click right-edge toggle to the
 `spread` cover (`landing_text` with multi-paragraph `\n` breaks) and chapter/entry index, optional one-line chapter

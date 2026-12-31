@@ -58,6 +58,7 @@ data/<ns>/kuronami_guide/
 | `default_quest_shape` | string | none | Shape for nodes that set none and have no role that decides one. |
 | `default_quest_disable_jei` | boolean | `false` | Hide quests from recipe viewers unless a quest sets `hide_from_recipe_viewer` itself. |
 | `preset` / `presets` | string / object | none | Named visual presets (`{"shape": "...", "size": ...}`) and the file-wide default. A node's `preset` wins over its chapter's, which wins over this one. |
+| `library` | object | none | Optional multi-book library hub settings (`title`, `subtitle`, `open_mode`: `"library"`/`"last_or_library"`/`"featured_or_last"`, `inventory_button`: `"books"`/`"library"`, `icon`, `backdrop`, `palette`). |
 
 For compatibility, `items` and `cooldown_seconds` directly under the root are also read. Whether the guide book drops on death is not a pack setting; it is `drop_book_on_death` in `config/kuronami_guide-server.json`.
 
@@ -70,9 +71,10 @@ Pack text is stored in the data pack's own language files, separate from the mod
 - Location: `data/<namespace>/kuronami_guide/lang/<locale>.json`. One flat JSON object per locale; the importers write here too.
 - Locale names match Minecraft: `en_us`, `ja_jp`, `de_de`, `fr_fr`, `es_es`, `zh_cn`, `ru_ru`, `pt_br`, `ko_kr`. A player receives the selected locale plus `en_us`; a missing key falls back to `en_us`.
 - Key shapes (`<ns>` is the data pack namespace, `<chapter>` is the file name under `chapters/`):
-  - chapter: `progression.<ns>.<chapter>.title`
+  - book summary: `progression.<ns>.book.<book>.summary`
+  - chapter: `progression.<ns>.<chapter>.title`, `.subtitle`
   - chapter group: `progression.<ns>.group.<group>.title`
-  - node: `progression.<ns>.<chapter>.<node>.title`, `.subtitle`, `.desc`
+  - node: `progression.<ns>.<chapter>.<node>.title`, `.subtitle`, `.desc`, `.goal`
   - task title override: `<text>.title`, where `<text>` is the task's `text` value
   - `visibility.lock_hint`: a key shows its translation; any other string is shown as written
 - Values are strings. `\n` starts a new page. FTB colour codes such as `&a` work. Values are displayed directly, not passed through translation, so there are no `%s` placeholders.
@@ -110,7 +112,8 @@ A book is `books/<book>.json`; its id is `<namespace>:<book>` from the file name
 - The title is the `groups.json` entry with the book's id (`title`); without one, the id shows. `icon` (`{"id": "..."}`) is the book's library icon; without one, the first chapter's icon stands in, then the guide book itself.
 - `chapters` lists the book's chapters by file name. Chapters that name the book join it too.
 - `theme` (a theme id) and `accent` (`"#RRGGBB"` or `"#AARRGGBB"`) restyle this book's screens.
-- `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread`, `index` or `book_tree` (the spread's pages drawn as one 2D tree map of the chapter, pannable and zoomable). The other feature keys (for example `hud`, `tasks`, `rewards`) work as on the pack-wide settings screen.
+- `features.page_layout` is `column` (one page) or `spread` (two pages side by side); `features.index_layout` is `tree`, `spread`, `index` or `book_tree` (the spread's pages drawn as one 2D tree map of the chapter, pannable and zoomable). The other feature keys (for example `hud`, `tasks`, `rewards`, `soft_progress`, `show_goal_hint`) work as on the pack-wide settings screen.
+- Optional library hub and onboarding fields on `books/<book>.json`: `summary` (one- or two-line library card blurb, falling back to `progression.<ns>.book.<book>.summary`), `role` (`"featured"` hero banner or `"handbook"` grid card, default `"handbook"`), `category` (groups handbook cards under section headings), `first_open` (`"default"` or `"cover"`, showing the cover once on first open for `book_tree` books), and `node_labels` (`"current"`, `"milestones"`, or `"all"`, default `"current"`, overridable per chapter with `"node_labels"` and per node with `"show_label": true|false`). `icon` also accepts texture specs (`{"type":"texture","texture":"..."}`).
 
 ### On/off switches
 

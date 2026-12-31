@@ -1,29 +1,31 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.item.ModItems;
 import com.kuronami.guide.progress.ProgressRules.State;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The library: one card per book the pack holds, for the moment a plain guide book (or a book's own header)
- * has several books to choose among. A card carries only the book's icon, title, chapter count and progress;
- * clicking it opens that book the way {@link ProgressScreen#openBook} opens it everywhere else.
+ * The multi-book library hub: showcases optional {@code role: "featured"} hero books above a responsive 2–3 column
+ * grid of handbooks (optionally grouped by {@code category}), carries the pack's {@code settings.library} palette and
+ * translucent backdrop scrim, offers cross-book full-text search ({@code Ctrl+K}), and never shows admin/edit chrome
+ * or green quest bars on soft-progress / progress-bar-free guidebooks.
  */
 public final class BookLibraryScreen extends Screen {
-
-    private static final int CARD_W = 150;
-    private static final int CARD_H = 56;
-    private static final int GAP = 8;
-    private static final int TOP = 32;
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -32,6 +34,12 @@ public final class BookLibraryScreen extends Screen {
     /** True when the library was opened without the book item: only books that may open that way get a card. */
     private final boolean withoutBook;
     private final List<Click> clicks = new ArrayList<>();
+    private GuideSearchOverlay searchOverlay;
+    private ClientModel.LibrarySettings libSettings = ClientModel.LibrarySettings.EMPTY;
+    private BookShell resolvedShell = BookShell.EMPTY;
+    private BookLibraryLayout.Plan lastPlan;
+    private List<Component> hoverTip;
+    private long openedAtNanos;
     private float scroll;
     private float scrollTarget;
 
@@ -55,11 +63,75 @@ public final class BookLibraryScreen extends Screen {
                 id -> m == null ? null : m.bookMeta(id));
     }
 
+    private GuideSearchOverlay searchOverlay() {
+        if (searchOverlay == null) {
+            searchOverlay = new GuideSearchOverlay(font, key -> GuidePageScreen.open(this, key));
+        }
+        return searchOverlay;
+    }
+
     @Override
     protected void init() {
         PendingToasts.clearSuspend();
-        // the library is nobody's book: always the player's own look
-        Ui.applyBookLook(null, null);
+        ClientModel m = ClientProgress.model();
+        libSettings = m == null ? ClientModel.LibrarySettings.EMPTY : m.librarySettings();
+        if (libSettings.hasExplicitLook()) {
+            resolvedShell = minecraft == null ? libSettings.shell()
+                    : libSettings.shell().resolved(minecraft.getResourceManager());
+            Ui.applyBookLook(null, null, resolvedShell);
+        } else {
+            ClientModel.BookMeta shared = sharedBookLook(m, books());
+            if (shared != null) {
+                resolvedShell = minecraft == null ? shared.shell()
+                        : shared.shell().resolved(minecraft.getResourceManager());
+                Ui.applyBookLook(shared);
+            } else {
+                resolvedShell = BookShell.EMPTY;
+                Ui.applyBookLook(null, null);
+            }
+        }
+        if (openedAtNanos == 0) {
+            openedAtNanos = System.nanoTime();
+        }
+    }
+
+    /**
+     * When {@code settings.library} did not specify its own palette, harmonise with the pack's books if every visible
+     * book shares the same custom palette/accent (or theme). Returns null when books mix different looks.
+     */
+    @Nullable
+    private static ClientModel.BookMeta sharedBookLook(@Nullable ClientModel m,
+                                                       List<BookIndexLogic.VisibleBook> books) {
+        if (m == null || books == null || books.isEmpty()) {
+            return null;
+        }
+        ClientModel.BookMeta first = null;
+        String firstKey = null;
+        for (BookIndexLogic.VisibleBook b : books) {
+            ClientModel.BookMeta meta = m.bookMeta(b.bookId());
+            if (meta == null) {
+                return null;
+            }
+            boolean hasCustom = !meta.shell().palette().equals(BookShell.PaletteSpec.EMPTY)
+                    || meta.accent() != null || meta.theme() != null;
+            if (!hasCustom) {
+                return null;
+            }
+            String key = meta.theme() + "|" + meta.accent() + "|" + meta.shell().palette().signature();
+            if (first == null) {
+                first = meta;
+                firstKey = key;
+            } else if (!firstKey.equals(key)) {
+                return null;
+            }
+        }
+        return first;
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        Ui.applyBookLook((ClientModel.BookMeta) null);
     }
 
     @Override
@@ -68,113 +140,457 @@ public final class BookLibraryScreen extends Screen {
         return m != null && m.file.pauseGame;
     }
 
-    /** How tall the card grid stands, given a column count. */
-    private int contentHeight(int cols, int books) {
-        int rows = Math.max(1, (books + cols - 1) / cols);
-        return rows * CARD_H + Math.max(0, rows - 1) * GAP;
-    }
-
-    private int viewHeight() {
-        return Math.max(CARD_H, height - TOP - 10);
+    private double elapsedSeconds() {
+        return openedAtNanos == 0 ? 0 : (System.nanoTime() - openedAtNanos) / 1e9;
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         Ui.textScale = ClientConfig.textScale();
-        renderBackground(g);
-        g.fill(0, 0, width, height, Ui.GROUND);
+        if (libSettings.hasExplicitLook() && !resolvedShell.backdrop().equals(BookShell.BackdropSpec.EMPTY)) {
+            FrameRenderContext ctx = new FrameRenderContext(g, null, "library", "library",
+                    width, height, 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+            FrameDraw.drawBackdrop(g, width, height, resolvedShell, ctx, () -> renderBackground(g));
+        } else {
+            renderBackground(g);
+            boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+            g.fill(0, 0, width, height, light ? 0x88241E18 : 0xA8121018);
+        }
+
         clicks.clear();
+        hoverTip = null;
+        boolean overlayOpen = searchOverlay != null && searchOverlay.isOpen();
+        int effMx = overlayOpen ? Integer.MIN_VALUE : mouseX;
+        int effMy = overlayOpen ? Integer.MIN_VALUE : mouseY;
+
         ClientModel m = ClientProgress.model();
         List<BookIndexLogic.VisibleBook> books = books();
+        Map<String, BookIndexLogic.VisibleBook> byId = new LinkedHashMap<>(books.size() * 2);
+        Map<String, ClientModel.BookMeta> metas = new LinkedHashMap<>(books.size() * 2);
+        Map<String, BookIndexLogic.SoftGuideState> softStates = new LinkedHashMap<>();
+        List<BookLibraryLayout.BookSpec> specs = new ArrayList<>(books.size());
+        for (BookIndexLogic.VisibleBook book : books) {
+            byId.put(book.bookId(), book);
+            ClientModel.BookMeta meta = m == null ? null : m.bookMeta(book.bookId());
+            metas.put(book.bookId(), meta);
+            boolean featured = meta != null && meta.isFeatured();
+            boolean hasSummary = meta != null && meta.summary() != null && !meta.summary().isBlank();
+            boolean hasSoftNext = false;
+            if (meta != null && meta.softProgress()) {
+                BookIndexLogic.SoftGuideState sg = ClientProgress.softGuideState(book.bookId());
+                softStates.put(book.bookId(), sg);
+                hasSoftNext = sg.currentKey() != null && m.nodesByKey.containsKey(sg.currentKey());
+            }
+            specs.add(new BookLibraryLayout.BookSpec(book.bookId(), featured,
+                    meta == null ? null : meta.category(), hasSummary, hasSoftNext));
+        }
 
-        int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
-        int rowCols = Math.max(1, Math.min(cols, books.size()));
-        int gridW = rowCols * CARD_W + (rowCols - 1) * GAP;
-        int gridX = (width - gridW) / 2;
-        int viewH = viewHeight();
-        int contentH = contentHeight(rowCols, books.size());
-        float maxScroll = Math.max(0, contentH - viewH);
+        String headerTitle = libSettings.title() != null && !libSettings.title().isBlank()
+                ? libSettings.title() : title.getString();
+        String headerSubtitle = libSettings.subtitle() != null && !libSettings.subtitle().isBlank()
+                ? libSettings.subtitle() : null;
+        BookLibraryLayout.Plan plan = BookLibraryLayout.layout(width, height, parent != null,
+                headerSubtitle != null, specs);
+        lastPlan = plan;
+
+        float maxScroll = plan.maxScroll();
         scrollTarget = Mth.clamp(scrollTarget, 0, maxScroll);
         scroll += (scrollTarget - scroll) * 0.35f;
         scroll = Mth.clamp(scroll, 0, maxScroll);
         int off = Math.round(scroll);
-        int gridTop = maxScroll <= 0 ? Math.max(TOP, TOP + (viewH - contentH) / 2) : TOP;
 
-        Ui.textCenter(g, font, title, width / 2, 14, Ui.TEXT);
-        if (parent != null) {
-            boolean over = mouseX >= 8 && mouseX < 26 && mouseY >= 8 && mouseY < 26;
+        // Header: title, optional subtitle, back button (left), cross-book search button (right)
+        Ui.textCenter(g, font, "§l" + headerTitle, width / 2, headerSubtitle != null ? 10 : 14, Ui.BRIGHT);
+        if (headerSubtitle != null) {
+            String subFit = trim(headerSubtitle, Math.max(80, width - 80));
+            Ui.textCenter(g, font, subFit, width / 2, 23, Ui.MUTED);
+        }
+        g.fill(plan.gridX(), plan.viewTop() - 4, plan.gridX() + plan.gridW(), plan.viewTop() - 3,
+                Tiles.withAlpha(Ui.HAIRLINE, 0.7f));
+
+        if (plan.backButton() != null) {
+            GuidePageLayout.Rect b = plan.backButton();
+            boolean over = b.contains(effMx, effMy);
             if (over) {
-                Ui.surface(g, 8, 8, 18, 18, Ui.R2, Ui.OVERLAY_1);
+                Ui.surface(g, b.x(), b.y(), b.w(), b.h(), Ui.R2, Ui.OVERLAY_1);
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
             }
-            Tiles.icon(g, "back", 8 + (18 - 9) / 2f, 8 + (18 - 9) / 2f, 9, over ? Ui.BRIGHT : Ui.MUTED);
-            clicks.add(new Click(8, 8, 18, 18, () -> {
+            Tiles.icon(g, "back", b.x() + (b.w() - 9) / 2f, b.y() + (b.h() - 9) / 2f, 9,
+                    over ? Ui.BRIGHT : Ui.MUTED);
+            clicks.add(new Click(b.x(), b.y(), b.w(), b.h(), () -> {
                 ProgressFeedback.click();
                 if (minecraft != null) {
                     minecraft.setScreen(parent);
                 }
             }));
         }
+        GuidePageLayout.Rect sb = plan.searchButton();
+        boolean overSearch = sb.contains(effMx, effMy);
+        Ui.surface(g, sb.x(), sb.y(), sb.w(), sb.h(), Ui.R2, overSearch ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, sb.x(), sb.y(), sb.w(), sb.h(), Ui.R2,
+                overSearch ? Tiles.withAlpha(Ui.ACCENT, 0.85f) : Ui.HAIRLINE);
+        Tiles.icon(g, "search", sb.x() + (sb.w() - 10) / 2f, sb.y() + (sb.h() - 10) / 2f, 10,
+                overSearch ? Ui.BRIGHT : Ui.MUTED);
+        if (overSearch) {
+            hoverTip = List.of(Component.translatable("screen.kuronami_guide.search_all"));
+        }
+        clicks.add(new Click(sb.x(), sb.y(), sb.w(), sb.h(), () -> {
+            ProgressFeedback.click();
+            searchOverlay().open(this);
+        }));
 
-        g.enableScissor(0, TOP, width, TOP + viewH);
-        for (int i = 0; i < books.size(); i++) {
-            BookIndexLogic.VisibleBook book = books.get(i);
-            int cx = gridX + (i % rowCols) * (CARD_W + GAP);
-            int cy = gridTop + (i / rowCols) * (CARD_H + GAP) - off;
-            if (cy + CARD_H <= TOP || cy >= TOP + viewH) {
+        // Scrollable card body
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        g.enableScissor(0, plan.viewTop(), width, plan.viewBottom());
+        for (BookLibraryLayout.PlacedCategory cat : plan.categories()) {
+            int cy = plan.contentOriginY() + cat.rect().y() - off;
+            if (cy + cat.rect().h() <= plan.viewTop() || cy >= plan.viewBottom()) {
                 continue;
             }
-            boolean over = mouseX >= cx && mouseX < cx + CARD_W && mouseY >= cy && mouseY < cy + CARD_H;
-            Ui.surface(g, cx, cy, CARD_W, CARD_H, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
-            Ui.outline(g, cx, cy, CARD_W, CARD_H, Ui.R2, Ui.HAIRLINE);
-            ItemStack icon = m != null ? m.bookIcon(book.bookId()) : ItemStack.EMPTY;
-            if (icon.isEmpty() && !book.chapters().isEmpty()) {
-                icon = book.chapters().get(0).displayIcon();
+            int tx = cat.rect().x();
+            int ty = cy + 5;
+            Ui.text(g, font, cat.label(), tx, ty, Ui.MUTED);
+            int lineX = tx + Ui.textWidth(font, cat.label()) + 8;
+            if (lineX < cat.rect().right() - 4) {
+                g.fill(lineX, ty + 4, cat.rect().right(), ty + 5, Tiles.withAlpha(Ui.HAIRLINE, 0.65f));
             }
-            if (icon.isEmpty()) {
-                icon = ModItems.guideBook() != null ? new ItemStack(ModItems.guideBook())
-                        : new ItemStack(Items.BOOK);
+        }
+
+        for (BookLibraryLayout.PlacedCard placed : plan.cards()) {
+            BookIndexLogic.VisibleBook book = byId.get(placed.bookId());
+            if (book == null) {
+                continue;
             }
-            g.renderItem(icon, cx + 8, cy + 8);
-            Ui.text(g, font, font.plainSubstrByWidth(book.title(), CARD_W - 36), cx + 28, cy + 10, Ui.BRIGHT);
-            int total = 0;
-            int done = 0;
-            for (ClientModel.Chapter chapter : book.chapters()) {
-                for (ClientModel.Node node : chapter.nodes.values()) {
-                    total++;
-                    if (ClientProgress.state(node.key) == State.DONE) {
-                        done++;
-                    }
-                }
+            int cx = placed.rect().x();
+            int cy = plan.contentOriginY() + placed.rect().y() - off;
+            int cw = placed.rect().w();
+            int ch = placed.rect().h();
+            if (cy + ch <= plan.viewTop() || cy >= plan.viewBottom()) {
+                continue;
             }
-            Tiles.icon(g, "book", cx + 28, cy + 24, 11, Ui.MUTED);
-            Ui.text(g, font, String.valueOf(book.chapters().size()), cx + 28 + 14, cy + 26, Ui.MUTED);
-            ClientModel.BookFeatures cardFeatures = m == null ? null : m.bookFeatures(book.bookId());
-            boolean showProgress = cardFeatures == null || cardFeatures.progressBar();
-            if (showProgress) {
-                Ui.textRight(g, font, done + "/" + total, cx + CARD_W - 8, cy + 26, Ui.MUTED);
-                int barY = cy + 40;
-                int barW = CARD_W - 16;
-                Ui.surface(g, cx + 8, barY, barW, 6, 3, Ui.OVERLAY_1);
-                int filled = total == 0 ? 0 : Math.max(0, Math.min(barW, Math.round(barW * done / (float) total)));
-                if (filled > 0) {
-                    g.fill(cx + 8, barY, cx + 8 + filled, barY + 6, Tiles.GREEN_TEXT);
-                }
+            ClientModel.BookMeta meta = metas.get(placed.bookId());
+            BookIndexLogic.SoftGuideState sg = softStates.get(placed.bookId());
+            boolean inView = effMy >= plan.viewTop() && effMy < plan.viewBottom();
+            boolean over = inView && effMx >= cx && effMx < cx + cw && effMy >= cy && effMy < cy + ch;
+
+            if (placed.featured()) {
+                drawFeaturedCard(g, m, book, meta, sg, cx, cy, cw, ch, over, light);
+            } else {
+                drawHandbookCard(g, m, book, meta, sg, cx, cy, cw, ch, over, light);
             }
+
             String bookId = book.bookId();
-            // only the part inside the scrolled view answers clicks: a card cut off by the scissor must not
-            // take clicks on the strip the drawing never showed
-            int visibleTop = Math.max(cy, TOP);
-            int visibleBottom = Math.min(cy + CARD_H, TOP + viewH);
+            int visibleTop = Math.max(cy, plan.viewTop());
+            int visibleBottom = Math.min(cy + ch, plan.viewBottom());
             if (visibleBottom > visibleTop) {
-                clicks.add(new Click(cx, visibleTop, CARD_W, visibleBottom - visibleTop,
+                clicks.add(new Click(cx, visibleTop, cw, visibleBottom - visibleTop,
                         () -> ProgressScreen.openBook(bookId)));
             }
         }
         g.disableScissor();
+
+        // Subtle scrollbar when content exceeds viewport
+        if (maxScroll > 0) {
+            int barX = Math.min(width - 5, plan.gridX() + plan.gridW() + 4);
+            int trackH = plan.viewHeight();
+            int thumbH = Math.max(20, Math.round(trackH * (trackH / (float) Math.max(1, plan.contentH()))));
+            int thumbY = plan.viewTop() + Math.round((trackH - thumbH) * (scroll / maxScroll));
+            g.fill(barX, plan.viewTop(), barX + 2, plan.viewBottom(), Tiles.withAlpha(Ui.HAIRLINE, 0.45f));
+            g.fill(barX, thumbY, barX + 2, thumbY + thumbH, Tiles.withAlpha(Ui.ACCENT, 0.72f));
+        }
+
+        if (!overlayOpen && hoverTip != null) {
+            Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
+        }
+        if (searchOverlay != null) {
+            searchOverlay.render(g, width, height, mouseX, mouseY);
+        }
+    }
+
+    private void drawFeaturedCard(GuiGraphics g, @Nullable ClientModel m, BookIndexLogic.VisibleBook book,
+                                  @Nullable ClientModel.BookMeta meta,
+                                  @Nullable BookIndexLogic.SoftGuideState sg,
+                                  int cx, int cy, int cw, int ch, boolean over, boolean light) {
+        Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.48f));
+        g.fill(cx + 1, cy + 2, cx + 3, cy + ch - 2, Ui.ACCENT);
+
+        drawBookIcon(g, m, book, cx + 12, cy + 12, 24);
+
+        // Right-side quiet "Open ▸" pill
+        String openLabel = Component.translatable("screen.kuronami_guide.library_open").getString();
+        int pillW = Math.max(40, Ui.textWidth(font, openLabel) + 18);
+        int pillH = 16;
+        int pillX = cx + cw - pillW - 10;
+        int pillY = cy + 12;
+        Ui.surface(g, pillX, pillY, pillW, pillH, Ui.R2, over ? Ui.OVERLAY_0 : Tiles.withAlpha(Ui.OVERLAY_1, 0.8f));
+        Ui.outline(g, pillX, pillY, pillW, pillH, Ui.R2,
+                over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.55f));
+        Ui.text(g, font, openLabel, pillX + 6, pillY + 4, over ? Ui.BRIGHT : Ui.TEXT);
+        drawChevron(g, pillX + pillW - 9, pillY + 5, Ui.ACCENT);
+
+        int textX = cx + 44;
+        int titleRoom = Math.max(40, pillX - textX - 8);
+        String rawTitle = book.title();
+        String fitTitle = trim(rawTitle, titleRoom);
+        Ui.text(g, font, "§l" + fitTitle, textX, cy + 10, Ui.BRIGHT);
+
+        int textRoom = Math.max(40, cx + cw - textX - 12);
+        String summary = meta == null ? null : meta.summary();
+        if (summary != null && !summary.isBlank()) {
+            List<String> lines = wrapLines(summary, Math.max(40, pillX - textX - 8), textRoom, 2);
+            int sy = cy + 23;
+            for (String line : lines) {
+                Ui.text(g, font, line, textX, sy, Ui.TEXT);
+                sy += 11;
+            }
+        }
+
+        // Bottom metadata row: chapter count + optional soft_progress "Next" or reached count
+        int footY = cy + ch - 15;
+        Tiles.icon(g, "book", textX, footY, 10, Ui.MUTED);
+        String chCount = String.valueOf(book.chapters().size());
+        Ui.text(g, font, chCount, textX + 13, footY + 1, Ui.MUTED);
+        int cursorX = textX + 13 + Ui.textWidth(font, chCount) + 10;
+
+        boolean soft = meta != null && meta.softProgress();
+        if (soft && sg != null) {
+            int[] counts = softCounts(book);
+            int rightLimit = cx + cw - 10;
+            if (counts[0] > 0) {
+                String badge = "✓ " + counts[0] + "/" + counts[1];
+                int bw = Ui.textWidth(font, badge);
+                Ui.text(g, font, badge, rightLimit - bw, footY + 1, Tiles.softReachedInk(light));
+                rightLimit -= bw + 10;
+            }
+            String curKey = sg.currentKey();
+            ClientModel.Node curNode = (curKey == null || m == null) ? null : m.nodesByKey.get(curKey);
+            if (curNode != null && rightLimit - cursorX > 48) {
+                drawChevron(g, cursorX, footY + 2, Ui.ACCENT);
+                String nextStr = Component.translatable("screen.kuronami_guide.soft_next",
+                        ClientProgress.displayTitle(curNode).getString()).getString();
+                Ui.text(g, font, trim(nextStr, rightLimit - cursorX - 8), cursorX + 7, footY + 1, Ui.TEXT);
+            }
+        } else if (meta == null || meta.progressBar()) {
+            drawClassicProgressCompact(g, book, cursorX, footY + 1, cx + cw - 10 - cursorX);
+        }
+
+        if (over && (!fitTitle.equals(rawTitle) || (summary != null && !summary.isBlank()))) {
+            List<Component> tip = new ArrayList<>(2);
+            tip.add(Component.literal(rawTitle).withStyle(ChatFormatting.BOLD));
+            if (summary != null && !summary.isBlank()) {
+                tip.add(Component.literal(summary).withStyle(ChatFormatting.GRAY));
+            }
+            hoverTip = tip;
+        }
+    }
+
+    private void drawHandbookCard(GuiGraphics g, @Nullable ClientModel m, BookIndexLogic.VisibleBook book,
+                                  @Nullable ClientModel.BookMeta meta,
+                                  @Nullable BookIndexLogic.SoftGuideState sg,
+                                  int cx, int cy, int cw, int ch, boolean over, boolean light) {
+        Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Ui.HAIRLINE);
+
+        drawBookIcon(g, m, book, cx + 8, cy + 8, 16);
+
+        int titleX = cx + 28;
+        int titleRoom = Math.max(24, cw - 36);
+        String rawTitle = book.title();
+        String fitTitle = trim(rawTitle, titleRoom);
+        Ui.text(g, font, "§l" + fitTitle, titleX, cy + 10, Ui.BRIGHT);
+
+        String summary = meta == null ? null : meta.summary();
+        if (summary != null && !summary.isBlank()) {
+            List<String> lines = wrapLines(summary, cw - 18, cw - 18, 2);
+            int sy = cy + 25;
+            for (String line : lines) {
+                Ui.text(g, font, line, cx + 9, sy, Ui.MUTED);
+                sy += 10;
+            }
+        }
+
+        boolean soft = meta != null && meta.softProgress();
+        boolean showBar = !soft && (meta == null || meta.progressBar());
+        int footY = showBar ? cy + ch - 24 : cy + ch - 14;
+        int metaX = (summary != null && !summary.isBlank()) ? cx + 9 : titleX;
+        Tiles.icon(g, "book", metaX, footY, 10, Ui.MUTED);
+        Ui.text(g, font, String.valueOf(book.chapters().size()), metaX + 13, footY + 1, Ui.MUTED);
+
+        if (soft) {
+            int[] counts = softCounts(book);
+            if (counts[0] > 0) {
+                String badge = "✓ " + counts[0] + "/" + counts[1];
+                Ui.textRight(g, font, badge, cx + cw - 8, footY + 1, Tiles.softReachedInk(light));
+            }
+        } else if (showBar) {
+            int[] doneTotal = questCounts(book);
+            Ui.textRight(g, font, doneTotal[0] + "/" + doneTotal[1], cx + cw - 8, footY + 1, Ui.MUTED);
+            int barY = cy + ch - 11;
+            int barW = cw - 16;
+            Ui.surface(g, cx + 8, barY, barW, 5, 2, Ui.OVERLAY_1);
+            int filled = doneTotal[1] == 0 ? 0
+                    : Math.max(0, Math.min(barW, Math.round(barW * doneTotal[0] / (float) doneTotal[1])));
+            if (filled > 0) {
+                g.fill(cx + 8, barY, cx + 8 + filled, barY + 5, Tiles.GREEN_TEXT);
+            }
+        }
+
+        if (over && !fitTitle.equals(rawTitle)) {
+            List<Component> tip = new ArrayList<>(2);
+            tip.add(Component.literal(rawTitle).withStyle(ChatFormatting.BOLD));
+            if (summary != null && !summary.isBlank()) {
+                tip.add(Component.literal(summary).withStyle(ChatFormatting.GRAY));
+            }
+            hoverTip = tip;
+        }
+    }
+
+    private void drawClassicProgressCompact(GuiGraphics g, BookIndexLogic.VisibleBook book, int x, int y, int room) {
+        if (room < 48) {
+            return;
+        }
+        int[] doneTotal = questCounts(book);
+        String label = doneTotal[0] + "/" + doneTotal[1];
+        int lw = Ui.textWidth(font, label);
+        int barW = Math.min(90, Math.max(24, room - lw - 10));
+        int barX = x + room - lw - 6 - barW;
+        Ui.surface(g, barX, y + 2, barW, 5, 2, Ui.OVERLAY_1);
+        int filled = doneTotal[1] == 0 ? 0
+                : Math.max(0, Math.min(barW, Math.round(barW * doneTotal[0] / (float) doneTotal[1])));
+        if (filled > 0) {
+            g.fill(barX, y + 2, barX + filled, y + 7, Tiles.GREEN_TEXT);
+        }
+        Ui.text(g, font, label, x + room - lw, y, Ui.MUTED);
+    }
+
+    private static int[] softCounts(BookIndexLogic.VisibleBook book) {
+        int reached = 0;
+        int total = 0;
+        for (ClientModel.Chapter chapter : book.chapters()) {
+            for (ClientModel.Node node : chapter.nodes.values()) {
+                if (node.hasReachedWhen) {
+                    total++;
+                    if (ClientProgress.isGuideReached(node.key)) {
+                        reached++;
+                    }
+                }
+            }
+        }
+        return new int[]{reached, total};
+    }
+
+    private static int[] questCounts(BookIndexLogic.VisibleBook book) {
+        int done = 0;
+        int total = 0;
+        for (ClientModel.Chapter chapter : book.chapters()) {
+            for (ClientModel.Node node : chapter.nodes.values()) {
+                total++;
+                if (ClientProgress.state(node.key) == State.DONE) {
+                    done++;
+                }
+            }
+        }
+        return new int[]{done, total};
+    }
+
+    private void drawBookIcon(GuiGraphics g, @Nullable ClientModel m, BookIndexLogic.VisibleBook book,
+                              int x, int y, int size) {
+        ResourceLocation tex = m == null ? null : m.bookIconTexture(book.bookId());
+        ItemStack stack = m == null ? ItemStack.EMPTY : m.bookIcon(book.bookId());
+        if (tex == null && stack.isEmpty() && !book.chapters().isEmpty()) {
+            ClientModel.Chapter first = book.chapters().get(0);
+            tex = first.iconTexture;
+            if (tex == null) {
+                stack = first.displayIcon();
+            }
+        }
+        if (tex != null) {
+            int[] dims = Tiles.textureSize(tex);
+            if (dims[0] > 0 && dims[1] > 0) {
+                g.blit(tex, x, y, size, size, 0, 0, dims[0], dims[1], dims[0], dims[1]);
+                return;
+            }
+        }
+        if (stack.isEmpty()) {
+            stack = ModItems.guideBook() != null ? new ItemStack(ModItems.guideBook())
+                    : new ItemStack(Items.BOOK);
+        }
+        if (size == 16) {
+            g.renderItem(stack, x, y);
+        } else {
+            float scale = size / 16f;
+            g.pose().pushPose();
+            g.pose().translate(x, y, 0);
+            g.pose().scale(scale, scale, 1f);
+            g.renderItem(stack, 0, 0);
+            g.pose().popPose();
+        }
+    }
+
+    private static void drawChevron(GuiGraphics g, int x, int y, int color) {
+        g.fill(x, y, x + 1, y + 7, color);
+        g.fill(x + 1, y + 1, x + 2, y + 6, color);
+        g.fill(x + 2, y + 2, x + 3, y + 5, color);
+        g.fill(x + 3, y + 3, x + 4, y + 4, color);
+    }
+
+    private String trim(String text, int maxWidth) {
+        if (text == null || maxWidth <= 0) {
+            return "";
+        }
+        if (Ui.textWidth(font, text) <= maxWidth) {
+            return text;
+        }
+        int ell = Ui.textWidth(font, "…");
+        int room = Math.max(4, maxWidth - ell);
+        String cut = font.plainSubstrByWidth(text, room);
+        while (!cut.isEmpty() && Ui.textWidth(font, cut) > room) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut + "…";
+    }
+
+    private List<String> wrapLines(String text, int firstW, int nextW, int maxLines) {
+        List<String> wrapped = FtbText.wrap(text.replace('\n', ' ').trim(), Math.max(24, firstW),
+                Math.max(24, nextW), s -> Ui.textWidth(font, s));
+        if (wrapped.size() <= maxLines) {
+            return wrapped;
+        }
+        List<String> out = new ArrayList<>(maxLines);
+        for (int i = 0; i < maxLines - 1; i++) {
+            out.add(wrapped.get(i));
+        }
+        out.add(trim(wrapped.get(maxLines - 1), Math.max(24, nextW)));
+        return out;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (searchOverlay != null && searchOverlay.isOpen()) {
+            return searchOverlay.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (keyCode == GLFW.GLFW_KEY_K && (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0) {
+            ProgressFeedback.click();
+            searchOverlay().open(this);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (searchOverlay != null && searchOverlay.isOpen()) {
+            return searchOverlay.charTyped(codePoint, modifiers);
+        }
+        return super.charTyped(codePoint, modifiers);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (searchOverlay != null && searchOverlay.isOpen()) {
+            return searchOverlay.mouseClicked(mouseX, mouseY, button);
+        }
         if (button != 0) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
@@ -191,12 +607,12 @@ public final class BookLibraryScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaY) {
-        List<BookIndexLogic.VisibleBook> books = books();
-        int cols = Math.max(1, (width - 24 + GAP) / (CARD_W + GAP));
-        int rowCols = Math.max(1, Math.min(cols, books.size()));
-        float maxScroll = Math.max(0, contentHeight(rowCols, books.size()) - viewHeight());
-        if (maxScroll > 0 && mouseY >= TOP && mouseY < TOP + viewHeight()) {
-            scrollTarget = Mth.clamp(scrollTarget - (float) deltaY * (CARD_H + GAP) * 2, 0, maxScroll);
+        if (searchOverlay != null && searchOverlay.isOpen()) {
+            return searchOverlay.mouseScrolled(mouseX, mouseY, deltaY);
+        }
+        if (lastPlan != null && lastPlan.maxScroll() > 0
+                && mouseY >= lastPlan.viewTop() && mouseY < lastPlan.viewBottom()) {
+            scrollTarget = Mth.clamp(scrollTarget - (float) deltaY * 38f, 0, lastPlan.maxScroll());
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, deltaY);
@@ -204,6 +620,10 @@ public final class BookLibraryScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (searchOverlay != null && searchOverlay.isOpen()) {
+            searchOverlay.close();
+            return;
+        }
         if (parent != null && minecraft != null) {
             ProgressFeedback.click();
             minecraft.setScreen(parent);

@@ -29,6 +29,152 @@ final class ClientText {
     }
 
     /**
+     * Resolves an optional book summary: explicit inline text/key wins, otherwise falls back to
+     * {@code progression.<ns>.book.<name>.summary}; returns null when unset or empty.
+     */
+    static String resolveBookSummary(String inlineSummary, String bookId, Function<String, String> lang) {
+        String raw = inlineSummary != null && !inlineSummary.isBlank() ? inlineSummary : null;
+        if (raw == null && bookId != null) {
+            int colon = bookId.indexOf(':');
+            if (colon > 0 && colon + 1 < bookId.length()) {
+                raw = lang.apply("progression." + bookId.substring(0, colon) + ".book."
+                        + bookId.substring(colon + 1) + ".summary");
+            }
+        }
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String resolved = resolveMarkdownLangKeys(resolveKeyOrLiteral(raw, lang), lang);
+        return resolved == null || resolved.isBlank() ? null : resolved;
+    }
+
+    /**
+     * Resolves an optional node goal hint: explicit inline text/key wins (explicit blank suppresses fallback),
+     * otherwise falls back to {@code progression.<namespace>.<chapter>.<node>.goal}; returns null when unset or empty.
+     */
+    static String resolveNodeGoal(String inlineGoal, boolean explicitBlank, String namespace,
+                                  String chapterPath, String nodeId, Function<String, String> lang) {
+        if (explicitBlank) {
+            return null;
+        }
+        String raw = inlineGoal != null && !inlineGoal.isBlank()
+                ? inlineGoal
+                : lang.apply("progression." + namespace + "." + chapterPath + "." + nodeId + ".goal");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String resolved = resolveMarkdownLangKeys(resolveKeyOrLiteral(raw, lang), lang);
+        return resolved == null || resolved.isBlank() ? null : resolved;
+    }
+
+    /**
+     * Extracts a clean one-line plain summary from a node's raw description text for tree hover tooltips: skips
+     * conditional fences, headings, rules and standalone media tokens, strips inline markup ({@code {token:...}},
+     * {@code &x}/{@code §x}, bold/italic markers), takes the first sentence, and safely trims to {@code maxChars}.
+     * Returns null when no readable prose exists.
+     */
+    static String firstSummaryLine(String descriptionText, int maxChars) {
+        if (descriptionText == null || descriptionText.isBlank() || maxChars <= 0) {
+            return null;
+        }
+        String[] lines = descriptionText.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String t = rawLine.trim();
+            if (t.isEmpty() || t.startsWith(":::") || t.startsWith("---") || t.startsWith("===")
+                    || t.startsWith("#")) {
+                continue;
+            }
+            // Strip leading quote / bullet markers
+            while (t.startsWith(">")) {
+                t = t.substring(1).trim();
+            }
+            if ((t.startsWith("- ") || t.startsWith("* ")) && t.length() > 2) {
+                t = t.substring(2).trim();
+            }
+            // Strip {token:...} blocks while preserving readable labels for link/quest/tip tokens
+            String cleaned = stripInlineMarkup(t).trim();
+            if (cleaned.isEmpty()) {
+                continue;
+            }
+            // Take the first sentence if a sentence terminator appears
+            int sentenceEnd = findSentenceEnd(cleaned);
+            if (sentenceEnd > 0) {
+                cleaned = cleaned.substring(0, sentenceEnd).trim();
+            }
+            if (cleaned.isEmpty()) {
+                continue;
+            }
+            if (cleaned.length() <= maxChars) {
+                return cleaned;
+            }
+            return cleaned.substring(0, Math.max(1, maxChars - 1)).trim() + "…";
+        }
+        return null;
+    }
+
+    private static String stripInlineMarkup(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '{') {
+                int end = s.indexOf('}', i + 1);
+                if (end > i) {
+                    String body = s.substring(i + 1, end).trim();
+                    String label = tokenReadableLabel(body);
+                    if (!label.isEmpty()) {
+                        out.append(label);
+                    }
+                    i = end + 1;
+                    continue;
+                }
+            }
+            if ((c == '&' || c == '\u00a7') && i + 1 < s.length()
+                    && "0123456789abcdefklmnor".indexOf(Character.toLowerCase(s.charAt(i + 1))) >= 0) {
+                i += 2;
+                continue;
+            }
+            if (c == '*' || c == '`') {
+                i++;
+                continue;
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString().replaceAll("\\s+", " ");
+    }
+
+    private static String tokenReadableLabel(String body) {
+        if (body.startsWith("link:") || body.startsWith("quest:") || body.startsWith("open_url:")
+                || body.startsWith("recipe:")) {
+            int colon = body.indexOf(':');
+            String rest = body.substring(colon + 1).trim();
+            int sp = rest.indexOf(' ');
+            return sp > 0 ? rest.substring(sp + 1).trim() : "";
+        }
+        if (body.startsWith("tip:")) {
+            String rest = body.substring("tip:".length());
+            int bar = rest.indexOf('|');
+            return bar > 0 ? rest.substring(0, bar).trim() : "";
+        }
+        return "";
+    }
+
+    private static int findSentenceEnd(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '。' || c == '！' || c == '？') {
+                return i + 1;
+            }
+            if ((c == '.' || c == '!' || c == '?')
+                    && (i + 1 >= s.length() || Character.isWhitespace(s.charAt(i + 1)))) {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * Resolves an optional chapter subtitle: explicit inline text/key wins (an explicit blank string suppresses
      * fallback), otherwise falls back to {@code progression.<namespace>.<path>.subtitle}; returns null when unset or
      * empty.

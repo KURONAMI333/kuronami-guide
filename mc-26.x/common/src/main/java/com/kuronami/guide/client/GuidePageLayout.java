@@ -211,14 +211,23 @@ final class GuidePageLayout {
     record Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
                   int subtitleX, int subtitleY, int subtitleW, int subtitleH,
-                  int dividerY, Rect ponder, Rect tree, Rect settings) {
+                  int dividerY, Rect ponder, Rect tree, Rect settings, Rect library) {
+        /** A header before the library button existed. */
+        Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
+               int titleX, int titleY, int titleW, int titleH, float titleScale,
+               int subtitleX, int subtitleY, int subtitleW, int subtitleH,
+               int dividerY, Rect ponder, Rect tree, Rect settings) {
+            this(breadcrumb, recipe, uses, back, heroIcon, titleX, titleY, titleW, titleH, titleScale,
+                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, ponder, tree, settings, null);
+        }
+
         /** A header with no external Ponder button, as every header before that button existed. */
         Header(Rect breadcrumb, Rect recipe, Rect uses, Rect back, Rect heroIcon,
                int titleX, int titleY, int titleW, int titleH, float titleScale,
                int subtitleX, int subtitleY, int subtitleW, int subtitleH,
                int dividerY) {
             this(breadcrumb, recipe, uses, back, heroIcon, titleX, titleY, titleW, titleH, titleScale,
-                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null, null);
+                    subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null, null, null);
         }
     }
 
@@ -635,7 +644,13 @@ final class GuidePageLayout {
 
     record Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
                 int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, FlavorSection flavor,
-                Footer footer, int totalHeight, int maxScroll, ProblemCard problemCard) {
+                Footer footer, int totalHeight, int maxScroll, ProblemCard problemCard, Rect goalRect) {
+        Page(Rect sheet, int padX, int padTop, int contentX, int contentW, int contentTop, int contentBottom,
+             int scrollbarX, Rect questStrip, Header header, List<Placed> blocks, FlavorSection flavor,
+             Footer footer, int totalHeight, int maxScroll, ProblemCard problemCard) {
+            this(sheet, padX, padTop, contentX, contentW, contentTop, contentBottom, scrollbarX, questStrip,
+                    header, blocks, flavor, footer, totalHeight, maxScroll, problemCard, null);
+        }
     }
 
     /** How far an embedded recipe shrinks to fit a column: never upscale, and never wider than the column. */
@@ -749,13 +764,23 @@ final class GuidePageLayout {
                        List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                        List<GuideClientView.Problem> problems, String flavor, String flavorBy,
                        BookShell.ChromeSpec chrome) {
+        return layout(screenW, screenH, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, problems, flavor, flavorBy, chrome, false, 0);
+    }
+
+    static Page layout(int screenW, int screenH, boolean hasIcon, boolean hasViewer,
+                       String chapterTitle, String title, String subtitle, String backLabel,
+                       List<PageDoc.Block> blocks, int questStripHeight,
+                       List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                       List<GuideClientView.Problem> problems, String flavor, String flavorBy,
+                       BookShell.ChromeSpec chrome, boolean hasLibrary, int goalHeight) {
         int pageW = pageWidth(screenW);
         int pageH = clamp(screenH - 36, Math.min(180, Math.max(MIN_PAGE_H, screenH - 12)), screenH - 28);
         int pageX = (screenW - pageW) / 2;
         int pageY = (screenH - pageH) / 2;
         return layoutIn(new Rect(pageX, pageY, pageW, pageH), BookShell.PaddingSpec.EMPTY,
                 hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks, questStripHeight,
-                next, requires, measurer, hasPonder, problems, flavor, flavorBy, true, chrome);
+                next, requires, measurer, hasPonder, problems, flavor, flavorBy, true, chrome, hasLibrary, goalHeight);
     }
 
     /**
@@ -788,6 +813,17 @@ final class GuidePageLayout {
                          List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
                          List<GuideClientView.Problem> problems, String flavor, String flavorBy,
                          boolean showHeader, BookShell.ChromeSpec chrome) {
+        return layoutIn(sheet, padding, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel, blocks,
+                questStripHeight, next, requires, measurer, hasPonder, problems, flavor, flavorBy, showHeader,
+                chrome, false, 0);
+    }
+
+    static Page layoutIn(Rect sheet, BookShell.PaddingSpec padding, boolean hasIcon, boolean hasViewer,
+                         String chapterTitle, String title, String subtitle, String backLabel,
+                         List<PageDoc.Block> blocks, int questStripHeight,
+                         List<Related> next, List<Related> requires, Measurer measurer, boolean hasPonder,
+                         List<GuideClientView.Problem> problems, String flavor, String flavorBy,
+                         boolean showHeader, BookShell.ChromeSpec chrome, boolean hasLibrary, int goalHeight) {
         BookShell.ChromeSpec chromeSpec = chrome == null ? BookShell.ChromeSpec.EMPTY : chrome;
         BookShell.PaddingSpec pad = padding == null ? BookShell.PaddingSpec.EMPTY : padding;
         int pageX = sheet.x();
@@ -817,11 +853,13 @@ final class GuidePageLayout {
         boolean showPonder = viewerOn && hasPonder;
         boolean showSettings = chromeSpec.settingsButton() == null || chromeSpec.settingsButton();
         boolean showTree = chromeSpec.treeButton() == null || chromeSpec.treeButton();
+        boolean showLibrary = hasLibrary && (chromeSpec.libraryButton() == null || chromeSpec.libraryButton());
         Rect uses = null;
         Rect recipe = null;
         Rect ponder = null;
         Rect settings = null;
         Rect tree = null;
+        Rect library = null;
         int leftmost = back.x;
         while (true) {
             uses = null;
@@ -829,6 +867,7 @@ final class GuidePageLayout {
             ponder = null;
             settings = null;
             tree = null;
+            library = null;
             int cursor = back.x;
             if (showUses) {
                 cursor -= 4 + BTN;
@@ -850,6 +889,10 @@ final class GuidePageLayout {
                 cursor -= 4 + BTN;
                 tree = new Rect(cursor, utilY, BTN, UTIL_H);
             }
+            if (showLibrary) {
+                cursor -= 4 + BTN;
+                library = new Rect(cursor, utilY, BTN, UTIL_H);
+            }
             leftmost = cursor;
             if (leftmost >= contentX) {
                 break;
@@ -864,6 +907,8 @@ final class GuidePageLayout {
                 showUses = false;
             } else if (showRecipe) {
                 showRecipe = false;
+            } else if (showLibrary) {
+                showLibrary = false;
             } else {
                 break;
             }
@@ -938,7 +983,7 @@ final class GuidePageLayout {
         Header header = new Header(breadcrumb, recipe, uses, back, heroIcon,
                 titleX, titleY, titleW, showHeader ? titleH : 0, TITLE_SCALE,
                 titleX, showHeader && showSubtitle ? subtitleY : 0, titleW, showHeader && showSubtitle ? subtitleH : 0,
-                dividerY, ponder, tree, settings);
+                dividerY, ponder, tree, settings, library);
 
         int y = contentTop;
         ProblemCard problemCard = null;
@@ -947,11 +992,19 @@ final class GuidePageLayout {
             problemCard = layoutProblemCard(problems, contentX, y, contentW, measurer);
             y = problemCard.y() + problemCard.h() + 10;
         }
+        Rect goalRect = null;
+        if (goalHeight > 0) {
+            if (problemCard == null) {
+                y += DIVIDER_GAP;
+            }
+            goalRect = new Rect(contentX, y, contentW, goalHeight);
+            y += goalHeight + DIVIDER_GAP;
+        }
         Rect strip = null;
         if (questStripHeight > 0) {
             strip = new Rect(contentX, y, contentW, questStripHeight);
             y += questStripHeight + STRIP_GAP;
-        } else if (problemCard == null) {
+        } else if (problemCard == null && goalRect == null) {
             // pure reading pages keep breathing room between the header band and the first paragraph
             y += DIVIDER_GAP;
         }
@@ -1251,7 +1304,7 @@ final class GuidePageLayout {
         int totalHeight = Math.max(0, y - contentTop);
         int maxScroll = Math.max(0, totalHeight - (contentBottom - contentTop));
         return new Page(sheet, padX, padTop, contentX, contentW, contentTop, contentBottom, scrollbarX,
-                strip, header, List.copyOf(placed), flavorSection, footer, totalHeight, maxScroll, problemCard);
+                strip, header, List.copyOf(placed), flavorSection, footer, totalHeight, maxScroll, problemCard, goalRect);
     }
 
     /**

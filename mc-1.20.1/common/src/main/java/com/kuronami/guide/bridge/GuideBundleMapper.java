@@ -96,6 +96,8 @@ public final class GuideBundleMapper {
             JsonObject perBook = book.settings().deepCopy();
             if (book.icon() != null && book.icon().size() > 0) {
                 perBook.add("icon", book.icon().deepCopy());
+            } else if (book.raw().has("icon") && !book.raw().get("icon").isJsonNull()) {
+                perBook.add("icon", book.raw().get("icon").deepCopy());
             }
             String bookTheme = nonBlankString(book.raw().get("theme"));
             if (bookTheme != null) {
@@ -105,9 +107,10 @@ public final class GuideBundleMapper {
             if (bookAccent != null) {
                 perBook.addProperty("accent", bookAccent);
             }
-            // the book's own form (its sheet, sounds and landing text), carried through untouched when the author wrote it
+            // the book's own form (its sheet, sounds, landing text, library hub metadata and onboarding), carried through untouched
             for (String key : List.of("book_texture", "filler_texture", "open_sound", "flip_sound",
-                    "landing_text", "book_model", "recipe_panel", "recipe_panel_edge", "recipe_panel_texture")) {
+                    "landing_text", "book_model", "recipe_panel", "recipe_panel_edge", "recipe_panel_texture",
+                    "summary", "role", "category", "first_open", "node_labels")) {
                 String meta = nonBlankString(book.raw().get(key));
                 if (meta != null) {
                     perBook.addProperty(key, meta);
@@ -357,6 +360,7 @@ public final class GuideBundleMapper {
         }
         out.addProperty("inventory_button", f.inventoryButton());
         out.addProperty("soft_progress", f.softProgress());
+        out.addProperty("show_goal_hint", f.showGoalHint());
         return out;
     }
 

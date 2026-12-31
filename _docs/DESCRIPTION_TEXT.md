@@ -18,13 +18,14 @@ A quest description goes in the node JSON's `description` or in the language fil
 
 ## Links
 
-The form is `{kind:target display text}`. Without display text, the target is shown as-is. Links are drawn in the accent colour and open when clicked.
+The form is `{kind:target display text}`. Without display text, the target is shown as-is. Links are drawn in the accent colour with a subtle underline (solid on hover, with a destination tooltip) and open when clicked.
 
 | Form | What a click does |
 |---|---|
 | `{open_url:https://example.com Download page}` | Shows a confirmation, then opens the browser (`http` / `https` only) |
-| `{quest:two/iron The Iron Age}` | Opens that quest. A bare node name is looked up in the same chapter |
-| `{quest:two/iron#Materials Materials}` | Opens that quest scrolled to the heading `Materials` (`#` plus the heading text; a near match still lands) |
+| `{link:ns:chapter/node Entry Name}` | First-class alias for `{quest:...}` resolving in three stages: **1. entry** (`ns:chapter/node` or bare `node` in this chapter, with optional `#heading`), **2. chapter** (`ns:chapter`), **3. book** (`ns:book`), preserving cross-book back navigation |
+| `{quest:two/iron The Iron Age}` | Opens that entry, chapter, or book (same three-stage resolution as `{link:...}`) |
+| `{quest:two/iron#Materials Materials}` | Opens that entry scrolled to the heading `Materials` (`#` plus the heading text; a near match still lands) |
 | `{recipe:minecraft:iron_ingot Iron ingot}` | Opens that item's recipes in the recipe viewer (only when JEI / REI / EMI is installed) |
 
 The target itself cannot contain spaces; the display text can. An embed's options such as `limit=` follow its target after a space.

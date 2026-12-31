@@ -61,14 +61,24 @@ final class SpreadPageLayout {
                   GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
                   int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
-                  GuidePageLayout.Rect settings) {
+                  GuidePageLayout.Rect settings, GuidePageLayout.Rect library) {
+        Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
+               GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
+               GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
+               int titleX, int titleY, int titleW, int titleH, float titleScale,
+               int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
+               GuidePageLayout.Rect settings) {
+            this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, settings, null);
+        }
+
         Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
                GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
                GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
                int titleX, int titleY, int titleW, int titleH, float titleScale,
                int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY) {
             this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
-                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null);
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null);
         }
     }
 
@@ -86,14 +96,23 @@ final class SpreadPageLayout {
                  boolean hasPonder, boolean hasTree, boolean hasIndex, boolean hasQuest,
                  int stripH, int miniStripH, List<PageDoc.Block> blocks, String flavorText, String flavorBy,
                  List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale,
-                 BookShell.ChromeSpec chrome) {
+                 BookShell.ChromeSpec chrome, boolean hasLibrary, int goalH) {
+        Input(String chapterTitle, String title, String subtitle, boolean hasIcon, boolean hasRecipeViewer,
+              boolean hasPonder, boolean hasTree, boolean hasIndex, boolean hasQuest,
+              int stripH, int miniStripH, List<PageDoc.Block> blocks, String flavorText, String flavorBy,
+              List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale,
+              BookShell.ChromeSpec chrome) {
+            this(chapterTitle, title, subtitle, hasIcon, hasRecipeViewer, hasPonder, hasTree, hasIndex, hasQuest,
+                    stripH, miniStripH, blocks, flavorText, flavorBy, next, requires, textScale, chrome, false, 0);
+        }
+
         Input(String chapterTitle, String title, String subtitle, boolean hasIcon, boolean hasRecipeViewer,
               boolean hasPonder, boolean hasTree, boolean hasIndex, boolean hasQuest,
               int stripH, int miniStripH, List<PageDoc.Block> blocks, String flavorText, String flavorBy,
               List<GuidePageLayout.Related> next, List<GuidePageLayout.Related> requires, float textScale) {
             this(chapterTitle, title, subtitle, hasIcon, hasRecipeViewer, hasPonder, hasTree, hasIndex, hasQuest,
                     stripH, miniStripH, blocks, flavorText, flavorBy, next, requires, textScale,
-                    BookShell.ChromeSpec.EMPTY);
+                    BookShell.ChromeSpec.EMPTY, false, 0);
         }
 
         public Input {
@@ -104,7 +123,13 @@ final class SpreadPageLayout {
     /** One side of one spread, with everything on it already placed. */
     record PageSide(int pageNumber, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
                     GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand,
-                    GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related) {
+                    GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related,
+                    GuidePageLayout.Rect goalRect) {
+        PageSide(int pageNumber, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
+                 GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand,
+                 GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related) {
+            this(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect, blocks, related, null);
+        }
     }
 
     /** Two facing pages; {@code spreadIndex} counts from 0. */
@@ -124,6 +149,7 @@ final class SpreadPageLayout {
         final GuidePageLayout.Rect footerRect;
         final Header header;
         final MiniBand miniBand;
+        final GuidePageLayout.Rect goalRect;
         final GuidePageLayout.Rect stripRect;
         final int contentX;
         final int contentW;
@@ -135,8 +161,8 @@ final class SpreadPageLayout {
         boolean hasContent;
 
         PageB(boolean left, int spreadIndex, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
-              GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand, GuidePageLayout.Rect stripRect,
-              int contentX, int contentW, int bodyTop) {
+              GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand, GuidePageLayout.Rect goalRect,
+              GuidePageLayout.Rect stripRect, int contentX, int contentW, int bodyTop) {
             this.left = left;
             this.spreadIndex = spreadIndex;
             this.pageRect = pageRect;
@@ -144,6 +170,7 @@ final class SpreadPageLayout {
             this.footerRect = footerRect;
             this.header = header;
             this.miniBand = miniBand;
+            this.goalRect = goalRect;
             this.stripRect = stripRect;
             this.contentX = contentX;
             this.contentW = Math.max(1, contentW);
@@ -158,7 +185,7 @@ final class SpreadPageLayout {
 
         PageSide build(int pageNumber) {
             return new PageSide(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect,
-                    List.copyOf(blocks), related);
+                    List.copyOf(blocks), related, goalRect);
         }
     }
 
@@ -282,26 +309,29 @@ final class SpreadPageLayout {
 
         Header header = null;
         MiniBand miniBand = null;
+        GuidePageLayout.Rect goalRect = null;
         GuidePageLayout.Rect stripRect = null;
         int bodyTop = contentTop;
         if (first) {
             header = makeHeader(measurer, input, scale, contentX, contentW, contentTop);
             int dividerH = (m.separator() != null && m.separator().h() > 0) ? m.separator().h() : 1;
-            int afterDivider = header.dividerY() + dividerH + DIVIDER_GAP;
-            if (input.stripH() > 0) {
-                int stripY = afterDivider;
-                stripRect = new GuidePageLayout.Rect(contentX, stripY, contentW, input.stripH());
-                bodyTop = stripY + input.stripH() + DIVIDER_GAP;
-            } else {
-                bodyTop = afterDivider;
+            int cursorY = header.dividerY() + dividerH + DIVIDER_GAP;
+            if (input.goalH() > 0) {
+                goalRect = new GuidePageLayout.Rect(contentX, cursorY, contentW, input.goalH());
+                cursorY += input.goalH() + DIVIDER_GAP;
             }
+            if (input.stripH() > 0) {
+                stripRect = new GuidePageLayout.Rect(contentX, cursorY, contentW, input.stripH());
+                cursorY += input.stripH() + DIVIDER_GAP;
+            }
+            bodyTop = cursorY;
         } else if (left && spreadIndex >= 1 && input.hasQuest()) {
             int bandH = Math.max(0, input.miniStripH());
             miniBand = new MiniBand(new GuidePageLayout.Rect(contentX, contentTop, contentW, bandH), input.title());
             bodyTop = contentTop + bandH + (bandH > 0 ? 6 : 0);
         }
         PageB created = new PageB(left, spreadIndex, new GuidePageLayout.Rect(pageX, pageY, page.w(), page.h()),
-                contentRect, footerRect, header, miniBand, stripRect, contentX, contentW, bodyTop);
+                contentRect, footerRect, header, miniBand, goalRect, stripRect, contentX, contentW, bodyTop);
         pages.add(created);
         return created;
     }
@@ -314,14 +344,15 @@ final class SpreadPageLayout {
         boolean viewer = viewerOn && input.hasRecipeViewer() && input.hasIcon();
         boolean treeOn = chrome.treeButton() == null || chrome.treeButton();
         boolean settingsOn = chrome.settingsButton() == null || chrome.settingsButton();
-        // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, settings, then back last
+        boolean libraryOn = (chrome.libraryButton() == null || chrome.libraryButton()) && input.hasLibrary();
+        // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, library, settings, back
         boolean[] present = {viewer, viewer, viewerOn && input.hasPonder(), treeOn && input.hasTree(),
-                input.hasIndex(), settingsOn, true};
-        String[] slots = {"recipe", "uses", "ponder", "tree", "index", "settings", "back"};
+                input.hasIndex(), libraryOn, settingsOn, true};
+        String[] slots = {"recipe", "uses", "ponder", "tree", "index", "library", "settings", "back"};
         GuidePageLayout.Rect[] rects = new GuidePageLayout.Rect[slots.length];
         // On a narrow page the row would cross the column's left edge: drop the lowest-priority buttons first
-        // (settings, tree, ponder, uses, recipe, then the index); back never drops. A row that fits is unmoved.
-        int[] dropOrder = {5, 3, 2, 1, 0, 4};
+        // (settings, tree, ponder, uses, recipe, index, then library); back never drops.
+        int[] dropOrder = {6, 3, 2, 1, 0, 4, 5};
         int count = 0;
         for (boolean p : present) {
             count += p ? 1 : 0;
@@ -375,9 +406,9 @@ final class SpreadPageLayout {
         int dividerY = heroY + heroH + HERO_BOTTOM_GAP;
         GuidePageLayout.Rect heroIcon = input.hasIcon()
                 ? new GuidePageLayout.Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
-        return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[6], heroIcon,
+        return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[7], heroIcon,
                 titleX, titleY, titleW, titleH, titleScale,
-                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY, rects[5]);
+                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY, rects[6], rects[5]);
     }
 
     // ------------------------------------------------------------------------------------------------ block placement

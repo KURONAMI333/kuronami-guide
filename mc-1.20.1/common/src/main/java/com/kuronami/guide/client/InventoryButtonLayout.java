@@ -59,6 +59,14 @@ final class InventoryButtonLayout {
         return SHELF_MARGIN + (index % SHELF_COLS) * (SHELF_SIZE + SHELF_GAP);
     }
 
+    /** Pure shelf button count rule (KG-M6): 1 when {@code settings.library.inventory_button == "library"} with 2+ books. */
+    static int shelfButtonCount(int shelfBookCount, boolean libraryInventoryButton, boolean hasUnboundChapters) {
+        if (shelfBookCount > 0) {
+            return (libraryInventoryButton && shelfBookCount >= 2) ? 1 : shelfBookCount;
+        }
+        return hasUnboundChapters ? 1 : 0;
+    }
+
     static int shelfY(int index, boolean ftbSidebarLoaded) {
         int top = ftbSidebarLoaded ? 26 : SHELF_MARGIN;
         return top + (index / SHELF_COLS) * (SHELF_SIZE + SHELF_GAP);

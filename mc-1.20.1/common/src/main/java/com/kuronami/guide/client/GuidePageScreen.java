@@ -9,6 +9,7 @@ import com.kuronami.guide.api.client.PageRenderContext;
 import com.kuronami.guide.scene.GuideScene;
 import com.kuronami.guide.client.compat.PonderBridge;
 import com.kuronami.guide.progress.ProgressRules.State;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -264,13 +265,15 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
      *  {@code viewerId} and {@code fontId} are object identities: the measurer behind the layout reads the
      *  installed viewer and the screen font, so either being swapped must rebuild. {@code partGeneration} moves
      *  whenever part data lands or is dropped. */
+    private static final int GOAL_BAR_H = 18;
+
     private record LayoutKey(int width, int height, boolean hasIcon, boolean hasViewer, String chapterTitle,
                              String title, String subtitle, String backLabel, List<PageDoc.Block> blocks,
                              int stripH, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, boolean hasPonder,
                              List<GuideClientView.Problem> pageProblems, String flavorText, String flavorByText,
                              float textScale, long partGeneration, int progressId, int viewerId, int fontId,
-                             String chromeSig) {
+                             String chromeSig, boolean hasLibrary, int goalH) {
     }
 
     /** Everything {@link SpreadPageLayout#layout} reads for this page, as one comparable key: the column key's
@@ -281,7 +284,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                              int stripH, List<PageDoc.Block> blocks, List<GuidePageLayout.Related> next,
                              List<GuidePageLayout.Related> requires, String flavorText, String flavorByText,
                              float textScale, long partGeneration, int progressId, int viewerId, int fontId,
-                             String chromeSig) {
+                             String chromeSig, boolean hasLibrary, int goalH) {
     }
 
     /** The quest band drawn under the header; clicks go into this page's click list. */
@@ -933,13 +936,16 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         String flavorByText = node == null || node.flavorBy == null ? null : node.flavorBy.getString();
         RecipeViewer viewer = RecipeViewer.Holder.get();
         BookShell.ChromeSpec pageChrome = effectivePageChrome();
+        boolean showLibrary = hasLibraryButton(m, pageChrome);
+        String goalText = goalHintText();
+        int goalH = goalText != null ? GOAL_BAR_H : 0;
         LayoutKey key = new LayoutKey(width, height, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel,
                 blocks, stripH, List.copyOf(next), List.copyOf(requires), hasPonder, List.copyOf(pageProblems),
                 flavorText, flavorByText,
                 ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
-                pageChrome.signature());
+                pageChrome.signature(), showLibrary, goalH);
         GuidePageLayout.Page current;
         if (key.equals(layoutKey)) {
             current = layoutPage;
@@ -948,10 +954,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     ? GuidePageLayout.layoutIn(forcedSheet, forcedPadding, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
                             measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown(),
-                            pageChrome)
+                            pageChrome, showLibrary, goalH)
                     : GuidePageLayout.layout(width, height, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
-                            measurer, hasPonder, pageProblems, flavorText, flavorByText, pageChrome);
+                            measurer, hasPonder, pageProblems, flavorText, flavorByText, pageChrome,
+                            showLibrary, goalH);
             layoutKey = key;
             layoutPage = current;
         }
@@ -994,6 +1001,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         int off = -scroll;
         if (current.problemCard() != null) {
             drawProblemCard(g, current.problemCard(), off);
+        }
+        if (current.goalRect() != null && goalText != null) {
+            GuidePageLayout.Rect gr = current.goalRect();
+            drawGoalHintBar(g, new GuidePageLayout.Rect(gr.x(), gr.y() + off, gr.w(), gr.h()),
+                    goalText, ClientProgress.isGuideReached(nodeKey),
+                    BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT), mouseX, mouseY);
         }
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
@@ -1197,18 +1210,22 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         RecipeViewer viewer = RecipeViewer.Holder.get();
         BookShell.ChromeSpec pageChrome = effectivePageChrome();
         boolean showTree = !pureGuideBookType && chromeOn(pageChrome.treeButton());
-        // a single-book guide keeps the index icon only when the chapter crumb is not already the way back
-        boolean showIndex = !pureGuideBookType || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
+        // a guidebook keeps the index icon only when the chapter crumb is not already the way back (avoids duplicating library)
+        boolean showIndex = !guideBookType || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
+        boolean showLibrary = hasLibraryButton(m, pageChrome);
+        String goalText = goalHintText();
+        int goalH = goalText != null ? GOAL_BAR_H : 0;
         SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
                 hasQuest, showTree, showIndex, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next),
                 List.copyOf(requires), flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
                 viewer == null ? 0 : System.identityHashCode(viewer), System.identityHashCode(font),
-                pageChrome.signature());
+                pageChrome.signature(), showLibrary, goalH);
         if (!key.equals(spreadKey) || spreadDoc == null) {
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(chapterTitle, title, subtitle, hasIcon,
                     hasViewer, hasPonder, showTree, showIndex, hasQuest, stripH, hasQuest ? 18 : 0, blocks,
-                    flavorText, flavorByText, List.copyOf(next), List.copyOf(requires), 1f, pageChrome);
+                    flavorText, flavorByText, List.copyOf(next), List.copyOf(requires), 1f, pageChrome,
+                    showLibrary, goalH);
             spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
             spreadKey = key;
         }
@@ -1281,6 +1298,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
         if (side.header() != null) {
             drawSpreadHeader(g, side.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+        }
+        String goalText = goalHintText();
+        if (side.goalRect() != null && goalText != null) {
+            drawGoalHintBar(g, side.goalRect(), goalText, ClientProgress.isGuideReached(nodeKey),
+                    BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT), mouseX, mouseY);
         }
         if (side.stripRect() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = side.stripRect();
@@ -1363,14 +1385,25 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     () -> PonderBridge.open(node.icon));
         }
         if (treeButtonShown() && h.tree() != null && !pureGuideBookType) {
+            boolean bookTree = bookMeta != null && BookIndexLogic.isBookTree(bookMeta.indexLayout());
             spreadIconButton(g, "tree", h.tree(),
-                    Component.translatable("screen.kuronami_guide.page_tree"), mouseX, mouseY,
-                    () -> ProgressScreen.openTreeAt(nodeKey));
+                    Component.translatable(bookTree ? "screen.kuronami_guide.book_view_tree"
+                            : "screen.kuronami_guide.page_tree"), mouseX, mouseY,
+                    bookTree ? () -> BookSpreadIndexScreen.open(this, bookId, chapterId)
+                            : () -> ProgressScreen.openTreeAt(nodeKey));
         }
         if (h.index() != null) {
             spreadIconButton(g, "book", h.index(),
                     Component.translatable("screen.kuronami_guide.book_index"), mouseX, mouseY,
                     () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
+        }
+        if (h.library() != null) {
+            spreadIconButton(g, "book", h.library(),
+                    Component.translatable("screen.kuronami_guide.book_library"), mouseX, mouseY,
+                    () -> {
+                        ProgressFeedback.click();
+                        Minecraft.getInstance().setScreen(new BookLibraryScreen(this));
+                    });
         }
         if (settingsButtonShown() && h.settings() != null) {
             spreadIconButton(g, "gear", h.settings(),
@@ -1872,6 +1905,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
                     () -> PonderBridge.open(node.icon));
         }
+        if (h.library() != null) {
+            headerButton(g, "book", h.library(),
+                    Component.translatable("screen.kuronami_guide.book_library"), mouseX, mouseY,
+                    () -> Minecraft.getInstance().setScreen(new BookLibraryScreen(this)));
+        }
         if (treeButtonShown() && h.tree() != null) {
             if (guideBookType) {
                 spreadIconButton(g, "book", h.tree(),
@@ -2264,13 +2302,17 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     }
                 }
                 if (link) {
-                    if (over) {
-                        g.fill(px, py + ph, px + pw, py + ph + 1, Ui.ACCENT);
-                    }
+                    int lineColor = over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.42f);
+                    g.fill(px, py + ph, px + pw, py + ph + 1, lineColor);
                     if (over && kind == FtbText.Token.Kind.RECIPE) {
                         ItemStack stack = recipeStack(token.target());
                         if (!stack.isEmpty()) {
                             hoverStack = stack;
+                        }
+                    } else if (over && kind == FtbText.Token.Kind.QUEST) {
+                        List<Component> tip = linkTooltip(token);
+                        if (tip != null) {
+                            hoverTip = tip;
                         }
                     }
                     FtbText.Token linkToken = token;
@@ -3792,16 +3834,34 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private void activate(FtbText.Token token) {
         switch (token.kind()) {
             case QUEST -> {
-                GuideLinks.QuestTarget target = GuideLinks.resolveQuestTargetWithSection(token.target(), chapterId);
-                String dest = target.nodeKey().isEmpty() ? nodeKey : target.nodeKey();
-                if (target.section() != null && dest.equals(nodeKey)) {
-                    // a same-page anchor moves this page in place instead of reopening it
-                    int index = PageDoc.matchHeadingIndex(GuidePageLayout.expandConditionals(blocks, measurer), target.section());
-                    if (index >= 0) {
-                        jumpToHeading(index);
+                ClientModel m = ClientProgress.model();
+                GuideLinks.ResolvedLink resolved = resolveLinkToken(m, token.target());
+                switch (resolved.kind()) {
+                    case NODE -> {
+                        String dest = resolved.id().isEmpty() ? nodeKey : resolved.id();
+                        if (resolved.section() != null && dest.equals(nodeKey)) {
+                            // a same-page anchor moves this page in place instead of reopening it
+                            int index = PageDoc.matchHeadingIndex(GuidePageLayout.expandConditionals(blocks, measurer),
+                                    resolved.section());
+                            if (index >= 0) {
+                                jumpToHeading(index);
+                            }
+                        } else {
+                            open(this, dest, null, resolved.section());
+                        }
                     }
-                } else {
-                    open(this, dest, null, target.section());
+                    case CHAPTER -> {
+                        if (m != null) {
+                            ClientModel.Chapter ch = m.chapters.stream()
+                                    .filter(c -> c.id.equals(resolved.id())).findFirst().orElse(null);
+                            if (ch != null) {
+                                BookSpreadIndexScreen.open(this, BookIndexLogic.effectiveBookId(ch), ch.id);
+                            }
+                        }
+                    }
+                    case BOOK -> BookSpreadIndexScreen.open(this, resolved.id(), null);
+                    default -> {
+                    }
                 }
             }
             case RECIPE -> showRecipes(recipeStack(token.target()));
@@ -3813,6 +3873,118 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             default -> {
             }
+        }
+    }
+
+    private GuideLinks.ResolvedLink resolveLinkToken(@Nullable ClientModel m, String rawTarget) {
+        return GuideLinks.resolveTarget(rawTarget, chapterId,
+                k -> m != null && m.nodesByKey.containsKey(k),
+                c -> m != null && m.chapters.stream().anyMatch(ch -> ch.id.equals(c)),
+                b -> m != null && BookIndexLogic.visibleBooks(m).stream().anyMatch(vb -> vb.bookId().equals(b)));
+    }
+
+    @Nullable
+    private List<Component> linkTooltip(FtbText.Token token) {
+        ClientModel m = ClientProgress.model();
+        if (m == null) {
+            return null;
+        }
+        GuideLinks.ResolvedLink resolved = resolveLinkToken(m, token.target());
+        switch (resolved.kind()) {
+            case NODE -> {
+                String dest = resolved.id().isEmpty() ? nodeKey : resolved.id();
+                ClientModel.Node target = m.nodesByKey.get(dest);
+                if (target == null) {
+                    return null;
+                }
+                String entryTitle = ClientProgress.displayTitle(target).getString();
+                ClientModel.Chapter ch = m.chapterOf.get(dest);
+                String targetBook = ch == null ? null : BookIndexLogic.effectiveBookId(ch);
+                if (targetBook != null && !targetBook.equals(bookId)) {
+                    ClientModel.BookMeta bm = m.bookMeta(targetBook);
+                    String bookTitle = bm != null && bm.title() != null ? bm.title() : targetBook;
+                    return List.of(Component.literal(bookTitle + " › " + entryTitle).withStyle(ChatFormatting.GRAY));
+                }
+                return List.of(Component.literal(entryTitle).withStyle(ChatFormatting.GRAY));
+            }
+            case CHAPTER -> {
+                ClientModel.Chapter ch = m.chapters.stream()
+                        .filter(c -> c.id.equals(resolved.id())).findFirst().orElse(null);
+                if (ch == null) {
+                    return null;
+                }
+                String targetBook = BookIndexLogic.effectiveBookId(ch);
+                if (targetBook != null && !targetBook.equals(bookId)) {
+                    ClientModel.BookMeta bm = m.bookMeta(targetBook);
+                    String bookTitle = bm != null && bm.title() != null ? bm.title() : targetBook;
+                    return List.of(Component.literal(bookTitle + " › " + ch.title.getString())
+                            .withStyle(ChatFormatting.GRAY));
+                }
+                return List.of(Component.literal(ch.title.getString()).withStyle(ChatFormatting.GRAY));
+            }
+            case BOOK -> {
+                ClientModel.BookMeta bm = m.bookMeta(resolved.id());
+                String bookTitle = bm != null && bm.title() != null ? bm.title() : resolved.id();
+                return List.of(Component.literal(bookTitle).withStyle(ChatFormatting.GRAY));
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private boolean hasLibraryButton(@Nullable ClientModel m, BookShell.ChromeSpec pageChrome) {
+        return m != null && BookIndexLogic.visibleBooks(m).size() >= 2
+                && chromeOn(pageChrome.libraryButton());
+    }
+
+    @Nullable
+    private String goalHintText() {
+        if (bookMeta == null || !bookMeta.softProgress() || !bookMeta.showGoalHint()
+                || node == null || node.goal == null || ClientProgress.isUnknownActive(node)) {
+            return null;
+        }
+        String text = node.goal.getString().trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    /** Renders the subtle one-line goal hint bar under the article header (soft_progress books only). */
+    private void drawGoalHintBar(GuiGraphics g, GuidePageLayout.Rect rect, String goalText,
+                                 boolean reached, boolean light, int mouseX, int mouseY) {
+        int x = rect.x();
+        int y = rect.y();
+        int w = rect.w();
+        int h = rect.h();
+        int ink = reached ? Tiles.softReachedInk(light) : Ui.ACCENT;
+        int bg = light
+                ? (reached ? 0xD8E8E2D0 : 0xD8F3E9D6)
+                : (reached ? 0xCC1E2620 : 0xCC242029);
+        Ui.surface(g, x, y, w, h, Ui.R2, bg);
+        Ui.outline(g, x, y, w, h, Ui.R2, Tiles.withAlpha(ink, 0.45f));
+        g.fill(x + 1, y + 2, x + 3, y + h - 2, ink);
+        int textX = x + 7;
+        String shown;
+        int textColor;
+        if (reached) {
+            Ui.text(g, font, "✓", textX, y + (h - 8) / 2, ink);
+            textX += Ui.textWidth(font, "✓") + 4;
+            shown = goalText;
+            textColor = ink;
+        } else {
+            int cy = y + (h - 7) / 2;
+            g.fill(textX, cy, textX + 1, cy + 7, ink);
+            g.fill(textX + 1, cy + 1, textX + 2, cy + 6, ink);
+            g.fill(textX + 2, cy + 2, textX + 3, cy + 5, ink);
+            g.fill(textX + 3, cy + 3, textX + 4, cy + 4, ink);
+            textX += 7;
+            shown = Component.translatable("screen.kuronami_guide.goal_hint", goalText).getString();
+            textColor = Ui.TEXT;
+        }
+        int room = Math.max(12, x + w - textX - 5);
+        String fit = QuestBand.trim(font, shown, room);
+        Ui.text(g, font, fit, textX, y + (h - 8) / 2, textColor);
+        if (rect.contains(mouseX, mouseY) && !fit.equals(shown)) {
+            hoverTip = List.of(Component.literal(shown).withStyle(ChatFormatting.GRAY));
         }
     }
 
