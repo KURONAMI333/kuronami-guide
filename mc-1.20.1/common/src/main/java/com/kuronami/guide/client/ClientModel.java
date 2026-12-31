@@ -1015,6 +1015,18 @@ public final class ClientModel {
         public final ResourceLocation iconTexture;
         /** An entity face icon ({@code icon.type = "entity"}), or null. */
         public final ResourceLocation iconEntity;
+        /** Optional unknown-state placeholder item icon ({@code unknown_icon}), empty when unset or texture-based. */
+        public final ItemStack unknownIcon;
+        /** Optional unknown-state placeholder texture icon ({@code unknown_icon.texture}), or null. */
+        public final ResourceLocation unknownIconTexture;
+        /** Optional unknown-state placeholder entity icon ({@code unknown_icon.entity}), or null. */
+        public final ResourceLocation unknownIconEntity;
+        /** Optional {@code PageConditions} expression deciding when the unknown appearance applies. */
+        public final String unknownWhen;
+        /** Optional replacement title shown while {@code unknown_when} holds, or null. */
+        public final Component unknownTitle;
+        /** Optional conditional stamps ({@code stamp} / {@code stamps}) evaluated in pack order (last true wins). */
+        public final List<EntryCodex.StampSpec> stamps;
         public final List<FtbText.Line> description;
         /** The resolved markup before parsing, so the guide search can read the body text without rebuilding it. */
         public final String descriptionText;
@@ -1101,6 +1113,21 @@ public final class ClientModel {
                 ic = first.icon();
             }
             this.icon = ic;
+            // B-3 codex unknown placeholder & conditional stamps
+            JsonElement unkIconEl = o.get("unknown_icon");
+            IconSpec unkCustom = unkIconEl == null ? IconSpec.NONE : iconSpec(unkIconEl, ch.namespace);
+            boolean unkDrawn = unkCustom.texture != null || unkCustom.entity != null;
+            this.unknownIconTexture = unkCustom.texture;
+            this.unknownIconEntity = unkCustom.entity;
+            this.unknownIcon = unkIconEl == null || unkDrawn ? ItemStack.EMPTY : stack(unkIconEl);
+            String unkWhenStr = o.has("unknown_when") && o.get("unknown_when").isJsonPrimitive()
+                    && o.get("unknown_when").getAsJsonPrimitive().isString()
+                    ? o.get("unknown_when").getAsString().strip() : null;
+            this.unknownWhen = unkWhenStr == null || unkWhenStr.isEmpty() ? null : unkWhenStr;
+            String rawUnkTitle = inlineText(o, "unknown_title");
+            this.unknownTitle = rawUnkTitle == null || rawUnkTitle.isBlank() ? null
+                    : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(rawUnkTitle, m::translate), m::translate));
+            this.stamps = EntryCodex.parseStamps(o);
             // node "toast" overrides the chapter default; both default to on
             JsonElement toastFlag = o.has("toast") ? o.get("toast") : ch.defaults.get("toast");
             this.toast = !(toastFlag != null && toastFlag.isJsonPrimitive()
@@ -1559,7 +1586,8 @@ public final class ClientModel {
         static final IconSpec NONE = new IconSpec(null, null);
 
         static boolean isCustom(JsonElement e) {
-            return e != null && e.isJsonObject() && e.getAsJsonObject().has("type");
+            return e != null && e.isJsonObject()
+                    && (e.getAsJsonObject().has("type") || e.getAsJsonObject().has("texture"));
         }
 
         static IconSpec of(JsonElement e, String namespace) {
@@ -1567,8 +1595,8 @@ public final class ClientModel {
                 return NONE;
             }
             JsonObject o = e.getAsJsonObject();
-            String type = o.has("type") ? o.get("type").getAsString() : "";
-            if (type.equals("texture")) {
+            String type = o.has("type") && o.get("type").isJsonPrimitive() ? o.get("type").getAsString() : "";
+            if (type.equals("texture") || (type.isEmpty() && o.has("texture"))) {
                 return new IconSpec(texturePath(o, namespace), null);
             }
             if (type.equals("entity")) {

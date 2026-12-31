@@ -205,6 +205,7 @@ final class SpreadPageLayout {
                         measurer.subPages(s.chapterId()));
                 case PageDoc.Spotlight s -> cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
                 case PageDoc.EntityView e -> cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
+                case PageDoc.Stamp st -> cur = placeStamp(cur, pages, m, measurer, input, scale, bookX, bookY, st);
                 case PageDoc.ItemGrid g -> cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
                 case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
                 case PageDoc.QuestCard q -> cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
@@ -689,6 +690,7 @@ final class SpreadPageLayout {
                     + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
             case PageDoc.EntityView e -> SCENE_GAP
                     + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+            case PageDoc.Stamp st -> st.texture().isBlank() ? 0 : 4 + st.size();
             case PageDoc.ItemGrid g -> g.items().isEmpty() ? 0
                     : SCENE_GAP + (g.labels()
                             ? GuidePageLayout.layoutItemGridAt(g, 0, 0, contentW, measurer, scale).rowH()
@@ -731,6 +733,7 @@ final class SpreadPageLayout {
             case PageDoc.SubPages s -> !measurer.subPages(s.chapterId()).isEmpty();
             case PageDoc.Spotlight s -> !s.items().isEmpty();
             case PageDoc.EntityView e -> !e.entityId().isBlank();
+            case PageDoc.Stamp st -> !st.texture().isBlank();
             case PageDoc.ItemGrid g -> !g.items().isEmpty();
             case PageDoc.QuestCard q -> measurer.questCardHeight(q.target(), q.title(), contentW) > 0;
             case PageDoc.ActionButton ignored -> true;
@@ -1148,6 +1151,16 @@ final class SpreadPageLayout {
         GuidePageLayout.PlacedEntityView rel =
                 GuidePageLayout.layoutEntityViewAt(view, 0, 0, cur.contentW, measurer, scale);
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeStamp(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, PageDoc.Stamp stamp) {
+        if (stamp.texture().isBlank()) {
+            return cur;
+        }
+        GuidePageLayout.PlacedStamp rel = GuidePageLayout.layoutStampAt(stamp, 0, 0, cur.contentW);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 4, 4);
     }
 
     /**

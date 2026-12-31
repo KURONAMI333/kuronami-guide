@@ -282,6 +282,10 @@ A read-only snapshot of the synced guide plus the few actions a foreign screen m
 | `search(bookId, query)` | Matching entries as `SearchHitView`s (case-insensitive; one book when `bookId` names one, every book otherwise; at most 200). |
 | `openBook(id)` / `openEntry(key)` / `openLibrary()` | Open the guide's own screens. `openBook` goes to the book's index or tree (a null or blank id opens the library, or the only book); `openEntry` opens the entry as a page and does nothing for a null or blank key. |
 | `markRead(key)` / `toggleBookmark(bookId, key)` / `claimRewards(key)` | Change the player's marks or ask the server to pay a finished entry. |
+| `isReached(key)` / `isAdvancementDone(id)` | Live soft-progress (`reached_when`) and synced advancement (`guide_advancements`) checks. |
+| `evalCondition(expr, nodeKey)` | Evaluates a `PageConditions` expression (`advancement:`, `reached:`, `done:`, `not:`, `&&`, `\|\|`). |
+| `softGuideCurrent(bookId)` | The current soft-progress entry key for `bookId`, or empty when none is active. |
+| `isUnknownActive(key)` / `activeStampTexture(key)` | Whether an entry's unknown placeholder is active, and the active conditional stamp texture id. |
 
 The views are plain records copied out of the live model (books → chapters → entries), so holding one never keeps the guide's data alive or changes when the model reloads. With nothing synced every list is empty and every optional is empty.
 
@@ -310,6 +314,19 @@ scene.resetView();
 ```
 
 It draws the blocks (block entities included) without a frame into any rectangle, turns by dragging, cuts layers, and hovers for a block's name. `isAvailable()` is false until the scene loads.
+
+### `GuideEntityWidget`
+
+```java
+GuideEntityWidget entity = GuideEntityWidget.forTarget("minecraft:iron_golem style=silhouette tint=#1A1715");
+// or GuideEntityWidget.forEntity("minecraft:iron_golem") / GuideEntityWidget.forEntry(nodeKey, 0)
+entity.setStyle("ink").setTint(0xFF4A423A).setScale(1.0f).setAutoRotate(true);
+entity.render(g, x, y, w, h, mouseX, mouseY, partialTick);
+entity.mouseClicked(mouseX, mouseY, button);      // Dragged / Released for turning (resumes after 3 s)
+entity.resetView();
+```
+
+Draws a 3D entity preview into any rectangle without a chrome frame, supporting `normal`, `silhouette` and `ink` styles plus optional ARGB tinting, drag-to-rotate with automatic rotation resuming 3 seconds after release, and lazy reloading when synced data updates. Available from `GuideApi.apiVersion() >= 4` (`GuideApi.Feature.CODEX_HOOKS`).
 
 ### `GuideRecipeWidget`
 

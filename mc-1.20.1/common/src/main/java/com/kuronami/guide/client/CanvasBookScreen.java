@@ -2,6 +2,7 @@ package com.kuronami.guide.client;
 
 import com.kuronami.guide.api.client.FrameRenderContext;
 import com.kuronami.guide.api.client.GuideClientApi;
+import com.kuronami.guide.api.client.GuideEntityWidget;
 import com.kuronami.guide.api.client.GuidePageWidget;
 import com.kuronami.guide.api.client.GuideRecipeWidget;
 import com.kuronami.guide.api.client.GuideSceneWidget;
@@ -350,9 +351,18 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         GuidePageWidget body;
         GuideSceneWidget scene;
         GuideRecipeWidget recipe;
+        GuideEntityWidget entity;
         int scroll;
         int maxScroll;
         final List<Hit> hits = new ArrayList<>();
+        // B-4 horizontal strip drag & auto-follow state
+        GuidePageLayout.Rect stripTrack = new GuidePageLayout.Rect(0, 0, 0, 0);
+        final List<Hit> stripArrowHits = new ArrayList<>();
+        boolean stripDragging;
+        boolean stripDragMoved;
+        double stripDragStartX;
+        int stripScrollStart;
+        String stripLastSelected;
 
         Slot(BookShell.SlotSpec spec) {
             this.spec = spec;
@@ -404,6 +414,12 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                             ? GuideRecipeWidget.forSpec(spec.target())
                             : GuideRecipeWidget.forEntry(nodeKey, spec.index());
                     slot.recipe.setDeferTooltips(true);
+                }
+                case "entity" -> {
+                    slot.entity = spec.target() != null
+                            ? GuideEntityWidget.forTarget(spec.target())
+                            : GuideEntityWidget.forEntry(nodeKey, spec.index());
+                    applyEntityProps(slot.entity, spec);
                 }
                 default -> {
                 }
@@ -519,8 +535,10 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         slot.outer = CanvasLayout.resolveSlot(slot.spec, frameRect, width, height);
         slot.inner = new GuidePageLayout.Rect(0, 0, 0, 0);
         slot.hits.clear();
+        slot.stripArrowHits.clear();
         slot.maxScroll = 0;
         if (slot.outer.w() <= 0 || slot.outer.h() <= 0 || hidden(slot)) {
+            slot.outer = new GuidePageLayout.Rect(0, 0, 0, 0);
             return;
         }
         FrameDraw.drawSurface(g, slot.outer.x(), slot.outer.y(), slot.outer.w(), slot.outer.h(),
@@ -535,10 +553,19 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                         slot.body.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
                                 partialTick);
                     }
+                    if (node != null) {
+                        ClientProgress.drawPageCornerStamp(g, node, inner.x(), inner.y(), inner.w(), inner.h(), 4);
+                    }
                 }
                 case "scene" -> {
                     if (slot.scene != null) {
                         slot.scene.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
+                                partialTick);
+                    }
+                }
+                case "entity" -> {
+                    if (slot.entity != null) {
+                        slot.entity.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
                                 partialTick);
                     }
                 }
@@ -565,18 +592,48 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         }
     }
 
-    /** Whether a {@code hide_when_empty} slot has nothing to show and is skipped whole (surface included). */
+    /** Whether a slot's {@code when} expression is false or {@code hide_when_empty} has nothing to show. */
     private boolean hidden(Slot slot) {
+        String when = slot.spec.when();
+        if (when != null && !when.isBlank() && !PageTargets.conditionHolds(nodeKey, when)) {
+            return true;
+        }
         if (!propBool(slot.spec, "hide_when_empty", false)) {
             return false;
         }
         return switch (slot.spec.kind()) {
             case "scene" -> slot.scene == null || !slot.scene.isAvailable();
+            case "entity" -> slot.entity == null || !slot.entity.isAvailable();
             case "recipe" -> slot.recipe == null || !slot.recipe.isAvailable();
             case "tasks" -> node == null || (node.tasks.isEmpty() && node.rewards.isEmpty());
             case "related" -> relatedNext().isEmpty() && relatedRequires().isEmpty();
             default -> false;
         };
+    }
+
+    private static void applyEntityProps(GuideEntityWidget widget, BookShell.SlotSpec spec) {
+        String style = spec.props().get("style");
+        boolean sil = propBool(spec, "silhouette", false);
+        if ((style != null && !style.isBlank()) || sil) {
+            widget.setStyle(PageTargets.normalizeEntityStyle(style, sil));
+        }
+        Integer tint = PageTargets.parseColor(spec.props().get("tint"));
+        if (tint != null) {
+            widget.setTint(tint);
+        }
+        if (spec.props().containsKey("scale")) {
+            widget.setScale(propFloat(spec, "scale", 1.0f));
+        }
+        if (spec.props().containsKey("offset")) {
+            widget.setOffset(propFloat(spec, "offset", 0.0f));
+        }
+        if (spec.props().containsKey("rotate")) {
+            widget.setAutoRotate(propBool(spec, "rotate", true));
+        }
+        String nbt = spec.props().get("nbt");
+        if (nbt != null && !nbt.isBlank()) {
+            widget.setNbt(nbt);
+        }
     }
 
     private void drawRecipe(GuiGraphics g, Slot slot, int mouseX, int mouseY, float partialTick) {
@@ -611,7 +668,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         int rows = 1 + (showSubtitle && !subtitle.isEmpty() ? 1 : 0) + (showChapter && !chapterName.isEmpty() ? 1 : 0);
         int totalH = titleH + (rows - 1) * 11;
         int y = r.y() + Math.max(0, (r.h() - totalH) / 2);
-        boolean icon = showIcon && !node.icon.isEmpty() && r.h() >= 16;
+        boolean icon = showIcon && hasDisplayNodeIcon(node) && r.h() >= 16;
         int iconW = icon ? 20 : 0;
         int titleW = Ui.textWidthScaled(font, title, scale);
         int subtitleW = showSubtitle && !subtitle.isEmpty() ? font.width(subtitle) : 0;
@@ -620,7 +677,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         int blockW = iconW + textW;
         int blockX = center ? r.x() + Math.max(0, (r.w() - blockW) / 2) : r.x();
         if (icon) {
-            g.renderItem(node.icon, blockX, r.y() + Math.max(0, (r.h() - 16) / 2));
+            drawNodeIcon(g, node, blockX, r.y() + Math.max(0, (r.h() - 16) / 2));
         }
         int textX = blockX + iconW;
         GuidePageLayout.Rect textBounds = center
@@ -711,7 +768,173 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             case "entries" -> drawNavEntries(g, slot, mouseX, mouseY);
             case "grid" -> drawNavGrid(g, slot, mouseX, mouseY);
             case "tabs" -> drawNavTabs(g, slot, mouseX, mouseY);
+            case "strip" -> drawNavStrip(g, slot, mouseX, mouseY);
             default -> drawNavTree(g, slot, mouseX, mouseY);
+        }
+    }
+
+    private List<ClientModel.Node> allNavEntries() {
+        List<ClientModel.Node> out = new ArrayList<>();
+        for (ClientModel.Chapter c : navChapters()) {
+            for (ClientModel.Node n : c.nodes.values()) {
+                if (ClientProgress.visible(n.key)) {
+                    out.add(n);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** B-4 horizontal scroll-strip navigation (scroll-emaki ribbon). */
+    private void drawNavStrip(GuiGraphics g, Slot slot, int mouseX, int mouseY) {
+        String scope = slot.spec.props().getOrDefault("scope", "entries").trim().toLowerCase(Locale.ROOT);
+        boolean chapters = "chapters".equals(scope);
+        List<ClientModel.Chapter> chapterItems = chapters ? navChapters() : List.of();
+        List<ClientModel.Node> nodeItems = chapters ? List.of()
+                : "all_entries".equals(scope) ? allNavEntries() : navEntries();
+        int count = chapters ? chapterItems.size() : nodeItems.size();
+        if (count == 0) {
+            slot.stripTrack = new GuidePageLayout.Rect(0, 0, 0, 0);
+            return;
+        }
+        int cardW = propInt(slot.spec, "card_w", 56);
+        Integer cardHProp = propInt(slot.spec, "card_h", null);
+        int gap = propInt(slot.spec, "gap", 6);
+        boolean showLabels = propBool(slot.spec, "show_labels", true);
+        boolean showArrows = propBool(slot.spec, "show_arrows", true);
+
+        EntryCodex.StripMetrics m = EntryCodex.stripMetrics(slot.inner.x(), slot.inner.w(), slot.inner.h(),
+                count, cardW, cardHProp, gap, showArrows);
+        slot.stripTrack = new GuidePageLayout.Rect(m.trackX(), slot.inner.y(), m.trackW(), slot.inner.h());
+
+        int selectedIdx = -1;
+        String currentSel = chapters ? chapterId : nodeKey;
+        for (int i = 0; i < count; i++) {
+            boolean sel = chapters ? chapterItems.get(i).id.equals(chapterId)
+                    : nodeItems.get(i).key.equals(nodeKey);
+            if (sel) {
+                selectedIdx = i;
+                break;
+            }
+        }
+        if (currentSel != null && !currentSel.equals(slot.stripLastSelected)) {
+            slot.stripLastSelected = currentSel;
+            slot.scroll = m.scrollToInclude(selectedIdx, slot.scroll);
+        }
+        slot.maxScroll = m.maxScroll();
+        slot.scroll = m.clampScroll(slot.scroll);
+
+        boolean soft = bookMeta != null && bookMeta.softProgress();
+        BookIndexLogic.SoftGuideState softState = soft ? ClientProgress.softGuideState(bookId) : null;
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+
+        int cardY = slot.inner.y() + Math.max(0, (slot.inner.h() - m.cardH()) / 2);
+        g.enableScissor(m.trackX(), slot.inner.y(), m.trackX() + m.trackW(), slot.inner.bottom());
+        try {
+            for (int i = 0; i < count; i++) {
+                int cx = m.cardX(i, slot.scroll);
+                if (cx + m.cardW() < m.trackX() || cx > m.trackX() + m.trackW()) {
+                    continue;
+                }
+                GuidePageLayout.Rect card = new GuidePageLayout.Rect(cx, cardY, m.cardW(), m.cardH());
+                GuidePageLayout.Rect hit = clipped(card, slot.stripTrack);
+                boolean over = hit != null && hit.contains(mouseX, mouseY);
+                boolean selected = i == selectedIdx;
+                boolean isSoftCur = false;
+                boolean isSoftReached = false;
+                if (soft && !chapters && softState != null) {
+                    String k = nodeItems.get(i).key;
+                    isSoftCur = k.equals(softState.currentKey());
+                    isSoftReached = ClientProgress.isGuideReached(k);
+                }
+                int bg = over ? Ui.OVERLAY_1
+                        : isSoftCur ? Tiles.withAlpha(Ui.ACCENT, light ? 0.14f : 0.13f)
+                        : Ui.OVERLAY_0;
+                Ui.surface(g, card.x(), card.y(), card.w(), card.h(), Ui.R2, bg);
+                if (selected) {
+                    Ui.outline(g, card.x(), card.y(), card.w(), card.h(), Ui.R2, Ui.ACCENT);
+                } else {
+                    Ui.outline(g, card.x(), card.y(), card.w(), card.h(), Ui.R2, Ui.HAIRLINE);
+                }
+                int iconY = showLabels && m.cardH() >= 30
+                        ? card.y() + Math.max(3, (m.cardH() - 28) / 2)
+                        : card.y() + Math.max(2, (m.cardH() - 16) / 2);
+                int iconX = card.x() + (card.w() - 16) / 2;
+                String label;
+                if (chapters) {
+                    ClientModel.Chapter c = chapterItems.get(i);
+                    drawChapterIcon(g, c, iconX, iconY);
+                    label = chapterName(c);
+                } else {
+                    ClientModel.Node n = nodeItems.get(i);
+                    drawNodeIcon(g, n, iconX, iconY);
+                    label = entryName(n);
+                    ClientProgress.drawEntryStamp(g, n, card.x(), card.y(), card.w(), card.h(), 2);
+                    if (soft) {
+                        if (isSoftCur) {
+                            Ui.text(g, font, "\u25b8", card.x() + 3, card.y() + 2, Ui.ACCENT);
+                        } else if (isSoftReached) {
+                            Tiles.icon(g, "tick", card.x() + 3, card.y() + 2, 8, Tiles.softReachedInk(light));
+                        }
+                    }
+                }
+                if (showLabels && m.cardH() >= 28) {
+                    String shown = trimToWidth(label, Math.max(4, card.w() - 6));
+                    int labelY = Math.min(card.bottom() - 10, iconY + 19);
+                    Ui.textCenter(g, font, shown, card.x() + card.w() / 2, labelY,
+                            selected ? Ui.ACCENT : over ? Ui.BRIGHT : Ui.TEXT);
+                    if (over && !shown.equals(label)) {
+                        tips.add(new Tip(List.of(Component.literal(label)), mouseX, mouseY));
+                    }
+                } else if (over) {
+                    tips.add(new Tip(List.of(Component.literal(label)), mouseX, mouseY));
+                }
+                if (hit != null) {
+                    int idx = i;
+                    slot.hits.add(new Hit(hit.x(), hit.y(), hit.w(), hit.h(), () -> {
+                        if (chapters) {
+                            openChapter(chapterItems.get(idx));
+                        } else {
+                            switchEntry(nodeItems.get(idx).key);
+                        }
+                    }));
+                }
+            }
+        } finally {
+            g.disableScissor();
+        }
+        if (m.arrowW() > 0) {
+            int step = Math.max(24, (m.cardW() + m.gap()) * 2);
+            boolean canLeft = slot.scroll > 0;
+            boolean canRight = slot.scroll < slot.maxScroll;
+            GuidePageLayout.Rect leftBtn = new GuidePageLayout.Rect(slot.inner.x(), slot.inner.y(),
+                    m.arrowW() - 1, slot.inner.h());
+            GuidePageLayout.Rect rightBtn = new GuidePageLayout.Rect(slot.inner.right() - m.arrowW() + 1,
+                    slot.inner.y(), m.arrowW() - 1, slot.inner.h());
+            boolean overL = canLeft && leftBtn.contains(mouseX, mouseY);
+            boolean overR = canRight && rightBtn.contains(mouseX, mouseY);
+            if (overL) {
+                Ui.surface(g, leftBtn.x(), leftBtn.y(), leftBtn.w(), leftBtn.h(), Ui.R2, Ui.OVERLAY_1);
+            }
+            Ui.textCenter(g, font, "<", leftBtn.x() + leftBtn.w() / 2, leftBtn.y() + (leftBtn.h() - 8) / 2,
+                    canLeft ? (overL ? Ui.BRIGHT : Ui.TEXT) : Ui.DIM);
+            if (canLeft) {
+                slot.stripArrowHits.add(new Hit(leftBtn.x(), leftBtn.y(), leftBtn.w(), leftBtn.h(), () -> {
+                    ProgressFeedback.click();
+                    slot.scroll = m.clampScroll(slot.scroll - step);
+                }));
+            }
+            if (overR) {
+                Ui.surface(g, rightBtn.x(), rightBtn.y(), rightBtn.w(), rightBtn.h(), Ui.R2, Ui.OVERLAY_1);
+            }
+            Ui.textCenter(g, font, ">", rightBtn.x() + rightBtn.w() / 2, rightBtn.y() + (rightBtn.h() - 8) / 2,
+                    canRight ? (overR ? Ui.BRIGHT : Ui.TEXT) : Ui.DIM);
+            if (canRight) {
+                slot.stripArrowHits.add(new Hit(rightBtn.x(), rightBtn.y(), rightBtn.w(), rightBtn.h(), () -> {
+                    ProgressFeedback.click();
+                    slot.scroll = m.clampScroll(slot.scroll + step);
+                }));
+            }
         }
     }
 
@@ -763,8 +986,9 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                 boolean selected = n.key.equals(nodeKey);
                 drawRowBase(g, slot, row2, mouseX, mouseY, selected);
                 String label = entryName(n);
-                Ui.text(g, font, font.plainSubstrByWidth(label, Math.max(4, row2.w() - 8)), row2.x() + 6,
+                Ui.text(g, font, font.plainSubstrByWidth(label, Math.max(4, row2.w() - 18)), row2.x() + 6,
                         row2.y() + 4, selected ? Ui.ACCENT : Ui.TEXT);
+                ClientProgress.drawEntryStamp(g, n, row2.x(), row2.y(), row2.w(), row2.h(), 2);
                 addRowHit(slot, row2, () -> switchEntry(n.key));
             }
         }
@@ -806,8 +1030,9 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             boolean selected = n.key.equals(nodeKey);
             drawRowBase(g, slot, row, mouseX, mouseY, selected);
             drawNodeIcon(g, n, row.x() + 3, row.y() + 1);
-            Ui.text(g, font, font.plainSubstrByWidth(entryName(n), Math.max(4, w - 26)), row.x() + 22,
+            Ui.text(g, font, font.plainSubstrByWidth(entryName(n), Math.max(4, w - 34)), row.x() + 22,
                     row.y() + 5, selected ? Ui.ACCENT : Ui.TEXT);
+            ClientProgress.drawEntryStamp(g, n, row.x(), row.y(), row.w(), row.h(), 2);
             addRowHit(slot, row, () -> switchEntry(n.key));
         }
     }
@@ -849,6 +1074,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             } else {
                 ClientModel.Node n = nodeItems.get(i);
                 drawNodeIcon(g, n, cell.x() + (cell.w() - 16) / 2, cell.y() + 6);
+                ClientProgress.drawEntryStamp(g, n, cell.x(), cell.y(), cell.w(), cell.h(), 2);
                 label = entryName(n);
             }
             String shown = trimToWidth(label, Math.max(1, cell.w() - 4));
@@ -1288,7 +1514,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         if (node == null) {
             return nodeKey == null ? "" : nodeKey;
         }
-        return node.title == null ? node.id : node.title.getString();
+        return ClientProgress.displayTitle(node).getString();
     }
 
     private static String chapterName(ClientModel.Chapter c) {
@@ -1296,7 +1522,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
     }
 
     private static String entryName(ClientModel.Node n) {
-        return n.title == null ? n.id : n.title.getString();
+        return ClientProgress.displayTitle(n).getString();
     }
 
     private static void drawChapterIcon(GuiGraphics g, ClientModel.Chapter c, int x, int y) {
@@ -1307,11 +1533,38 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         }
     }
 
+    private static boolean hasDisplayNodeIcon(ClientModel.Node n) {
+        if (n == null) {
+            return false;
+        }
+        if (ClientProgress.isUnknownActive(n)
+                && (!n.unknownIcon.isEmpty() || n.unknownIconTexture != null || n.unknownIconEntity != null)) {
+            return true;
+        }
+        return !n.icon.isEmpty() || n.iconTexture != null || n.iconEntity != null;
+    }
+
     private static void drawNodeIcon(GuiGraphics g, ClientModel.Node n, int x, int y) {
+        if (ClientProgress.isUnknownActive(n)) {
+            if (n.unknownIconTexture != null) {
+                Tiles.textureIcon(g, n.unknownIconTexture, x, y, 16);
+                return;
+            }
+            if (n.unknownIconEntity != null) {
+                Tiles.textureIcon(g, n.unknownIconEntity, x, y, 16);
+                return;
+            }
+            if (!n.unknownIcon.isEmpty()) {
+                g.renderItem(n.unknownIcon, x, y);
+                return;
+            }
+        }
         if (!n.icon.isEmpty()) {
             g.renderItem(n.icon, x, y);
         } else if (n.iconTexture != null) {
             Tiles.textureIcon(g, n.iconTexture, x, y, 16);
+        } else if (n.iconEntity != null) {
+            Tiles.textureIcon(g, n.iconEntity, x, y, 16);
         }
     }
 
@@ -1427,6 +1680,29 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             case "scene" -> {
                 return slot.scene != null && slot.scene.mouseClicked(mouseX, mouseY, button);
             }
+            case "entity" -> {
+                return slot.entity != null && slot.entity.mouseClicked(mouseX, mouseY, button);
+            }
+            case "nav" -> {
+                if ("strip".equalsIgnoreCase(slot.spec.mode()) && button == 0) {
+                    int mx = (int) mouseX;
+                    int my = (int) mouseY;
+                    for (int i = slot.stripArrowHits.size() - 1; i >= 0; i--) {
+                        Hit hit = slot.stripArrowHits.get(i);
+                        if (hit.contains(mx, my)) {
+                            hit.action().run();
+                            return true;
+                        }
+                    }
+                    if (slot.stripTrack.contains(mx, my)) {
+                        slot.stripDragging = true;
+                        slot.stripDragMoved = false;
+                        slot.stripDragStartX = mouseX;
+                        slot.stripScrollStart = slot.scroll;
+                        return true;
+                    }
+                }
+            }
             case "recipe" -> {
                 if (slot.recipe == null) {
                     return false;
@@ -1474,6 +1750,20 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             if (slot.scene != null) {
                 handled |= slot.scene.mouseDragged(mouseX, mouseY, button, dragX, dragY);
             }
+            if (slot.entity != null) {
+                handled |= slot.entity.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+            }
+            if (slot.stripDragging && button == 0) {
+                double dx = mouseX - slot.stripDragStartX;
+                if (Math.abs(dx) > 3.5) {
+                    slot.stripDragMoved = true;
+                }
+                if (slot.stripDragMoved) {
+                    slot.scroll = Math.max(0, Math.min(slot.maxScroll,
+                            slot.stripScrollStart - (int) Math.round(dx)));
+                }
+                handled = true;
+            }
         }
         return handled || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
@@ -1490,6 +1780,26 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             }
             if (slot.scene != null) {
                 handled |= slot.scene.mouseReleased(mouseX, mouseY, button);
+            }
+            if (slot.entity != null) {
+                handled |= slot.entity.mouseReleased(mouseX, mouseY, button);
+            }
+            if (slot.stripDragging && button == 0) {
+                boolean wasMoved = slot.stripDragMoved || Math.abs(mouseX - slot.stripDragStartX) > 3.5;
+                slot.stripDragging = false;
+                slot.stripDragMoved = false;
+                if (!wasMoved) {
+                    int mx = (int) mouseX;
+                    int my = (int) mouseY;
+                    for (int i = slot.hits.size() - 1; i >= 0; i--) {
+                        Hit hit = slot.hits.get(i);
+                        if (hit.contains(mx, my)) {
+                            hit.action().run();
+                            break;
+                        }
+                    }
+                }
+                handled = true;
             }
         }
         return handled || super.mouseReleased(mouseX, mouseY, button);
@@ -1513,6 +1823,12 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                 continue;
             }
             if ("nav".equals(slot.spec.kind())) {
+                if ("strip".equalsIgnoreCase(slot.spec.mode())) {
+                    int step = Math.max(24, propInt(slot.spec, "card_w", 56) / 2);
+                    slot.scroll = Math.max(0, Math.min(slot.maxScroll,
+                            slot.scroll - (int) Math.round(deltaY * step)));
+                    return true;
+                }
                 slot.scroll = Math.max(0, Math.min(slot.maxScroll,
                         slot.scroll - (int) Math.round(deltaY * NAV_STEP)));
                 return true;

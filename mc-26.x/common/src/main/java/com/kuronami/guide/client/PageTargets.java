@@ -45,6 +45,67 @@ public final class PageTargets {
         return List.copyOf(out);
     }
 
+    /** Parsed {@code {entity_view:...}} view specification handed to {@code GuideEntityWidget}. */
+    public record EntitySpec(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                             String nbt, String style, @Nullable Integer tint) {
+    }
+
+    /** Every active {@code {entity_view:...}} block of an entry's page, in drawing order. */
+    public static List<EntitySpec> entitySpecs(@Nullable String nodeKey) {
+        List<EntitySpec> out = new ArrayList<>();
+        walk(nodeKey, block -> {
+            if (block instanceof PageDoc.EntityView ev && !ev.entityId().isBlank()) {
+                out.add(new EntitySpec(ev.entityId(), ev.scale(), ev.offset(), ev.rotate(),
+                        ev.defaultRotation(), ev.nbt(), ev.style(), ev.tint()));
+            }
+        });
+        return List.copyOf(out);
+    }
+
+    /** Parses an entity spec ({@code id [key=value ...]}) for {@code GuideEntityWidget.forTarget}. */
+    @Nullable
+    public static EntitySpec parseEntitySpec(@Nullable String spec) {
+        PageDoc.EntityView ev = PageDoc.parseEntitySpec(spec);
+        if (ev == null || ev.entityId().isBlank()) {
+            return null;
+        }
+        return new EntitySpec(ev.entityId(), ev.scale(), ev.offset(), ev.rotate(),
+                ev.defaultRotation(), ev.nbt(), ev.style(), ev.tint());
+    }
+
+    /** Normalises an entity preview style ({@code "normal"}, {@code "silhouette"}, {@code "ink"}). */
+    public static String normalizeEntityStyle(@Nullable String style, boolean silhouetteFlag) {
+        return PageDoc.normalizeEntityStyle(style, silhouetteFlag);
+    }
+
+    /** Parses a hex colour string into ARGB, or null when absent/invalid. */
+    @Nullable
+    public static Integer parseColor(@Nullable String raw) {
+        return PageDoc.parseColorArg(raw);
+    }
+
+    /** Whether a client-side preview entity can be constructed for {@code entityId}. */
+    public static boolean entityAvailable(@Nullable String entityId, @Nullable String nbt) {
+        return entityId != null && !entityId.isBlank()
+                && GuideEntityPreview.entityFor(entityId, nbt) != null;
+    }
+
+    /** Renders one preview entity into {@code x, y, w, h}, returning whether the 3D draw succeeded. */
+    public static boolean renderEntity(net.minecraft.client.gui.GuiGraphicsExtractor g, @Nullable String entityId,
+                                       @Nullable String nbt, int x, int y, int w, int h, float scale,
+                                       float rotationDeg, float offset, @Nullable String style,
+                                       @Nullable Integer tint) {
+        if (entityId == null || entityId.isBlank()) {
+            return false;
+        }
+        net.minecraft.world.entity.Entity entity = GuideEntityPreview.entityFor(entityId, nbt);
+        if (entity == null) {
+            return false;
+        }
+        return GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(entityId, nbt),
+                x, y, w, h, scale, rotationDeg, offset, null, style, tint);
+    }
+
     /** Loads one scene from the client's resources, falling back to the JSON the server synced with the bundle. */
     public static Optional<GuideScene> scene(@Nullable String target) {
         if (target == null || target.isBlank()) {
@@ -98,7 +159,7 @@ public final class PageTargets {
     }
 
     /** Whether a {@code :::if} expression holds for this entry right now, as the page screen judges it. */
-    static boolean conditionHolds(@Nullable String nodeKey, @Nullable String expression) {
+    public static boolean conditionHolds(@Nullable String nodeKey, @Nullable String expression) {
         return PageConditions.eval(expression, chapterOf(nodeKey), nodeKey, state());
     }
 
@@ -112,6 +173,10 @@ public final class PageTargets {
     }
 
     /** What a condition may ask, answered from the synced progress like the page screen answers it. */
+    static PageConditions.State conditionState() {
+        return state();
+    }
+
     private static PageConditions.State state() {
         return new PageConditions.State() {
             @Override
@@ -143,6 +208,16 @@ public final class PageTargets {
             public int stage(String key) {
                 GuideClientView view = ClientProgress.view();
                 return view == null ? 0 : view.stageIndex(key);
+            }
+
+            @Override
+            public boolean reached(String key) {
+                return ClientProgress.isGuideReached(key);
+            }
+
+            @Override
+            public boolean advancement(String id) {
+                return ClientProgress.isAdvancementDone(id);
             }
         };
     }

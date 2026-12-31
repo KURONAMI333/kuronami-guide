@@ -143,24 +143,33 @@ frame with `"surface": {"kind": "none"}` has no outer box at all: every slot is 
 screen (`"anchor": "screen"`), clamped into the screen so it never draws or clicks outside it, and then padded by
 `padding` (`top`/`bottom`/`left`/`right`). A slot with no size draws nothing.
 
-**Slot kinds** (12): `body` (the page text), `scene` (a 3D scene), `recipe` (a recipe embed), `title` (the entry's
+**Slot kinds** (13): `body` (the page text), `scene` (a 3D scene), `entity` (a 3D entity preview), `recipe` (a recipe embed), `title` (the entry's
 name), `nav` (chapter/entry navigation), `tasks` (quest-card tasks and rewards), `related` (related entries),
 `search` (a search box), `controls` (buttons), `image` (a picture), `text` (a plain line) and `part` (a page piece).
 An unknown kind drops the slot instead of guessing.
 
 | Option | Kinds | Values |
 |---|---|---|
-| `exclude` | `body` | Block kinds left out of the text column: `scene`, `embed`, `part`, `image`, `items`, ... |
+| `when` | all | A `PageConditions` expression (`advancement:<ns:path>`, `reached:self`, `done:`, `not:`, `&&`, `\|\|`). When false, the entire slot (surface, contents and clicks) is skipped. |
+| `exclude` | `body` | Block kinds left out of the text column: `scene`, `entity`, `embed`, `part`, `image`, `items`, `stamp`, ... |
 | `mode` | `title`, `text`, `nav`, `image` | `title`: `center` or left. `text`: `center`, `right` or left. `nav`: a nav mode below. `image`: `stretch`, `nine_slice` or centred at its native size. |
-| `index` | `scene`, `recipe` | Which scene or embed of the page to show (0 when there is one). |
-| `target` | all | An explicit target: a scene file, a recipe spec, a text template, an image id, a part's arguments. |
+| `index` | `scene`, `entity`, `recipe` | Which scene, entity view or embed of the page to show (0 when there is one). |
+| `target` | all | An explicit target: a scene file, an entity id/spec, a recipe spec, a text template, an image id, a part's arguments. |
 | `buttons` | `controls` | Any of `back`, `library`, `search`, `close`, `prev`, `next`, `tree`. |
-| `props` | all | A string map: `true`/`false` flags and numbers are read per kind. |
+| `props` | all | A string map: `true`/`false` flags and numbers are read per kind (`entity` accepts `style`, `silhouette`, `tint`, `scale`, `offset`, `rotate`, `nbt`, `hide_when_empty`). |
 
 **Nav modes** (`kind: "nav"`, `mode`): `tree_list` (default: chapters that fold open into their entries), `chapters`
-(one row per chapter), `entries` (one row per entry of the open chapter), `grid` (icon cells) and `tabs` (a row of
-tabs). `grid` and `tabs` read `props.scope`: `"chapters"` for chapters, otherwise entries (`tabs` defaults to
-chapters, `grid` to entries).
+(one row per chapter), `entries` (one row per entry of the open chapter), `grid` (icon cells), `tabs` (a row of
+tabs) and `strip` (a horizontal scroll strip). `grid` and `tabs` read `props.scope`: `"chapters"` for chapters,
+otherwise entries (`tabs` defaults to chapters, `grid` to entries). `strip` supports `scope` (`"entries"` default,
+`"chapters"`, or `"all_entries"`), `card_w` (default 56, clamped 28..160), `card_h` (optional, fits slot height),
+`gap` (default 6, clamped 0..32), `show_labels` (default true) and `show_arrows` (default true), with mouse-wheel
+horizontal scrolling, left/right buttons, drag-to-scroll and automatic follow on entry selection.
+
+**Codex discovery hooks (v2.4.0).**
+- **Synced advancements**: any `advancement:<ns:path>` referenced in `:::if`, `unknown_when`, `stamp.when`, `stamps[].when`, canvas `slots[].when`, or a book's `"sync_advancements": [...]` array is evaluated server-side and synced live on grant/revoke without save bloat, chat messages or toasts.
+- **Entity preview styles**: `{entity_view:<id> style=normal|silhouette|ink silhouette=true tint=#RRGGBB}` and `kind: "entity"` slots render dark silhouette or sumi-ink previews alongside standard full-colour models.
+- **Unknown placeholders and conditional stamps**: entries accept optional `unknown_icon` (item or `{"texture": "..."}`), `unknown_when` (default `not:reached:self`), `unknown_title`, and `stamp` / `stamps` (`texture`, `when`, `position`, `size`, `page_size`), plus inline `{stamp:<tex> size=N align=left|center|right}` blocks inside page text.
 
 **Surfaces.** `surface.kind` is `solid`, `nine_slice`, `stretch`, `spread_sheet`, `none` or `brackets`. `brackets`
 draws four corner marks: `corner` is their length in pixels, `edge` the line colour and `fill` a wash inside them.
@@ -178,7 +187,7 @@ clock, `HH:MM`). An unknown placeholder stays as written.
 ```
 
 **Hiding an empty slot.** `props.hide_when_empty: "true"` skips a slot whole (surface included) when it has nothing
-to show. It applies to `scene` (no scene or not available), `recipe` (no recipe or not available), `tasks` (no
+to show. It applies to `scene` (no scene or not available), `entity` (no entity or not available), `recipe` (no recipe or not available), `tasks` (no
 tasks or rewards) and `related` (nothing related); other kinds ignore it.
 
 ### Headless screens

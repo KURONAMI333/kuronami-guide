@@ -365,6 +365,7 @@ public final class GuidePageView {
             case PageDoc.PartRow p -> "part";
             case PageDoc.Image i -> "image";
             case PageDoc.EntityView e -> "entity";
+            case PageDoc.Stamp st -> "stamp";
             case PageDoc.ItemGrid i -> "items";
             case PageDoc.Spotlight s -> "spotlight";
             case PageDoc.Table t -> "table";
@@ -612,7 +613,31 @@ public final class GuidePageView {
                     addClick(s.x(), ry, s.w(), row.h(), () -> navigate(row.key()));
                 }
             }
-            case GuidePageLayout.PlacedEntityView e -> drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+            case GuidePageLayout.PlacedEntityView e -> {
+                int by = e.boxY() + off;
+                Ui.surface(g, e.boxX(), by, e.boxW(), e.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+                Ui.outline(g, e.boxX(), by, e.boxW(), e.boxH(), Ui.R2, Ui.HAIRLINE);
+                net.minecraft.world.entity.Entity entity = GuideEntityPreview.entityFor(e.entityId(), e.nbt());
+                if (entity != null) {
+                    float rot = e.defaultRotation()
+                            + (e.rotate() ? (System.currentTimeMillis() % 12000L) / 1000f * 30f : 0f);
+                    GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(e.entityId(), e.nbt()),
+                            e.boxX(), by, e.boxW(), e.boxH(), e.scale(), rot, e.offset(), null,
+                            e.style(), e.tint());
+                }
+                if (!e.nameLines().isEmpty()) {
+                    drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+                } else if (entity != null && entity.getDisplayName() != null) {
+                    Ui.textCenter(g, Minecraft.getInstance().font, entity.getDisplayName().getString(),
+                            e.boxX() + e.boxW() / 2, by + e.boxH() + 3, Ui.DIM);
+                }
+            }
+            case GuidePageLayout.PlacedStamp st -> {
+                Identifier tex = Identifier.tryParse(st.texture());
+                if (tex != null) {
+                    Tiles.textureIcon(g, tex, st.drawX(), st.drawY() + off, st.size());
+                }
+            }
             case GuidePageLayout.PlacedRow row -> {
                 for (GuidePageLayout.RowColumn column : row.columns()) {
                     for (GuidePageLayout.Placed block : column.blocks()) {

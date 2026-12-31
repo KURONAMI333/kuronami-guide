@@ -216,6 +216,8 @@ final class SpreadPageLayout {
                 cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
             } else if (block instanceof PageDoc.EntityView e) {
                 cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
+            } else if (block instanceof PageDoc.Stamp st) {
+                cur = placeStamp(cur, pages, m, measurer, input, scale, bookX, bookY, st);
             } else if (block instanceof PageDoc.ItemGrid g) {
                 cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
             } else if (block instanceof PageDoc.Row r) {
@@ -702,6 +704,8 @@ final class SpreadPageLayout {
             return SCENE_GAP + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
         } else if (block instanceof PageDoc.EntityView e) {
             return SCENE_GAP + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+        } else if (block instanceof PageDoc.Stamp st) {
+            return st.texture().isBlank() ? 0 : 4 + st.size();
         } else if (block instanceof PageDoc.ItemGrid g) {
             return g.items().isEmpty() ? 0
                     : SCENE_GAP + (g.labels()
@@ -763,6 +767,8 @@ final class SpreadPageLayout {
             return !s.items().isEmpty();
         } else if (block instanceof PageDoc.EntityView e) {
             return !e.entityId().isBlank();
+        } else if (block instanceof PageDoc.Stamp st) {
+            return !st.texture().isBlank();
         } else if (block instanceof PageDoc.ItemGrid g) {
             return !g.items().isEmpty();
         } else if (block instanceof PageDoc.QuestCard q) {
@@ -1187,6 +1193,16 @@ final class SpreadPageLayout {
         GuidePageLayout.PlacedEntityView rel =
                 GuidePageLayout.layoutEntityViewAt(view, 0, 0, cur.contentW, measurer, scale);
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeStamp(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, PageDoc.Stamp stamp) {
+        if (stamp.texture().isBlank()) {
+            return cur;
+        }
+        GuidePageLayout.PlacedStamp rel = GuidePageLayout.layoutStampAt(stamp, 0, 0, cur.contentW);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 4, 4);
     }
 
     /**

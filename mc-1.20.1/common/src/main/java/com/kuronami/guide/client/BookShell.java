@@ -806,10 +806,19 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     public record SlotSpec(@Nullable String id, String kind, Coord x, Coord y, Coord w, Coord h,
                            String anchor, SurfaceSpec surface, PaddingSpec padding,
                            List<String> exclude, @Nullable String mode, int index,
-                           @Nullable String target, List<String> buttons, Map<String, String> props) {
+                           @Nullable String target, List<String> buttons, Map<String, String> props,
+                           @Nullable String when) {
 
         public static final Set<String> KINDS = Set.of("body", "scene", "recipe", "title", "nav", "tasks",
-                "related", "search", "controls", "image", "text", "part");
+                "related", "search", "controls", "image", "text", "part", "entity");
+
+        /** The form before conditional {@code when} expressions existed on canvas slots. */
+        public SlotSpec(@Nullable String id, String kind, Coord x, Coord y, Coord w, Coord h,
+                        String anchor, SurfaceSpec surface, PaddingSpec padding,
+                        List<String> exclude, @Nullable String mode, int index,
+                        @Nullable String target, List<String> buttons, Map<String, String> props) {
+            this(id, kind, x, y, w, h, anchor, surface, padding, exclude, mode, index, target, buttons, props, null);
+        }
 
         public static final Set<String> BUTTONS = Set.of("back", "library", "search", "close", "prev", "next",
                 "tree");
@@ -851,6 +860,12 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                 }
             }
             props = Collections.unmodifiableMap(safe);
+            if (when == null || when.isBlank()) {
+                when = null;
+            } else {
+                String trimmedWhen = when.trim();
+                when = trimmedWhen.length() > MAX_PROP_VALUE ? trimmedWhen.substring(0, MAX_PROP_VALUE) : trimmedWhen;
+            }
         }
 
         private static List<String> cleanList(@Nullable List<String> values, int max, int maxLength) {
@@ -927,7 +942,8 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     index == null ? 0 : index,
                     str(o, "target"),
                     buttons,
-                    props);
+                    props,
+                    str(o, "when"));
         }
 
         private static Coord coordOr(JsonObject o, String key) {
@@ -948,7 +964,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             return (id == null ? "" : id) + "/" + kind + "/" + x.signature() + "," + y.signature() + ","
                     + w.signature() + "," + h.signature() + "/" + anchor + "/" + surface.signature()
                     + "/" + padding.signature() + "/" + exclude + "/" + mode + "/" + index + "/" + target
-                    + "/" + buttons + "/" + new TreeMap<>(props);
+                    + "/" + buttons + "/" + new TreeMap<>(props) + "/w=" + (when == null ? "" : when);
         }
     }
 

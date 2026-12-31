@@ -707,7 +707,8 @@ public final class BookSpreadIndexScreen extends Screen {
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
         Ui.outline(g, x, barY, w, h, Ui.R2, Ui.HAIRLINE);
         String full = "\u25b8 "
-                + Component.translatable("screen.kuronami_guide.soft_next", node.title.getString()).getString();
+                + Component.translatable("screen.kuronami_guide.soft_next",
+                        ClientProgress.displayTitle(node).getString()).getString();
         String shown = trim(full, Math.max(12, w - 12));
         Ui.text(g, font, shown, x + 6, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
         if (over) {
@@ -808,16 +809,36 @@ public final class BookSpreadIndexScreen extends Screen {
         boolean locked = !soft && ProgressScreen.refusesDetails(node);
         EntryBadge badge = entryBadge(ClientProgress.state(node.key), BookReadState.get().isRead(node.key, node.readByDefault));
         int badgeW = soft ? (current || reached ? 12 : 0) : entryBadgeWidth(g, badge);
-        if (node.iconTexture != null) {
+        boolean unk = ClientProgress.isUnknownActive(node);
+        if (unk && node.unknownIconTexture != null) {
+            Tiles.textureIcon(g, node.unknownIconTexture, x, y + 2, 12);
+        } else if (unk && node.unknownIconEntity != null) {
+            Tiles.textureIcon(g, node.unknownIconEntity, x, y + 2, 12);
+        } else if (unk && !node.unknownIcon.isEmpty()) {
+            drawItem(g, node.unknownIcon, x, y + 2, 12);
+        } else if (node.iconTexture != null) {
             Tiles.textureIcon(g, node.iconTexture, x, y + 2, 12);
         } else if (node.iconEntity != null) {
             Tiles.textureIcon(g, node.iconEntity, x, y + 2, 12);
         } else if (!node.icon.isEmpty()) {
             drawItem(g, node.icon, x, y + 2, 12);
         }
+        EntryCodex.StampSpec stamp = ClientProgress.activeStamp(node);
+        int stampReserve = stamp != null ? Math.min(stamp.size(), ROW_H - 4) + 3 : 0;
         int tx = x + 16;
-        String title = trim(node.title.getString(), Math.max(12, w - 16 - badgeW - 4));
+        String title = trim(ClientProgress.displayTitle(node).getString(),
+                Math.max(12, w - 16 - badgeW - stampReserve - 4));
         Ui.text(g, font, title, tx, y + 4, locked ? Ui.DIM : over ? Ui.BRIGHT : Ui.TEXT);
+        if (stamp != null) {
+            int sz = Math.min(stamp.size(), ROW_H - 4);
+            net.minecraft.resources.ResourceLocation tex =
+                    com.kuronami.guide.platform.ResourceIds.tryParse(stamp.texture());
+            if (tex != null) {
+                int sx = x + w - badgeW - sz - 2;
+                int sy = y + Math.max(0, (ROW_H - sz) / 2);
+                Tiles.textureIcon(g, tex, sx, sy, sz);
+            }
+        }
         if (soft) {
             if (current) {
                 softChevron(g, x + w - 11, y + 5, Ui.ACCENT);
@@ -1713,6 +1734,7 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             Tiles.bookTile(g, n.shape, x, y, size, ClientProgress.glyphFor(n), n.iconScale, over, light, reading,
                     look, fraction, lockIcons, softMark);
+            ClientProgress.drawEntryStamp(g, n, x, y, size, size, 1);
         }
         g.pose().popPose();
         if (hovered != null) {
@@ -1732,7 +1754,7 @@ public final class BookSpreadIndexScreen extends Screen {
     /** The hover's short card: the title in bold, the subtitle muted under it, and the lock when it is closed. */
     private List<Component> treeTip(ClientModel.Node n, boolean reading) {
         List<Component> tip = new ArrayList<>(3);
-        tip.add(n.title.copy().withStyle(ChatFormatting.BOLD));
+        tip.add(ClientProgress.displayTitle(n).copy().withStyle(ChatFormatting.BOLD));
         if (n.subtitle != null && !n.subtitle.getString().isBlank()) {
             tip.add(n.subtitle.copy().withStyle(ChatFormatting.GRAY));
         }

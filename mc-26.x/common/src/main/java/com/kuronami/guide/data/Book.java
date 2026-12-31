@@ -83,6 +83,27 @@ public record Book(String id, String namespace, String name, JsonObject icon, St
                     mergedRaw.add(key, extra.raw.get(key).deepCopy());
                 }
             }
+            com.google.gson.JsonElement extraSync = extra.raw.get("sync_advancements");
+            if (extraSync != null && extraSync.isJsonArray()) {
+                com.google.gson.JsonArray combined = new com.google.gson.JsonArray();
+                java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+                com.google.gson.JsonElement baseSync = mergedRaw.get("sync_advancements");
+                if (baseSync != null && baseSync.isJsonArray()) {
+                    for (com.google.gson.JsonElement e : baseSync.getAsJsonArray()) {
+                        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()
+                                && seen.add(e.getAsString())) {
+                            combined.add(e.getAsString());
+                        }
+                    }
+                }
+                for (com.google.gson.JsonElement e : extraSync.getAsJsonArray()) {
+                    if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()
+                            && seen.add(e.getAsString())) {
+                        combined.add(e.getAsString());
+                    }
+                }
+                mergedRaw.add("sync_advancements", combined);
+            }
         }
         return new Book(id, namespace, name, icon, order,
                 java.util.Collections.unmodifiableMap(mergedValues), mergedFeatures, mergedSettings,

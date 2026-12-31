@@ -43,6 +43,7 @@ public final class GuideClientView {
     private final Set<String> completed = new HashSet<>();
     private final Set<String> stages = new HashSet<>();
     private final Set<String> guideReached = new HashSet<>();
+    private final Set<String> guideAdvancements = new HashSet<>();
 
     private GuideClientView(JsonObject json) {
         PlayerProgress plain = new PlayerProgress();
@@ -169,6 +170,12 @@ public final class GuideClientView {
             String key = text(e);
             if (key != null) {
                 guideReached.add(key);
+            }
+        });
+        array(json, "guide_advancements").forEach(e -> {
+            String id = text(e);
+            if (id != null) {
+                guideAdvancements.add(id);
             }
         });
         JsonObject flags = obj(json, "flags");
@@ -326,6 +333,16 @@ public final class GuideClientView {
     /** Alias for {@link #isGuideReached(String)}. */
     public boolean guideReached(String key) {
         return isGuideReached(key);
+    }
+
+    /** The referenced Minecraft advancement ids the server currently reads as completed for this player. */
+    public Set<String> guideAdvancements() {
+        return java.util.Collections.unmodifiableSet(guideAdvancements);
+    }
+
+    /** Whether the server sent this advancement id in {@code guide_advancements}. */
+    public boolean isAdvancementDone(String id) {
+        return id != null && guideAdvancements.contains(id);
     }
 
     private static ProgressRules.State stateOf(String name) {

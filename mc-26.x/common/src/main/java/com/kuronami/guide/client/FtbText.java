@@ -40,7 +40,7 @@ final class FtbText {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ITEM_NAME, ENTITY, RECIPE_EMBED, SCENE, PART,
             KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
-            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE
+            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP
         }
 
         Token {
@@ -67,6 +67,11 @@ final class FtbText {
         /** An entity view: {@code target} is the entity id and {@code args} its page arguments. */
         static Token entityView(String target, Map<String, String> args) {
             return new Token(Kind.ENTITY_VIEW, "", target, 0, 0, 1, args);
+        }
+
+        /** A standalone stamp image: {@code target} is the texture resource id and {@code args} its size/align. */
+        static Token stamp(String target, Map<String, String> args) {
+            return new Token(Kind.STAMP, "", target, 0, 0, 1, args);
         }
 
         /** An item grid: {@code target} is the comma-joined {@code id[*count]} specs. */
@@ -180,7 +185,7 @@ final class FtbText {
                         || t.kind() == Token.Kind.SUBPAGES || t.kind() == Token.Kind.SPOTLIGHT
                         || t.kind() == Token.Kind.ENTITY_VIEW || t.kind() == Token.Kind.ITEM_GRID
                         || t.kind() == Token.Kind.QUEST_CARD || t.kind() == Token.Kind.ACTION_BUTTON
-                        || t.kind() == Token.Kind.PAGE_TYPE
+                        || t.kind() == Token.Kind.PAGE_TYPE || t.kind() == Token.Kind.STAMP
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -516,6 +521,9 @@ final class FtbText {
         if (body.startsWith("entity_view:")) {
             return entityViewToken(body.substring("entity_view:".length()));
         }
+        if (body.startsWith("stamp:")) {
+            return stampToken(body.substring("stamp:".length()));
+        }
         if (body.startsWith("item_grid:")) {
             return itemGridToken(body.substring("item_grid:".length()));
         }
@@ -792,13 +800,25 @@ final class FtbText {
         return Token.spotlight(String.join(",", items), args);
     }
 
-    /** {@code {entity_view:<entity> [scale=1.0] [offset=0] [rotate=true] [rotation=-45] [name="..."] [height=100]}}. */
-    private static Token entityViewToken(String rest) {
+    /** {@code {entity_view:<entity> [scale=1.0] [offset=0] [rotate=true] [rotation=-45] [name="..."] [height=100] [style=normal|silhouette|ink] [silhouette=true] [tint=#RRGGBB]}}. */
+    static Token entityViewToken(String rest) {
+        if (rest == null) {
+            return null;
+        }
         List<String> parts = splitQuoted(rest.strip());
         if (parts.isEmpty() || !ITEM_TARGET.matcher(parts.get(0)).matches()) {
             return null;
         }
         return Token.entityView(parts.get(0), parseAttrs(parts, 1));
+    }
+
+    /** {@code {stamp:<texture> [size=28] [align=left|center|right]}}. */
+    private static Token stampToken(String rest) {
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || !ITEM_TARGET.matcher(parts.get(0)).matches()) {
+            return null;
+        }
+        return Token.stamp(parts.get(0), parseAttrs(parts, 1));
     }
 
     /** {@code {item_grid:<id>[*count][,<id>...] [cols=N]}}; {@code #tag} ids allowed, count defaults to 1. */

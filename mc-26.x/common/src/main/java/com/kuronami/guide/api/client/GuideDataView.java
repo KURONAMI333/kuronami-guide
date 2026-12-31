@@ -218,6 +218,53 @@ public final class GuideDataView {
         }
     }
 
+    // ------------------------------------------------------------------ codex / soft-progress queries (API v4)
+
+    /** Whether {@code nodeKey}'s {@code reached_when} soft-progress condition currently holds. */
+    public static boolean isReached(@Nullable String nodeKey) {
+        return nodeKey != null && !nodeKey.isEmpty() && ClientProgress.isGuideReached(nodeKey);
+    }
+
+    /** Whether the referenced Minecraft advancement ({@code ns:path}) is currently completed for this player. */
+    public static boolean isAdvancementDone(@Nullable String advancementId) {
+        return advancementId != null && !advancementId.isEmpty() && ClientProgress.isAdvancementDone(advancementId);
+    }
+
+    /** Evaluates a {@code PageConditions} expression ({@code advancement:}, {@code reached:}, {@code done:}, ...). */
+    public static boolean evalCondition(@Nullable String expr, @Nullable String nodeKey) {
+        if (expr == null || expr.isBlank()) {
+            return false;
+        }
+        return com.kuronami.guide.client.PageTargets.conditionHolds(nodeKey, expr);
+    }
+
+    /** The current soft-progress entry key for {@code bookId}, or empty when none is active/unreached. */
+    public static Optional<String> softGuideCurrent(@Nullable String bookId) {
+        return Optional.ofNullable(ClientProgress.softGuideCurrent(bookId));
+    }
+
+    /** Whether {@code nodeKey}'s {@code unknown_icon} / {@code unknown_title} placeholder is active right now. */
+    public static boolean isUnknownActive(@Nullable String nodeKey) {
+        if (nodeKey == null || nodeKey.isEmpty()) {
+            return false;
+        }
+        ClientModel model = ClientProgress.model();
+        ClientModel.Node node = model == null ? null : model.nodesByKey.get(nodeKey);
+        return node != null && ClientProgress.isUnknownActive(node);
+    }
+
+    /** The texture resource id of {@code nodeKey}'s active conditional {@code stamp}, or empty when none match. */
+    public static Optional<String> activeStampTexture(@Nullable String nodeKey) {
+        if (nodeKey == null || nodeKey.isEmpty()) {
+            return Optional.empty();
+        }
+        ClientModel model = ClientProgress.model();
+        ClientModel.Node node = model == null ? null : model.nodesByKey.get(nodeKey);
+        com.kuronami.guide.client.EntryCodex.StampSpec stamp =
+                node == null ? null : ClientProgress.activeStamp(node);
+        return stamp == null || stamp.texture().isBlank() ? Optional.empty() : Optional.of(stamp.texture());
+    }
+
     // ------------------------------------------------------------------ building the views
 
     private static BookView bookView(ClientModel model, String bookId, List<ClientModel.Chapter> chapters) {

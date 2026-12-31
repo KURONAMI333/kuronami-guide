@@ -219,6 +219,16 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         public int stage(String key) {
             return ClientProgress.view().stageIndex(key);
         }
+
+        @Override
+        public boolean reached(String key) {
+            return ClientProgress.isGuideReached(key);
+        }
+
+        @Override
+        public boolean advancement(String id) {
+            return ClientProgress.isAdvancementDone(id);
+        }
     };
 
     private record Click(int x, int y, int w, int h, Runnable action, ItemStack stack) {
@@ -890,7 +900,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         boolean hasIcon = node != null && !node.icon.isEmpty();
         // a plain book is the page's stand-in, not a thing with a recipe of its own: no viewer buttons for it
         boolean hasViewer = RecipeViewer.Holder.get() != null && !genericBook(node == null ? ItemStack.EMPTY : node.icon);
-        String title = node == null || node.title == null ? nodeKey : node.title.getString();
+        String title = node == null ? nodeKey : ClientProgress.displayTitle(node).getString();
         String subtitle = node == null || node.subtitle == null ? "" : node.subtitle.getString();
         List<GuidePageLayout.Related> next = new ArrayList<>();
         List<GuidePageLayout.Related> requires = new ArrayList<>();
@@ -1065,6 +1075,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         }
 
         // the bands run edge to edge, so the sheet's own 1px edge is drawn after them to keep the page's outline whole
+        if (node != null) {
+            ClientProgress.drawPageCornerStamp(g, node, bx + 4, current.contentTop() + 2,
+                    Math.max(16, bw - 8), Math.max(16, current.contentBottom() - current.contentTop() - 4), 4);
+        }
         if (!glassSheet) {
             Ui.outline(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.HAIRLINE);
         }
@@ -1155,7 +1169,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         boolean hasIcon = node != null && !node.icon.isEmpty();
         boolean hasViewer = RecipeViewer.Holder.get() != null
                 && !genericBook(node == null ? ItemStack.EMPTY : node.icon);
-        String title = node == null || node.title == null ? nodeKey : node.title.getString();
+        String title = node == null ? nodeKey : ClientProgress.displayTitle(node).getString();
         String subtitle = node == null || node.subtitle == null ? "" : node.subtitle.getString();
         List<GuidePageLayout.Related> next = new ArrayList<>();
         List<GuidePageLayout.Related> requires = new ArrayList<>();
@@ -1309,6 +1323,9 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             if (side.related() != null) {
                 drawSpreadRelated(g, side.related(), m, mouseX, mouseY);
             }
+        }
+        if (left && spreadIndex == 0 && node != null) {
+            ClientProgress.drawPageCornerStamp(g, node, c.x(), c.y(), c.w(), c.h(), 2);
         }
         g.disableScissor();
         if (!left && side.blocks().isEmpty() && side.related() == null) {
@@ -2063,6 +2080,7 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off, mouseX, mouseY);
             case GuidePageLayout.PlacedSpotlight s -> drawSpotlight(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedEntityView e -> drawEntityView(g, e, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedStamp st -> drawInlineStamp(g, st, off);
             case GuidePageLayout.PlacedItemGrid grid -> drawItemGrid(g, grid, off, mouseX, mouseY);
             case GuidePageLayout.PlacedRow row -> {
                 for (GuidePageLayout.RowColumn column : row.columns()) {
@@ -2719,7 +2737,8 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             }
             drawn = GuideEntityPreview.render(g, entity,
                     GuideEntityPreview.cacheKey(view.entityId(), view.nbt()), view.boxX(), by, view.boxW(),
-                    view.boxH(), view.scale(), entityRotation(view), view.offset(), scissor);
+                    view.boxH(), view.scale(), entityRotation(view), view.offset(), scissor,
+                    view.style(), view.tint());
         }
         if (!drawn) {
             ItemStack egg = entityIcon(view.entityId());
@@ -2748,6 +2767,14 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 entityHits.add(new EntityHit(view, new GuidePageLayout.Rect(view.boxX(), top, view.boxW(),
                         bottom - top)));
             }
+        }
+    }
+
+    /** An inline {@code {stamp:<tex>}} image placed in the page flow. */
+    private void drawInlineStamp(GuiGraphicsExtractor g, GuidePageLayout.PlacedStamp stamp, int off) {
+        Identifier tex = Identifier.tryParse(stamp.texture());
+        if (tex != null) {
+            Tiles.textureIcon(g, tex, stamp.drawX(), stamp.drawY() + off, stamp.size());
         }
     }
 

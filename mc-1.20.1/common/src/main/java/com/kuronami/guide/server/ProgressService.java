@@ -2186,17 +2186,15 @@ public final class ProgressService {
         return REVISIONS.getOrDefault(player, 0L);
     }
 
-    /** Sends a fresh view to this player when an advancement changes a guide item's {@code reached_when} mark. */
+    /** Sends a fresh view to this player when an advancement changes a guide item's {@code reached_when} or referenced advancement. */
     public static void onAdvancementChanged(ServerPlayer player) {
         if (player == null || player.connection == null || ServerPlayers.isFake(player)) {
             return;
         }
-        for (com.kuronami.guide.data.Item item : ProgressData.guideRules().data().items().values()) {
-            if (item.reachedWhen() != null) {
-                DIRTY.put(player.getUUID(), true);
-                REVISIONS.merge(player.getUUID(), 1L, Long::sum);
-                return;
-            }
+        if (ProgressData.guideRules().hasAdvancementHooks()) {
+            DIRTY.put(player.getUUID(), true);
+            REVISIONS.merge(player.getUUID(), 1L, Long::sum);
+            BARRIERS.clear(player.getUUID());
         }
     }
 

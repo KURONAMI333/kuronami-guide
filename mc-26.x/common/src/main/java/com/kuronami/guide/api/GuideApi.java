@@ -100,7 +100,9 @@ public final class GuideApi {
         /** Page pieces: {@link #registerPartData} on the server and {@code GuideClientApi.registerPart} on the client. */
         PARTS,
         /** Whole custom pages: {@code GuideClientApi.registerPageRenderer} on the client. */
-        CUSTOM_PAGES
+        CUSTOM_PAGES,
+        /** Codex & world-immersion hooks (v2.4.0): advancement sync, entity styles/widget, unknown/stamps, strip nav. */
+        CODEX_HOOKS
     }
 
     private static final Map<String, GuideTaskType> TASKS = new ConcurrentHashMap<>();
@@ -120,7 +122,7 @@ public final class GuideApi {
 
     /** The API version of this build. A method on purpose (see the class doc): callers must not bake it in. */
     public static int apiVersion() {
-        return 3;
+        return 4;
     }
 
     /** Whether this build carries {@code feature}. An addon that needs one it lacks should stand down, not crash. */

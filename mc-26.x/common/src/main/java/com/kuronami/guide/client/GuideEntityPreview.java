@@ -154,6 +154,18 @@ final class GuideEntityPreview {
      */
     static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
                           float scale, float rotationDeg, float offset, @Nullable int[] scissor) {
+        return render(g, entity, id, x, y, w, h, scale, rotationDeg, offset, scissor, "normal", null);
+    }
+
+    /**
+     * Draws {@code entity} with an optional visual {@code style} ({@code "normal"}, {@code "silhouette"},
+     * {@code "ink"}) and optional ARGB {@code tint}. On 26.x {@code EntityRenderState.lightCoords} controls the
+     * preview lighting: {@code 0} for full-dark silhouette, low packed light {@code (6 << 4) | (6 << 20)} for
+     * muted ink shading, and untouched for {@code "normal"}.
+     */
+    static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
+                          float scale, float rotationDeg, float offset, @Nullable int[] scissor,
+                          @Nullable String style, @Nullable Integer tint) {
         if (entity == null || w <= 0 || h <= 0) {
             return false;
         }
@@ -161,6 +173,7 @@ final class GuideEntityPreview {
         if (mc == null) {
             return false;
         }
+        String mode = PageDoc.normalizeEntityStyle(style, false);
         float bbW = Math.max(0.1f, entity.getBbWidth());
         float bbH = Math.max(0.1f, entity.getBbHeight());
         float fit = Math.min(w / (bbW * 2.2f), h / (bbH * 1.15f));
@@ -198,6 +211,11 @@ final class GuideEntityPreview {
             EntityRenderState state = mc.getEntityRenderDispatcher().extractEntity(entity, 1.0F);
             state.shadowPieces.clear();
             state.outlineColor = 0;
+            if ("silhouette".equals(mode)) {
+                state.lightCoords = 0;
+            } else if ("ink".equals(mode)) {
+                state.lightCoords = (6 << 4) | (6 << 20);
+            }
             if (state instanceof LivingEntityRenderState livingState && livingState.scale != 0f) {
                 livingState.boundingBoxWidth = livingState.boundingBoxWidth / livingState.scale;
                 livingState.boundingBoxHeight = livingState.boundingBoxHeight / livingState.scale;

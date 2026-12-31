@@ -374,6 +374,9 @@ public final class GuidePageView {
         if (block instanceof PageDoc.EntityView) {
             return "entity";
         }
+        if (block instanceof PageDoc.Stamp) {
+            return "stamp";
+        }
         if (block instanceof PageDoc.ItemGrid) {
             return "items";
         }
@@ -632,7 +635,28 @@ public final class GuidePageView {
                 addClick(s.x(), ry, s.w(), row.h(), () -> navigate(row.key()));
             }
         } else if (placed instanceof GuidePageLayout.PlacedEntityView e) {
-            drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+            int by = e.boxY() + off;
+            Ui.surface(g, e.boxX(), by, e.boxW(), e.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+            Ui.outline(g, e.boxX(), by, e.boxW(), e.boxH(), Ui.R2, Ui.HAIRLINE);
+            net.minecraft.world.entity.Entity entity = GuideEntityPreview.entityFor(e.entityId(), e.nbt());
+            if (entity != null) {
+                float rot = e.defaultRotation()
+                        + (e.rotate() ? (System.currentTimeMillis() % 12000L) / 1000f * 30f : 0f);
+                GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(e.entityId(), e.nbt()),
+                        e.boxX(), by, e.boxW(), e.boxH(), e.scale(), rot, e.offset(), null,
+                        e.style(), e.tint());
+            }
+            if (!e.nameLines().isEmpty()) {
+                drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+            } else if (entity != null && entity.getDisplayName() != null) {
+                Ui.textCenter(g, Minecraft.getInstance().font, entity.getDisplayName().getString(),
+                        e.boxX() + e.boxW() / 2, by + e.boxH() + 3, Ui.DIM);
+            }
+        } else if (placed instanceof GuidePageLayout.PlacedStamp st) {
+            ResourceLocation tex = com.kuronami.guide.platform.ResourceIds.tryParse(st.texture());
+            if (tex != null) {
+                Tiles.textureIcon(g, tex, st.drawX(), st.drawY() + off, st.size());
+            }
         } else if (placed instanceof GuidePageLayout.PlacedRow row) {
             for (GuidePageLayout.RowColumn column : row.columns()) {
                 for (GuidePageLayout.Placed block : column.blocks()) {

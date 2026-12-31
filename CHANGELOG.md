@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.4.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Live advancement & soft-progress condition hooks (`B-1`):
+  - Automatically extracts every `advancement:<ns:path>` referenced in page `:::if` blocks, inline `{button:... when=...}`, entry `unknown_when`, `stamp.when` / `stamps[].when`, canvas `frame.slots[].when`, and book-level `sync_advancements`, syncing only the satisfied subset live in `guide_advancements` on advancement grant/revoke with zero save growth, zero chat messages, and zero toasts.
+  - Extended `PageConditions` (`:::if` / `:::else` / `:::`, including nested fences) with `reached:self`, `reached:<node>`, and `advancement:<ns:path>`.
+  - Added conditional `"when"` expressions to canvas frame slots (`BookShell.SlotSpec`), skipping surface, contents, and hit-testing cleanly whenever false.
+  - Added six read-only query helpers to `GuideDataView` (`isReached`, `isAdvancementDone`, `evalCondition`, `softGuideCurrent`, `isUnknownActive`, `activeStampTexture`) while keeping all existing record constructors backwards-compatible.
+- Silhouette / sumi-ink 3D entity previews & headless widget (`B-2`):
+  - Extended `{entity_view:...}` with `style=normal|silhouette|ink`, `silhouette=true`, and `tint=#RGB|#RRGGBB|#AARRGGBB` (rendering vertex-tinted silhouettes and sumi-ink tones on 1.20.1 / 1.21.1 and light-masked silhouettes on 26.1.2–26.4, including inside canvas `body` views).
+  - Added headless `com.kuronami.guide.api.client.GuideEntityWidget` (drag-to-rotate with 3-second automatic resume, lazy revision reload, style/tint/scale/offset/NBT setters) and canvas slot `kind: "entity"` with `hide_when_empty`.
+- Unknown entry placeholders & conditional stamps (`B-3`):
+  - Added optional per-entry `unknown_icon` (item or `{"texture": "..."}`), `unknown_when` (default `not:reached:self`), `unknown_title`, and `stamp` / `stamps` (`texture`, `when`, `position`, `size`, `page_size`) applied consistently across spread/index lists, `book_tree`, entry pages, and canvas slots.
+  - Added inline `{stamp:<tex> [size=N] [align=left|center|right]}` page blocks.
+- Horizontal scroll-strip canvas navigation & API v4 (`B-4`):
+  - Added `mode: "strip"` to canvas `kind: "nav"` (`scope=entries|chapters|all_entries`, `card_w`, `card_h`, `gap`, `show_labels`, `show_arrows`, wheel-to-horizontal scrolling, `<`/`>` buttons, drag scrolling with click threshold, automatic follow on selection, and full `unknown_*` / `stamp` / `soft_progress` integration).
+  - Bumped `GuideApi.apiVersion()` to `4` and added `GuideApi.Feature.CODEX_HOOKS`.
+
 ## 2.3.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
