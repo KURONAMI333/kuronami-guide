@@ -154,7 +154,7 @@ public final class BookLibraryScreen extends Screen {
         } else {
             renderBlurredBackground(partialTick);
             boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
-            g.fill(0, 0, width, height, light ? 0x88241E18 : 0x98121018);
+            g.fill(0, 0, width, height, light ? 0x88241E18 : 0xA8121018);
         }
 
         clicks.clear();

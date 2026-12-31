@@ -60,8 +60,6 @@ final class BookLibraryLayout {
         int sh = Math.max(160, screenH);
         int viewTop = hasSubtitle ? 44 : 34;
         int viewBottom = Math.max(viewTop + 48, sh - 12);
-        GuidePageLayout.Rect backBtn = hasParent ? new GuidePageLayout.Rect(10, 10, HEADER_BTN, HEADER_BTN) : null;
-        GuidePageLayout.Rect searchBtn = new GuidePageLayout.Rect(sw - 10 - HEADER_BTN, 10, HEADER_BTN, HEADER_BTN);
 
         List<BookSpec> safeBooks = books == null ? List.of() : books;
         List<BookSpec> featured = new ArrayList<>();
@@ -100,6 +98,10 @@ final class BookLibraryLayout {
         int cardW = Math.max(140, Math.min(MAX_CARD_W, (availW - (cols - 1) * GAP) / cols));
         int gridW = cols * cardW + (cols - 1) * GAP;
         int gridX = (sw - gridW) / 2;
+        GuidePageLayout.Rect backBtn = hasParent
+                ? new GuidePageLayout.Rect(Math.max(10, gridX), 10, HEADER_BTN, HEADER_BTN) : null;
+        GuidePageLayout.Rect searchBtn = new GuidePageLayout.Rect(
+                Math.min(sw - 10 - HEADER_BTN, gridX + gridW - HEADER_BTN), 10, HEADER_BTN, HEADER_BTN);
 
         List<PlacedCard> placedCards = new ArrayList<>(safeBooks.size());
         List<PlacedCategory> placedCategories = new ArrayList<>();

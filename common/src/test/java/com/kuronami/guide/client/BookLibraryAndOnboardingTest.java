@@ -39,6 +39,8 @@ final class BookLibraryAndOnboardingTest {
         assertEquals(2, wide.categories().size());
         assertNotNull(wide.backButton());
         assertNotNull(wide.searchButton());
+        assertEquals(wide.gridX(), wide.backButton().x());
+        assertEquals(wide.gridX() + wide.gridW(), wide.searchButton().right());
         assertEquals(wide.gridW(), wide.cards().get(0).rect().w());
         assertTrue(wide.cards().get(0).featured());
         assertNoOverlaps(wide);
