@@ -239,7 +239,7 @@ final class GuidePageLayout {
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
             PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow, PlacedQuestCard,
-            PlacedActionButton {
+            PlacedActionButton, PlacedStamp {
         int x();
 
         int y();
@@ -329,12 +329,14 @@ final class GuidePageLayout {
      */
     record PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
                             String name, int declaredHeight, int x, int y, int w, int h,
-                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) implements Placed {
+                            int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt,
+                            String style, @org.jetbrains.annotations.Nullable Integer tint) implements Placed {
         PlacedEntityView {
             entityId = entityId == null ? "" : entityId;
             name = name == null ? "" : name;
             nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
             nbt = nbt == null ? "" : nbt;
+            style = PageDoc.normalizeEntityStyle(style, false);
         }
 
         /** A placed entity view without NBT dressing: the plain entity of its id. */
@@ -342,7 +344,23 @@ final class GuidePageLayout {
                          String name, int declaredHeight, int x, int y, int w, int h,
                          int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) {
             this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
-                    boxX, boxY, boxW, boxH, nameLines, null);
+                    boxX, boxY, boxW, boxH, nameLines, null, "normal", null);
+        }
+
+        /** A placed entity view before {@code style}/{@code tint} existed: normal rendering. */
+        PlacedEntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                         String name, int declaredHeight, int x, int y, int w, int h,
+                         int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) {
+            this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
+                    boxX, boxY, boxW, boxH, nameLines, nbt, "normal", null);
+        }
+    }
+
+    /** An inline {@code {stamp:...}} block aligned within the content column. */
+    record PlacedStamp(String texture, int x, int y, int w, int h, int drawX, int drawY, int size)
+            implements Placed {
+        PlacedStamp {
+            texture = texture == null ? "" : texture;
         }
     }
 
@@ -1026,6 +1044,15 @@ final class GuidePageLayout {
                     placed.add(view);
                     y += view.h() + SCENE_GAP;
                 }
+                case PageDoc.Stamp st -> {
+                    if (st.texture().isBlank()) {
+                        continue;
+                    }
+                    y += first ? 0 : 4;
+                    PlacedStamp stamp = layoutStampAt(st, contentX, y, contentW);
+                    placed.add(stamp);
+                    y += stamp.h() + 4;
+                }
                 case PageDoc.ItemGrid g -> {
                     if (g.items().isEmpty()) {
                         continue;
@@ -1690,7 +1717,17 @@ final class GuidePageLayout {
         int h = boxH + 3 + measurer.lineHeight(scale);
         return new PlacedEntityView(view.entityId(), view.scale(), view.offset(), view.rotate(),
                 view.defaultRotation(), view.name(), boxH, x, y, availW, h, boxX, y, boxW, boxH, nameLines,
-                view.nbt());
+                view.nbt(), view.style(), view.tint());
+    }
+
+    static PlacedStamp layoutStampAt(PageDoc.Stamp stamp, int x, int y, int availW) {
+        int size = Math.max(12, Math.min(Math.max(12, availW), stamp.size()));
+        int drawX = switch (stamp.align()) {
+            case LEFT -> x;
+            case CENTER -> x + Math.max(0, (availW - size) / 2);
+            case RIGHT -> x + Math.max(0, availW - size);
+        };
+        return new PlacedStamp(stamp.texture(), x, y, availW, size, drawX, y, size);
     }
 
     /** The drawn item inside a grid cell at {@code scale}: 16px at 1x, 12 to 48px across the supported range. */
@@ -2057,6 +2094,14 @@ final class GuidePageLayout {
                     out.add(view);
                     cursor += view.h() + SCENE_GAP;
                 }
+                case PageDoc.Stamp st -> {
+                    if (!st.texture().isBlank()) {
+                        cursor += first ? 0 : 4;
+                        PlacedStamp stamp = layoutStampAt(st, x, cursor, availW);
+                        out.add(stamp);
+                        cursor += stamp.h() + 4;
+                    }
+                }
                 case PageDoc.ItemGrid g -> {
                     if (!g.items().isEmpty()) {
                         cursor += first ? 0 : SCENE_GAP;
@@ -2153,7 +2198,10 @@ final class GuidePageLayout {
                     shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
             case PlacedEntityView p -> new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(),
                     p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
-                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt());
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt(),
+                    p.style(), p.tint());
+            case PlacedStamp p -> new PlacedStamp(p.texture(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.drawX() + dx, p.drawY() + dy, p.size());
             case PlacedItemGrid p -> new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.cell(), p.pitch(), p.slotW(), p.colPitch(), p.rowH(), p.rowPitch(), p.labels());
             case PlacedQuestCard p -> new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());

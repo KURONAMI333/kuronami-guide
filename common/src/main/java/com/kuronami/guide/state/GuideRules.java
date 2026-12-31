@@ -43,6 +43,10 @@ public final class GuideRules {
     private final Map<String, List<Item>> exclusiveRootsByChapter = new LinkedHashMap<>();
     /** Relative item refs parsed fresh at runtime (task/reward gates), resolved by unique suffix; empty = no unique match. */
     private final Map<String, Optional<Item>> relativeItems = new ConcurrentHashMap<>();
+    /** Advancement ids referenced by pages, item metadata or book shells, synced in {@code guide_advancements}. */
+    private final Set<String> referencedAdvancements;
+    /** Whether any item carries a {@code reached_when} condition (cached at load for O(1) advancement hooks). */
+    private final boolean hasReachedWhen;
 
     public GuideRules(GuideData data, Set<String> loadedMods) {
         this(data, loadedMods, null);
@@ -53,12 +57,18 @@ public final class GuideRules {
         this.data = data;
         this.loadedMods = loadedMods == null ? Set.of() : Set.copyOf(loadedMods);
         this.gameConditions = gameConditions;
+        this.referencedAdvancements = com.kuronami.guide.data.AdvancementRefs.collectAll(data);
+        boolean anyReached = false;
         for (Item item : data.items().values()) {
+            if (item.reachedWhen() != null) {
+                anyReached = true;
+            }
             String group = str(obj(item.raw().get("exclusive")), "group");
             if (group != null) {
                 exclusiveGroups.computeIfAbsent(group, k -> new ArrayList<>()).add(item);
             }
         }
+        this.hasReachedWhen = anyReached;
         Map<String, List<Item>> byChapter = new LinkedHashMap<>();
         for (Item item : data.items().values()) {
             byChapter.computeIfAbsent(item.chapterId(), k -> new ArrayList<>()).add(item);
@@ -81,6 +91,27 @@ public final class GuideRules {
                 exclusiveRootsByChapter.put(chapter.getKey(), roots);
             }
         }
+    }
+
+    /** Every advancement id referenced by page conditions, item metadata or book shells. */
+    public Set<String> referencedAdvancements() {
+        return referencedAdvancements;
+    }
+
+    /** Whether any item or book reacts to live advancement changes. */
+    public boolean hasAdvancementHooks() {
+        return hasReachedWhen || !referencedAdvancements.isEmpty();
+    }
+
+    /** Evaluates one advancement id through the game condition port; false when no port or not satisfied. */
+    public boolean advancementDone(String advancementId, GuideState state, GuideState.Actor actor,
+                                   GuideState.Time now) {
+        if (gameConditions == null || advancementId == null || advancementId.isBlank()) {
+            return false;
+        }
+        Condition.Leaf leaf = new Condition.Leaf("advancement", null, advancementId, null, null, null,
+                new JsonObject());
+        return Boolean.TRUE.equals(gameConditions.evaluate(leaf, state, actor, now));
     }
 
     /**

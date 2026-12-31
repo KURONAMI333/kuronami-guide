@@ -385,6 +385,11 @@ public final class ClientProgress {
         return view.isGuideReached(key);
     }
 
+    /** Whether the server reads this referenced Minecraft advancement as completed for the player. */
+    public static boolean isAdvancementDone(String id) {
+        return view.isAdvancementDone(id);
+    }
+
     /** The server's answer for the respec button; the snapshot has no rules to decide it. */
     public static boolean canRespec(String chapterId) {
         return view.canRespec(chapterId);
@@ -463,8 +468,111 @@ public final class ClientProgress {
         return n.icon;
     }
 
-    /** What a node's tile shows: its icon item, or the drawn/entity icon the importer kept. */
+    /** Computes the current soft-progress state for one book, or null when nothing is synced/visible. */
+    @org.jetbrains.annotations.Nullable
+    static BookIndexLogic.SoftGuideState softGuideState(@org.jetbrains.annotations.Nullable String bookId) {
+        ClientModel m = model();
+        if (bookId == null || bookId.isBlank() || m == null) {
+            return null;
+        }
+        java.util.List<ClientModel.Chapter> chapters = BookIndexLogic.chaptersOf(m, bookId, null);
+        if (chapters.isEmpty()) {
+            return null;
+        }
+        return BookIndexLogic.softGuideOf(chapters, c -> {
+            java.util.List<ClientModel.Node> out = new java.util.ArrayList<>();
+            for (ClientModel.Node n : c.nodes.values()) {
+                if (visible(n.key)) {
+                    out.add(n);
+                }
+            }
+            return out;
+        }, ClientProgress::isGuideReached);
+    }
+
+    /** The current soft-progress entry key for {@code bookId}, or null when none is active/unreached. */
+    @org.jetbrains.annotations.Nullable
+    public static String softGuideCurrent(@org.jetbrains.annotations.Nullable String bookId) {
+        BookIndexLogic.SoftGuideState s = softGuideState(bookId);
+        return s == null ? null : s.currentKey();
+    }
+
+    /** Whether the node's B-3 {@code unknown_icon} / {@code unknown_title} placeholder is currently active. */
+    public static boolean isUnknownActive(ClientModel.Node n) {
+        if (n == null) {
+            return false;
+        }
+        boolean hasUnknown = !n.unknownIcon.isEmpty() || n.unknownIconTexture != null
+                || n.unknownIconEntity != null || n.unknownTitle != null;
+        if (!hasUnknown) {
+            return false;
+        }
+        String ch = n.key.lastIndexOf('/') >= 0 ? n.key.substring(0, n.key.lastIndexOf('/')) : "";
+        return EntryCodex.isUnknownActive(true, n.unknownWhen, ch, n.key, PageTargets.conditionState());
+    }
+
+    /** The node's visible title right now: {@code unknown_title} while unknown is active, else its normal title. */
+    public static net.minecraft.network.chat.Component displayTitle(ClientModel.Node n) {
+        if (n == null) {
+            return net.minecraft.network.chat.Component.empty();
+        }
+        if (n.unknownTitle != null && isUnknownActive(n)) {
+            return n.unknownTitle;
+        }
+        return n.title == null ? net.minecraft.network.chat.Component.literal(n.id) : n.title;
+    }
+
+    /** The active B-3 stamp on {@code n} right now, or null when none match. */
+    @org.jetbrains.annotations.Nullable
+    public static EntryCodex.StampSpec activeStamp(ClientModel.Node n) {
+        if (n == null || n.stamps == null || n.stamps.isEmpty()) {
+            return null;
+        }
+        String ch = n.key.lastIndexOf('/') >= 0 ? n.key.substring(0, n.key.lastIndexOf('/')) : "";
+        return EntryCodex.activeStamp(n.stamps, ch, n.key, PageTargets.conditionState());
+    }
+
+    /** Draws an entry's active stamp badge (if any) in one corner of {@code x, y, w, h}. */
+    static void drawEntryStamp(net.minecraft.client.gui.GuiGraphics g, ClientModel.Node n,
+                               int x, int y, int w, int h, int pad) {
+        EntryCodex.StampSpec stamp = activeStamp(n);
+        if (stamp == null) {
+            return;
+        }
+        net.minecraft.resources.ResourceLocation tex = net.minecraft.resources.ResourceLocation.tryParse(stamp.texture());
+        if (tex == null) {
+            return;
+        }
+        int[] pos = EntryCodex.cornerPosition(x, y, w, h, stamp.size(), stamp.position(), pad);
+        Tiles.textureIcon(g, tex, pos[0], pos[1], stamp.size());
+    }
+
+    /** Draws an entry's active stamp in the corner of its page area when {@code page_size > 0}. */
+    static void drawPageCornerStamp(net.minecraft.client.gui.GuiGraphics g, ClientModel.Node n,
+                                    int x, int y, int w, int h, int pad) {
+        EntryCodex.StampSpec stamp = activeStamp(n);
+        if (stamp == null || stamp.pageSize() <= 0) {
+            return;
+        }
+        net.minecraft.resources.ResourceLocation tex = net.minecraft.resources.ResourceLocation.tryParse(stamp.texture());
+        if (tex == null) {
+            return;
+        }
+        int sz = Math.min(stamp.pageSize(), Math.max(12, Math.min(w, h) - pad * 2));
+        int[] pos = EntryCodex.cornerPosition(x, y, w, h, sz, stamp.position(), pad);
+        Tiles.textureIcon(g, tex, pos[0], pos[1], sz);
+    }
+
+    /** What a node's tile shows: its icon item, or the drawn/entity icon the importer kept (respecting B-3 unknown). */
     static Tiles.Glyph glyphFor(ClientModel.Node n) {
+        if (n != null && isUnknownActive(n)) {
+            if (n.unknownIconTexture != null || n.unknownIconEntity != null) {
+                return new Tiles.Glyph(net.minecraft.world.item.ItemStack.EMPTY, n.unknownIconTexture, n.unknownIconEntity);
+            }
+            if (!n.unknownIcon.isEmpty()) {
+                return Tiles.Glyph.item(n.unknownIcon);
+            }
+        }
         if (n.iconTexture != null || n.iconEntity != null) {
             return new Tiles.Glyph(net.minecraft.world.item.ItemStack.EMPTY, n.iconTexture, n.iconEntity);
         }

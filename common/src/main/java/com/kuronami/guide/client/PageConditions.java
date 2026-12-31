@@ -20,6 +20,16 @@ final class PageConditions {
         boolean read(String key);
 
         int stage(String key);
+
+        /** Whether this node's {@code reached_when} soft-progress condition holds. */
+        default boolean reached(String key) {
+            return false;
+        }
+
+        /** Whether the referenced Minecraft advancement ({@code ns:path}) is completed. */
+        default boolean advancement(String id) {
+            return false;
+        }
     }
 
     private PageConditions() {
@@ -125,6 +135,10 @@ final class PageConditions {
                     return state.unlocked(resolve(rest));
                 case "read":
                     return state.read(resolve(rest));
+                case "reached":
+                    return state.reached(resolve(rest));
+                case "advancement":
+                    return state.advancement(rest.strip());
                 case "stage": {
                     int split = rest.lastIndexOf(">=");
                     if (split < 0) {

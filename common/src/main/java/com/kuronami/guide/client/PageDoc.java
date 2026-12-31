@@ -16,7 +16,8 @@ final class PageDoc {
 
     /** One block of the page, in source order. */
     sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
-            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType {
+            Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType,
+            Stamp {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -94,9 +95,12 @@ final class PageDoc {
     /**
      * A standalone {@code {entity_view:...}} token: a 3D entity turning in a framed box. {@code scale} and
      * {@code height} are clamped here so every construction (parsed or written by hand) lands in the same range.
+     * {@code style} is {@code "normal"}, {@code "silhouette"} or {@code "ink"}; {@code tint} is an optional ARGB
+     * override parsed from {@code #RGB}/{@code #RRGGBB}/{@code #AARRGGBB}.
      */
     record EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
-                      String name, int height, String nbt) implements Block {
+                      String name, int height, String nbt, String style,
+                      @org.jetbrains.annotations.Nullable Integer tint) implements Block {
         EntityView {
             entityId = entityId == null ? "" : entityId;
             if (Float.isNaN(scale) || scale <= 0f) {
@@ -115,12 +119,34 @@ final class PageDoc {
             height = Math.max(40, Math.min(220, height));
             name = name == null ? "" : name;
             nbt = nbt == null ? "" : nbt;
+            style = normalizeEntityStyle(style, false);
         }
 
         /** An entity view without NBT dressing: the plain entity of its id. */
         EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
                    String name, int height) {
-            this(entityId, scale, offset, rotate, defaultRotation, name, height, null);
+            this(entityId, scale, offset, rotate, defaultRotation, name, height, null, "normal", null);
+        }
+
+        /** An entity view before {@code style}/{@code tint} existed: normal rendering. */
+        EntityView(String entityId, float scale, float offset, boolean rotate, float defaultRotation,
+                   String name, int height, String nbt) {
+            this(entityId, scale, offset, rotate, defaultRotation, name, height, nbt, "normal", null);
+        }
+    }
+
+    /**
+     * A standalone {@code {stamp:<tex> [size=28] [align=left|center|right]}} block: an inline seal or mark image
+     * placed in the page flow (including inside {@code :::if} blocks).
+     */
+    record Stamp(String texture, int size, Align align) implements Block {
+        Stamp {
+            texture = texture == null ? "" : texture.strip();
+            if (size <= 0) {
+                size = 28;
+            }
+            size = Math.max(12, Math.min(96, size));
+            align = align == null ? Align.RIGHT : align;
         }
     }
 
@@ -644,6 +670,7 @@ final class PageDoc {
                     token.args().getOrDefault("label", ""), token.args().getOrDefault("done_label", ""),
                     token.args().getOrDefault("when", ""));
             case PAGE_TYPE -> new PageType(token.target(), token.args());
+            case STAMP -> stampBlock(token);
             default -> null;
         };
     }
@@ -684,10 +711,80 @@ final class PageDoc {
 
     private static EntityView entityViewBlock(FtbText.Token token) {
         java.util.Map<String, String> args = token.args();
+        String style = normalizeEntityStyle(args.get("style"), boolArg(args, "silhouette", false));
+        Integer tint = parseColorArg(args.get("tint"));
         return new EntityView(token.target(),
                 floatArg(args, "scale", 1.0f), floatArg(args, "offset", 0.0f),
                 boolArg(args, "rotate", true), floatArg(args, "rotation", -45.0f),
-                args.getOrDefault("name", ""), intArg(args, "height", 100), args.get("nbt"));
+                args.getOrDefault("name", ""), intArg(args, "height", 100), args.get("nbt"),
+                style, tint);
+    }
+
+    /** Parses an entity spec ({@code id [key=value ...]}) into an {@link EntityView}, or null when blank/invalid. */
+    @org.jetbrains.annotations.Nullable
+    static EntityView parseEntitySpec(@org.jetbrains.annotations.Nullable String spec) {
+        if (spec == null || spec.isBlank()) {
+            return null;
+        }
+        FtbText.Token token = FtbText.entityViewToken(spec);
+        return token == null ? null : entityViewBlock(token);
+    }
+
+    /** Normalises {@code style} ({@code normal}, {@code silhouette}, {@code ink}); {@code silhouette=true} aliases silhouette. */
+    static String normalizeEntityStyle(@org.jetbrains.annotations.Nullable String raw, boolean silhouetteFlag) {
+        if (raw != null && !raw.isBlank()) {
+            String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+            if ("silhouette".equals(s) || "ink".equals(s) || "normal".equals(s)) {
+                return s;
+            }
+        }
+        return silhouetteFlag ? "silhouette" : "normal";
+    }
+
+    /** Parses {@code #RGB}, {@code #RRGGBB} or {@code #AARRGGBB} into an ARGB int, or null when absent/invalid. */
+    @org.jetbrains.annotations.Nullable
+    static Integer parseColorArg(@org.jetbrains.annotations.Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String s = raw.strip();
+        if (s.startsWith("#")) {
+            s = s.substring(1);
+        } else if (s.startsWith("0x") || s.startsWith("0X")) {
+            s = s.substring(2);
+        }
+        try {
+            if (s.length() == 3) {
+                int r = Integer.parseInt(s.substring(0, 1), 16) * 17;
+                int g = Integer.parseInt(s.substring(1, 2), 16) * 17;
+                int b = Integer.parseInt(s.substring(2, 3), 16) * 17;
+                return 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+            if (s.length() == 6) {
+                return 0xFF000000 | Integer.parseInt(s, 16);
+            }
+            if (s.length() == 8) {
+                return (int) Long.parseLong(s, 16);
+            }
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    private static Stamp stampBlock(FtbText.Token token) {
+        java.util.Map<String, String> args = token.args();
+        int size = intArg(args, "size", 28);
+        String alignRaw = args.get("align");
+        Align align = Align.RIGHT;
+        if (alignRaw != null) {
+            align = switch (alignRaw.strip().toLowerCase(java.util.Locale.ROOT)) {
+                case "left" -> Align.LEFT;
+                case "center", "centre" -> Align.CENTER;
+                default -> Align.RIGHT;
+            };
+        }
+        return new Stamp(token.target(), size, align);
     }
 
     private static ItemGrid itemGridBlock(FtbText.Token token) {

@@ -147,4 +147,31 @@ class HeadlessApiTest {
         assertTrue(GuideClientApi.search(null, null).isEmpty());
         assertTrue(GuideClientApi.search("test:book", "   ").isEmpty());
     }
+
+    @Test
+    void guideDataViewV4MethodsReturnSafeDefaultsWhenUnsynced() {
+        assertFalse(GuideDataView.isReached(null));
+        assertFalse(GuideDataView.isReached(""));
+        assertFalse(GuideDataView.isReached("test:ch/entry"));
+
+        assertFalse(GuideDataView.isAdvancementDone(null));
+        assertFalse(GuideDataView.isAdvancementDone(""));
+        assertFalse(GuideDataView.isAdvancementDone("minecraft:story/root"));
+
+        assertFalse(GuideDataView.evalCondition(null, "test:ch/entry"));
+        assertFalse(GuideDataView.evalCondition("   ", "test:ch/entry"));
+        assertFalse(GuideDataView.evalCondition("advancement:minecraft:story/root", "test:ch/entry"));
+        assertFalse(GuideDataView.evalCondition("reached:self", null));
+
+        assertTrue(GuideDataView.softGuideCurrent(null).isEmpty());
+        assertTrue(GuideDataView.softGuideCurrent("test:main").isEmpty());
+
+        assertFalse(GuideDataView.isUnknownActive(null));
+        assertFalse(GuideDataView.isUnknownActive(""));
+        assertFalse(GuideDataView.isUnknownActive("test:ch/entry"));
+
+        assertTrue(GuideDataView.activeStampTexture(null).isEmpty());
+        assertTrue(GuideDataView.activeStampTexture("").isEmpty());
+        assertTrue(GuideDataView.activeStampTexture("test:ch/entry").isEmpty());
+    }
 }
