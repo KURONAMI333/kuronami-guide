@@ -745,27 +745,44 @@ final class Tiles {
     }
 
     /**
-     * As above, plus the soft-progress marks: {@code softMark} 1 is a reached node (a quiet rim towards
-     * {@link #softReachedInk} and a small tick in the bottom-right), 2 is the next stop (a steady accent
-     * halo and rim even without the pointer). 0 keeps the ordinary tile.
+     * As above, plus the soft-progress marks: {@code softMark} -1 is an unreached future node (softly muted until
+     * hovered, always clickable with no lock icon), 0 keeps the ordinary tile, 1 is a reached node (a quiet rim
+     * towards {@link #softReachedInk} and a small tick in the bottom-right), and 2 is the next stop (a steady accent
+     * halo and rim even without the pointer).
      */
     static void bookTile(GuiGraphicsExtractor g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
                          boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
                          boolean lockIcons, int softMark) {
+        bookTile(g, shape, x, y, s, glyph, iconScale, hovered, lightTheme, reading, look, fraction, lockIcons,
+                softMark, 0f);
+    }
+
+    /**
+     * Full soft-progress {@code bookTile} with {@code softPulse} (0..1 gentle breathing phase for {@code softMark == 2}).
+     */
+    static void bookTile(GuiGraphicsExtractor g, String shape, int x, int y, int s, Glyph glyph, double iconScale,
+                         boolean hovered, boolean lightTheme, boolean reading, Look look, double fraction,
+                         boolean lockIcons, int softMark, float softPulse) {
         shape = shapeOf(shape);
         int big = drawnSize(shape, s);
         x -= (big - s) / 2;
         y -= (big - s) / 2;
         s = big;
         Metrics m = Metrics.of(shape);
+        float pulse = Math.max(0f, Math.min(1f, softPulse));
+        boolean softFuture = softMark == -1 && !hovered;
         int fill = lightTheme ? (hovered ? 0xFFEFE2C8 : 0xFFE3D4B7)
                 : (hovered ? 0xFF362D25 : 0xFF28221D);
         int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF735B42)
                 : (hovered ? Ui.ACCENT : mix(0xFF886E50, Ui.ACCENT, 0.16f));
-        if (softMark == 2) {
-            rim = mix(rim, Ui.ACCENT, 0.65f);
+        if (softFuture) {
+            int bg = lightTheme ? 0xFFE5D7BC : 0xFF1A1613;
+            rim = mix(rim, bg, 0.38f);
+            fill = mix(fill, bg, 0.32f);
+        } else if (softMark == 2) {
+            rim = mix(rim, Ui.ACCENT, 0.85f);
         } else if (softMark == 1) {
-            rim = mix(rim, softReachedInk(lightTheme), 0.65f);
+            rim = mix(rim, softReachedInk(lightTheme), 0.70f);
         }
         int shadow = lightTheme ? 0x24342412 : 0x6B000000;
         boolean locked = false;
@@ -788,8 +805,10 @@ final class Tiles {
         }
         shape(g, shape, x + 1, y + 2, s, s, shadow);
         if ((hovered || softMark == 2) && m.halo != null && m.haloPad > 0) {
-            int p = Math.round(s * m.haloPad);
-            float a = softMark == 2 ? (hovered ? 0.55f : 0.35f) : (lightTheme ? 0.50f : 0.60f);
+            float padMul = softMark == 2 ? (hovered ? 1.15f : (1.05f + 0.10f * pulse)) : 1f;
+            int p = Math.round(s * m.haloPad * padMul);
+            float a = softMark == 2 ? (hovered ? 0.78f : (0.44f + 0.24f * pulse))
+                    : (lightTheme ? 0.50f : 0.60f);
             tinted(g, m.halo, x - p, y - p, s + p * 2, s + p * 2, 0, 1,
                     withAlpha(Ui.ACCENT, a));
         }
@@ -839,10 +858,20 @@ final class Tiles {
                 g.pose().popMatrix();
             }
         }
-        if (locked) {
+        if (softFuture) {
+            // future stop in soft-progress: gentle ambient veil (brighter than locked, no lock icon), clears on hover
+            g.pose().pushMatrix();
+            g.pose().translate(0, 0);
+            tinted(g, m.face, x, y, s, s, 0, 1,
+                    withAlpha(lightTheme ? 0xFFE5D7BC : 0xFF1A1613, lightTheme ? 0.24f : 0.28f));
+            g.pose().popMatrix();
+        } else if (locked) {
             // the closed node keeps its icon readable but settles it into the plate
+            g.pose().pushMatrix();
+            g.pose().translate(0, 0);
             tinted(g, m.face, x, y, s, s, 0, 1,
                     withAlpha(0xFF141210, lightTheme ? 0.22f : 0.32f));
+            g.pose().popMatrix();
         }
         if (reward) {
             g.pose().pushMatrix();

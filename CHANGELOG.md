@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- `book_tree` soft-progress "Next" shortcut bar:
+  - Added a dedicated bottom `Next: <entry>` shortcut bar below the `book_tree` canvas whenever `features.soft_progress` is enabled, reserving canvas height so auto-fit and the view-reset chip never overlap it.
+  - Shows a subtle right-aligned chapter hint when the next recommended entry belongs to a different chapter, switches to that chapter on click, and opens the entry page directly.
+  - Unified the `spread` view's bottom `Next` bar to match with the same accent edge bar and pixel chevron.
+- One-click `book_tree` ↔ `spread` cover & index toggle:
+  - Added a right-edge `Cover & Index` (`book`) ribbon on `book_tree` books that toggles cleanly into the `spread` cover (`landing_text` with multi-paragraph `\n` line breaks) and text chapter/entry index, while keeping the active view across resizes and page returns.
+  - Placed a matching `Chapter Tree` (`tree`) ribbon at the exact same right-edge coordinate in `spread` view (and wired the header tree button to return to `book_tree` as well), capped right-edge bookmarks safely above the ribbons even on compact 854×480 screens, highlighted the active `i` cover toggle button, and displayed the selected chapter title on the right page beside the cover.
+- Optional one-line chapter subtitles:
+  - Chapters now resolve an optional one-line `subtitle` (inline JSON string/key first, falling back to `progression.<ns>.<chapter>.subtitle` across data-pack and resource-pack language files; an explicit empty string suppresses fallback) and expose it via `GuideDataView.chapterSubtitle(chapterId)`.
+  - Displayed cleanly as a second muted header line in `book_tree` (expanding the header only when present, with hover tooltip on ellipsis) and as a two-line tooltip on left chapter ribbons and spread chapter rows.
+- Three-tier lock-free visual hierarchy & current-node pill in `book_tree`:
+  - Refined `soft_progress: true` nodes into three lock-free tiers: reached entries (calm ink rim and check), the single recommended entry (strong accent rim, gentle breathing halo, and a single floating label pill that avoids clipping and neighbouring tiles across below/above/side placement), and unreached future entries (softly muted veil that immediately clears on hover, remaining freely clickable).
+  - Matched requirement curves with three subtle ink tiers (reached-to-reached, reached-to-current accent guide, and muted future paths) and raised left chapter ribbon soft marks above 3D block icons.
+
 ## 2.4.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

@@ -748,6 +748,8 @@
   "screen.kuronami_guide.band.rewards": "Rewards",
   "screen.kuronami_guide.band.stage": "Stage %s/%s",
   "screen.kuronami_guide.book_index": "Index",
+  "screen.kuronami_guide.book_view_cover_index": "Cover & Index",
+  "screen.kuronami_guide.book_view_tree": "Chapter Tree",
   "screen.kuronami_guide.book_library": "Books",
   "screen.kuronami_guide.book_intro": "Introduction",
   "screen.kuronami_guide.book_mark_all_read": "Mark all read",

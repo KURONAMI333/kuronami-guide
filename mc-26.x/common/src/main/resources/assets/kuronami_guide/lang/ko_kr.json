@@ -748,6 +748,8 @@
   "screen.kuronami_guide.band.rewards": "보상",
   "screen.kuronami_guide.band.stage": "단계 %s/%s",
   "screen.kuronami_guide.book_index": "목차",
+  "screen.kuronami_guide.book_view_cover_index": "표지 및 목차",
+  "screen.kuronami_guide.book_view_tree": "챕터 트리",
   "screen.kuronami_guide.book_library": "책",
   "screen.kuronami_guide.book_intro": "소개",
   "screen.kuronami_guide.book_mark_all_read": "모두 읽음으로 표시",

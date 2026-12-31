@@ -757,6 +757,8 @@ public final class ClientModel {
         /** {@code points.pool}: chapters naming the same pool share experience and points. */
         public final String pool;
         public final Component title;
+        /** Optional one-line chapter subtitle / goal ({@code subtitle} or {@code progression.<ns>.<path>.subtitle}), or null. */
+        public final @Nullable Component subtitle;
         public final Map<String, Node> nodes = new LinkedHashMap<>();
         public final List<Decoration> decorations = new ArrayList<>();
         /** The chapter's "defaults.shape"; null when unset, so each node takes the shape of its role. */
@@ -846,6 +848,13 @@ public final class ClientModel {
             this.title = inlineTitle != null
                     ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineTitle, m::translate), m::translate))
                     : m.component("progression." + namespace + "." + path + ".title", fallbackTitle);
+            boolean explicitBlankSub = o.has("subtitle") && o.get("subtitle").isJsonPrimitive()
+                    && o.get("subtitle").getAsJsonPrimitive().isString()
+                    && o.get("subtitle").getAsString().isBlank();
+            String resolvedSub = ClientText.resolveChapterSubtitle(inlineText(o, "subtitle"), explicitBlankSub,
+                    namespace, path, m::translate);
+            Component parsedSub = resolvedSub == null ? null : parseText(resolvedSub);
+            this.subtitle = parsedSub != null && !parsedSub.getString().isBlank() ? parsedSub : null;
             BackgroundLayer.read(o.get("background"), background);
             for (Map.Entry<String, JsonElement> n : obj(o, "nodes").entrySet()) {
                 if (!n.getValue().isJsonObject()) {

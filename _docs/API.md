@@ -286,6 +286,7 @@ A read-only snapshot of the synced guide plus the few actions a foreign screen m
 | `evalCondition(expr, nodeKey)` | Evaluates a `PageConditions` expression (`advancement:`, `reached:`, `done:`, `not:`, `&&`, `\|\|`). |
 | `softGuideCurrent(bookId)` | The current soft-progress entry key for `bookId`, or empty when none is active. |
 | `isUnknownActive(key)` / `activeStampTexture(key)` | Whether an entry's unknown placeholder is active, and the active conditional stamp texture id. |
+| `chapterSubtitle(chapterId)` | Optional one-line subtitle for `chapterId`, or `""` when unset or unsynced (available alongside `ChapterView` without changing its constructor). |
 
 The views are plain records copied out of the live model (books → chapters → entries), so holding one never keeps the guide's data alive or changes when the model reloads. With nothing synced every list is empty and every optional is empty.
 

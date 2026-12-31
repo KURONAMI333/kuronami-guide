@@ -748,6 +748,8 @@
   "screen.kuronami_guide.band.rewards": "奖励",
   "screen.kuronami_guide.band.stage": "阶段 %s/%s",
   "screen.kuronami_guide.book_index": "目录",
+  "screen.kuronami_guide.book_view_cover_index": "封面与目录",
+  "screen.kuronami_guide.book_view_tree": "章节树",
   "screen.kuronami_guide.book_library": "书籍",
   "screen.kuronami_guide.book_intro": "简介",
   "screen.kuronami_guide.book_mark_all_read": "全部标为已读",

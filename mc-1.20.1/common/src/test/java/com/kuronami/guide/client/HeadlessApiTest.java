@@ -186,5 +186,9 @@ class HeadlessApiTest {
         assertTrue(GuideDataView.activeStampTexture(null).isEmpty());
         assertTrue(GuideDataView.activeStampTexture("").isEmpty());
         assertTrue(GuideDataView.activeStampTexture("test:ch/entry").isEmpty());
+
+        assertEquals("", GuideDataView.chapterSubtitle(null));
+        assertEquals("", GuideDataView.chapterSubtitle(""));
+        assertEquals("", GuideDataView.chapterSubtitle("test:ch"));
     }
 }

@@ -33,6 +33,8 @@ public final class BookSpreadIndexScreen extends Screen {
     private static final int FOOTER_H = 16;
     /** The book-tree map's header bar over the pages, and how much air the fitted chapter keeps inside its canvas. */
     private static final int TREE_HEADER_H = 20;
+    private static final int TREE_HEADER_SUBTITLE_H = 30;
+    private static final int TREE_SOFT_NEXT_H = 19;
     private static final int TREE_FIT_PADDING = 10;
     private static final float TREE_DRAG_THRESHOLD = 3.5f;
     private static final float TREE_MIN_ZOOM_OF_FIT = 0.65f;
@@ -74,7 +76,9 @@ public final class BookSpreadIndexScreen extends Screen {
     /** When the screen first opened, for decoration drift and pulse (a resize's init keeps it). */
     private long openedAtNanos;
     /** The book-tree map ({@code index_layout: "book_tree"}) and its view of the chosen chapter. */
+    private boolean supportsBookTree;
     private boolean bookTreeMode;
+    private boolean viewInitialized;
     private BookTreeLayout.Camera treeCamera;
     private String treeFitKey = "";
     private double treeFitZoom = 1.0;
@@ -163,7 +167,13 @@ public final class BookSpreadIndexScreen extends Screen {
         // the book's own click sound, for every press on the index; cleared with the screen
         ProgressFeedback.setClickSoundOverride(resolvedShell().sounds().click());
         indexMode = meta != null && "index".equals(meta.indexLayout());
-        bookTreeMode = meta != null && isBookTree(meta.indexLayout());
+        supportsBookTree = meta != null && isBookTree(meta.indexLayout());
+        if (!viewInitialized) {
+            bookTreeMode = supportsBookTree;
+            viewInitialized = true;
+        } else if (!supportsBookTree) {
+            bookTreeMode = false;
+        }
         // a resize or a hot reload re-runs init on this same screen: keep the chapter and the page the player
         // was on, when they are still here and openable
         String previousSelected = selectedChapterId;
@@ -216,6 +226,34 @@ public final class BookSpreadIndexScreen extends Screen {
         if (openedAtNanos == 0) {
             openedAtNanos = System.nanoTime();
         }
+    }
+
+    /** Switches a {@code book_tree} book cleanly between its 2D chapter map and the spread cover/index view. */
+    private void setBookTreeView(boolean tree) {
+        if (!supportsBookTree || bookTreeMode == tree) {
+            return;
+        }
+        bookTreeMode = tree;
+        treePressed = false;
+        treeDragging = false;
+        treeDragStart = null;
+        if (!tree) {
+            boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
+            introMode = hasLanding;
+            entryPage = 0;
+            chapterPage = 0;
+        } else {
+            treeFitKey = "";
+        }
+        if (field != null) {
+            field.setVisible(!bookTreeMode);
+            field.setEditable(!bookTreeMode);
+            field.active = !bookTreeMode;
+            if (bookTreeMode) {
+                field.setFocused(false);
+            }
+        }
+        ProgressFeedback.bookFlip(meta == null ? null : meta.flipSound());
     }
 
     /** A live bundle change: re-read the book; close when its chapters are gone. */
@@ -367,6 +405,9 @@ public final class BookSpreadIndexScreen extends Screen {
         } else {
             drawSpreadLeft(g, m, mt, umx, umy);
             drawSpreadRight(g, m, mt, umx, umy);
+            if (supportsBookTree) {
+                drawSpreadTreeRibbon(g, umx, umy);
+            }
         }
         if (chromeOn(frame.chrome().bookmarks())) {
             drawBookmarks(g, m, mt, umx, umy);
@@ -426,15 +467,32 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private void drawIntro(GuiGraphics g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int y, int footerY) {
-        y += 4;
         int limit = footerY - (softNextShown() ? 50 : 30);
-        for (String line : GuidePageLayout.wrapLines(meta == null || meta.landingText() == null ? "" : meta.landingText(),
-                c.w(), c.w(), s -> Ui.textWidthScaled(font, s, 1f))) {
-            if (y + 9 > limit) {
-                break;
+        drawLandingText(g, meta == null || meta.landingText() == null ? "" : meta.landingText(),
+                c.x(), y + 4, c.w(), limit);
+    }
+
+    /** Wraps multi-paragraph landing text, honouring explicit newlines instead of drawing literal LF glyphs. */
+    private void drawLandingText(GuiGraphics g, String raw, int x, int y, int w, int limit) {
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
+        String[] paragraphs = raw.split("\\r?\\n", -1);
+        for (String paragraph : paragraphs) {
+            if (paragraph.isBlank()) {
+                y += 6;
+                if (y + 9 > limit) {
+                    return;
+                }
+                continue;
             }
-            Ui.text(g, font, line, c.x(), y, Ui.TEXT);
-            y += 13;
+            for (String line : GuidePageLayout.wrapLines(paragraph, w, w, s -> Ui.textWidthScaled(font, s, 1f))) {
+                if (y + 9 > limit) {
+                    return;
+                }
+                Ui.text(g, font, line, x, y, Ui.TEXT);
+                y += 13;
+            }
         }
     }
 
@@ -443,7 +501,11 @@ public final class BookSpreadIndexScreen extends Screen {
         int footerY = c.y() + c.h() - FOOTER_H;
         drawSearchField(g, c, mouseX, mouseY);
         int y = c.y() + 18;
-        Ui.textCenter(g, font, boldLabel("screen.kuronami_guide.book_entries"), c.x() + c.w() / 2, y, Ui.BRIGHT);
+        ClientModel.Chapter activeCh = selectedChapter();
+        String rightHeading = introMode && activeCh != null
+                ? boldFit(activeCh.title.getString(), c.w())
+                : boldLabel("screen.kuronami_guide.book_entries");
+        Ui.textCenter(g, font, rightHeading, c.x() + c.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
@@ -490,16 +552,8 @@ public final class BookSpreadIndexScreen extends Screen {
                 && (query == null || query.isBlank());
         if (landing) {
             // the pamphlet opening: the book's own words on the left page, the entries on the right
-            int ly = y + 4;
             int limit = footerY - (softNextShown() ? 50 : 30);
-            for (String line : GuidePageLayout.wrapLines(meta.landingText(), left.w(), left.w(),
-                    s -> Ui.textWidthScaled(font, s, 1f))) {
-                if (ly + 9 > limit) {
-                    break;
-                }
-                Ui.text(g, font, line, left.x(), ly, Ui.TEXT);
-                ly += 13;
-            }
+            drawLandingText(g, meta.landingText(), left.x(), y + 4, left.w(), limit);
             drawBookProgress(g, m, left.x(), footerY - 22 - (softNextShown() ? 20 : 0), left.w());
             drawSoftNext(g, m, left.x(), left.w(), footerY, mouseX, mouseY);
             drawSearchField(g, right, mouseX, mouseY);
@@ -579,7 +633,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 ? Component.translatable("screen.kuronami_guide.book_index").getString() : meta.title();
         int right = c.x() + c.w();
         boolean showTree = switches && chromeOn(frame.chrome().treeButton())
-                && !(meta != null && !meta.openWithoutBook() && pureReading(headerModel));
+                && (supportsBookTree || !(meta != null && !meta.openWithoutBook() && pureReading(headerModel)));
         boolean showSettings = chromeOn(frame.chrome().settingsButton());
         boolean showIntro = switches && meta != null && meta.landingText() != null && !meta.landingText().isBlank();
         // the switches stack leftwards from the right edge: tree, settings, then the intro
@@ -589,10 +643,14 @@ public final class BookSpreadIndexScreen extends Screen {
             boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
             if (over) {
                 Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
-                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page_tree"));
+                hoverTip = List.of(Component.translatable(supportsBookTree
+                        ? "screen.kuronami_guide.book_view_tree"
+                        : "screen.kuronami_guide.page_tree"));
             }
             Tiles.icon(g, "tree", bx + (18 - 11) / 2f, y + (18 - 11) / 2f, 11, over ? Ui.BRIGHT : Ui.MUTED);
-            clicks.add(new Click(bx, y, 18, 18, () -> ProgressScreen.openTree(bookId, selectedChapterId)));
+            clicks.add(new Click(bx, y, 18, 18, supportsBookTree
+                    ? () -> setBookTreeView(true)
+                    : () -> ProgressScreen.openTree(bookId, selectedChapterId)));
             cursor -= 22;
         }
         if (showSettings) {
@@ -612,11 +670,18 @@ public final class BookSpreadIndexScreen extends Screen {
         if (showIntro) {
             int bx = cursor - 18;
             boolean over = mouseX >= bx && mouseX < bx + 18 && mouseY >= y && mouseY < y + 18;
-            if (over) {
+            if (introMode || over) {
                 Ui.surface(g, bx, y, 18, 18, Ui.R2, Ui.OVERLAY_1);
-                hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_intro"));
             }
-            Ui.textCenter(g, font, "i", bx + 9, y + 5, over ? Ui.BRIGHT : Ui.MUTED);
+            if (introMode) {
+                g.fill(bx + 2, y + 17, bx + 16, y + 18, Ui.ACCENT);
+            }
+            if (over) {
+                hoverTip = List.of(Component.translatable(introMode
+                        ? "screen.kuronami_guide.book_chapters"
+                        : "screen.kuronami_guide.book_intro"));
+            }
+            Ui.textCenter(g, font, "i", bx + 9, y + 5, (introMode || over) ? Ui.BRIGHT : Ui.MUTED);
             clicks.add(new Click(bx, y, 18, 18, () -> {
                 introMode = !introMode;
                 ProgressFeedback.click();
@@ -705,14 +770,15 @@ public final class BookSpreadIndexScreen extends Screen {
         int h = 16;
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-        Ui.outline(g, x, barY, w, h, Ui.R2, Ui.HAIRLINE);
-        String full = "\u25b8 "
-                + Component.translatable("screen.kuronami_guide.soft_next",
-                        ClientProgress.displayTitle(node).getString()).getString();
-        String shown = trim(full, Math.max(12, w - 12));
-        Ui.text(g, font, shown, x + 6, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
+        Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
+        g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
+        softChevron(g, x + 7, barY + 4, Ui.ACCENT);
+        String nextText = Component.translatable("screen.kuronami_guide.soft_next",
+                ClientProgress.displayTitle(node).getString()).getString();
+        String shown = trim(nextText, Math.max(12, w - 21));
+        Ui.text(g, font, shown, x + 15, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
         if (over) {
-            hoverTip = List.of(Component.literal(full));
+            hoverTip = List.of(Component.literal("\u25b8 " + nextText));
         }
         clicks.add(new Click(x, barY, w, h, () -> {
             ClientModel.Chapter owner = m.chapterOf.get(node.key);
@@ -784,6 +850,12 @@ public final class BookSpreadIndexScreen extends Screen {
             drawSoftMark(g, x + w - 12, y + 4, softState);
         } else {
             drawChapterBadge(g, badge, stats, x + w - badgeW, y + 3, badgeW);
+        }
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
+        if (over && hasChapterSubtitle(chapter)) {
+            hoverTip = List.of(
+                    chapter.title.copy().withStyle(ChatFormatting.BOLD),
+                    chapter.subtitle.copy().withStyle(ChatFormatting.GRAY));
         }
         clicks.add(new Click(x, y, w, ROW_H, () -> {
             selectedChapterId = chapter.id;
@@ -1041,7 +1113,22 @@ public final class BookSpreadIndexScreen extends Screen {
     private void drawBookmarks(GuiGraphics g, ClientModel m, BookAppearance.Metrics mt, int mouseX, int mouseY) {
         List<String> marks = BookBookmarks.get().list(bookId);
         BookAppearance.BookmarkStrip strip = mt.bookmarks();
+        int capBottom = lastBookY + lastBookH;
         int gap = mt.bookmarkGapFor(BookBookmarks.MAX_BOOKMARKS);
+        if (supportsBookTree) {
+            BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
+            List<BookTreeLayout.RightRibbon> ribbons = BookTreeLayout.rightEdgeRibbons(
+                    lastBookX, lastBookY, lastBookW, lastBookH,
+                    chromeOn(frame.chrome().settingsButton()), true, true);
+            int topY = lastBookY + lastBookH;
+            for (BookTreeLayout.RightRibbon r : ribbons) {
+                topY = Math.min(topY, r.y());
+            }
+            capBottom = topY - 6;
+            int availH = Math.max(0, capBottom - (lastBookY + mt.bookmarkY()));
+            gap = BookTreeLayout.bookmarkGapForHeight(availH, strip.h(), mt.bookmarkGap(),
+                    Math.max(1, Math.min(marks.size(), BookBookmarks.MAX_BOOKMARKS)));
+        }
         bookmarkHits.clear();
         bookmarkHitKeys.clear();
         int slot = 0;
@@ -1052,6 +1139,9 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             int x = lastBookX + mt.bookmarkX();
             int y = lastBookY + mt.bookmarkY() + slot * (strip.h() + gap);
+            if (supportsBookTree && y + strip.h() > capBottom) {
+                break;
+            }
             bookmarkHits.add(new GuidePageLayout.Rect(x, y, strip.w(), strip.h()));
             bookmarkHitKeys.add(key);
             boolean over = mouseX >= x && mouseX < x + strip.w() && mouseY >= y && mouseY < y + strip.h();
@@ -1224,12 +1314,24 @@ public final class BookSpreadIndexScreen extends Screen {
 
     // ------------------------------------------------------------------ book tree
 
+    private static boolean hasChapterSubtitle(@Nullable ClientModel.Chapter chapter) {
+        return chapter != null && chapter.subtitle != null && !chapter.subtitle.getString().isBlank();
+    }
+
+    private int treeHeaderHeight() {
+        return hasChapterSubtitle(selectedChapter()) ? TREE_HEADER_SUBTITLE_H : TREE_HEADER_H;
+    }
+
+    private int treeBottomBarHeight() {
+        return softNextShown() ? TREE_SOFT_NEXT_H : 0;
+    }
+
     /** The map canvas over the spread, or null before the first frame has measured the pages. */
     private GuidePageLayout.Rect treeCanvas() {
         if (lastLeft == null || lastRight == null) {
             return null;
         }
-        return BookTreeLayout.spreadCanvas(lastLeft, lastRight, TREE_HEADER_H);
+        return BookTreeLayout.spreadCanvas(lastLeft, lastRight, treeHeaderHeight(), treeBottomBarHeight());
     }
 
     private List<ClientModel.Node> treeNodes() {
@@ -1278,11 +1380,16 @@ public final class BookSpreadIndexScreen extends Screen {
         drawTreeEdges(g, m, nodes, cam, canvas, hovered);
         drawTreeNodes(g, m, nodes, cam, canvas, hovered);
         g.flush();
+        // clear 3D block-icon depth before drawing the floating current-node pill inside the scissor
+        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        drawCurrentNodePill(g, m, nodes, cam, canvas, light, mouseX, mouseY);
+        g.flush();
         g.disableScissor();
         // a 3D block icon writes depth as deep as its tile: drop it so the header and the tooltip stay above the map
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         drawTreeRibbons(g, mouseX, mouseY, light);
         drawTreeReset(g, canvas, mouseX, mouseY);
+        drawTreeSoftNext(g, m, canvas, mouseX, mouseY);
     }
 
     /**
@@ -1356,15 +1463,30 @@ public final class BookSpreadIndexScreen extends Screen {
                 drawItem(g, chapter.icon, x, y + 3, 12);
             }
             x += 14;
-            int room = right.right() - x - 1;
+            int titleX = x;
+            int room = right.right() - titleX - 1;
             if (room > 4) {
                 // the whole inner width is the title's now: a long Japanese chapter name is never cut, it shrinks
                 String title = "§l" + chapter.title.getString();
                 float scale = Math.min(1f, room / (float) Math.max(1, Ui.textWidth(font, title)));
                 if (scale >= 1f) {
-                    Ui.text(g, font, title, x, y + 5, Ui.BRIGHT);
+                    Ui.text(g, font, title, titleX, y + 5, Ui.BRIGHT);
                 } else {
-                    Ui.textScaled(g, font, title, x, y + 5, scale, Ui.BRIGHT);
+                    Ui.textScaled(g, font, title, titleX, y + 5, scale, Ui.BRIGHT);
+                }
+            }
+            if (hasChapterSubtitle(chapter)) {
+                int subY = left.y() + 19;
+                int subRoom = right.right() - titleX - 2;
+                if (subRoom > 8) {
+                    String rawSub = chapter.subtitle.getString();
+                    String shown = trim(rawSub, subRoom);
+                    Ui.text(g, font, shown, titleX, subY, Ui.MUTED);
+                    boolean overSub = mouseX >= titleX && mouseX < titleX + subRoom
+                            && mouseY >= subY && mouseY < subY + 10;
+                    if (overSub && !shown.equals(rawSub)) {
+                        hoverTip = List.of(chapter.subtitle);
+                    }
                 }
             }
         }
@@ -1425,21 +1547,49 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         lastTabLeft = Math.min(lastTabLeft,
                 lastBookX - BookTreeLayout.RIBBON_SELECTED_W + BookTreeLayout.RIBBON_OVERLAP);
-        lastTabRight = Math.max(lastTabRight, lastBookX + lastBookW - 2 + BookTreeLayout.RIBBON_W);
+        lastTabRight = Math.max(lastTabRight, lastBookX + lastBookW - BookTreeLayout.RIBBON_OVERLAP + BookTreeLayout.RIBBON_W);
 
-        int rx = lastBookX + lastBookW - 2;
-        int sizeY = lastBookY + lastBookH - 16 - 6;
-        int settingsY = sizeY - 4 - BookTreeLayout.RIBBON_H;
-        int searchY = settingsY - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H;
-        if (chromeOn(frame.chrome().settingsButton())) {
-            drawEdgeRibbon(g, rx, settingsY, "gear", Component.translatable("screen.kuronami_guide.settings"),
-                    light, mouseX, mouseY, () -> {
-                        ProgressFeedback.click();
-                        Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId));
-                    });
+        boolean showSettings = chromeOn(frame.chrome().settingsButton());
+        boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
+        List<BookTreeLayout.RightRibbon> rightRibbons = BookTreeLayout.rightEdgeRibbons(
+                lastBookX, lastBookY, lastBookW, lastBookH, showSettings, true, supportsBookTree);
+        for (BookTreeLayout.RightRibbon r : rightRibbons) {
+            switch (r.kind()) {
+                case "settings" -> drawEdgeRibbon(g, r.x(), r.y(), "gear",
+                        Component.translatable("screen.kuronami_guide.settings"), light, mouseX, mouseY, () -> {
+                            ProgressFeedback.click();
+                            Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId));
+                        });
+                case "search" -> drawEdgeRibbon(g, r.x(), r.y(), "search",
+                        Component.translatable("screen.kuronami_guide.search"), light, mouseX, mouseY,
+                        () -> searchOverlay().open(this));
+                case "toggle" -> drawEdgeRibbon(g, r.x(), r.y(), "book",
+                        Component.translatable(hasLanding
+                                ? "screen.kuronami_guide.book_view_cover_index"
+                                : "screen.kuronami_guide.book_index"),
+                        light, mouseX, mouseY, () -> setBookTreeView(false));
+                default -> {
+                }
+            }
         }
-        drawEdgeRibbon(g, rx, searchY, "search", Component.translatable("screen.kuronami_guide.search"),
-                light, mouseX, mouseY, () -> searchOverlay().open(this));
+    }
+
+    /** Right-edge "Chapter Tree" ribbon shown in spread view for {@code book_tree} books at the exact toggle slot. */
+    private void drawSpreadTreeRibbon(GuiGraphics g, int mouseX, int mouseY) {
+        BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
+        boolean showSettings = chromeOn(frame.chrome().settingsButton());
+        List<BookTreeLayout.RightRibbon> rightRibbons = BookTreeLayout.rightEdgeRibbons(
+                lastBookX, lastBookY, lastBookW, lastBookH, showSettings, true, true);
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        for (BookTreeLayout.RightRibbon r : rightRibbons) {
+            if ("toggle".equals(r.kind())) {
+                lastTabRight = Math.max(lastTabRight, r.x() + r.w());
+                drawEdgeRibbon(g, r.x(), r.y(), "tree",
+                        Component.translatable("screen.kuronami_guide.book_view_tree"),
+                        light, mouseX, mouseY, () -> setBookTreeView(true));
+                return;
+            }
+        }
     }
 
     /** One chapter ribbon: a swallow-tailed bookmark whose notch points into the frame, with its chapter icon. */
@@ -1465,14 +1615,25 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         if (softProgressActive()) {
             SoftChapterState softState = softGuide().chapterState(chapter.id);
-            if (softState == SoftChapterState.CURRENT) {
-                softChevron(g, x + w - 10, y + 5, Ui.ACCENT);
-            } else if (softState == SoftChapterState.REACHED) {
-                Tiles.icon(g, "tick", x + w - 11, y + 4, 8, Tiles.softReachedInk(light));
+            if (softState == SoftChapterState.CURRENT || softState == SoftChapterState.REACHED) {
+                g.pose().pushPose();
+                g.pose().translate(0, 0, Tiles.OVERLAY_Z);
+                if (softState == SoftChapterState.CURRENT) {
+                    softChevron(g, x + w - 7, y + h - 9, Ui.ACCENT);
+                } else {
+                    Tiles.icon(g, "tick", x + w - 9, y + h - 9, 8, Tiles.softReachedInk(light));
+                }
+                g.pose().popPose();
             }
         }
         if (over) {
-            hoverTip = List.of(chapter.title);
+            if (hasChapterSubtitle(chapter)) {
+                hoverTip = List.of(
+                        chapter.title.copy().withStyle(ChatFormatting.BOLD),
+                        chapter.subtitle.copy().withStyle(ChatFormatting.GRAY));
+            } else {
+                hoverTip = List.of(chapter.title.copy().withStyle(ChatFormatting.BOLD));
+            }
         }
         clicks.add(new Click(x, y, w, h, () -> {
             if (locked) {
@@ -1588,7 +1749,8 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     /** One edge from an earlier node to the one it opens: both centres and both drawn radii (kept in double precision). */
-    private record TreeEdge(double x1, double y1, double r1, double x2, double y2, double r2, boolean lit) {
+    private record TreeEdge(double x1, double y1, double r1, double x2, double y2, double r2, boolean lit,
+                            int softTier) {
     }
 
     /**
@@ -1602,6 +1764,8 @@ public final class BookSpreadIndexScreen extends Screen {
         for (ClientModel.Node n : nodes) {
             here.add(n.key);
         }
+        boolean soft = softProgressActive();
+        String currentKey = soft ? softGuide().currentKey() : null;
         List<TreeEdge> edges = new ArrayList<>();
         float zoom = (float) cam.zoom();
         for (ClientModel.Node n : nodes) {
@@ -1611,6 +1775,19 @@ public final class BookSpreadIndexScreen extends Screen {
                     continue;
                 }
                 boolean lit = hovered != null && (r.equals(hovered) || n.key.equals(hovered));
+                int softTier = 0;
+                if (soft) {
+                    boolean fromReached = ClientProgress.isGuideReached(r);
+                    boolean toReached = ClientProgress.isGuideReached(n.key);
+                    boolean toCurrent = n.key.equals(currentKey);
+                    if (fromReached && toCurrent) {
+                        softTier = 2;
+                    } else if (fromReached && toReached) {
+                        softTier = 1;
+                    } else {
+                        softTier = -1;
+                    }
+                }
                 edges.add(new TreeEdge(
                         BookTreeLayout.screenX(cam, canvas.w(), p.x * BookTreeLayout.UNIT),
                         BookTreeLayout.screenY(cam, canvas.h(), p.y * BookTreeLayout.UNIT),
@@ -1618,7 +1795,8 @@ public final class BookSpreadIndexScreen extends Screen {
                         BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT),
                         BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT),
                         treeRadius(n) * zoom,
-                        lit));
+                        lit,
+                        softTier));
             }
         }
         if (edges.isEmpty()) {
@@ -1626,11 +1804,18 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         int ink = light ? 0xD97A634A : 0xD9745F4B;
+        int reachedInk = Tiles.mix(ink, Tiles.softReachedInk(light), 0.45f);
+        int currentInk = Tiles.mix(ink, Ui.ACCENT, 0.55f);
+        int futureInk = Tiles.withAlpha(ink, 0.55f);
         g.pose().pushPose();
         g.pose().translate(canvas.x(), canvas.y(), 0);
         for (TreeEdge e : edges) {
             if (!e.lit()) {
-                drawTreeCurve(g, e, ink, 1.7f, false);
+                int color = !soft ? ink
+                        : e.softTier() == 2 ? currentInk
+                        : e.softTier() == 1 ? reachedInk
+                        : futureInk;
+                drawTreeCurve(g, e, color, 1.7f, false);
             }
         }
         for (TreeEdge e : edges) {
@@ -1737,10 +1922,15 @@ public final class BookSpreadIndexScreen extends Screen {
                     softMark = 2;
                 } else if (ClientProgress.isGuideReached(n.key)) {
                     softMark = 1;
+                } else {
+                    softMark = -1;
                 }
             }
+            float softPulse = softMark == 2
+                    ? 0.5f + 0.5f * (float) Math.sin(elapsedSeconds() * 2.6)
+                    : 0f;
             Tiles.bookTile(g, n.shape, x, y, size, ClientProgress.glyphFor(n), n.iconScale, over, light, reading,
-                    look, fraction, lockIcons, softMark);
+                    look, fraction, lockIcons, softMark, softPulse);
             ClientProgress.drawEntryStamp(g, n, x, y, size, size, 1);
         }
         g.pose().popPose();
@@ -1769,6 +1959,133 @@ public final class BookSpreadIndexScreen extends Screen {
             tip.add(Component.translatable("screen.kuronami_guide.locked").withStyle(ChatFormatting.DARK_GRAY));
         }
         return tip;
+    }
+
+    /** Single compact label pill attached to the current recommended node (soft-progress only, inside canvas scissor). */
+    private void drawCurrentNodePill(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
+                                     BookTreeLayout.Camera cam, GuidePageLayout.Rect canvas,
+                                     boolean light, int mouseX, int mouseY) {
+        if (!softProgressActive() || m == null) {
+            return;
+        }
+        String currentKey = softGuide().currentKey();
+        if (currentKey == null) {
+            return;
+        }
+        ClientModel.Node currentNode = null;
+        int curX = 0;
+        int curY = 0;
+        int curSize = 0;
+        float zoom = (float) cam.zoom();
+        List<GuidePageLayout.Rect> otherTiles = new ArrayList<>(Math.max(0, nodes.size() - 1));
+        for (ClientModel.Node n : nodes) {
+            double sx = BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT);
+            double sy = BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT);
+            int s = Math.max(4, (int) Math.round(BookTreeLayout.NODE * n.size * zoom));
+            int big = Tiles.drawnSize(n.shape, s);
+            int tx = (int) Math.round(sx) - big / 2;
+            int ty = (int) Math.round(sy) - big / 2;
+            if (n.key.equals(currentKey)) {
+                currentNode = n;
+                curX = tx;
+                curY = ty;
+                curSize = big;
+            } else {
+                otherTiles.add(new GuidePageLayout.Rect(tx, ty, big, big));
+            }
+        }
+        if (currentNode == null) {
+            return;
+        }
+        String rawTitle = ClientProgress.displayTitle(currentNode).getString();
+        int maxTextW = Math.min(110, Math.max(36, canvas.w() - 20));
+        String label = trim(rawTitle, maxTextW);
+        int textW = Ui.textWidth(font, label);
+        int pillW = 4 + 6 + textW + 4;
+        int pillH = 13;
+        GuidePageLayout.Rect pill = BookTreeLayout.currentNodePill(
+                curX, curY, curSize, pillW, pillH, canvas.w(), canvas.h(), otherTiles);
+        int px = canvas.x() + pill.x();
+        int py = canvas.y() + pill.y();
+        boolean over = !treeDragging && mouseX >= px && mouseX < px + pill.w()
+                && mouseY >= py && mouseY < py + pill.h();
+        int bg = light ? (over ? 0xF4FBF4E6 : 0xE8F6ECDA) : (over ? 0xF4312922 : 0xE8241E19);
+        Ui.surface(g, px, py, pill.w(), pill.h(), Ui.R2, bg);
+        Ui.outline(g, px, py, pill.w(), pill.h(), Ui.R2, Tiles.withAlpha(Ui.ACCENT, over ? 0.95f : 0.78f));
+        softChevron(g, px + 4, py + 3, Ui.ACCENT);
+        Ui.text(g, font, label, px + 10, py + 2, Ui.BRIGHT);
+        final ClientModel.Node targetNode = currentNode;
+        if (over) {
+            hoverTip = treeTip(targetNode, true);
+        }
+        clicks.add(new Click(px, py, pill.w(), pill.h(), () -> {
+            ClientModel.Chapter ch = selectedChapter();
+            if (ch != null) {
+                ProgressScreen.rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
+            }
+            ProgressFeedback.click();
+            GuidePageScreen.open(this, targetNode.key);
+        }));
+    }
+
+    /** Dedicated bottom "Next" shortcut bar below the book-tree canvas (soft-progress only, never overlaps nodes or reset). */
+    private void drawTreeSoftNext(GuiGraphics g, ClientModel m, GuidePageLayout.Rect canvas,
+                                  int mouseX, int mouseY) {
+        if (!softNextShown() || m == null || lastLeft == null || lastRight == null) {
+            return;
+        }
+        String key = softGuide().currentKey();
+        if (key == null) {
+            return;
+        }
+        ClientModel.Node node = m.nodesByKey.get(key);
+        if (node == null) {
+            return;
+        }
+        int x = canvas.x();
+        int w = canvas.w();
+        int h = 16;
+        int barY = Math.min(lastLeft.bottom(), lastRight.bottom()) - h;
+        boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
+        Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
+        g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
+        softChevron(g, x + 7, barY + 4, Ui.ACCENT);
+
+        ClientModel.Chapter owner = m.chapterOf.get(node.key);
+        boolean otherChapter = owner != null && !owner.id.equals(selectedChapterId);
+        int rightReserve = 6;
+        String chapterHint = null;
+        if (otherChapter && w >= 140) {
+            int maxHintW = Math.max(24, Math.round(w * 0.35f));
+            String rawHint = "\u00b7 " + owner.title.getString();
+            chapterHint = trim(rawHint, maxHintW);
+            rightReserve = Ui.textWidth(font, chapterHint) + 10;
+        }
+        String nextText = Component.translatable("screen.kuronami_guide.soft_next",
+                ClientProgress.displayTitle(node).getString()).getString();
+        int textX = x + 15;
+        int availW = Math.max(12, w - (textX - x) - rightReserve);
+        Ui.text(g, font, trim(nextText, availW), textX, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
+        if (chapterHint != null) {
+            Ui.textRight(g, font, chapterHint, x + w - 5, barY + 4, Ui.MUTED);
+        }
+        if (over) {
+            Component line1 = Component.literal("\u25b8 " + nextText);
+            hoverTip = otherChapter
+                    ? List.of(line1, owner.title.copy().withStyle(ChatFormatting.GRAY))
+                    : List.of(line1);
+        }
+        clicks.add(new Click(x, barY, w, h, () -> {
+            if (owner != null) {
+                selectedChapterId = owner.id;
+                treeFitKey = "";
+                treeTabFollowId = null;
+                ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
+            }
+            ProgressFeedback.click();
+            GuidePageScreen.open(this, node.key);
+        }));
     }
 
     /** The quiet view-reset chip in the canvas's corner, only once the map left its fitted view. */

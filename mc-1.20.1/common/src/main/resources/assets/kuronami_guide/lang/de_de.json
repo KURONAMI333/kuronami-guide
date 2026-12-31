@@ -747,6 +747,8 @@
   "screen.kuronami_guide.band.rewards": "Belohnungen",
   "screen.kuronami_guide.band.stage": "Stufe %s/%s",
   "screen.kuronami_guide.book_index": "Inhaltsverzeichnis",
+  "screen.kuronami_guide.book_view_cover_index": "Titel & Übersicht",
+  "screen.kuronami_guide.book_view_tree": "Kapitelbaum",
   "screen.kuronami_guide.book_library": "Bücher",
   "screen.kuronami_guide.book_intro": "Einleitung",
   "screen.kuronami_guide.book_mark_all_read": "Alle gelesen",

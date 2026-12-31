@@ -144,7 +144,7 @@ A `preset` in the book JSON (top level, or inside `features`) picks the base val
 | `page_layout` | `column` | `spread` | `spread` |
 | `index_layout` | `tree` | `spread` | `spread` |
 
-`index_layout: "book_tree"` opens the book on the spread too, drawing the chosen chapter as a 2D map of its nodes and requirement lines instead of entry rows; it is chosen per book and is not a preset value.
+`index_layout: "book_tree"` opens the book on the spread too, drawing the chosen chapter as a 2D map of its nodes and requirement lines instead of entry rows; it is chosen per book and is not a preset value. Players can toggle between the 2D `book_tree` map and the `spread` cover/chapter-index view in one click via the right-edge ribbon (and return via the matching right-edge ribbon or header tree button). When paired with `soft_progress: true`, `book_tree` shows a dedicated bottom `Next` bar, a three-tier visual hierarchy (reached, current recommended with floating pill, and softly muted future nodes/edges — all freely clickable with no locks), and optional one-line chapter subtitles.
 
 `progress_bar: false` also hides the book progress bar and counts on the library, index and progress screens. `recipe_embeds: false` reserves no height for embedded recipes. The `scene_*` keys are the book-level defaults for 3D scenes (below).
 
@@ -207,7 +207,7 @@ A scene file (`scenes/<scene>.json`) may carry the same switches for that one sc
 }
 ```
 
-- The title and subtitle come from `progression.<ns>.<chapter>.title` and `.subtitle`. A string written directly in the data is also accepted, but is then not translated.
+- The title and optional one-line subtitle come from `progression.<ns>.<chapter>.title` and `progression.<ns>.<chapter>.subtitle` (falling back from the data pack lang file to the client resource pack lang file). A `"subtitle"` string (literal or translation key) written directly in the chapter JSON wins over the automatic key; an empty string suppresses fallback. When present, the chapter subtitle appears as a second header line in `book_tree` and as the second tooltip line on chapter ribbons and spread chapter rows.
 - A chapter with `points` is a skill chapter.
 - `visibility.lock_hint` is the text shown when a chapter closed by, for example, `points.unlocked_by_default: false` appears greyed out in the chapter list. It is either a language key or a literal string; when omitted it says "locked". `visibility.always_hidden` keeps a chapter out of the list entirely.
 - `defaults` supplies node defaults. `hide_lines`, `consume_items`, `repeatable` and `detail_width` are the chapter-wide forms of the matching node fields.

@@ -1,0 +1,144 @@
+package com.kuronami.guide.client;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Pure-Java unit tests for v2.5.0 book_tree guide improvements (KG-B1 through KG-B4). */
+final class BookTreeGuideTest {
+
+    @Test
+    void spreadCanvasFourArgReservesBottomBarAndThreeArgDelegates() {
+        GuidePageLayout.Rect left = new GuidePageLayout.Rect(20, 16, 150, 180);
+        GuidePageLayout.Rect right = new GuidePageLayout.Rect(184, 16, 150, 180);
+
+        GuidePageLayout.Rect threeArg = BookTreeLayout.spreadCanvas(left, right, 20);
+        GuidePageLayout.Rect fourArgZero = BookTreeLayout.spreadCanvas(left, right, 20, 0);
+        assertEquals(threeArg, fourArgZero);
+
+        GuidePageLayout.Rect withBar = BookTreeLayout.spreadCanvas(left, right, 30, 19);
+        assertEquals(20, withBar.x());
+        assertEquals(46, withBar.y());
+        assertEquals(314, withBar.w());
+        assertEquals(180 - 30 - 19, withBar.h());
+        assertEquals(left.bottom() - 19, withBar.bottom());
+    }
+
+    @Test
+    void rightEdgeRibbonsPinToggleCoordinateAndStayClearOfBookmarksOnCompactBook() {
+        int bookX = 40;
+        int bookY = 12;
+        int bookW = 360;
+        int bookH = 216; // 854x480 compact height
+
+        List<BookTreeLayout.RightRibbon> treeRibbons = BookTreeLayout.rightEdgeRibbons(
+                bookX, bookY, bookW, bookH, true, true, true);
+        assertEquals(3, treeRibbons.size());
+        assertEquals("settings", treeRibbons.get(0).kind());
+        assertEquals("search", treeRibbons.get(1).kind());
+        assertEquals("toggle", treeRibbons.get(2).kind());
+
+        // Strict vertical ordering above the size toggle (sizeY = bookY + bookH - 22)
+        int sizeY = bookY + bookH - 22;
+        assertEquals(sizeY - 4 - BookTreeLayout.RIBBON_H, treeRibbons.get(0).y());
+        assertTrue(treeRibbons.get(0).y() + treeRibbons.get(0).h() <= sizeY - 4);
+        assertEquals(treeRibbons.get(0).y() - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H,
+                treeRibbons.get(1).y());
+        assertEquals(treeRibbons.get(1).y() - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H,
+                treeRibbons.get(2).y());
+
+        // Same flags in spread mode give the exact same toggle coordinate for 1-click round-trip
+        BookTreeLayout.RightRibbon spreadToggle = BookTreeLayout.rightEdgeRibbons(
+                bookX, bookY, bookW, bookH, true, true, true).stream()
+                .filter(r -> "toggle".equals(r.kind())).findFirst().orElseThrow();
+        assertEquals(treeRibbons.get(2).x(), spreadToggle.x());
+        assertEquals(treeRibbons.get(2).y(), spreadToggle.y());
+
+        // Bookmarks capped 6px above top right ribbon never overlap
+        int topRibbonY = treeRibbons.stream().mapToInt(BookTreeLayout.RightRibbon::y).min().orElseThrow();
+        int capBottom = topRibbonY - 6;
+        int bookmarkStartY = bookY + 20;
+        int itemH = 16;
+        int count = 5;
+        int gap = BookTreeLayout.bookmarkGapForHeight(capBottom - bookmarkStartY, itemH, 4, count);
+        int lastBottom = bookmarkStartY + (count - 1) * (itemH + gap) + itemH;
+        assertTrue(lastBottom <= capBottom,
+                "Bookmarks (" + lastBottom + ") must stay above right ribbons cap (" + capBottom + ")");
+    }
+
+    @Test
+    void currentNodePillPrefersBelowFlipsAboveOnClipOrCollisionAndClampsHorizontally() {
+        int canvasW = 300;
+        int canvasH = 160;
+        int pillW = 80;
+        int pillH = 13;
+
+        // Open centre -> below tile
+        GuidePageLayout.Rect below = BookTreeLayout.currentNodePill(
+                140, 60, 20, pillW, pillH, canvasW, canvasH, List.of());
+        assertEquals(60 + 20 + 3, below.y());
+        assertEquals(150 - pillW / 2, below.x());
+
+        // Near bottom edge -> flips above tile
+        GuidePageLayout.Rect nearBottom = BookTreeLayout.currentNodePill(
+                140, 134, 20, pillW, pillH, canvasW, canvasH, List.of());
+        assertEquals(134 - 3 - pillH, nearBottom.y());
+
+        // Other tile directly below -> flips above tile
+        GuidePageLayout.Rect blocker = new GuidePageLayout.Rect(140, 82, 20, 20);
+        GuidePageLayout.Rect avoidsOther = BookTreeLayout.currentNodePill(
+                140, 60, 20, pillW, pillH, canvasW, canvasH, List.of(blocker));
+        assertEquals(60 - 3 - pillH, avoidsOther.y());
+
+        // Near left & right edges -> clamped inside [3, canvasW - pillW - 3]
+        GuidePageLayout.Rect nearLeft = BookTreeLayout.currentNodePill(
+                4, 60, 20, pillW, pillH, canvasW, canvasH, List.of());
+        assertEquals(3, nearLeft.x());
+        GuidePageLayout.Rect nearRight = BookTreeLayout.currentNodePill(
+                280, 60, 20, pillW, pillH, canvasW, canvasH, List.of());
+        assertEquals(canvasW - pillW - 3, nearRight.x());
+
+        // Top-edge tile with another tile directly below -> neither below nor above is clear -> slides to right side
+        GuidePageLayout.Rect topBlocker = new GuidePageLayout.Rect(140, 32, 20, 20);
+        GuidePageLayout.Rect sideAvoid = BookTreeLayout.currentNodePill(
+                140, 10, 20, pillW, pillH, canvasW, canvasH, List.of(topBlocker));
+        assertEquals(140 + 20 + 3, sideAvoid.x());
+        assertTrue(sideAvoid.right() <= canvasW - 2);
+    }
+
+    @Test
+    void chapterSubtitleResolutionHonorsInlineKeyFallbackAndBlankSuppression() {
+        Map<String, String> lang = Map.of(
+                "progression.example.foundry.subtitle", "Build your first furnace",
+                "guide.example.custom_sub", "Custom localized subtitle",
+                "guide.example.inline_word", "smelting"
+        );
+
+        // 1. Explicit inline literal wins over auto lang key
+        assertEquals("Literal goal", ClientText.resolveChapterSubtitle(
+                "Literal goal", false, "example", "foundry", lang::get));
+
+        // 2. Explicit inline translation key resolves via lang
+        assertEquals("Custom localized subtitle", ClientText.resolveChapterSubtitle(
+                "guide.example.custom_sub", false, "example", "foundry", lang::get));
+
+        // 3. Inline $(key) token expands cleanly
+        assertEquals("Learn smelting basics", ClientText.resolveChapterSubtitle(
+                "Learn $(guide.example.inline_word) basics", false, "example", "foundry", lang::get));
+
+        // 4. Omitted inline falls back to progression.<ns>.<path>.subtitle
+        assertEquals("Build your first furnace", ClientText.resolveChapterSubtitle(
+                null, false, "example", "foundry", lang::get));
+
+        // 5. Missing both inline and lang key -> null
+        assertNull(ClientText.resolveChapterSubtitle(
+                null, false, "example", "unknown_ch", lang::get));
+
+        // 6. Explicit blank string suppresses fallback -> null
+        assertNull(ClientText.resolveChapterSubtitle(
+                "", true, "example", "foundry", lang::get));
+    }
+}
