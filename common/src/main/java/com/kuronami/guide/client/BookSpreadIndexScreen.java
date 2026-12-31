@@ -770,14 +770,15 @@ public final class BookSpreadIndexScreen extends Screen {
         int h = 16;
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-        Ui.outline(g, x, barY, w, h, Ui.R2, Ui.HAIRLINE);
-        String full = "\u25b8 "
-                + Component.translatable("screen.kuronami_guide.soft_next",
-                        ClientProgress.displayTitle(node).getString()).getString();
-        String shown = trim(full, Math.max(12, w - 12));
-        Ui.text(g, font, shown, x + 6, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
+        Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
+        g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
+        softChevron(g, x + 7, barY + 4, Ui.ACCENT);
+        String nextText = Component.translatable("screen.kuronami_guide.soft_next",
+                ClientProgress.displayTitle(node).getString()).getString();
+        String shown = trim(nextText, Math.max(12, w - 21));
+        Ui.text(g, font, shown, x + 15, barY + 4, over ? Ui.BRIGHT : Ui.TEXT);
         if (over) {
-            hoverTip = List.of(Component.literal(full));
+            hoverTip = List.of(Component.literal("\u25b8 " + nextText));
         }
         clicks.add(new Click(x, barY, w, h, () -> {
             ClientModel.Chapter owner = m.chapterOf.get(node.key);
@@ -1613,10 +1614,15 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         if (softProgressActive()) {
             SoftChapterState softState = softGuide().chapterState(chapter.id);
-            if (softState == SoftChapterState.CURRENT) {
-                softChevron(g, x + w - 10, y + 5, Ui.ACCENT);
-            } else if (softState == SoftChapterState.REACHED) {
-                Tiles.icon(g, "tick", x + w - 11, y + 4, 8, Tiles.softReachedInk(light));
+            if (softState == SoftChapterState.CURRENT || softState == SoftChapterState.REACHED) {
+                g.pose().pushPose();
+                g.pose().translate(0, 0, Tiles.OVERLAY_Z);
+                if (softState == SoftChapterState.CURRENT) {
+                    softChevron(g, x + w - 7, y + h - 9, Ui.ACCENT);
+                } else {
+                    Tiles.icon(g, "tick", x + w - 9, y + h - 9, 8, Tiles.softReachedInk(light));
+                }
+                g.pose().popPose();
             }
         }
         if (over) {
