@@ -76,10 +76,19 @@ final class BookTreeLayout {
      * tree crosses it in one piece.
      */
     static GuidePageLayout.Rect spreadCanvas(GuidePageLayout.Rect left, GuidePageLayout.Rect right, int topBarH) {
+        return spreadCanvas(left, right, topBarH, 0);
+    }
+
+    /**
+     * Same spread canvas with an optional reserved strip along the foot ({@code bottomBarH}, e.g. for the soft-guide
+     * next bar), so auto-fit and the view-reset chip stay cleanly above it.
+     */
+    static GuidePageLayout.Rect spreadCanvas(GuidePageLayout.Rect left, GuidePageLayout.Rect right, int topBarH,
+                                             int bottomBarH) {
         int x = Math.min(left.x(), right.x());
         int rightEdge = Math.max(left.right(), right.right());
         int top = Math.max(left.y(), right.y()) + Math.max(0, topBarH);
-        int bottom = Math.min(left.bottom(), right.bottom());
+        int bottom = Math.min(left.bottom(), right.bottom()) - Math.max(0, bottomBarH);
         return new GuidePageLayout.Rect(x, top, Math.max(1, rightEdge - x), Math.max(1, bottom - top));
     }
 
@@ -277,6 +286,120 @@ final class BookTreeLayout {
                 arrows ? new GuidePageLayout.Rect(bookX - RIBBON_W + RIBBON_OVERLAP, bottom - RIBBON_ARROW_H, RIBBON_W,
                         RIBBON_ARROW_H) : null,
                 p, pages, per);
+    }
+
+    /** One right-edge utility ribbon ({@code "settings"}, {@code "search"}, {@code "toggle"}) and its box. */
+    record RightRibbon(String kind, int x, int y, int w, int h) {
+    }
+
+    /**
+     * Lays out the right-edge utility ribbons from bottom to top above the size switch ({@code bookY + bookH - 22}):
+     * {@code settings}, then {@code search}, then {@code toggle}. Passing the same {@code showSettings}/{@code showSearch}
+     * flags in both {@code book_tree} and {@code spread} modes pins the {@code toggle} ribbon to the exact same
+     * coordinate for one-click round-trip toggling.
+     */
+    static List<RightRibbon> rightEdgeRibbons(int bookX, int bookY, int bookW, int bookH,
+                                              boolean showSettings, boolean showSearch, boolean showToggle) {
+        List<RightRibbon> out = new ArrayList<>(3);
+        int rx = bookX + bookW - RIBBON_OVERLAP;
+        int sizeY = bookY + bookH - 16 - 6;
+        int cursorBottom = sizeY - 4;
+        if (showSettings) {
+            int y = cursorBottom - RIBBON_H;
+            out.add(new RightRibbon("settings", rx, y, RIBBON_W, RIBBON_H));
+            cursorBottom = y - RIBBON_GAP;
+        }
+        if (showSearch) {
+            int y = cursorBottom - RIBBON_H;
+            out.add(new RightRibbon("search", rx, y, RIBBON_W, RIBBON_H));
+            cursorBottom = y - RIBBON_GAP;
+        }
+        if (showToggle) {
+            int y = cursorBottom - RIBBON_H;
+            out.add(new RightRibbon("toggle", rx, y, RIBBON_W, RIBBON_H));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Tightens the vertical gap between {@code count} right-edge bookmark strips (each {@code itemH} tall) so they fit
+     * inside {@code availH} without intruding into the right-edge ribbons below them; never exceeds {@code maxGap} and
+     * never drops below 0.
+     */
+    static int bookmarkGapForHeight(int availH, int itemH, int maxGap, int count) {
+        if (count <= 1 || itemH <= 0) {
+            return Math.max(0, maxGap);
+        }
+        int usable = availH - itemH;
+        if (usable <= 0) {
+            return 0;
+        }
+        int fit = usable / (count - 1) - itemH;
+        return Math.max(0, Math.min(maxGap, fit));
+    }
+
+    /**
+     * Places the single current-node pill (soft-progress recommended entry) inside a canvas of size
+     * {@code canvasW x canvasH}: centred horizontally on the tile (clamped to {@code [3, canvasW - pillW - 3]}),
+     * preferring directly below the tile ({@code tileY + tileSize + 3}) and flipping directly above
+     * ({@code tileY - 3 - pillH}) when below would clip the canvas or collide with another node tile.
+     */
+    static GuidePageLayout.Rect currentNodePill(int tileX, int tileY, int tileSize, int pillW, int pillH,
+                                                int canvasW, int canvasH,
+                                                List<GuidePageLayout.Rect> otherTileBoxes) {
+        int pw = Math.max(1, Math.min(pillW, Math.max(1, canvasW - 4)));
+        int ph = Math.max(1, pillH);
+        int cx = tileX + tileSize / 2;
+        int maxX = Math.max(3, canvasW - pw - 3);
+        int x = Math.max(3, Math.min(cx - pw / 2, maxX));
+        GuidePageLayout.Rect below = new GuidePageLayout.Rect(x, tileY + tileSize + 3, pw, ph);
+        GuidePageLayout.Rect above = new GuidePageLayout.Rect(x, tileY - 3 - ph, pw, ph);
+        int sideY = Math.max(2, Math.min(tileY + (tileSize - ph) / 2, Math.max(2, canvasH - ph - 2)));
+        GuidePageLayout.Rect right = new GuidePageLayout.Rect(tileX + tileSize + 3, sideY, pw, ph);
+        GuidePageLayout.Rect left = new GuidePageLayout.Rect(tileX - 3 - pw, sideY, pw, ph);
+        boolean belowIn = below.y() >= 2 && below.bottom() <= canvasH - 2;
+        boolean aboveIn = above.y() >= 2 && above.bottom() <= canvasH - 2;
+        boolean rightIn = right.x() >= 2 && right.right() <= canvasW - 2
+                && right.y() >= 2 && right.bottom() <= canvasH - 2;
+        boolean leftIn = left.x() >= 2 && left.right() <= canvasW - 2
+                && left.y() >= 2 && left.bottom() <= canvasH - 2;
+        boolean belowClear = belowIn && !intersectsAny(below, otherTileBoxes);
+        boolean aboveClear = aboveIn && !intersectsAny(above, otherTileBoxes);
+        boolean rightClear = rightIn && !intersectsAny(right, otherTileBoxes);
+        boolean leftClear = leftIn && !intersectsAny(left, otherTileBoxes);
+        if (belowClear) {
+            return below;
+        }
+        if (aboveClear) {
+            return above;
+        }
+        if (rightClear) {
+            return right;
+        }
+        if (leftClear) {
+            return left;
+        }
+        if (belowIn) {
+            return below;
+        }
+        if (aboveIn) {
+            return above;
+        }
+        int clampedY = Math.max(2, Math.min(below.y(), Math.max(2, canvasH - ph - 2)));
+        return new GuidePageLayout.Rect(x, clampedY, pw, ph);
+    }
+
+    private static boolean intersectsAny(GuidePageLayout.Rect r, @Nullable List<GuidePageLayout.Rect> others) {
+        if (others == null || others.isEmpty()) {
+            return false;
+        }
+        for (GuidePageLayout.Rect o : others) {
+            if (o != null && r.x() < o.right() && r.right() > o.x()
+                    && r.y() < o.bottom() && r.bottom() > o.y()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A point of an edge's polyline, in canvas pixels. */

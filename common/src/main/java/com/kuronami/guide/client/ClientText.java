@@ -29,6 +29,26 @@ final class ClientText {
     }
 
     /**
+     * Resolves an optional chapter subtitle: explicit inline text/key wins (an explicit blank string suppresses
+     * fallback), otherwise falls back to {@code progression.<namespace>.<path>.subtitle}; returns null when unset or
+     * empty.
+     */
+    static String resolveChapterSubtitle(String inlineSubtitle, boolean explicitBlank,
+                                         String namespace, String path, Function<String, String> lang) {
+        if (explicitBlank) {
+            return null;
+        }
+        String raw = inlineSubtitle != null && !inlineSubtitle.isBlank()
+                ? inlineSubtitle
+                : lang.apply("progression." + namespace + "." + path + ".subtitle");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String resolved = resolveMarkdownLangKeys(resolveKeyOrLiteral(raw, lang), lang);
+        return resolved == null || resolved.isBlank() ? null : resolved;
+    }
+
+    /**
      * Resolves {@code $(key)} tokens written inside markdown text, the same form Modonomicon and Patchouli use for an
      * inline translation. Commands such as {@code $(l:entry)} and {@code $(br)} are not keys and stay as written. A
      * token line ({@code {spotlight:...}}, {@code {entity_view:...}} and the like) keeps its shape: only a

@@ -747,6 +747,8 @@
   "screen.kuronami_guide.band.rewards": "Recompensas",
   "screen.kuronami_guide.band.stage": "Etapa %s/%s",
   "screen.kuronami_guide.book_index": "Índice",
+  "screen.kuronami_guide.book_view_cover_index": "Portada e índice",
+  "screen.kuronami_guide.book_view_tree": "Árbol de capítulos",
   "screen.kuronami_guide.book_library": "Libros",
   "screen.kuronami_guide.book_intro": "Introducción",
   "screen.kuronami_guide.book_mark_all_read": "Marcar todo como leído",

@@ -747,6 +747,8 @@
   "screen.kuronami_guide.band.rewards": "Награды",
   "screen.kuronami_guide.band.stage": "Этап %s/%s",
   "screen.kuronami_guide.book_index": "Оглавление",
+  "screen.kuronami_guide.book_view_cover_index": "Обложка и оглавление",
+  "screen.kuronami_guide.book_view_tree": "Дерево глав",
   "screen.kuronami_guide.book_library": "Книги",
   "screen.kuronami_guide.book_intro": "Введение",
   "screen.kuronami_guide.book_mark_all_read": "Отметить всё как прочитанное",

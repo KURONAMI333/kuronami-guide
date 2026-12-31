@@ -265,6 +265,23 @@ public final class GuideDataView {
         return stamp == null || stamp.texture().isBlank() ? Optional.empty() : Optional.of(stamp.texture());
     }
 
+    /** Optional one-line subtitle of {@code chapterId}, or {@code ""} when unset or unsynced. */
+    public static String chapterSubtitle(@Nullable String chapterId) {
+        if (chapterId == null || chapterId.isBlank()) {
+            return "";
+        }
+        ClientModel model = ClientProgress.model();
+        if (model == null) {
+            return "";
+        }
+        for (ClientModel.Chapter chapter : model.chapters) {
+            if (chapter.id.equals(chapterId)) {
+                return chapter.subtitle == null ? "" : chapter.subtitle.getString();
+            }
+        }
+        return "";
+    }
+
     // ------------------------------------------------------------------ building the views
 
     private static BookView bookView(ClientModel model, String bookId, List<ClientModel.Chapter> chapters) {
