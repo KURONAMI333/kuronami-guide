@@ -40,31 +40,40 @@ public final class InventoryQuestButton extends ImageButton {
     private final AbstractContainerScreen<?> screen;
     @Nullable
     private final BookIndexLogic.VisibleBook book;
+    private final boolean libraryButton;
+    private final int libraryBookCount;
     private final int index;
     private final boolean ftbSidebarLoaded;
     private final Tooltip activeTooltip;
 
     private InventoryQuestButton(AbstractContainerScreen<?> screen, @Nullable BookIndexLogic.VisibleBook book,
+                                 boolean libraryButton, int libraryBookCount,
                                  int index, boolean ftbSidebarLoaded) {
         super(0, 0, InventoryButtonLayout.SHELF_SIZE, InventoryButtonLayout.SHELF_SIZE, SPRITES,
                 button -> {
-                    if (book != null) {
+                    if (libraryButton) {
+                        ProgressScreen.openLibrary();
+                    } else if (book != null) {
                         ProgressScreen.openBook(book.bookId());
                     } else {
                         ProgressScreen.open();
                     }
                 },
-                book != null ? Component.literal(book.title())
+                libraryButton ? libraryLabel(ClientProgress.model())
+                        : book != null ? Component.literal(book.title())
                         : Component.translatable("item.kuronami_guide.guide_book"));
         this.screen = screen;
         this.book = book;
+        this.libraryButton = libraryButton;
+        this.libraryBookCount = libraryBookCount;
         this.index = index;
         this.ftbSidebarLoaded = ftbSidebarLoaded;
-        this.activeTooltip = Tooltip.create(tooltip(book));
+        this.activeTooltip = Tooltip.create(libraryButton
+                ? libraryTooltip(ClientProgress.model(), libraryBookCount) : tooltip(book));
         followPanel();
     }
 
-    /** Adds one button per visible guide book (or one generic button for ungrouped chapters) to inventory screens. */
+    /** Adds one button per visible guide book (or one consolidated library button when configured) to inventory screens. */
     public static void add(Screen screen, Consumer<AbstractButton> add) {
         if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
                 || !ClientConfig.inventoryButton()) {
@@ -77,12 +86,18 @@ public final class InventoryQuestButton extends ImageButton {
         if (!allBooks.isEmpty()) {
             // the shelf shows only the books whose form allows it: an empty shelf stays empty (no generic button)
             List<BookIndexLogic.VisibleBook> books = BookIndexLogic.shelfBooks(model);
+            if (model != null && model.librarySettings().isLibraryInventoryButton() && books.size() >= 2) {
+                add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, null,
+                        true, books.size(), 0, ftbSidebarLoaded));
+                return;
+            }
             for (int i = 0; i < books.size(); i++) {
                 add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, books.get(i),
-                        i, ftbSidebarLoaded));
+                        false, 0, i, ftbSidebarLoaded));
             }
         } else if (model != null && !model.chapters.isEmpty()) {
-            add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, null, 0, ftbSidebarLoaded));
+            add.accept(new InventoryQuestButton((AbstractContainerScreen<?>) screen, null,
+                    false, 0, 0, ftbSidebarLoaded));
         }
     }
 
@@ -97,8 +112,10 @@ public final class InventoryQuestButton extends ImageButton {
         }
         ClientModel model = ClientProgress.model();
         List<BookIndexLogic.VisibleBook> allBooks = BookIndexLogic.visibleBooks(model);
-        int count = !allBooks.isEmpty() ? BookIndexLogic.shelfBooks(model).size()
-                : (model != null && !model.chapters.isEmpty() ? 1 : 0);
+        int shelfSize = !allBooks.isEmpty() ? BookIndexLogic.shelfBooks(model).size() : 0;
+        boolean libMode = model != null && model.librarySettings().isLibraryInventoryButton();
+        int count = InventoryButtonLayout.shelfButtonCount(shelfSize, libMode,
+                allBooks.isEmpty() && model != null && !model.chapters.isEmpty());
         if (count <= 0) {
             return List.of();
         }
@@ -111,6 +128,23 @@ public final class InventoryQuestButton extends ImageButton {
             return List.of();
         }
         return List.of(new Rect2i(bounds[0], bounds[1], bounds[2], bounds[3]));
+    }
+
+    private static Component libraryLabel(@Nullable ClientModel model) {
+        String custom = model == null ? null : model.librarySettings().title();
+        return custom != null && !custom.isBlank()
+                ? Component.literal(custom)
+                : Component.translatable("screen.kuronami_guide.book_library");
+    }
+
+    private static Component libraryTooltip(@Nullable ClientModel model, int bookCount) {
+        Component head = libraryLabel(model);
+        String sub = model == null ? null : model.librarySettings().subtitle();
+        Component second = sub != null && !sub.isBlank()
+                ? Component.literal(sub).withStyle(ChatFormatting.GRAY)
+                : Component.translatable("screen.kuronami_guide.library_books_count", bookCount)
+                        .withStyle(ChatFormatting.GRAY);
+        return Component.empty().append(head).append(Component.literal("\n")).append(second);
     }
 
     private static Component tooltip(@Nullable BookIndexLogic.VisibleBook book) {
@@ -153,8 +187,78 @@ public final class InventoryQuestButton extends ImageButton {
         return followPanel() && super.mouseClicked(mouseX, mouseY, button);
     }
 
+    @Nullable
+    private ResourceLocation iconTexture() {
+        ClientModel model = ClientProgress.model();
+        if (model == null) {
+            return null;
+        }
+        if (libraryButton) {
+            ResourceLocation libTex = model.libraryIconTexture();
+            if (libTex != null) {
+                return libTex;
+            }
+            if (!model.libraryIconStack().isEmpty()) {
+                return null;
+            }
+            BookIndexLogic.VisibleBook pick = pickLibraryIconBook(model);
+            if (pick != null) {
+                ResourceLocation bt = model.bookIconTexture(pick.bookId());
+                if (bt != null) {
+                    return bt;
+                }
+                if (model.bookIcon(pick.bookId()).isEmpty() && !pick.chapters().isEmpty()) {
+                    return pick.chapters().get(0).iconTexture;
+                }
+            }
+            return null;
+        }
+        if (book != null) {
+            ResourceLocation bt = model.bookIconTexture(book.bookId());
+            if (bt != null) {
+                return bt;
+            }
+            if (model.bookIcon(book.bookId()).isEmpty() && !book.chapters().isEmpty()) {
+                return book.chapters().get(0).iconTexture;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static BookIndexLogic.VisibleBook pickLibraryIconBook(ClientModel model) {
+        List<BookIndexLogic.VisibleBook> shelf = BookIndexLogic.shelfBooks(model);
+        for (BookIndexLogic.VisibleBook b : shelf) {
+            ClientModel.BookMeta meta = model.bookMeta(b.bookId());
+            if (meta != null && meta.isFeatured()) {
+                return b;
+            }
+        }
+        return shelf.isEmpty() ? null : shelf.get(0);
+    }
+
     private ItemStack icon() {
         ClientModel model = ClientProgress.model();
+        if (libraryButton && model != null) {
+            ItemStack libStack = model.libraryIconStack();
+            if (!libStack.isEmpty()) {
+                return libStack;
+            }
+            BookIndexLogic.VisibleBook pick = pickLibraryIconBook(model);
+            if (pick != null) {
+                ItemStack bs = model.bookIcon(pick.bookId());
+                if (!bs.isEmpty()) {
+                    return bs;
+                }
+                if (!pick.chapters().isEmpty()) {
+                    ItemStack cs = pick.chapters().get(0).displayIcon();
+                    if (!cs.isEmpty()) {
+                        return cs;
+                    }
+                }
+            }
+            return ModItems.guideBook() != null ? new ItemStack(ModItems.guideBook()) : new ItemStack(Items.BOOK);
+        }
         ItemStack icon = book == null || model == null ? ItemStack.EMPTY : model.bookIcon(book.bookId());
         if (icon.isEmpty() && book != null && !book.chapters().isEmpty()) {
             icon = book.chapters().get(0).displayIcon();
@@ -174,6 +278,16 @@ public final class InventoryQuestButton extends ImageButton {
         if (isHoveredOrFocused()) {
             g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0x44FFFFFF);
         }
-        g.renderItem(icon(), getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2);
+        int ix = getX() + (getWidth() - 16) / 2;
+        int iy = getY() + (getHeight() - 16) / 2;
+        ResourceLocation tex = iconTexture();
+        if (tex != null) {
+            int[] dims = Tiles.textureSize(tex);
+            if (dims[0] > 0 && dims[1] > 0) {
+                g.blit(tex, ix, iy, 16, 16, 0, 0, dims[0], dims[1], dims[0], dims[1]);
+                return;
+            }
+        }
+        g.renderItem(icon(), ix, iy);
     }
 }

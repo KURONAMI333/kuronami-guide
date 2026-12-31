@@ -935,9 +935,8 @@ public final class GuidePageView {
                     }
                 }
                 if (link) {
-                    if (over) {
-                        g.fill(px, py + ph, px + pw, py + ph + 1, Ui.ACCENT);
-                    }
+                    int lineColor = over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.42f);
+                    g.fill(px, py + ph, px + pw, py + ph + 1, lineColor);
                     addClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> activate(token));
                 } else if (token.kind() == FtbText.Token.Kind.ITEM
                         || token.kind() == FtbText.Token.Kind.ENTITY
@@ -977,7 +976,30 @@ public final class GuidePageView {
 
     private void activate(FtbText.Token token) {
         switch (token.kind()) {
-            case QUEST -> navigate(GuideLinks.resolveQuestTarget(token.target(), chapterId()));
+            case QUEST -> {
+                ClientModel m = ClientProgress.model();
+                GuideLinks.ResolvedLink resolved = GuideLinks.resolveTarget(token.target(), chapterId(),
+                        k -> m != null && m.nodesByKey.containsKey(k),
+                        c -> m != null && m.chapters.stream().anyMatch(ch -> ch.id.equals(c)),
+                        b -> m != null && BookIndexLogic.visibleBooks(m).stream().anyMatch(vb -> vb.bookId().equals(b)));
+                switch (resolved.kind()) {
+                    case NODE -> navigate(resolved.id());
+                    case CHAPTER -> {
+                        if (m != null) {
+                            ClientModel.Chapter ch = m.chapters.stream()
+                                    .filter(c -> c.id.equals(resolved.id())).findFirst().orElse(null);
+                            if (ch != null) {
+                                BookSpreadIndexScreen.open(net.minecraft.client.Minecraft.getInstance().screen,
+                                        BookIndexLogic.effectiveBookId(ch), ch.id);
+                            }
+                        }
+                    }
+                    case BOOK -> BookSpreadIndexScreen.open(net.minecraft.client.Minecraft.getInstance().screen,
+                            resolved.id(), null);
+                    default -> {
+                    }
+                }
+            }
             case RECIPE, ITEM -> {
                 ItemStack stack = tokenStack(token);
                 if (!stack.isEmpty()) {

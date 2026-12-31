@@ -17,6 +17,49 @@ public final class GuideLinks {
     public record QuestTarget(String nodeKey, String section) {
     }
 
+    /** Resolution result for {@code {link:...}} / {@code {quest:...}} across nodes, chapters and whole books. */
+    public record ResolvedLink(Kind kind, String id, String section) {
+        public enum Kind { NODE, CHAPTER, BOOK, NONE }
+    }
+
+    /**
+     * Three-stage pure resolution for {@code {link:...}} / {@code {quest:...}} tokens:
+     * <ol>
+     *   <li>Exact node key ({@code ns:chapter/node}, bare {@code node} in {@code currentChapterId}, or same-page {@code #section});</li>
+     *   <li>Exact chapter id ({@code ns:chapter});</li>
+     *   <li>Exact book id ({@code ns:book}).</li>
+     * </ol>
+     */
+    public static ResolvedLink resolveTarget(String rawTarget, String currentChapterId,
+                                             java.util.function.Predicate<String> hasNode,
+                                             java.util.function.Predicate<String> hasChapter,
+                                             java.util.function.Predicate<String> hasBook) {
+        if (rawTarget == null || rawTarget.isBlank()) {
+            return new ResolvedLink(ResolvedLink.Kind.NONE, "", null);
+        }
+        QuestTarget parsed = resolveQuestTargetWithSection(rawTarget.trim(), currentChapterId);
+        String key = parsed.nodeKey();
+        if (key.isEmpty() && parsed.section() != null) {
+            return new ResolvedLink(ResolvedLink.Kind.NODE, "", parsed.section());
+        }
+        if (hasNode != null && hasNode.test(key)) {
+            return new ResolvedLink(ResolvedLink.Kind.NODE, key, parsed.section());
+        }
+        String bare = rawTarget.trim();
+        int hash = bare.indexOf('#');
+        if (hash >= 0) {
+            bare = bare.substring(0, hash).trim();
+        }
+        if (!bare.isEmpty() && hasChapter != null && hasChapter.test(bare)) {
+            return new ResolvedLink(ResolvedLink.Kind.CHAPTER, bare, null);
+        }
+        if (!bare.isEmpty() && hasBook != null && hasBook.test(bare)) {
+            return new ResolvedLink(ResolvedLink.Kind.BOOK, bare, null);
+        }
+        // Fallback: preserve legacy node target behaviour if the caller wants to pass through
+        return new ResolvedLink(ResolvedLink.Kind.NODE, key, parsed.section());
+    }
+
     /** The node a page returns to. */
     public static String pageTarget(String nodeKey) {
         return nodeKey;

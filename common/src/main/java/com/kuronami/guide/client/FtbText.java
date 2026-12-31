@@ -604,6 +604,9 @@ final class FtbText {
         if (body.startsWith("quest:")) {
             return link(Token.Kind.QUEST, "quest:", body.substring("quest:".length()));
         }
+        if (body.startsWith("link:")) {
+            return link(Token.Kind.QUEST, "link:", body.substring("link:".length()));
+        }
         if (body.startsWith("recipe:")) {
             return link(Token.Kind.RECIPE, "recipe:", body.substring("recipe:".length()));
         }

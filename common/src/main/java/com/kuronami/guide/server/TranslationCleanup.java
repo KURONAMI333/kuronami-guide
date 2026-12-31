@@ -48,6 +48,7 @@ public final class TranslationCleanup {
                 used.add(key + ".title");
                 used.add(key + ".subtitle");
                 used.add(key + ".desc");
+                used.add(key + ".goal");
             }
         }
         for (JsonElement e : arr(bundle, "groups")) {
@@ -55,8 +56,17 @@ public final class TranslationCleanup {
                 String id = str(e.getAsJsonObject(), "id");
                 int colon = id.indexOf(':');
                 if (colon > 0) {
-                    used.add(KEY_PREFIX + id.substring(0, colon) + ".group." + id.substring(colon + 1) + ".title");
+                    String ns = id.substring(0, colon);
+                    String name = id.substring(colon + 1);
+                    used.add(KEY_PREFIX + ns + ".group." + name + ".title");
+                    used.add(KEY_PREFIX + ns + ".book." + name + ".summary");
                 }
+            }
+        }
+        for (String id : obj(bundle, "book_settings").keySet()) {
+            int colon = id.indexOf(':');
+            if (colon > 0) {
+                used.add(KEY_PREFIX + id.substring(0, colon) + ".book." + id.substring(colon + 1) + ".summary");
             }
         }
         for (String id : obj(bundle, "reward_tables").keySet()) {

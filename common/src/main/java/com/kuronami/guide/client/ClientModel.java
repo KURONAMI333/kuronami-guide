@@ -189,7 +189,106 @@ public final class ClientModel {
         if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
             return ItemStack.EMPTY;
         }
-        return stack(bookSettings.getAsJsonObject(bookId).get("icon"));
+        JsonElement iconEl = bookSettings.getAsJsonObject(bookId).get("icon");
+        if (bookIconTexture(bookId) != null) {
+            return ItemStack.EMPTY;
+        }
+        return stack(iconEl);
+    }
+
+    /** The texture a book's own {@code icon} names ({@code {"type":"texture","texture":"..."}}), or null. */
+    public @Nullable ResourceLocation bookIconTexture(String bookId) {
+        if (bookId == null || !bookSettings.has(bookId) || !bookSettings.get(bookId).isJsonObject()) {
+            return null;
+        }
+        int colon = bookId.indexOf(':');
+        String ns = colon > 0 ? bookId.substring(0, colon) : "kuronami_guide";
+        return textureIcon(bookSettings.getAsJsonObject(bookId).get("icon"), ns);
+    }
+
+    /**
+     * Pack-wide library hub settings ({@code settings.json}'s {@code "library"} object): custom title, subtitle,
+     * open mode ({@code "library"}, {@code "last_or_library"} or {@code "featured_or_last"}), inventory shelf mode
+     * ({@code "books"} or {@code "library"}), optional custom icon, and optional palette / backdrop vessel.
+     */
+    public record LibrarySettings(@Nullable String title, @Nullable String subtitle, String openMode,
+                                  BookShell shell, boolean hasExplicitLook,
+                                  String inventoryButton, @Nullable JsonElement icon) {
+        public static final LibrarySettings EMPTY = new LibrarySettings(null, null, "library",
+                BookShell.EMPTY, false, "books", null);
+
+        public LibrarySettings(@Nullable String title, @Nullable String subtitle, String openMode,
+                               BookShell shell, boolean hasExplicitLook) {
+            this(title, subtitle, openMode, shell, hasExplicitLook, "books", null);
+        }
+
+        public LibrarySettings {
+            openMode = normalizeOpenMode(openMode);
+            shell = shell == null ? BookShell.EMPTY : shell;
+            inventoryButton = "library".equalsIgnoreCase(inventoryButton) ? "library" : "books";
+        }
+
+        public boolean isLibraryInventoryButton() {
+            return "library".equals(inventoryButton);
+        }
+
+        static String normalizeOpenMode(@Nullable String raw) {
+            if (raw == null) {
+                return "library";
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "last_or_library" -> "last_or_library";
+                case "featured_or_last" -> "featured_or_last";
+                default -> "library";
+            };
+        }
+        static LibrarySettings parse(@Nullable JsonObject settings,
+                                     java.util.function.Function<String, String> lang) {
+            if (settings == null || !settings.has("library") || !settings.get("library").isJsonObject()) {
+                return EMPTY;
+            }
+            JsonObject lib = settings.getAsJsonObject("library");
+            String rawTitle = strField(lib, "title");
+            String rawSub = strField(lib, "subtitle");
+            String title = rawTitle == null ? null : ClientText.resolveKeyOrLiteral(rawTitle, lang);
+            String subtitle = rawSub == null ? null : ClientText.resolveKeyOrLiteral(rawSub, lang);
+            String openMode = normalizeOpenMode(strField(lib, "open_mode"));
+            BookShell shell = BookShell.fromJson(lib);
+            boolean hasLook = !shell.palette().equals(BookShell.PaletteSpec.EMPTY)
+                    || !shell.backdrop().equals(BookShell.BackdropSpec.EMPTY);
+            String invBtn = strField(lib, "inventory_button");
+            JsonElement icon = lib.has("icon") && !lib.get("icon").isJsonNull() ? lib.get("icon").deepCopy() : null;
+            return new LibrarySettings(title, subtitle, openMode, shell, hasLook, invBtn, icon);
+        }
+
+        private static @Nullable String strField(@Nullable JsonObject o, String key) {
+            if (o == null || !o.has(key) || !o.get(key).isJsonPrimitive()
+                    || !o.get(key).getAsJsonPrimitive().isString()) {
+                return null;
+            }
+            String v = o.get(key).getAsString().trim();
+            return v.isEmpty() ? null : v;
+        }
+    }
+
+    /** Parses the optional {@code settings.library} object; returns {@link LibrarySettings#EMPTY} when absent. */
+    public LibrarySettings librarySettings() {
+        return LibrarySettings.parse(settingsJson, this::translate);
+    }
+
+    /** Item stack icon for {@code settings.library.icon}, or empty when unset or texture-based. */
+    public ItemStack libraryIconStack() {
+        JsonElement el = librarySettings().icon();
+        if (el == null || libraryIconTexture() != null) {
+            return ItemStack.EMPTY;
+        }
+        return stack(el);
+    }
+
+    /** Texture icon for {@code settings.library.icon}, or null when unset or item-based. */
+    public @Nullable ResourceLocation libraryIconTexture() {
+        JsonElement el = librarySettings().icon();
+        return el == null ? null : textureIcon(el, "kuronami_guide");
     }
 
     /** Whether this book pays a finished stage without a claim click ({@code default_autoclaim_rewards}). */
@@ -219,10 +318,10 @@ public final class ClientModel {
                                boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
                                boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
                                String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton,
-                               boolean softProgress) {
+                               boolean softProgress, boolean showGoalHint) {
         public static final BookFeatures DEFAULT = new BookFeatures(true, true, true, true, true, true,
                 "same_tier", true, true, true, true, true, true, true, true, true, false, true, true,
-                true, true, true, true, "column", "tree", null, true, false);
+                true, true, true, true, "column", "tree", null, true, false, true);
 
         /** The form before {@code scene_expand} existed: the expanded scene view defaults on. */
         public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
@@ -235,7 +334,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    true, true, pageLayout, indexLayout, null, true, false);
+                    true, true, pageLayout, indexLayout, null, true, false, true);
         }
 
         /** The form before {@code related_links} existed: the related items follow the index layout. */
@@ -250,7 +349,7 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    sceneExpand, unreadMarks, pageLayout, indexLayout, null, true, false);
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, null, true, false, true);
         }
 
         /** The form before {@code inventory_button} existed: the inventory shelf defaults on. */
@@ -265,7 +364,24 @@ public final class ClientModel {
             this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
                     tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
                     sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
-                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true, false);
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, true, false, true);
+        }
+
+        /** The form before {@code show_goal_hint} existed: goal hints default on. */
+        public BookFeatures(boolean openWithoutBook, boolean bookItem, boolean lookupKey, boolean sign,
+                            boolean hud, boolean questWithText, String reveal, boolean autoClaim,
+                            boolean tasks, boolean rewards, boolean points,
+                            boolean itemTooltips, boolean viewerTabs, boolean progressBar,
+                            boolean recipeEmbeds, boolean sceneControls, boolean sceneMaterials,
+                            boolean sceneLayers, boolean sceneReset, boolean sceneTooltip,
+                            boolean sceneRotate, boolean sceneExpand, boolean unreadMarks, String pageLayout,
+                            String indexLayout, @Nullable Boolean relatedLinks, boolean inventoryButton,
+                            boolean softProgress) {
+            this(openWithoutBook, bookItem, lookupKey, sign, hud, questWithText, reveal, autoClaim,
+                    tasks, rewards, points, itemTooltips, viewerTabs, progressBar, recipeEmbeds,
+                    sceneControls, sceneMaterials, sceneLayers, sceneReset, sceneTooltip, sceneRotate,
+                    sceneExpand, unreadMarks, pageLayout, indexLayout, relatedLinks, inventoryButton,
+                    softProgress, true);
         }
 
         public BookFeatures {
@@ -302,7 +418,7 @@ public final class ClientModel {
                     f.itemTooltips(), f.viewerTabs(), f.progressBar(), f.recipeEmbeds(), f.sceneControls(),
                     f.sceneMaterials(), f.sceneLayers(), f.sceneReset(), f.sceneTooltip(), f.sceneRotate(),
                     f.sceneExpand(), f.unreadMarks(), f.pageLayout(), f.indexLayout(), f.relatedLinks(),
-                    f.inventoryButton(), f.softProgress());
+                    f.inventoryButton(), f.softProgress(), f.showGoalHint());
         }
 
         public com.kuronami.guide.data.Features toFeatures() {
@@ -310,7 +426,7 @@ public final class ClientModel {
                     questWithText, reveal, autoClaim, tasks, rewards, points, itemTooltips, viewerTabs,
                     progressBar, recipeEmbeds, sceneControls, sceneMaterials, sceneLayers, sceneReset,
                     sceneTooltip, sceneRotate, sceneExpand, unreadMarks, pageLayout, indexLayout,
-                    relatedLinks, inventoryButton, softProgress);
+                    relatedLinks, inventoryButton, softProgress, showGoalHint);
         }
 
         /** These switches with another features object's named keys (and its preset, if any) laid over them. */
@@ -331,7 +447,9 @@ public final class ClientModel {
                            String flipSound, String landingText, String bookModel,
                            Map<String, String> macros, String recipePanel, String recipePanelEdge,
                            String recipePanelTexture, BookShell shell, boolean openWithoutBook,
-                           Boolean pauseGameOverride, boolean hud, BookFeatures features) {
+                           Boolean pauseGameOverride, boolean hud, BookFeatures features,
+                           @Nullable String summary, String role, @Nullable String category,
+                           String firstOpen, String nodeLabels) {
         public BookMeta {
             if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
@@ -342,6 +460,9 @@ public final class ClientModel {
             macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
             shell = shell == null ? BookShell.EMPTY : shell;
             features = features == null ? BookFeatures.DEFAULT : features;
+            role = "featured".equalsIgnoreCase(role) ? "featured" : "handbook";
+            firstOpen = "cover".equalsIgnoreCase(firstOpen) ? "cover" : "default";
+            nodeLabels = normalizeNodeLabels(nodeLabels, "current");
             // the vessel's sounds and the old top-level fields are one thing to a caller: sounds.* wins
             if (shell.sounds().open() != null) {
                 openSound = shell.sounds().open();
@@ -351,9 +472,44 @@ public final class ClientModel {
             }
         }
 
+        static @Nullable String normalizeNodeLabels(@Nullable String raw, @Nullable String fallback) {
+            if (raw == null || raw.isBlank()) {
+                return fallback;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "current" -> "current";
+                case "milestones" -> "milestones";
+                case "all" -> "all";
+                default -> fallback;
+            };
+        }
+
+        /** Whether this book is showcased as a hero card in the multi-book library hub. */
+        public boolean isFeatured() {
+            return "featured".equals(role);
+        }
+
+        /** Whether this book shows the one-line goal hint bar under article headers. */
+        public boolean showGoalHint() {
+            return features == null || features.showGoalHint();
+        }
+
         /** Whether this book draws its progress as soft guidance instead of locked gates. */
         public boolean softProgress() {
             return features != null && features.softProgress();
+        }
+
+        /** The form before v2.6.0 library hub / onboarding metadata existed. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel,
+                        Map<String, String> macros, String recipePanel, String recipePanelEdge,
+                        String recipePanelTexture, BookShell shell, boolean openWithoutBook,
+                        Boolean pauseGameOverride, boolean hud, BookFeatures features) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
+                    recipePanelTexture, shell, openWithoutBook, pauseGameOverride, hud, features,
+                    null, "handbook", null, "default", "current");
         }
 
         /** A book's form written before page macros existed: no macros. */
@@ -528,14 +684,18 @@ public final class ClientModel {
         String title = resolveKeyOrLiteral(meta.title(), this::translate);
         String landing = meta.landingText() == null ? null
                 : resolveMarkdownLangKeys(resolveKeyOrLiteral(meta.landingText(), this::translate), this::translate);
-        if (title == meta.title() && landing == meta.landingText()) {
+        String summary = ClientText.resolveBookSummary(meta.summary(), bookId, this::translate);
+        String category = meta.category() == null ? null : resolveKeyOrLiteral(meta.category(), this::translate);
+        if (title == meta.title() && landing == meta.landingText()
+                && java.util.Objects.equals(summary, meta.summary())
+                && java.util.Objects.equals(category, meta.category())) {
             return meta;
         }
         return new BookMeta(meta.id(), title, meta.theme(), meta.accent(), meta.pageLayout(), meta.indexLayout(),
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
                 meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
                 meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride(),
-                meta.hud(), meta.features());
+                meta.hud(), meta.features(), summary, meta.role(), category, meta.firstOpen(), meta.nodeLabels());
     }
 
     /**
@@ -552,7 +712,9 @@ public final class ClientModel {
                 macrosOf(book), str(book, "recipe_panel"), str(book, "recipe_panel_edge"),
                 str(book, "recipe_panel_texture"), BookShell.fromJson(book),
                 boolOr(features, book, "open_without_book", true), pauseGameOf(book),
-                HudGate.hudFlag(features, book), BookFeatures.of(features));
+                HudGate.hudFlag(features, book), BookFeatures.of(features),
+                str(book, "summary"), str(book, "role"), str(book, "category"),
+                str(book, "first_open"), str(book, "node_labels"));
     }
 
     /** One book's feature switches; a book the bundle never named keeps every switch on. */
@@ -790,6 +952,8 @@ public final class ClientModel {
         public final String preset;
         /** {@code defaults.detail_width} (FTB Quests' {@code default_min_width}); 0 = no minimum. */
         public final int defaultDetailWidth;
+        /** Optional chapter-level {@code node_labels} override ({@code current|milestones|all}), or null to inherit book. */
+        public final @Nullable String nodeLabels;
         /** The chapter's {@code features} over its book's switches, resolved as the server resolves them. */
         public final BookFeatures features;
 
@@ -797,6 +961,7 @@ public final class ClientModel {
             this.id = id;
             String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
             this.bookId = book == null || book.isBlank() ? null : book;
+            this.nodeLabels = BookMeta.normalizeNodeLabels(str(o, "node_labels"), null);
             JsonObject chapterFeatures = o.has("features") && o.get("features").isJsonObject()
                     ? o.getAsJsonObject("features") : null;
             this.features = m.bookFeatures(this.bookId).overlay(chapterFeatures);
@@ -998,6 +1163,12 @@ public final class ClientModel {
         public final Component title;
         /** FTB Quests' subtitle: one step under the title in the sheet and on the map's hover tooltip, or null. */
         public final Component subtitle;
+        /** Optional one-line goal hint shown under article headers in soft-progress books, or null. */
+        public final @Nullable Component goal;
+        /** Whether this node is marked {@code milestone: true}. */
+        public final boolean milestone;
+        /** Optional per-node {@code show_label} override ({@code true}/{@code false}), or null to follow chapter/book. */
+        public final @Nullable Boolean showLabel;
         /** Card flavour ({@code flavor}): the book's voice under the facts, or null. */
         public final Component flavor;
         /** Who the flavour is attributed to ({@code flavor_by}), or null. */
@@ -1048,6 +1219,10 @@ public final class ClientModel {
             this.x = num(o, "x");
             this.y = num(o, "y");
             boolean milestone = ProgressModel.boolOf(o, "milestone");
+            this.milestone = milestone;
+            this.showLabel = o.has("show_label") && o.get("show_label").isJsonPrimitive()
+                    && o.get("show_label").getAsJsonPrimitive().isBoolean()
+                    ? Boolean.valueOf(o.get("show_label").getAsBoolean()) : null;
             this.root = ProgressModel.boolOf(o, "root");
             double size = o.has("size") && o.get("size").isJsonPrimitive()
                     && o.get("size").getAsJsonPrimitive().isNumber() ? Math.max(0.3, PackNumbers.coordinate(o.get("size").getAsDouble()))
@@ -1155,6 +1330,13 @@ public final class ClientModel {
             String sub = inlineSubtitle != null ? inlineSubtitle : m.lookup(base + ".subtitle");
             this.subtitle = sub == null ? null
                     : parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(sub, m::translate), m::translate));
+            boolean explicitBlankGoal = o.has("goal") && o.get("goal").isJsonPrimitive()
+                    && o.get("goal").getAsJsonPrimitive().isString()
+                    && o.get("goal").getAsString().isBlank();
+            String resolvedGoal = ClientText.resolveNodeGoal(inlineText(o, "goal"), explicitBlankGoal,
+                    ch.namespace, ch.path, id, m::translate);
+            Component parsedGoal = resolvedGoal == null ? null : parseText(resolvedGoal);
+            this.goal = parsedGoal != null && !parsedGoal.getString().isBlank() ? parsedGoal : null;
             String inlineFlavor = inlineText(o, "flavor");
             String flavorText = inlineFlavor != null ? inlineFlavor : m.lookup(base + ".flavor");
             Component parsedFlavor = flavorText == null || flavorText.isBlank() ? null
