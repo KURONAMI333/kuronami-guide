@@ -90,12 +90,16 @@ public class TaskScreenBlockEntity extends BlockEntity implements TaskScreenAcce
             return;
         }
         BlockState state = getBlockState();
-        if (!(state.getBlock() instanceof TaskScreenBlock screen)) {
+        if (!(state.getBlock() instanceof TaskScreenBlock screen) || screen.getSize() <= 1) {
+            return;
+        }
+        Block auxBlock = ModBlocks.taskScreenAux();
+        if (auxBlock == null) {
             return;
         }
         for (BlockPos pos : TaskScreenBlock.screenPositions(worldPosition, screen.getSize(),
                 state.getValue(TaskScreenBlock.FACING))) {
-            if (!pos.equals(worldPosition) && serverLevel.getBlockState(pos).is(ModBlocks.taskScreenAux())) {
+            if (!pos.equals(worldPosition) && serverLevel.getBlockState(pos).is(auxBlock)) {
                 serverLevel.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             }
         }

@@ -14,8 +14,8 @@ import java.util.List;
 
 /**
  * Server settings ({@code config/kuronami_guide-server.json}), read once and rewritten nowhere (2026-10-20).
- * Defaults are the product: a player who joins for the first time gets the guide book once, as FTB Quests gives its
- * book; the file is the way out for packs that hand out their own.
+ * {@code give_book_on_first_join} defaults to {@code false} so first-join book delivery is opt-in; packs that want a
+ * starter book handed out automatically set {@code "give_book_on_first_join": true} explicitly.
  */
 public final class ServerConfig {
 
@@ -64,7 +64,7 @@ public final class ServerConfig {
             return;
         }
         Path file = Services.PLATFORM.getGameDir().resolve("config").resolve("kuronami_guide-server.json");
-        boolean give = true;
+        boolean give = false;
         boolean drop = false;
         boolean report = true;
         int rewardPermission = com.kuronami.guide.progress.RewardPermission.DEFAULT;
@@ -105,7 +105,7 @@ public final class ServerConfig {
 
     /** The settings in one parsed file; a broken value leaves its key at the default and is named in {@code reset}. */
     static Values valuesOf(JsonObject o, List<String> reset) {
-        boolean give = true;
+        boolean give = false;
         boolean drop = false;
         boolean report = true;
         int permission = com.kuronami.guide.progress.RewardPermission.DEFAULT;

@@ -108,7 +108,11 @@ public class Guide {
     public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_7 = BLOCKS.register("task_screen_7",
             () -> new TaskScreenBlock(screenProps(), 7));
     public static final DeferredBlock<TaskScreenBlock.Aux> TASK_SCREEN_AUX = BLOCKS.register("task_screen_aux",
-            () -> new TaskScreenBlock.Aux(screenProps()));
+            () -> {
+                TaskScreenBlock.Aux block = new TaskScreenBlock.Aux(screenProps());
+                ModBlocks.setTaskScreenAux(block);
+                return block;
+            });
 
     private static BlockBehaviour.Properties screenProps() {
         return BlockBehaviour.Properties.of().noOcclusion().strength(0.3F);

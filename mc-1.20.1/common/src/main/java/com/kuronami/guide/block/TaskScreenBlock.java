@@ -113,8 +113,15 @@ public class TaskScreenBlock extends BaseEntityBlock {
         if (placer instanceof ServerPlayer player) {
             core.setOwner(player.getUUID());
         }
+        if (size <= 1) {
+            return;
+        }
+        Block auxBlock = ModBlocks.taskScreenAux();
+        if (auxBlock == null) {
+            return;
+        }
         Direction facing = state.getValue(FACING);
-        BlockState auxState = ModBlocks.taskScreenAux().defaultBlockState().setValue(FACING, facing);
+        BlockState auxState = auxBlock.defaultBlockState().setValue(FACING, facing);
         for (BlockPos auxPos : screenPositions(pos, size, facing)) {
             if (auxPos.equals(pos)) {
                 continue;

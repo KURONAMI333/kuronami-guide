@@ -1372,4 +1372,61 @@ public final class GuideGameTests {
         PartyActions.leave(server, p2.getUUID());
         helper.succeed();
     }
+
+    /** Placing and removing task_screen_1 and task_screen_3 succeeds with ModBlocks.taskScreenAux wired on NeoForge. */
+    @GameTest(template = "empty3x3x3")
+    public static void taskScreenPlacementAndRemoval(GameTestHelper helper) {
+        ServerPlayer p = player(helper);
+        ServerLevel level = helper.getLevel();
+        var screen1 = com.kuronami.guide.block.ModBlocks.taskScreen(1);
+        var screen3 = com.kuronami.guide.block.ModBlocks.taskScreen(3);
+        var auxBlock = com.kuronami.guide.block.ModBlocks.taskScreenAux();
+        helper.assertTrue(screen1 != null, "ModBlocks.taskScreen(1) must be wired");
+        helper.assertTrue(screen3 != null, "ModBlocks.taskScreen(3) must be wired");
+        helper.assertTrue(auxBlock != null, "ModBlocks.taskScreenAux() must be wired");
+
+        BlockPos corePos = helper.absolutePos(new BlockPos(1, 1, 1));
+        net.minecraft.core.Direction facing = net.minecraft.core.Direction.NORTH;
+        for (BlockPos scan : com.kuronami.guide.block.TaskScreenBlock.screenPositions(corePos, 3, facing)) {
+            level.setBlock(scan, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);
+        }
+
+        // 1x1 task screen: places without aux blocks and removes cleanly
+        var state1 = screen1.defaultBlockState().setValue(com.kuronami.guide.block.TaskScreenBlock.FACING, facing);
+        level.setBlock(corePos, state1, net.minecraft.world.level.block.Block.UPDATE_ALL);
+        screen1.setPlacedBy(level, corePos, state1, p, new ItemStack(com.kuronami.guide.block.ModBlocks.taskScreenItem(1)));
+        helper.assertTrue(level.getBlockState(corePos).is(screen1), "task_screen_1 was not placed");
+        helper.assertTrue(level.getBlockEntity(corePos) instanceof com.kuronami.guide.block.TaskScreenBlockEntity,
+                "task_screen_1 missing block entity");
+        level.destroyBlock(corePos, false);
+        helper.assertTrue(level.getBlockState(corePos).isAir(), "task_screen_1 was not removed");
+
+        // 3x3 task screen: places 8 aux blocks linked to the core and clears all of them when removed
+        var state3 = screen3.defaultBlockState().setValue(com.kuronami.guide.block.TaskScreenBlock.FACING, facing);
+        level.setBlock(corePos, state3, net.minecraft.world.level.block.Block.UPDATE_ALL);
+        screen3.setPlacedBy(level, corePos, state3, p, new ItemStack(com.kuronami.guide.block.ModBlocks.taskScreenItem(3)));
+        int auxCount = 0;
+        BlockPos sampleAux = null;
+        for (BlockPos scan : com.kuronami.guide.block.TaskScreenBlock.screenPositions(corePos, 3, facing)) {
+            if (scan.equals(corePos)) {
+                helper.assertTrue(level.getBlockState(scan).is(screen3), "task_screen_3 core missing");
+                continue;
+            }
+            helper.assertTrue(level.getBlockState(scan).is(auxBlock), "expected task_screen_aux at " + scan);
+            helper.assertTrue(level.getBlockEntity(scan) instanceof com.kuronami.guide.block.TaskScreenAuxBlockEntity aux
+                    && aux.core().isPresent() && aux.core().get().getBlockPos().equals(corePos),
+                    "aux block entity missing core link at " + scan);
+            sampleAux = scan.immutable();
+            auxCount++;
+        }
+        helper.assertTrue(auxCount == 8, "expected 8 aux blocks for 3x3 screen, got " + auxCount);
+
+        // Removing an aux block tears down the core and every remaining aux block
+        helper.assertTrue(sampleAux != null, "sampleAux was null");
+        level.destroyBlock(sampleAux, false);
+        for (BlockPos scan : com.kuronami.guide.block.TaskScreenBlock.screenPositions(corePos, 3, facing)) {
+            helper.assertTrue(level.getBlockState(scan).isAir(), "screen block left behind at " + scan);
+        }
+        helper.succeed();
+    }
 }

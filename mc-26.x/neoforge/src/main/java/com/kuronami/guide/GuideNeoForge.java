@@ -109,7 +109,11 @@ public class GuideNeoForge {
     public static final DeferredBlock<TaskScreenBlock> TASK_SCREEN_7 = BLOCKS.registerBlock("task_screen_7",
             p -> new TaskScreenBlock(p, 7), screenProps());
     public static final DeferredBlock<TaskScreenBlock.Aux> TASK_SCREEN_AUX = BLOCKS.registerBlock("task_screen_aux",
-            TaskScreenBlock.Aux::new, screenProps());
+            props -> {
+                TaskScreenBlock.Aux block = new TaskScreenBlock.Aux(props);
+                ModBlocks.setTaskScreenAux(block);
+                return block;
+            }, screenProps());
 
     private static UnaryOperator<BlockBehaviour.Properties> screenProps() {
         return p -> p.noOcclusion().strength(0.3F);

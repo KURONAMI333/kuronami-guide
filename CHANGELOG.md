@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.1
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Changed `give_book_on_first_join` default in `config/kuronami_guide-server.json` from `true` to `false` so first-join starter book delivery is opt-in per pack (set `"give_book_on_first_join": true` explicitly when a pack wants the book handed out automatically).
+- Fixed a crash (`NullPointerException` in `TaskScreenBlock.setPlacedBy`) when placing task screens on NeoForge (1.21.1, 26.1.2–26.4) and Forge (1.20.1) caused by missing `ModBlocks.setTaskScreenAux(...)` registration wiring, and hardened `TaskScreenBlock.setPlacedBy` / `TaskScreenBlockEntity.removeAux` against 1×1 screens and null aux block lookups.
+
 ## 2.6.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
