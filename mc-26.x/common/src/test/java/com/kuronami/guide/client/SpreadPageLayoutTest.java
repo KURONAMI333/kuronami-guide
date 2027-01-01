@@ -751,4 +751,75 @@ class SpreadPageLayoutTest {
         assertTrue(cardChunks >= 2, "an oversized card splits across multiple pages safely: " + cardChunks);
         assertEquals(12, totalChildren, "every child block is preserved across chunks");
     }
+
+    @Test
+    void aGiantCardParagraphWithItemLabelAndRecipeNeverDuplicatesIconsWhenSplit() {
+        List<FtbText.Token> tokens = new ArrayList<>();
+        tokens.add(FtbText.Token.text("Intro words ".repeat(18)));
+        tokens.add(FtbText.Token.item("minecraft:iron_ingot", 1, java.util.Map.of("label", "true")));
+        tokens.add(FtbText.Token.text(" middle words ".repeat(18)));
+        tokens.add(FtbText.Token.link(FtbText.Token.Kind.RECIPE, "minecraft:iron_ingot", "Iron Ingot"));
+        tokens.add(FtbText.Token.text(" "));
+        tokens.add(FtbText.Token.tooltip("Hover tip text long enough to wrap across multiple lines safely", "Hover detail", "test:textures/gui/tip.png"));
+        tokens.add(FtbText.Token.text(" trailing words ".repeat(24)));
+        PageDoc.Card giant = new PageDoc.Card("", "Giant Paragraph Card", "", "default", "box",
+                List.of(new PageDoc.Paragraph(List.copyOf(tokens), false)));
+
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(giant)));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        int itemIcons = 0;
+        int recipeIcons = 0;
+        int tipIcons = 0;
+        int cardChunks = 0;
+        for (SpreadPageLayout.PageSide side : all) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                if (placed instanceof GuidePageLayout.PlacedCard c) {
+                    cardChunks++;
+                    for (GuidePageLayout.Placed child : c.blocks()) {
+                        if (child instanceof GuidePageLayout.PlacedParagraph pp) {
+                            for (GuidePageLayout.Line line : pp.lines()) {
+                                for (GuidePageLayout.Piece piece : line.pieces()) {
+                                    if (piece.icon() && piece.token().kind() == FtbText.Token.Kind.ITEM) {
+                                        itemIcons++;
+                                    } else if (piece.icon() && piece.token().kind() == FtbText.Token.Kind.RECIPE) {
+                                        recipeIcons++;
+                                    } else if (piece.tipIcon() && piece.token().kind() == FtbText.Token.Kind.TOOLTIP) {
+                                        tipIcons++;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(cardChunks >= 2, "giant paragraph inside card must split across pages");
+        assertEquals(1, itemIcons, "{item:... label} icon must appear exactly once after split");
+        assertEquals(1, recipeIcons, "{recipe:...} icon must appear exactly once after split");
+        assertEquals(1, tipIcons, "wrapped {tip:...} icon must appear exactly once after split");
+    }
+
+    @Test
+    void aCardAtStartOfNarrowedPage1MovesWholeToTallerPage2InsteadOfSplitting() {
+        // With hasQuest=true and stripH=40, Page 1 emptyBodyH is shorter than Page 2 emptyBodyH.
+        // Build a card taller than Page 1's emptyBodyH (~68px) but fitting inside Page 2's emptyBodyH (~140px).
+        PageDoc.Card card = new PageDoc.Card("minecraft:iron_ingot", "Smelting Guide", "Core", "accent", "box",
+                List.of(
+                        new PageDoc.Bullet(List.of(FtbText.Token.text("Step one"))),
+                        new PageDoc.Bullet(List.of(FtbText.Token.text("Step two"))),
+                        new PageDoc.Bullet(List.of(FtbText.Token.text("Step three"))),
+                        new PageDoc.Bullet(List.of(FtbText.Token.text("Step four"))),
+                        new PageDoc.Bullet(List.of(FtbText.Token.text("Step five")))));
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(card), true, 40, 14, List.of()));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertTrue(all.get(0).blocks().isEmpty(), "narrowed empty page 1 yields to taller page 2");
+        assertEquals(1, all.get(1).blocks().size(), "entire card lands atomically at top of page 2");
+        GuidePageLayout.PlacedCard placed = (GuidePageLayout.PlacedCard) all.get(1).blocks().get(0);
+        assertEquals("Smelting Guide", placed.title());
+        assertEquals(5, placed.blocks().size(), "all 5 child bullets remain intact inside a single card");
+        assertEquals(all.get(1).contentRect().y(), placed.y());
+        assertTrue(placed.y() + placed.h() <= all.get(1).footerRect().y(), "never touches footer");
+    }
 }

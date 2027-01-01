@@ -637,9 +637,14 @@ public final class GuidePageView {
                 }
                 if (!e.nameLines().isEmpty()) {
                     drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
-                } else if (entity != null && entity.getDisplayName() != null) {
-                    Ui.textCenter(g, Minecraft.getInstance().font, entity.getDisplayName().getString(),
-                            e.boxX() + e.boxW() / 2, by + e.boxH() + 3, Ui.DIM);
+                } else if (entity != null) {
+                    Component display = entity.getDisplayName();
+                    String caption = GuideDecorStyle.defaultEntityCaption(e.style(),
+                            display == null ? null : display.getString());
+                    if (!caption.isEmpty()) {
+                        Ui.textCenter(g, Minecraft.getInstance().font, caption,
+                                e.boxX() + e.boxW() / 2, by + e.boxH() + 3, Ui.DIM);
+                    }
                 }
             }
             case GuidePageLayout.PlacedStamp st -> {
@@ -717,7 +722,8 @@ public final class GuidePageView {
         if (card.iconRect() != null && !card.icon().isEmpty()) {
             GuidePageLayout.Rect ir = card.iconRect();
             int iy = ir.y() + off;
-            ItemStack stack = stack(card.icon());
+            FtbText.Token iconTok = FtbText.Token.item(card.icon(), 1);
+            ItemStack stack = GuidePageScreen.stackOf(iconTok);
             if (!stack.isEmpty()) {
                 float iconScale = ir.w() / 16f;
                 g.pose().pushMatrix();
@@ -726,7 +732,11 @@ public final class GuidePageView {
                 g.item(stack, 0, 0);
                 g.pose().popMatrix();
                 if (hit(mouseX, mouseY, ir.x(), iy, ir.w(), ir.h())) {
-                    hoverStack = stack;
+                    if (GuidePageScreen.isTagToken(iconTok)) {
+                        hoverTip = List.of(stack.getHoverName(), Component.literal(card.icon()));
+                    } else {
+                        hoverStack = stack;
+                    }
                 }
                 addClick(ir.x(), iy, ir.w(), ir.h(), () -> showRecipes(stack));
             }
@@ -745,8 +755,7 @@ public final class GuidePageView {
                     Tiles.GREEN, Tiles.GREEN_TEXT);
             Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
             Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
-            String shown = QuestBand.trim(font, card.tag(), Math.max(4, tr.w() - 8));
-            String drawn = tc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w() - 8), tc.bold(), 1f);
             int lh = Math.max(1, Math.round(9f * ClientConfig.textScale()));
             Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lh) / 2), tc.text());
         }
@@ -969,7 +978,11 @@ public final class GuidePageView {
                             g.item(stack, px, py);
                         }
                         if (over) {
-                            hoverStack = stack;
+                            if (GuidePageScreen.isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
                         }
                         addClick(px, py, 12, 12, () -> showRecipes(stack));
                     }
@@ -988,8 +1001,7 @@ public final class GuidePageView {
                             Tiles.GREEN, Tiles.GREEN_TEXT);
                     Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
                     Ui.outline(g, px, py, pw, ph, Ui.R2, bc.border());
-                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 8));
-                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    String drawn = Ui.trimStyled(font, piece.text(), Math.max(4, pw - 8), bc.bold(), scale);
                     Ui.textScaled(g, font, drawn, px + 4, py, scale, bc.text());
                     continue;
                 }
@@ -1010,12 +1022,15 @@ public final class GuidePageView {
                         g.pose().popMatrix();
                     }
                     int lh = Math.max(1, Math.round(9f * scale * ClientConfig.textScale()));
-                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 21));
-                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    String drawn = Ui.trimStyled(font, piece.text(), Math.max(4, pw - 21), bc.bold(), scale);
                     Ui.textScaled(g, font, drawn, px + 17, py + Math.max(0, (ph - lh) / 2), scale, bc.text());
                     if (!stack.isEmpty()) {
                         if (over) {
-                            hoverStack = stack;
+                            if (GuidePageScreen.isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
                         }
                         addClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> showRecipes(stack));
                     }
@@ -1073,7 +1088,11 @@ public final class GuidePageView {
                     ItemStack stack = tokenStack(token);
                     if (!stack.isEmpty()) {
                         if (over) {
-                            hoverStack = stack;
+                            if (GuidePageScreen.isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
                         }
                         addClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> showRecipes(stack));
                     }
@@ -1155,12 +1174,15 @@ public final class GuidePageView {
         }
         if (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ENTITY
                 || token.kind() == FtbText.Token.Kind.ITEM_NAME) {
-            return stack(token.target());
+            return GuidePageScreen.stackOf(token);
         }
         return ItemStack.EMPTY;
     }
 
     private static ItemStack stack(String id) {
+        if (GuideItems.isTagRef(id)) {
+            return GuidePageScreen.resolveTag(id);
+        }
         Identifier rl = id == null ? null : Identifier.tryParse(id);
         if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
             return ItemStack.EMPTY;

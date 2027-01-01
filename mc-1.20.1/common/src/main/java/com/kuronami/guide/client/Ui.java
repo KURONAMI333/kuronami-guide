@@ -1279,6 +1279,12 @@ final class Ui {
         return TextFit.room(pixels, ClientConfig.textScale());
     }
 
+    /** Trims {@code text} (with optional {@code §l} bold prefix and render {@code scale}) to fit within {@code maxW}. */
+    static String trimStyled(Font font, String text, int maxW, boolean bold, float scale) {
+        float safeScale = Math.max(0.01f, scale);
+        return GuideDecorStyle.trimToWidth(text, maxW, bold, s -> textWidthScaled(font, s, safeScale));
+    }
+
     /** Text without the vanilla drop shadow; the colour does the work instead. */
     static void text(GuiGraphics g, Font font, Component c, int x, int y, int argb) {
         if (light) {

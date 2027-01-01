@@ -168,4 +168,72 @@ final class GuideDecorStyle {
         }
         return new SceneChromeColors(bright, muted, dim, overlay0, overlay1, overlay2, hairline, false);
     }
+
+    /**
+     * Trims {@code text} with a trailing {@code "…"} so the styled string (prefixed with {@code "§l"} when
+     * {@code bold} and not already bold-prefixed) never exceeds {@code maxW} pixels according to {@code widthOf}.
+     * {@code widthOf} receives the exact styled candidate string, allowing callers to include both {@code §l} bold
+     * expansion and any render {@code scale} factor.
+     */
+    static String trimToWidth(String text, int maxW, boolean bold, java.util.function.ToIntFunction<String> widthOf) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String prefix = bold && !text.startsWith("§l") && !text.startsWith("§L") ? "§l" : "";
+        String full = prefix + text;
+        if (maxW <= 0) {
+            return prefix;
+        }
+        if (widthOf.applyAsInt(full) <= maxW) {
+            return full;
+        }
+        String ellipsis = "…";
+        if (widthOf.applyAsInt(prefix + ellipsis) > maxW) {
+            int lo = 0;
+            int hi = text.length();
+            while (lo < hi) {
+                int mid = (lo + hi + 1) >>> 1;
+                int cut = safeCutIndex(text, mid);
+                if (widthOf.applyAsInt(prefix + text.substring(0, cut)) <= maxW) {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            return prefix + text.substring(0, safeCutIndex(text, lo));
+        }
+        int lo = 0;
+        int hi = text.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            int cut = safeCutIndex(text, mid);
+            if (widthOf.applyAsInt(prefix + text.substring(0, cut) + ellipsis) <= maxW) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return prefix + text.substring(0, safeCutIndex(text, lo)) + ellipsis;
+    }
+
+    private static int safeCutIndex(String text, int cut) {
+        if (cut > 0 && cut < text.length() && Character.isHighSurrogate(text.charAt(cut - 1))) {
+            cut--;
+        }
+        if (cut > 0 && text.charAt(cut - 1) == '§') {
+            cut--;
+        }
+        return cut;
+    }
+
+    /**
+     * Fallback caption drawn under an {@code {entity_view:...}} when {@code name=} is omitted: {@code style=silhouette}
+     * hides the real mob display name behind {@code "???"}, while {@code normal} and {@code ink} keep {@code displayName}.
+     */
+    static String defaultEntityCaption(String style, String displayName) {
+        if ("silhouette".equals(style)) {
+            return "???";
+        }
+        return displayName == null ? "" : displayName;
+    }
 }

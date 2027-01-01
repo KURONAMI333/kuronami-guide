@@ -1345,6 +1345,16 @@ final class SpreadPageLayout {
             cur.hasContent = true;
             cur.cursor = cur.bodyTop + rel.h() + 2;
             return cur;
+        } else {
+            // Page 1 (narrowed by title/strip/goal bar) may be shorter than Page 2: send whole to Page 2 when it fits.
+            PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            if (peek.emptyBodyH() > cur.emptyBodyH() && rel.h() <= peek.emptyBodyH()) {
+                peek.blocks.add(GuidePageLayout.shiftPlaced(rel, peek.contentX, peek.bodyTop));
+                peek.hasContent = true;
+                peek.cursor = peek.bodyTop + rel.h() + 2;
+                return peek;
+            }
+            pages.remove(pages.size() - 1);
         }
         return placeOversizedCard(cur, pages, m, measurer, input, scale, bookX, bookY, card, tocEntries);
     }
@@ -1425,18 +1435,32 @@ final class SpreadPageLayout {
                 List<GuidePageLayout.Line> flowed = flow(p.tokens(), 0, innerW, scale, 0, 4, measurer);
                 if (flowed.size() > maxLinesPerChunk) {
                     boolean first = true;
+                    java.util.Set<FtbText.Token> emittedComposite = java.util.Collections.newSetFromMap(
+                            new java.util.IdentityHashMap<>());
                     for (GuidePageLayout.Line line : flowed) {
                         List<FtbText.Token> lineTokens = new ArrayList<>();
                         for (GuidePageLayout.Piece piece : line.pieces()) {
                             FtbText.Token tok = piece.token();
-                            if (tok.kind() == FtbText.Token.Kind.TEXT || tok.kind() == FtbText.Token.Kind.MARK
-                                    || tok.kind() == FtbText.Token.Kind.UNDERLINE) {
-                                lineTokens.add(new FtbText.Token(tok.kind(), piece.text(), tok.target(),
-                                        tok.width(), tok.height(), tok.count(), tok.args()));
-                            } else if (piece.icon() || tok.kind() == FtbText.Token.Kind.BADGE
+                            boolean compositeIconText = (tok.kind() == FtbText.Token.Kind.ITEM && tok.hasItemLabel())
+                                    || tok.kind() == FtbText.Token.Kind.RECIPE;
+                            if (piece.icon()) {
+                                if (compositeIconText) {
+                                    emittedComposite.add(tok);
+                                }
+                                lineTokens.add(tok);
+                            } else if (compositeIconText) {
+                                // Icon piece already emitted the full composite token (flow will emit icon + label once).
+                                if (!emittedComposite.contains(tok) && piece.text() != null && !piece.text().isEmpty()) {
+                                    lineTokens.add(FtbText.Token.text(piece.text()));
+                                }
+                            } else if (tok.kind() == FtbText.Token.Kind.BADGE
                                     || tok.kind() == FtbText.Token.Kind.KEYBIND
                                     || (tok.kind() == FtbText.Token.Kind.ITEM && tok.hasItemBadge())) {
                                 lineTokens.add(tok);
+                            } else if (tok.kind() == FtbText.Token.Kind.TOOLTIP) {
+                                lineTokens.add(new FtbText.Token(tok.kind(), piece.text(), tok.target(),
+                                        tok.width(), tok.height(), tok.count(),
+                                        piece.tipIcon() ? tok.args() : java.util.Map.of()));
                             } else {
                                 lineTokens.add(new FtbText.Token(tok.kind(), piece.text(), tok.target(),
                                         tok.width(), tok.height(), tok.count(), tok.args()));

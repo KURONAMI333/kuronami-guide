@@ -2192,8 +2192,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             GuideDecorStyle.BadgeColors tc = currentBadgeColors(tagTone);
             Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
             Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
-            String shown = QuestBand.trim(font, card.tag(), Math.max(4, tr.w() - 8));
-            String drawn = tc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w() - 8), tc.bold(), 1f);
             Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lineHeight(1f)) / 2), tc.text());
         }
         if (card.headerRuleY() >= 0) {
@@ -2338,8 +2337,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     GuideDecorStyle.BadgeColors bc = currentBadgeColors(token.badgeTone());
                     Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
                     Ui.outline(g, px, py, pw, ph, Ui.R2, bc.border());
-                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 8));
-                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    String drawn = Ui.trimStyled(font, piece.text(), Math.max(4, pw - 8), bc.bold(), scale);
                     Ui.textScaled(g, font, drawn, px + 4, py, scale, bc.text());
                     continue;
                 }
@@ -2350,8 +2348,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     ItemStack stack = stackOf(token);
                     drawItem(g, stack, px + 3, py + Math.max(0, (ph - 12) / 2), 12);
                     int lh = lineHeight(scale);
-                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 21));
-                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    String drawn = Ui.trimStyled(font, piece.text(), Math.max(4, pw - 21), bc.bold(), scale);
                     Ui.textScaled(g, font, drawn, px + 17, py + Math.max(0, (ph - lh) / 2), scale, bc.text());
                     if (!stack.isEmpty()) {
                         if (over) {
@@ -2928,8 +2925,10 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             drawLines(g, view.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
         } else if (entity != null) {
             Component display = entity.getDisplayName();
-            if (display != null) {
-                Ui.textCenter(g, font, display.getString(), view.boxX() + view.boxW() / 2,
+            String caption = GuideDecorStyle.defaultEntityCaption(view.style(),
+                    display == null ? null : display.getString());
+            if (!caption.isEmpty()) {
+                Ui.textCenter(g, font, caption, view.boxX() + view.boxW() / 2,
                         by + view.boxH() + 3, Ui.DIM);
             }
         }
@@ -3915,9 +3914,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }));
     }
 
-    private static ItemStack stackOf(FtbText.Token token) {
+    static ItemStack stackOf(FtbText.Token token) {
         if ((token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ITEM_NAME)
-                && token.target().startsWith("#")) {
+                && GuideItems.isTagRef(token.target())) {
             return resolveTag(token.target());
         }
         return token.kind() == FtbText.Token.Kind.ENTITY ? entityIcon(token.target()) : itemStack(token.target());
@@ -3928,8 +3927,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
      * reads as "any of these" instead of silently picking the first. No member (or no such tag) shows the
      * missing stand-in, so the broken reference stays visible.
      */
-    private static ItemStack resolveTag(String target) {
-        if (target == null || !target.startsWith("#")) {
+    static ItemStack resolveTag(String target) {
+        if (!GuideItems.isTagRef(target)) {
             return ItemStack.EMPTY;
         }
         ResourceLocation id = ResourceLocation.tryParse(target.substring(1));
@@ -3944,9 +3943,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         return item == null ? ClientModel.missingStack(target) : new ItemStack(item);
     }
 
-    private static boolean isTagToken(FtbText.Token token) {
+    static boolean isTagToken(FtbText.Token token) {
         return (token.kind() == FtbText.Token.Kind.ITEM || token.kind() == FtbText.Token.Kind.ITEM_NAME)
-                && token.target().startsWith("#");
+                && GuideItems.isTagRef(token.target());
     }
 
     private static ItemStack recipeStack(String target) {

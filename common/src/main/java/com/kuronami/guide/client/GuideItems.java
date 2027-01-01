@@ -109,4 +109,9 @@ final class GuideItems {
     static int tagIndex(long millis, int size) {
         return size <= 0 ? 0 : (int) ((millis / 1000L) % size);
     }
+
+    /** Whether {@code target} references an item tag ({@code #ns:path}). */
+    static boolean isTagRef(String target) {
+        return target != null && target.length() > 1 && target.charAt(0) == '#';
+    }
 }

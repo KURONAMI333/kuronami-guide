@@ -17,6 +17,10 @@ All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26
   - Updated hover auto-summaries (`ClientText`) and full-text search indexing (`GuideSearch`) to extract clean readable prose from badges, highlighters, underlines, and `:::card` headers/bodies without leaking raw markup tokens.
 - `GuideSceneScreen` paper-theme contrast fix:
   - Fixed header titles, subtitles, and footer control hints blending into the dark ground scrim (`GROUND_SCRIM`) on `paper` and other light themes by switching scrim-mounted chrome text and chips to high-contrast light inks while keeping materials cards and tooltips on their own surfaces.
+- Additional rendering & parity polish:
+  - Unified `#tag` cycling resolution and tag hover tooltips in `GuidePageView` (embedded guide widgets / canvas screens) for item badges, card icons, and inline item/tag tokens.
+  - Defaulted `{entity_view:... style=silhouette}` captions to `"???"` when `name=` is omitted so undiscovered entities never leak their display names (`name=` still overrides explicitly).
+  - Hardened spread card pagination (sending cards at the start of a narrowed Page 1 whole to a taller Page 2, deduplicating `{item:... label}` / `{recipe:...}` icons during giant-card paragraph splits) and bold/scaled badge trimming.
 
 ## 2.6.1
 

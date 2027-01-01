@@ -8,7 +8,8 @@ A quest description goes in the node JSON's `description` or in the language fil
 - `{@pagebreak}` is a paragraph break, with space before and after.
 - `&0` to `&f` set the colour; `&l` `&o` `&n` `&m` `&k` `&r` set formatting. Write `\&` for a literal `&`.
 - Colour and formatting carry over to wrapped lines. A word longer than the width is broken mid-word.
-- Markdown decoration also works: `**bold**` and `__bold__`, `*italic*` and `_italic_`, `~~struck~~`, and `` `monospace` `` (drawn grey).
+- Markdown decoration also works: `**bold**`, `*italic*` and `_italic_`, `~~struck~~`, `` `badge` `` (neutral inline chip), `==highlight==` (translucent lower-half marker), and `__underline__` (subtle heading-ink underline; ASCII identifiers like `foo__bar` or `a_b_c` are left literal).
+- Explicit inline decoration tokens are also supported: `{badge:<text> [tone=neutral|accent|warn|ok]}` and `{mark:<text> [tone=accent|warn]}`. All tones automatically adapt to the active theme with contrast protection.
 - A line starting with `# `, `## ` or `### ` is a heading. Headings are the targets of `{toc}` (below) and of `{quest:...#heading}` links.
 - A header row of `|`-separated cells, a separator row of dashes (with `:---`, `:---:` or `---:` for alignment), then `|` rows, draw a table.
 
@@ -61,6 +62,7 @@ Writing a chapter from one manuscript for both the game and the web is described
 - The id may leave out `minecraft:`; an id this pack does not have is shown as written, so a typo stays visible.
 - A second word is the stack size (`4` or `x4`); it is shown as `x4` beside the icon and is only a label.
 - `label` (alias `name`) draws the item's live name beside the icon: `{item:minecraft:iron_ingot 4 label}` shows the icon and "Iron Ingot x4". `{item_name:<id>}` draws the name alone, with no icon, and keeps the same hover and click.
+- `badge` wraps the 12px icon and live item name together in a rounded chip with full-chip hover tooltips and click-to-recipes: `{item:minecraft:iron_ingot badge}` or `{item:minecraft:iron_ingot 4 badge tone=accent}` (also supported on `{tag:<id> badge [tone=neutral|accent]}`).
 - The icon is 10px and wraps with the line; a line holding only an item is not a paragraph break.
 - An id starting with `#` shows an item from that tag, turning over once a second (`{item:#minecraft:planks}`). `{tag:<id>}` is the same thing written another way.
 
@@ -104,7 +106,7 @@ These take a whole line of their own, and may not be nested inside a sentence.
 - `{subpages:<chapter>}` and `{category_index:<chapter>}` list the subpages of a chapter (without `:`, the chapter this page belongs to).
 - `{template:<namespace>:<path> key=value ...}` inserts the text file `assets/<namespace>/kuronami_guide/templates/<path>.md` (then `.txt`), with `{{key}}` replaced by the given value and `{{key|fallback}}` falling back when the key is absent. Templates may include templates, up to 4 deep.
 - `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true scale=1.0}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s). `scale` (0.5 to 3) or `size=small|medium|large|xlarge|<px>` sets the item size.
-- `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100}` draws the entity standing in the page; `name` labels it.
+- `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100 style=normal|silhouette|ink tint=#RRGGBB}` draws the entity standing in the page. `name` labels it; when `name` is omitted, `style=silhouette` defaults to `"???"` so undiscovered mobs never leak their display name, while `normal` and `ink` show the entity's display name.
 - `{item_grid:<id>*count,<id>... cols=N scale=1.0}` lays items in a grid (at most 64 cells); `cols` sets the column count. `scale` (0.75 to 3) or `size=small|medium|large|xlarge|<px>` sets the cell size. `labels=true` (alias `label=true`) draws each item's live name under its cell, two lines at most.
 - `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
 - `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
@@ -117,6 +119,7 @@ These take a whole line of their own, and may not be nested inside a sentence.
 
 Three fences group lines instead:
 
+- `:::card [icon=<item_id|#tag>] [title="..."] [tag="..."] [tone=default|accent|warn] [style=box|bar]` ... `:::` groups a heading and body blocks into an atomic item card that moves whole to the next page instead of splitting mid-card across spreads (falling back to safe chunking only when taller than a full page). When `title` is omitted and `icon` is set, the item's live name is used.
 - `:::row 1:2` ... `:::col` ... `:::` lays the columns side by side (the numbers are widths; a plain `:::row` divides evenly).
 - `:::if <expression>` ... `:::else` ... `:::` shows one branch only. An expression is atoms joined by `&&`, `||` and `not:`; an atom is `done:`, `claimed:`, `unlocked:` or `read:` before a chapter/node key (or a bare node name in this chapter, or `self`), or `stage:<node>>=<n>`. A malformed expression is false, so the block hides instead of breaking the page. An unclosed `:::if` runs to the end of the page.
 

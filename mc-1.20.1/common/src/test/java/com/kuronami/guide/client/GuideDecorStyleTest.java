@@ -97,4 +97,44 @@ class GuideDecorStyleTest {
         assertFalse(dark.lightOnDark(), "dark theme keeps its own chrome untouched");
         assertEquals(0xFFF4F4F4, dark.bright());
     }
+
+    @Test
+    void trimToWidthRespectsBoldExpansionAndHeadingScale() {
+        // Simulate Minecraft font width: 6px per char plain, 7px per char when bold (§l), scaled by 1.25f.
+        java.util.function.ToIntFunction<String> scaledBoldWidth = s -> {
+            boolean bold = s.startsWith("§l");
+            String body = bold ? s.substring(2) : s;
+            int px = body.length() * (bold ? 7 : 6);
+            return Math.round(px * 1.25f);
+        };
+        int maxW = 60;
+        String trimmed = GuideDecorStyle.trimToWidth("LongAccentBadgeLabel", maxW, true, scaledBoldWidth);
+        assertTrue(trimmed.startsWith("§l"), "bold badge keeps §l prefix");
+        assertTrue(trimmed.endsWith("…"), "overflowing badge appends ellipsis");
+        assertTrue(scaledBoldWidth.applyAsInt(trimmed) <= maxW,
+                "trimmed bold scaled badge must fit inside maxW: " + scaledBoldWidth.applyAsInt(trimmed));
+
+        String fits = GuideDecorStyle.trimToWidth("OK", maxW, true, scaledBoldWidth);
+        assertEquals("§lOK", fits);
+        assertEquals("Plain", GuideDecorStyle.trimToWidth("Plain", maxW, false, scaledBoldWidth));
+    }
+
+    @Test
+    void defaultEntityCaptionHidesSilhouetteNameAndKeepsNormalAndInk() {
+        assertEquals("???", GuideDecorStyle.defaultEntityCaption("silhouette", "Warden"));
+        assertEquals("Warden", GuideDecorStyle.defaultEntityCaption("normal", "Warden"));
+        assertEquals("Warden", GuideDecorStyle.defaultEntityCaption("ink", "Warden"));
+        assertEquals("", GuideDecorStyle.defaultEntityCaption("normal", null));
+    }
+
+    @Test
+    void tagReferenceHelperIdentifiesTagsSafely() {
+        assertTrue(GuideItems.isTagRef("#minecraft:planks"));
+        assertFalse(GuideItems.isTagRef("#"));
+        assertFalse(GuideItems.isTagRef("minecraft:oak_planks"));
+        assertFalse(GuideItems.isTagRef(""));
+        assertFalse(GuideItems.isTagRef(null));
+        assertEquals(0, GuideItems.tagIndex(5000L, 0));
+        assertEquals(2, GuideItems.tagIndex(2500L, 4));
+    }
 }
