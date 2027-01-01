@@ -77,11 +77,20 @@ final class ClientText {
         if (descriptionText == null || descriptionText.isBlank() || maxChars <= 0) {
             return null;
         }
+        String fallbackCardTitle = null;
         String[] lines = descriptionText.split("\\r?\\n");
         for (String rawLine : lines) {
             String t = rawLine.trim();
-            if (t.isEmpty() || t.startsWith(":::") || t.startsWith("---") || t.startsWith("===")
-                    || t.startsWith("#")) {
+            if (t.isEmpty() || t.startsWith("---") || t.startsWith("===") || t.startsWith("#")) {
+                continue;
+            }
+            if (t.startsWith(":::")) {
+                if (fallbackCardTitle == null && PageDoc.isCardStart(t)) {
+                    String header = stripInlineMarkup(PageDoc.extractCardHeaderText(t, false)).trim();
+                    if (!header.isEmpty()) {
+                        fallbackCardTitle = header;
+                    }
+                }
                 continue;
             }
             // Strip leading quote / bullet markers
@@ -91,7 +100,7 @@ final class ClientText {
             if ((t.startsWith("- ") || t.startsWith("* ")) && t.length() > 2) {
                 t = t.substring(2).trim();
             }
-            // Strip {token:...} blocks while preserving readable labels for link/quest/tip tokens
+            // Strip {token:...} blocks while preserving readable labels for link/quest/tip/badge/mark tokens
             String cleaned = stripInlineMarkup(t).trim();
             if (cleaned.isEmpty()) {
                 continue;
@@ -109,6 +118,12 @@ final class ClientText {
             }
             return cleaned.substring(0, Math.max(1, maxChars - 1)).trim() + "…";
         }
+        if (fallbackCardTitle != null) {
+            if (fallbackCardTitle.length() <= maxChars) {
+                return fallbackCardTitle;
+            }
+            return fallbackCardTitle.substring(0, Math.max(1, maxChars - 1)).trim() + "…";
+        }
         return null;
     }
 
@@ -118,7 +133,7 @@ final class ClientText {
         while (i < s.length()) {
             char c = s.charAt(i);
             if (c == '{') {
-                int end = s.indexOf('}', i + 1);
+                int end = FtbText.tokenEnd(s, i + 1);
                 if (end > i) {
                     String body = s.substring(i + 1, end).trim();
                     String label = tokenReadableLabel(body);
@@ -134,14 +149,11 @@ final class ClientText {
                 i += 2;
                 continue;
             }
-            if (c == '*' || c == '`') {
-                i++;
-                continue;
-            }
             out.append(c);
             i++;
         }
-        return out.toString().replaceAll("\\s+", " ");
+        String plain = PageDoc.stripMarkdownInline(out.toString());
+        return plain.replaceAll("\\s+", " ");
     }
 
     private static String tokenReadableLabel(String body) {
@@ -156,6 +168,14 @@ final class ClientText {
             String rest = body.substring("tip:".length());
             int bar = rest.indexOf('|');
             return bar > 0 ? rest.substring(0, bar).trim() : "";
+        }
+        if (body.startsWith("badge:")) {
+            String[] parsed = FtbText.parseStyledTokenBody(body.substring("badge:".length()));
+            return parsed == null ? "" : parsed[0];
+        }
+        if (body.startsWith("mark:")) {
+            String[] parsed = FtbText.parseStyledTokenBody(body.substring("mark:".length()));
+            return parsed == null ? "" : parsed[0];
         }
         return "";
     }

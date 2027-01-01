@@ -113,10 +113,16 @@ public final class GuideSceneScreen extends Screen {
         cardShown = false;
         drawMaterialsCard(g, mouseX, mouseY);
         updateHover(mouseX, mouseY);
-        drawHeader(g, mouseX, mouseY);
-        if (options.controls()) {
-            drawFooter(g, mouseX, mouseY);
-        }
+        int scrimSurface = 0xFF000000 | (Ui.GROUND_SCRIM & 0xFFFFFF);
+        GuideDecorStyle.SceneChromeColors chrome = GuideDecorStyle.sceneChrome(
+                Ui.GROUND_SCRIM, Ui.BRIGHT, Ui.MUTED, Ui.DIM,
+                Ui.OVERLAY_0, Ui.OVERLAY_1, Ui.OVERLAY_2, Ui.HAIRLINE);
+        Ui.onSurface(scrimSurface, () -> {
+            drawHeader(g, mouseX, mouseY, chrome);
+            if (options.controls()) {
+                drawFooter(g, mouseX, mouseY, chrome);
+            }
+        });
         if (hoverTip != null && !hoverTip.isEmpty()) {
             Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
         }
@@ -172,19 +178,20 @@ public final class GuideSceneScreen extends Screen {
         return hovered.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(hovered.getBlock().asItem());
     }
 
-    private void drawHeader(GuiGraphics g, int mouseX, int mouseY) {
+    private void drawHeader(GuiGraphics g, int mouseX, int mouseY, GuideDecorStyle.SceneChromeColors chrome) {
         if (!heading.isBlank()) {
-            Ui.text(g, font, QuestBand.trim(font, heading, Math.max(10, width / 2)), 10, (HEADER_H - 8) / 2, Ui.BRIGHT);
+            Ui.text(g, font, QuestBand.trim(font, heading, Math.max(10, width / 2)), 10, (HEADER_H - 8) / 2,
+                    chrome.bright());
         }
         String back = Component.translatable("screen.kuronami_guide.page.scene_back").getString();
         int chipW = 11 + Ui.textWidth(font, back) + 12;
         int chipX = width - chipW - 8;
         int chipY = (HEADER_H - CHIP_H) / 2;
         boolean over = mouseX >= chipX && mouseX < chipX + chipW && mouseY >= chipY && mouseY < chipY + CHIP_H;
-        Ui.surface(g, chipX, chipY, chipW, CHIP_H, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-        Ui.outline(g, chipX, chipY, chipW, CHIP_H, Ui.R2, Ui.HAIRLINE);
-        Tiles.icon(g, "back", chipX + 5, chipY + (CHIP_H - 9) / 2f, 9, over ? Ui.BRIGHT : Ui.MUTED);
-        Ui.text(g, font, back, chipX + 18, chipY + (CHIP_H - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
+        Ui.surface(g, chipX, chipY, chipW, CHIP_H, Ui.R2, over ? chrome.chipHover() : chrome.chipIdle());
+        Ui.outline(g, chipX, chipY, chipW, CHIP_H, Ui.R2, chrome.chipBorder());
+        Tiles.icon(g, "back", chipX + 5, chipY + (CHIP_H - 9) / 2f, 9, over ? chrome.bright() : chrome.muted());
+        Ui.text(g, font, back, chipX + 18, chipY + (CHIP_H - 8) / 2, over ? chrome.bright() : chrome.muted());
         clicks.add(new Click(chipX, chipY, chipW, CHIP_H, this::closeToParent));
     }
 
@@ -264,7 +271,7 @@ public final class GuideSceneScreen extends Screen {
         return total + 4 * Math.max(0, widths.size() - 1);
     }
 
-    private void drawFooter(GuiGraphics g, int mouseX, int mouseY) {
+    private void drawFooter(GuiGraphics g, int mouseX, int mouseY, GuideDecorStyle.SceneChromeColors chrome) {
         int y = height - FOOTER_H + (FOOTER_H - CHIP_H) / 2;
         boolean layered = options.layers() && scene.hasLayers();
         String layerLabel = !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY()
@@ -282,16 +289,16 @@ public final class GuideSceneScreen extends Screen {
         int cursor = (width - plan.total()) / 2;
         if (layered) {
             boolean minusDown = scene.visibleMaxY() <= scene.minY();
-            cursor = iconChip(g, "minus", cursor, y, mouseX, mouseY, !minusDown,
+            cursor = iconChip(g, "minus", cursor, y, mouseX, mouseY, !minusDown, chrome,
                     () -> scene.setVisibleMaxY(scene.visibleMaxY() - 1)) + 4;
             if (plan.layerLabel()) {
-                cursor = textChip(g, layerLabel, cursor, y, mouseX, mouseY, false, null) + 4;
+                cursor = textChip(g, layerLabel, cursor, y, mouseX, mouseY, false, chrome, null) + 4;
             }
             boolean plusDown = scene.visibleMaxY() >= scene.maxY();
-            cursor = iconChip(g, "plus", cursor, y, mouseX, mouseY, !plusDown,
+            cursor = iconChip(g, "plus", cursor, y, mouseX, mouseY, !plusDown, chrome,
                     () -> scene.setVisibleMaxY(scene.visibleMaxY() + 1)) + 4;
             if (plan.mode()) {
-                cursor = textChip(g, mode, cursor, y, mouseX, mouseY, scene.singleLayer(), () -> {
+                cursor = textChip(g, mode, cursor, y, mouseX, mouseY, scene.singleLayer(), chrome, () -> {
                     if (!scene.singleLayer()) {
                         scene.setSingleLayer(true);
                         scene.setVisibleMaxY(scene.minY());
@@ -301,29 +308,29 @@ public final class GuideSceneScreen extends Screen {
                 }) + 4;
             }
         }
-        cursor = iconChip(g, "minus", cursor, y, mouseX, mouseY, true,
+        cursor = iconChip(g, "minus", cursor, y, mouseX, mouseY, true, chrome,
                 () -> scene.setZoom(scene.zoom() * 0.85f)) + 4;
         if (plan.zoomLabel()) {
-            cursor = textChip(g, zoomText, cursor, y, mouseX, mouseY, false, null) + 4;
+            cursor = textChip(g, zoomText, cursor, y, mouseX, mouseY, false, chrome, null) + 4;
         }
-        cursor = iconChip(g, "plus", cursor, y, mouseX, mouseY, true,
+        cursor = iconChip(g, "plus", cursor, y, mouseX, mouseY, true, chrome,
                 () -> scene.setZoom(scene.zoom() * 1.18f)) + 4;
         if (plan.materials()) {
-            cursor = textChip(g, blocks, cursor, y, mouseX, mouseY, scene.materialsVisible(),
+            cursor = textChip(g, blocks, cursor, y, mouseX, mouseY, scene.materialsVisible(), chrome,
                     scene::toggleMaterialsVisible) + 4;
         }
         if (plan.reset()) {
-            iconChip(g, "scene_replay", cursor, y, mouseX, mouseY, true, scene::resetView);
+            iconChip(g, "scene_replay", cursor, y, mouseX, mouseY, true, chrome, scene::resetView);
         }
     }
 
     private int iconChip(GuiGraphics g, String icon, int x, int y, int mouseX, int mouseY,
-                         boolean enabled, Runnable action) {
+                         boolean enabled, GuideDecorStyle.SceneChromeColors chrome, Runnable action) {
         boolean over = enabled && mouseX >= x && mouseX < x + CHIP_H && mouseY >= y && mouseY < y + CHIP_H;
-        Ui.surface(g, x, y, CHIP_H, CHIP_H, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-        Ui.outline(g, x, y, CHIP_H, CHIP_H, Ui.R2, Ui.HAIRLINE);
+        Ui.surface(g, x, y, CHIP_H, CHIP_H, Ui.R2, over ? chrome.chipHover() : chrome.chipIdle());
+        Ui.outline(g, x, y, CHIP_H, CHIP_H, Ui.R2, chrome.chipBorder());
         Tiles.icon(g, icon, x + (CHIP_H - 11) / 2f, y + (CHIP_H - 11) / 2f, 11,
-                !enabled ? Ui.DIM : over ? Ui.BRIGHT : Ui.MUTED);
+                !enabled ? chrome.dim() : over ? chrome.bright() : chrome.muted());
         if (enabled && action != null) {
             clicks.add(new Click(x, y, CHIP_H, CHIP_H, action));
         }
@@ -331,13 +338,13 @@ public final class GuideSceneScreen extends Screen {
     }
 
     private int textChip(GuiGraphics g, String label, int x, int y, int mouseX, int mouseY,
-                         boolean active, @Nullable Runnable action) {
+                         boolean active, GuideDecorStyle.SceneChromeColors chrome, @Nullable Runnable action) {
         int w = Ui.textWidth(font, label) + 12;
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + CHIP_H;
-        Ui.surface(g, x, y, w, CHIP_H, Ui.R2, active ? Ui.OVERLAY_2 : over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-        Ui.outline(g, x, y, w, CHIP_H, Ui.R2, Ui.HAIRLINE);
+        Ui.surface(g, x, y, w, CHIP_H, Ui.R2, active ? chrome.chipActive() : over ? chrome.chipHover() : chrome.chipIdle());
+        Ui.outline(g, x, y, w, CHIP_H, Ui.R2, chrome.chipBorder());
         Ui.text(g, font, label, x + (w - Ui.textWidth(font, label)) / 2, y + (CHIP_H - 8) / 2,
-                active || over ? Ui.BRIGHT : Ui.MUTED);
+                active || over ? chrome.bright() : chrome.muted());
         if (action != null) {
             clicks.add(new Click(x, y, w, CHIP_H, action));
         }

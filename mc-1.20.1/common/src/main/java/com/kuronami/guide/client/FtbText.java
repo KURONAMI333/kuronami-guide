@@ -40,7 +40,7 @@ final class FtbText {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ITEM_NAME, ENTITY, RECIPE_EMBED, SCENE, PART,
             KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
-            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP
+            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP, BADGE, MARK, UNDERLINE
         }
 
         Token {
@@ -99,6 +99,41 @@ final class FtbText {
         /** Whether an item token draws its live name beside the icon ({@code label} / {@code name}). */
         boolean hasItemLabel() {
             return kind == Kind.ITEM && "true".equals(args.get("label"));
+        }
+
+        /** Whether an item token draws its icon and live name inside a rounded chip ({@code badge}). */
+        boolean hasItemBadge() {
+            return kind == Kind.ITEM && "true".equals(args.get("badge"));
+        }
+
+        /** The chip tone for an item badge ({@code neutral} or {@code accent}). */
+        String itemBadgeTone() {
+            return normalizeItemBadgeTone(args.get("tone"));
+        }
+
+        /** An inline pill/badge ({@code {badge:<text> [tone=...]}} or {@code `<text>`}). */
+        static Token badge(String text, String tone) {
+            return new Token(Kind.BADGE, text, "", 0, 0, 1, Map.of("tone", normalizeBadgeTone(tone)));
+        }
+
+        /** The tone of a badge token ({@code neutral}, {@code accent}, {@code warn} or {@code ok}). */
+        String badgeTone() {
+            return normalizeBadgeTone(args.get("tone"));
+        }
+
+        /** An inline highlight marker ({@code {mark:<text> [tone=...]}} or {@code ==<text>==}). */
+        static Token mark(String text, String tone) {
+            return new Token(Kind.MARK, text, "", 0, 0, 1, Map.of("tone", normalizeMarkTone(tone)));
+        }
+
+        /** The tone of a highlight marker token ({@code accent} or {@code warn}). */
+        String markTone() {
+            return normalizeMarkTone(args.get("tone"));
+        }
+
+        /** An inline subtle underline ({@code __<text>__}). */
+        static Token underline(String text) {
+            return new Token(Kind.UNDERLINE, text, "", 0, 0, 1, Map.of());
         }
 
         static Token entity(String target) {
@@ -379,7 +414,7 @@ final class FtbText {
      * A brace inside a double-quoted attribute value does not close the token — an {@code nbt="{...}"} value carries
      * braces of its own — and a backslash escape inside the quotes hides the character after it.
      */
-    private static int tokenEnd(String raw, int from) {
+    static int tokenEnd(String raw, int from) {
         boolean quoted = false;
         for (int j = from; j < raw.length(); j++) {
             char c = raw.charAt(j);
@@ -541,6 +576,12 @@ final class FtbText {
             String chapter = body.substring("category_index:".length()).strip();
             return chapter.isEmpty() ? Token.subpages("") : Token.subpages(chapter);
         }
+        if (body.startsWith("badge:")) {
+            return badgeToken(body.substring("badge:".length()));
+        }
+        if (body.startsWith("mark:")) {
+            return markToken(body.substring("mark:".length()));
+        }
         if (body.startsWith("key:")) {
             String name = body.substring("key:".length()).strip();
             return name.isEmpty() ? null : Token.keybind(name);
@@ -628,7 +669,7 @@ final class FtbText {
      * Splits on whitespace without splitting inside a double-quoted run, keeping the quotes in the parts so
      * {@link #unquote} can read them later. An unclosed quote runs to the end of the value.
      */
-    private static List<String> splitQuoted(String value) {
+    static List<String> splitQuoted(String value) {
         List<String> out = new ArrayList<>();
         int i = 0;
         while (i < value.length()) {
@@ -666,7 +707,7 @@ final class FtbText {
     }
 
     /** The value with one pair of surrounding double quotes removed and its {@code \"}/{@code \\} escapes undone. */
-    private static String unquote(String value) {
+    static String unquote(String value) {
         if (value == null || value.length() < 2 || !value.startsWith("\"") || !value.endsWith("\"")) {
             return value == null ? "" : value;
         }
@@ -722,7 +763,7 @@ final class FtbText {
     }
 
     /** The {@code key=value} (or legacy {@code key:value}) attributes among {@code parts[from..]}, values unquoted. */
-    private static Map<String, String> parseAttrs(List<String> parts, int from) {
+    static Map<String, String> parseAttrs(List<String> parts, int from) {
         Map<String, String> args = new LinkedHashMap<>();
         for (int i = from; i < parts.size(); i++) {
             String part = parts.get(i);
@@ -978,9 +1019,109 @@ final class FtbText {
     }
 
     /** An item id, or a {@code #tag} id: the leading {@code #} rides along so the screen can resolve the tag. */
-    private static boolean itemTargetOk(String id) {
+    static boolean itemTargetOk(String id) {
         String bare = id.startsWith("#") ? id.substring(1) : id;
         return !bare.isEmpty() && ITEM_TARGET.matcher(bare).matches();
+    }
+
+    /** Normalises a {@code {badge:...}} tone to {@code neutral}, {@code accent}, {@code warn} or {@code ok}. */
+    static String normalizeBadgeTone(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "neutral";
+        }
+        String s = raw.strip().toLowerCase(Locale.ROOT);
+        if ("accent".equals(s) || "warn".equals(s) || "ok".equals(s) || "neutral".equals(s)) {
+            return s;
+        }
+        return "neutral";
+    }
+
+    /** Normalises a {@code {mark:...}} tone to {@code accent} or {@code warn}. */
+    static String normalizeMarkTone(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "accent";
+        }
+        String s = raw.strip().toLowerCase(Locale.ROOT);
+        return "warn".equals(s) ? "warn" : "accent";
+    }
+
+    /** Normalises an {@code {item:... badge}} tone to {@code neutral} or {@code accent}. */
+    static String normalizeItemBadgeTone(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "neutral";
+        }
+        return "accent".equals(raw.strip().toLowerCase(Locale.ROOT)) ? "accent" : "neutral";
+    }
+
+    /**
+     * Parses the body of {@code {badge:<text> [tone=...]}} or {@code {mark:<text> [tone=...]}} into
+     * {@code [text, rawTone]}, or null when the text is empty or a leading quote is unclosed.
+     */
+    static String[] parseStyledTokenBody(String rest) {
+        if (rest == null) {
+            return null;
+        }
+        String s = rest.strip();
+        if (s.isEmpty()) {
+            return null;
+        }
+        if (s.startsWith("\"")) {
+            List<String> parts = splitQuoted(s);
+            if (parts.isEmpty()) {
+                return null;
+            }
+            String first = parts.get(0);
+            if (first.length() < 2 || !first.endsWith("\"")) {
+                return null;
+            }
+            String text = unquote(first).strip();
+            if (text.isEmpty()) {
+                return null;
+            }
+            Map<String, String> attrs = parseAttrs(parts, 1);
+            return new String[] {text, attrs.getOrDefault("tone", "")};
+        }
+        int lastSpace = -1;
+        for (int i = s.length() - 1; i >= 0; i--) {
+            if (Character.isWhitespace(s.charAt(i))) {
+                lastSpace = i;
+                break;
+            }
+        }
+        if (lastSpace < 0 && s.regionMatches(true, 0, "tone=", 0, 5)) {
+            return null;
+        }
+        String tone = "";
+        String text = s;
+        if (lastSpace > 0) {
+            String tail = s.substring(lastSpace + 1);
+            if (tail.length() > 5 && tail.regionMatches(true, 0, "tone=", 0, 5)) {
+                tone = unquote(tail.substring(5)).strip();
+                text = s.substring(0, lastSpace).strip();
+            }
+        }
+        if (text.isEmpty()) {
+            return null;
+        }
+        return new String[] {text, tone};
+    }
+
+    /** {@code {badge:<text> [tone=neutral|accent|warn|ok]}}. */
+    private static Token badgeToken(String rest) {
+        String[] parsed = parseStyledTokenBody(rest);
+        if (parsed == null) {
+            return null;
+        }
+        return Token.badge(legacyColors(parsed[0]), parsed[1]);
+    }
+
+    /** {@code {mark:<text> [tone=accent|warn]}}. */
+    private static Token markToken(String rest) {
+        String[] parsed = parseStyledTokenBody(rest);
+        if (parsed == null) {
+            return null;
+        }
+        return Token.mark(legacyColors(parsed[0]), parsed[1]);
     }
 
     /** {@code {tag:<id> [count] [label]}}: the same item token as {@code {item:#<id>}}. */
@@ -1013,20 +1154,60 @@ final class FtbText {
         }
         int count = 1;
         boolean label = false;
-        for (String part : rest.strip().split("\\s+")) {
-            Boolean flag = labelFlag(part);
-            if (flag != null) {
-                label = flag;
-                continue;
-            }
-            String number = part.startsWith("x") || part.startsWith("X") ? part.substring(1) : part;
-            try {
-                count = Math.max(1, Math.min(9999, Integer.parseInt(number)));
-            } catch (NumberFormatException notANumber) {
-                // not a count: an unknown word changes nothing
+        boolean badge = false;
+        String tone = "neutral";
+        String trimmed = rest.strip();
+        if (!trimmed.isEmpty()) {
+            for (String part : trimmed.split("\\s+")) {
+                Boolean flag = labelFlag(part);
+                if (flag != null) {
+                    label = flag;
+                    continue;
+                }
+                Boolean bFlag = badgeFlag(part);
+                if (bFlag != null) {
+                    badge = bFlag;
+                    continue;
+                }
+                int eq = part.indexOf('=');
+                if (eq > 0 && part.substring(0, eq).equalsIgnoreCase("tone")) {
+                    tone = normalizeItemBadgeTone(unquote(part.substring(eq + 1)));
+                    continue;
+                }
+                String number = part.startsWith("x") || part.startsWith("X") ? part.substring(1) : part;
+                try {
+                    count = Math.max(1, Math.min(9999, Integer.parseInt(number)));
+                } catch (NumberFormatException notANumber) {
+                    // not a count: an unknown word changes nothing
+                }
             }
         }
-        return Token.item(id, count, label ? Map.of("label", "true") : Map.of());
+        Map<String, String> args = new LinkedHashMap<>();
+        if (label) {
+            args.put("label", "true");
+        }
+        if (badge) {
+            args.put("badge", "true");
+            args.put("tone", tone);
+        }
+        return Token.item(id, count, args);
+    }
+
+    /** The badge switch a word spells, or null when it is not one: {@code badge}, {@code badge=true} and so on. */
+    private static Boolean badgeFlag(String part) {
+        int eq = part.indexOf('=');
+        String key = (eq < 0 ? part : part.substring(0, eq)).toLowerCase(Locale.ROOT);
+        if (!"badge".equals(key)) {
+            return null;
+        }
+        if (eq < 0) {
+            return Boolean.TRUE;
+        }
+        return switch (part.substring(eq + 1).toLowerCase(Locale.ROOT)) {
+            case "true", "yes", "1", "on" -> Boolean.TRUE;
+            case "false", "no", "0", "off" -> Boolean.FALSE;
+            default -> null;
+        };
     }
 
     /** The label switch a word spells, or null when it is not one: {@code label}, {@code name=true} and so on. */

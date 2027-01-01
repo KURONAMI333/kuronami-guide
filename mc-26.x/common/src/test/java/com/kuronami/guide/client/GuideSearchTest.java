@@ -134,4 +134,34 @@ class GuideSearchTest {
         assertTrue(text.contains("atm"));
         assertFalse(GuideSearch.matches(text, "ATM-X"));
     }
+
+    @Test
+    void plainAndFlattenStripNewDecorationsAndExtractCardHeaderCleanly() {
+        String raw = """
+                :::card icon=washoku:kamado title="かまど" tag="調理器具" tone=accent style=box
+                {badge:手順 tone=accent} を `右クリック` で ==加熱== して __弱火__ と {mark:注意 tone=warn} を確認。
+                :::
+                """;
+        String plain = GuideSearch.plain(raw);
+        assertTrue(plain.contains("かまど"), plain);
+        assertTrue(plain.contains("調理器具"), plain);
+        assertTrue(plain.contains("手順"), plain);
+        assertTrue(plain.contains("右クリック"), plain);
+        assertTrue(plain.contains("加熱"), plain);
+        assertTrue(plain.contains("弱火"), plain);
+        assertTrue(plain.contains("注意"), plain);
+        assertFalse(plain.contains(":::"), plain);
+        assertFalse(plain.contains("icon="), plain);
+        assertFalse(plain.contains("tone="), plain);
+        assertFalse(plain.contains("style="), plain);
+        assertFalse(plain.contains("=="), plain);
+        assertFalse(plain.contains("__"), plain);
+        assertFalse(plain.contains("`"), plain);
+
+        assertTrue(GuideSearch.descriptionMatches(raw, "かまど"));
+        assertTrue(GuideSearch.descriptionMatches(raw, "加熱"));
+        assertTrue(GuideSearch.descriptionMatches(raw, "注意"));
+        assertFalse(GuideSearch.descriptionMatches(raw, "style=box"));
+        assertFalse(GuideSearch.descriptionMatches(raw, "tone=warn"));
+    }
 }

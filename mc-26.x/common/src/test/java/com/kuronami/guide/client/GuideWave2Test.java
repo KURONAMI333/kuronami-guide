@@ -179,10 +179,15 @@ class GuideWave2Test {
     }
 
     @Test
-    void underlineStrikeAndCodeBecomeLegacyCodes() {
-        assertEquals("a \u00a7nb\u00a7r c", paragraphText("a __b__ c"));
+    void underlineStrikeAndCodeBecomeTokensOrLegacyCodes() {
+        PageDoc.Paragraph u = (PageDoc.Paragraph) parse("a __b__ c").get(0);
+        assertTrue(u.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.UNDERLINE && "b".equals(t.text())),
+                "__b__ produces an UNDERLINE token: " + u.tokens());
         assertEquals("a \u00a7mb\u00a7r c", paragraphText("a ~~b~~ c"));
-        assertEquals("a \u00a77b\u00a7r c", paragraphText("a `b` c"));
+        PageDoc.Paragraph c = (PageDoc.Paragraph) parse("a `b` c").get(0);
+        assertTrue(c.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.BADGE
+                && "b".equals(t.text()) && "neutral".equals(t.badgeTone())),
+                "`b` produces a neutral BADGE token: " + c.tokens());
     }
 
     @Test

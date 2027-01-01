@@ -170,6 +170,11 @@ final class GuidePageLayout {
                     columns.add(expanded);
                 }
                 out.add(changed ? new PageDoc.Row(columns, row.weights()) : row);
+            } else if (block instanceof PageDoc.Card card) {
+                List<PageDoc.Block> expanded = expandConditionals(card.blocks(), measurer);
+                out.add(expanded != card.blocks()
+                        ? new PageDoc.Card(card.icon(), card.title(), card.tag(), card.tone(), card.style(), expanded)
+                        : card);
             } else {
                 out.add(block);
             }
@@ -248,7 +253,7 @@ final class GuidePageLayout {
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
             PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow, PlacedQuestCard,
-            PlacedActionButton, PlacedStamp {
+            PlacedActionButton, PlacedStamp, PlacedCard {
         int x();
 
         int y();
@@ -448,6 +453,25 @@ final class GuidePageLayout {
     record PlacedRow(List<RowColumn> columns, boolean stacked, int x, int y, int w, int h) implements Placed {
         PlacedRow {
             columns = columns == null ? List.of() : List.copyOf(columns);
+        }
+    }
+
+    /**
+     * A fenced item card ({@code :::card}) laid out as one atomic block: optional 12px icon, resolved title,
+     * right-aligned tag mini-badge, optional header divider ({@code headerRuleY < 0} when omitted) and nested blocks.
+     */
+    record PlacedCard(String icon, String title, String tag, String tone, String style,
+                      int x, int y, int w, int h,
+                      Rect iconRect, List<Line> titleLines, Rect tagRect, int headerRuleY,
+                      List<Placed> blocks) implements Placed {
+        PlacedCard {
+            icon = icon == null ? "" : icon;
+            title = title == null ? "" : title;
+            tag = tag == null ? "" : tag;
+            tone = PageDoc.normalizeCardTone(tone);
+            style = PageDoc.normalizeCardStyle(style);
+            titleLines = titleLines == null ? List.of() : List.copyOf(titleLines);
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
         }
     }
 
@@ -1108,6 +1132,14 @@ final class GuidePageLayout {
                         PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f, tocEntries);
                         placed.add(row);
                         y += row.h() + 8;
+            } else if (block instanceof PageDoc.Card c) {
+                        PlacedCard card = layoutCard(c, contentX, y + (first ? 0 : 6), contentW, measurer, 1f,
+                                tocEntries);
+                        if (card.h() <= 0) {
+                            continue;
+                        }
+                        placed.add(card);
+                        y = card.y() + card.h() + 2;
             } else if (block instanceof PageDoc.RecipeRow r) {
                         EmbedLayout natural = measurer.embedLayout(r.target());
                         if (natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0) {
@@ -1583,9 +1615,22 @@ final class GuidePageLayout {
         int w = 2 * TABLE_PAD_X;
         for (FtbText.Token token : cell) {
             switch (token.kind()) {
-                case TEXT -> w += measurer.width(token.text(), scale);
-                case ITEM -> w += token.hasItemLabel()
-                        ? 14 + measurer.width(itemLabel(token, measurer), scale) : 14;
+                case TEXT, MARK, UNDERLINE -> w += measurer.width(token.text(), scale);
+                case BADGE -> {
+                    boolean bold = "accent".equals(token.badgeTone());
+                    String text = bold ? "§l" + token.text() : token.text();
+                    w += measurer.width(text, scale) + 10;
+                }
+                case ITEM -> {
+                    if (token.hasItemBadge()) {
+                        boolean bold = "accent".equals(token.itemBadgeTone());
+                        String label = itemLabel(token, measurer);
+                        w += 21 + measurer.width(bold ? "§l" + label : label, scale) + 2;
+                    } else {
+                        w += token.hasItemLabel()
+                                ? 14 + measurer.width(itemLabel(token, measurer), scale) : 14;
+                    }
+                }
                 case ITEM_NAME -> w += measurer.width(itemLabel(token, measurer), scale);
                 case ENTITY -> w += 14;
                 case KEYBIND -> w += measurer.width(measurer.keybindText(token.target()), scale) + 8;
@@ -1932,6 +1977,99 @@ final class GuidePageLayout {
         return new PlacedRow(placed, false, x, y, availW, tallest);
     }
 
+    /** Lays a {@code :::card} block out at ({@code x}, {@code y}) within {@code availW}. */
+    static PlacedCard layoutCard(PageDoc.Card card, int x, int y, int availW, Measurer measurer, float scale) {
+        return layoutCard(card, x, y, availW, measurer, scale, PageDoc.tocEntries(card.blocks()));
+    }
+
+    static PlacedCard layoutCard(PageDoc.Card card, int x, int y, int availW, Measurer measurer, float scale,
+                                 List<PageDoc.TocEntry> tocEntries) {
+        boolean box = "box".equals(card.style());
+        int padLeft = box ? 10 : 8;
+        int padRight = box ? 8 : 0;
+        int padTop = box ? 6 : 2;
+        int padBottom = box ? 6 : 2;
+        int innerX = x + padLeft;
+        int innerW = Math.max(40, availW - padLeft - padRight);
+        int lineH = measurer.lineHeight(scale);
+
+        String resolvedTitle = card.title();
+        if (resolvedTitle.isBlank() && !card.icon().isBlank()) {
+            String shown = measurer.display(FtbText.Token.item(card.icon(), 1));
+            resolvedTitle = (shown == null || shown.isBlank()) ? card.icon() : shown;
+        }
+        boolean hasIcon = !card.icon().isBlank();
+        boolean hasTitle = !resolvedTitle.isBlank();
+        boolean hasTag = !card.tag().isBlank();
+        boolean hasHeader = hasIcon || hasTitle || hasTag;
+
+        int cursor = y + padTop;
+        Rect iconRect = null;
+        Rect tagRect = null;
+        List<Line> titleLines = List.of();
+        int headerRuleY = -1;
+
+        if (hasHeader) {
+            int iconSize = 12;
+            int headerTextY = hasIcon && lineH < iconSize ? cursor + (iconSize - lineH) / 2 : cursor;
+            if (hasIcon) {
+                iconRect = new Rect(innerX, cursor, iconSize, iconSize);
+            }
+            int titleX = hasIcon ? innerX + iconSize + 4 : innerX;
+            int rightEdge = innerX + innerW;
+            if (hasTag) {
+                boolean accentTag = "accent".equals(card.tone());
+                int rawTagW = measurer.width(accentTag ? "§l" + card.tag() : card.tag(), scale) + 8;
+                int maxTagW = hasTitle ? Math.max(24, innerW / 2) : innerW;
+                int tagW = Math.min(maxTagW, rawTagW);
+                int tagH = Math.max(lineH, 9);
+                tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
+                rightEdge = tagRect.x() - 4;
+            }
+            int titleH = 0;
+            if (hasTitle) {
+                int titleW = Math.max(24, rightEdge - titleX);
+                String boldTitle = resolvedTitle.startsWith("§l") ? resolvedTitle : "§l" + resolvedTitle;
+                titleLines = flow(List.of(FtbText.Token.text(boldTitle)), titleX, titleW, scale, headerTextY, 2,
+                        measurer);
+                titleH = heightOf(titleLines, headerTextY);
+            }
+            int headerBottom = cursor;
+            if (iconRect != null) {
+                headerBottom = Math.max(headerBottom, iconRect.bottom());
+            }
+            if (tagRect != null) {
+                headerBottom = Math.max(headerBottom, tagRect.bottom());
+            }
+            if (titleH > 0) {
+                headerBottom = Math.max(headerBottom, headerTextY + titleH);
+            }
+            cursor = headerBottom;
+        }
+
+        List<PageDoc.Block> expandedChildren = expandConditionals(card.blocks(), measurer);
+        List<Placed> childBlocks = List.of();
+        if (!expandedChildren.isEmpty()) {
+            if (hasHeader) {
+                if (box) {
+                    headerRuleY = cursor + 3;
+                    cursor = headerRuleY + 4;
+                } else {
+                    cursor += 3;
+                }
+            }
+            childBlocks = flowBlocks(expandedChildren, innerX, cursor, innerW, measurer, scale, tocEntries);
+            cursor = blocksBottom(childBlocks, cursor);
+        }
+        if (!hasHeader && childBlocks.isEmpty()) {
+            return new PlacedCard(card.icon(), resolvedTitle, card.tag(), card.tone(), card.style(),
+                    x, y, availW, 0, null, List.of(), null, -1, List.of());
+        }
+        int h = Math.max(0, (cursor + padBottom) - y);
+        return new PlacedCard(card.icon(), resolvedTitle, card.tag(), card.tone(), card.style(),
+                x, y, availW, h, iconRect, titleLines, tagRect, headerRuleY, childBlocks);
+    }
+
     /** The lowest bottom among placed blocks (or {@code y} itself when there are none). */
     private static int blocksBottom(List<Placed> blocks, int y) {
         int bottom = y;
@@ -2127,6 +2265,12 @@ final class GuidePageLayout {
                         PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale, tocEntries);
                         out.add(row);
                         cursor += row.h() + 8;
+            } else if (block instanceof PageDoc.Card c) {
+                        PlacedCard card = layoutCard(c, x, cursor + (first ? 0 : 6), availW, measurer, scale, tocEntries);
+                        if (card.h() > 0) {
+                            out.add(card);
+                            cursor = card.y() + card.h() + 2;
+                        }
             } else if (block instanceof PageDoc.QuestCard q) {
                         int h = measurer.questCardHeight(q.target(), q.title(), availW);
                         if (h > 0) {
@@ -2216,8 +2360,23 @@ final class GuidePageLayout {
             return new PlacedActionButton(p.eventId(), p.label(), p.doneLabel(), p.when(), p.done(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedRow p) {
             return shiftedRow(p, dx, dy);
+        } else if (placed instanceof PlacedCard p) {
+            return shiftedCard(p, dx, dy);
         }
         throw new IllegalArgumentException("unknown placed block: " + placed);
+    }
+
+    private static PlacedCard shiftedCard(PlacedCard card, int dx, int dy) {
+        List<Placed> moved = new ArrayList<>(card.blocks().size());
+        for (Placed block : card.blocks()) {
+            moved.add(shiftPlaced(block, dx, dy));
+        }
+        return new PlacedCard(card.icon(), card.title(), card.tag(), card.tone(), card.style(),
+                card.x() + dx, card.y() + dy, card.w(), card.h(),
+                shiftRect(card.iconRect(), dx, dy), shiftLines(card.titleLines(), dx, dy),
+                shiftRect(card.tagRect(), dx, dy),
+                card.headerRuleY() >= 0 ? card.headerRuleY() + dy : -1,
+                List.copyOf(moved));
     }
 
     private static PlacedRow shiftedRow(PlacedRow row, int dx, int dy) {
@@ -2265,15 +2424,15 @@ final class GuidePageLayout {
         for (int ti = 0; ti < tokens.size(); ti++) {
             FtbText.Token token = tokens.get(ti);
             switch (token.kind()) {
-                case TEXT -> {
+                case TEXT, MARK, UNDERLINE -> {
                     String text = token.text();
-                    if (text.isEmpty()) {
+                    if (text == null || text.isEmpty()) {
                         continue;
                     }
                     if (cx > x && shouldBreakBeforeRun(text, cx, right, Math.max(1, width), measurer, scale)) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + Math.max(lineH, 0);
                         cx = x;
                         text = stripLeadingSpaces(text);
@@ -2283,7 +2442,7 @@ final class GuidePageLayout {
                         if (i > 0) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
-                            y += advance;
+                            y = Math.max(y + advance, lineBottom + 2);
                             lineBottom = y + Math.max(lineH, 0);
                             cx = x;
                         }
@@ -2293,9 +2452,46 @@ final class GuidePageLayout {
                         cx += w;
                     }
                 }
+                case BADGE -> {
+                    String label = token.text();
+                    if (label == null || label.isEmpty()) {
+                        continue;
+                    }
+                    boolean bold = "accent".equals(token.badgeTone());
+                    int textW = measurer.width(bold ? "§l" + label : label, scale);
+                    int w = Math.min(Math.max(16, width), textW + 8);
+                    if (cx > x && cx + w > right) {
+                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                        pieces.clear();
+                        y = Math.max(y + advance, lineBottom + 2);
+                        lineBottom = y + lineH;
+                        cx = x;
+                    }
+                    pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                    cx += w + 2;
+                }
                 case ITEM, ENTITY -> {
                     // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
                     int icon = 12;
+                    if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemBadge()) {
+                        // {item:... badge [tone=neutral|accent]}: 12px icon + live name in one rounded chip
+                        String label = itemLabel(token, measurer);
+                        boolean bold = "accent".equals(token.itemBadgeTone());
+                        int textW = measurer.width(bold ? "§l" + label : label, scale);
+                        int chipW = Math.min(Math.max(24, width), 3 + icon + 2 + textW + 4);
+                        int chipH = Math.max(lineH, icon);
+                        if (cx > x && cx + chipW > right) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y = Math.max(y + advance, lineBottom + 2);
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        pieces.add(new Piece(token, label, cx, y, chipW, chipH, false));
+                        cx += chipW + 2;
+                        lineBottom = Math.max(lineBottom, y + chipH);
+                        continue;
+                    }
                     if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemLabel()) {
                         // {item:... label}: the icon keeps its live name on the same line
                         String label = itemLabel(token, measurer);
@@ -2303,7 +2499,7 @@ final class GuidePageLayout {
                         if (cx > x && minHeadW > right - cx) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
-                            y += advance;
+                            y = Math.max(y + advance, lineBottom + 2);
                             lineBottom = y + lineH;
                             cx = x;
                         }
@@ -2317,7 +2513,7 @@ final class GuidePageLayout {
                             if (i > 0) {
                                 out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                                 pieces.clear();
-                                y += advance;
+                                y = Math.max(y + advance, lineBottom + 2);
                                 lineBottom = y + lineH;
                                 cx = x;
                             }
@@ -2332,7 +2528,7 @@ final class GuidePageLayout {
                     if (ti + 1 < tokens.size()) {
                         FtbText.Token next = tokens.get(ti + 1);
                         switch (next.kind()) {
-                            case TEXT, QUEST, RECIPE, OPEN_URL, COMMAND -> {
+                            case TEXT, MARK, UNDERLINE, QUEST, RECIPE, OPEN_URL, COMMAND -> {
                                 String nextText = linkLabel(next, measurer);
                                 if (nextText != null) {
                                     keepWithIcon = keepWithIconWidth(nextText, measurer, scale, Math.max(1, width));
@@ -2346,7 +2542,7 @@ final class GuidePageLayout {
                             || (keepWithIcon > 0 && cx + icon + 2 + keepWithIcon > right))) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + lineH;
                         cx = x;
                     }
@@ -2368,7 +2564,7 @@ final class GuidePageLayout {
                         if (i > 0) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
-                            y += advance;
+                            y = Math.max(y + advance, lineBottom + 2);
                             lineBottom = y + lineH;
                             cx = x;
                         }
@@ -2393,7 +2589,7 @@ final class GuidePageLayout {
                     if (cx > x && minHeadW > right - cx) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + lineH;
                         cx = x;
                     }
@@ -2409,7 +2605,7 @@ final class GuidePageLayout {
                             if (i > 0) {
                                 out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                                 pieces.clear();
-                                y += advance;
+                                y = Math.max(y + advance, lineBottom + 2);
                                 lineBottom = y + lineH;
                                 cx = x;
                             }
@@ -2432,7 +2628,7 @@ final class GuidePageLayout {
                     if (cx > x && cx + w > right) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + lineH;
                         cx = x;
                     }
@@ -2449,7 +2645,7 @@ final class GuidePageLayout {
                     if (cx > x && shouldBreakBeforeRun(text, cx + lead, right, Math.max(1, width), measurer, scale)) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + Math.max(lineH, 0);
                         cx = x;
                         text = stripLeadingSpaces(text);
@@ -2460,7 +2656,7 @@ final class GuidePageLayout {
                         if (i > 0) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
-                            y += advance;
+                            y = Math.max(y + advance, lineBottom + 2);
                             lineBottom = y + Math.max(lineH, 0);
                             cx = x;
                         }
@@ -2481,7 +2677,7 @@ final class GuidePageLayout {
                     if (cx > x && minHeadW > right - cx) {
                         out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                         pieces.clear();
-                        y += advance;
+                        y = Math.max(y + advance, lineBottom + 2);
                         lineBottom = y + lineH;
                         cx = x;
                     }
@@ -2491,7 +2687,7 @@ final class GuidePageLayout {
                             if (i > 0) {
                                 out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                                 pieces.clear();
-                                y += advance;
+                                y = Math.max(y + advance, lineBottom + 2);
                                 lineBottom = y + lineH;
                                 cx = x;
                             }

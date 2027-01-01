@@ -249,6 +249,8 @@ final class SpreadPageLayout {
                 cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
             } else if (block instanceof PageDoc.Row r) {
                 cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
+            } else if (block instanceof PageDoc.Card c) {
+                cur = placeCard(cur, pages, m, measurer, input, scale, bookX, bookY, c, tocEntries);
             } else if (block instanceof PageDoc.QuestCard q) {
                 cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
             } else if (block instanceof PageDoc.ActionButton b) {
@@ -753,6 +755,9 @@ final class SpreadPageLayout {
             return 0;
         } else if (block instanceof PageDoc.Row r) {
             return 8 + GuidePageLayout.layoutRow(r, 0, 0, contentW, measurer, scale).h();
+        } else if (block instanceof PageDoc.Card c) {
+            int cardH = GuidePageLayout.layoutCard(c, 0, 0, contentW, measurer, scale).h();
+            return cardH <= 0 ? 0 : 6 + cardH;
         }
         return 0;
     }
@@ -812,6 +817,9 @@ final class SpreadPageLayout {
             return false;
         } else if (block instanceof PageDoc.Row r) {
             return r.columns().stream().anyMatch(column -> !column.isEmpty());
+        } else if (block instanceof PageDoc.Card c) {
+            return !c.icon().isEmpty() || !c.title().isEmpty() || !c.tag().isEmpty()
+                    || c.blocks().stream().anyMatch(b -> renders(b, measurer, scale, contentW));
         }
         return false;
     }
@@ -1009,6 +1017,10 @@ final class SpreadPageLayout {
                     if (headingSpreadIn(column.blocks(), ordinal, seen)) {
                         return true;
                     }
+                }
+            } else if (placed instanceof GuidePageLayout.PlacedCard card) {
+                if (headingSpreadIn(card.blocks(), ordinal, seen)) {
+                    return true;
                 }
             }
         }
@@ -1296,6 +1308,151 @@ final class SpreadPageLayout {
         GuidePageLayout.PlacedRow rel = GuidePageLayout.layoutRow(row, 0, 0, cur.contentW, measurer, scale,
                 tocEntries);
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 8, 8);
+    }
+
+    /**
+     * An item card ({@code :::card}) on a spread: measured whole first so it never tears mid-card across a page
+     * boundary; moves whole to the top of the next page when the current page lacks room, and only falls back to
+     * chunked splitting when a single card is taller than an entire fresh page.
+     */
+    private static PageB placeCard(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                   GuidePageLayout.Measurer measurer, Input input, float scale,
+                                   int bookX, int bookY, PageDoc.Card card, List<PageDoc.TocEntry> tocEntries) {
+        GuidePageLayout.PlacedCard rel = GuidePageLayout.layoutCard(card, 0, 0, cur.contentW, measurer, scale,
+                tocEntries);
+        if (rel.h() <= 0) {
+            return cur;
+        }
+        int gap = gapBefore(cur, 6);
+        if (cur.cursor + gap + rel.h() <= cur.contentBottom) {
+            int startY = cur.cursor + gap;
+            cur.blocks.add(GuidePageLayout.shiftPlaced(rel, cur.contentX, startY));
+            cur.hasContent = true;
+            cur.cursor = startY + rel.h() + 2;
+            return cur;
+        }
+        if (cur.hasContent) {
+            PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            if (rel.h() <= peek.emptyBodyH()) {
+                peek.blocks.add(GuidePageLayout.shiftPlaced(rel, peek.contentX, peek.bodyTop));
+                peek.hasContent = true;
+                peek.cursor = peek.bodyTop + rel.h() + 2;
+                return peek;
+            }
+            pages.remove(pages.size() - 1);
+        } else if (rel.h() <= cur.emptyBodyH()) {
+            cur.blocks.add(GuidePageLayout.shiftPlaced(rel, cur.contentX, cur.bodyTop));
+            cur.hasContent = true;
+            cur.cursor = cur.bodyTop + rel.h() + 2;
+            return cur;
+        }
+        return placeOversizedCard(cur, pages, m, measurer, input, scale, bookX, bookY, card, tocEntries);
+    }
+
+    /** Safe fallback split for an abnormal card taller than an entire page: chunks child blocks across pages. */
+    private static PageB placeOversizedCard(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                            GuidePageLayout.Measurer measurer, Input input, float scale,
+                                            int bookX, int bookY, PageDoc.Card card,
+                                            List<PageDoc.TocEntry> tocEntries) {
+        List<PageDoc.Block> children = GuidePageLayout.expandConditionals(card.blocks(), measurer);
+        if (children.isEmpty()) {
+            GuidePageLayout.PlacedCard rel = GuidePageLayout.layoutCard(card, 0, 0, cur.contentW, measurer, scale,
+                    tocEntries);
+            return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 6, 2);
+        }
+        List<PageDoc.Block> units = splitGiantCardParagraphs(children, card, cur.contentW,
+                Math.max(40, cur.contentRect.h()), measurer, scale);
+        int idx = 0;
+        boolean firstChunk = true;
+        while (idx < units.size()) {
+            int gap = firstChunk ? gapBefore(cur, 6) : 0;
+            int availH = cur.contentBottom - (cur.cursor + gap);
+            String chunkIcon = firstChunk ? card.icon() : "";
+            String chunkTitle = firstChunk ? card.title() : "";
+            String chunkTag = firstChunk ? card.tag() : "";
+
+            List<PageDoc.Block> taken = new ArrayList<>();
+            GuidePageLayout.PlacedCard best = null;
+            int end = idx;
+            while (end < units.size()) {
+                taken.add(units.get(end));
+                PageDoc.Card candidate = new PageDoc.Card(chunkIcon, chunkTitle, chunkTag, card.tone(), card.style(),
+                        taken);
+                GuidePageLayout.PlacedCard measured = GuidePageLayout.layoutCard(candidate, 0, 0, cur.contentW,
+                        measurer, scale, tocEntries);
+                if (measured.h() <= availH) {
+                    best = measured;
+                    end++;
+                } else {
+                    taken.remove(taken.size() - 1);
+                    break;
+                }
+            }
+            if (best == null) {
+                if (cur.hasContent) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
+                PageDoc.Card single = new PageDoc.Card(chunkIcon, chunkTitle, chunkTag, card.tone(), card.style(),
+                        List.of(units.get(idx)));
+                best = GuidePageLayout.layoutCard(single, 0, 0, cur.contentW, measurer, scale, tocEntries);
+                end = idx + 1;
+            }
+            int startY = cur.cursor + gap;
+            cur.blocks.add(GuidePageLayout.shiftPlaced(best, cur.contentX, startY));
+            cur.hasContent = true;
+            cur.cursor = startY + best.h() + 2;
+            idx = end;
+            firstChunk = false;
+            if (idx < units.size()) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+        }
+        return cur;
+    }
+
+    /** Breaks any single huge paragraph inside an oversized card into line-sized paragraphs so page splits succeed. */
+    private static List<PageDoc.Block> splitGiantCardParagraphs(List<PageDoc.Block> children, PageDoc.Card card,
+                                                                int contentW, int pageH,
+                                                                GuidePageLayout.Measurer measurer, float scale) {
+        boolean box = "box".equals(card.style());
+        int innerW = Math.max(40, contentW - (box ? 18 : 8));
+        int lineH = Math.max(1, measurer.lineHeight(scale));
+        int maxLinesPerChunk = Math.max(2, (pageH - 36) / (lineH + 4));
+        List<PageDoc.Block> out = new ArrayList<>(children.size());
+        for (PageDoc.Block child : children) {
+            if (child instanceof PageDoc.Paragraph p) {
+                List<GuidePageLayout.Line> flowed = flow(p.tokens(), 0, innerW, scale, 0, 4, measurer);
+                if (flowed.size() > maxLinesPerChunk) {
+                    boolean first = true;
+                    for (GuidePageLayout.Line line : flowed) {
+                        List<FtbText.Token> lineTokens = new ArrayList<>();
+                        for (GuidePageLayout.Piece piece : line.pieces()) {
+                            FtbText.Token tok = piece.token();
+                            if (tok.kind() == FtbText.Token.Kind.TEXT || tok.kind() == FtbText.Token.Kind.MARK
+                                    || tok.kind() == FtbText.Token.Kind.UNDERLINE) {
+                                lineTokens.add(new FtbText.Token(tok.kind(), piece.text(), tok.target(),
+                                        tok.width(), tok.height(), tok.count(), tok.args()));
+                            } else if (piece.icon() || tok.kind() == FtbText.Token.Kind.BADGE
+                                    || tok.kind() == FtbText.Token.Kind.KEYBIND
+                                    || (tok.kind() == FtbText.Token.Kind.ITEM && tok.hasItemBadge())) {
+                                lineTokens.add(tok);
+                            } else {
+                                lineTokens.add(new FtbText.Token(tok.kind(), piece.text(), tok.target(),
+                                        tok.width(), tok.height(), tok.count(), tok.args()));
+                            }
+                        }
+                        if (!lineTokens.isEmpty()) {
+                            out.add(new PageDoc.Paragraph(List.copyOf(lineTokens), first && p.paragraphBreak()));
+                            first = false;
+                        }
+                    }
+                    continue;
+                }
+            }
+            out.add(child);
+        }
+        return out;
     }
 
     /** A flavour block at the column's origin (x and y 0), its rules and lines already where they belong. */

@@ -438,6 +438,35 @@ class SpreadPageLayoutTest {
     }
 
     @Test
+    void aShortParagraphThatMissesThePageFootMovesWholeToTheNextPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6), lines(3))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertEquals(1, all.get(1).blocks().size());
+        GuidePageLayout.PlacedParagraph moved =
+                (GuidePageLayout.PlacedParagraph) all.get(1).blocks().get(0);
+        assertEquals(3, moved.lines().size());
+        assertEquals(all.get(1).contentRect().y(), moved.y());
+    }
+
+    @Test
+    void aShortBulletThatMissesThePageFootMovesWholeToTheNextPage() {
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(
+                lines(6),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("a".repeat(48)))))));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size());
+        assertEquals(1, all.get(1).blocks().size());
+        GuidePageLayout.PlacedBullet bullet =
+                (GuidePageLayout.PlacedBullet) all.get(1).blocks().get(0);
+        assertEquals(all.get(1).contentRect().y(), bullet.y());
+        assertTrue(bullet.lines().size() >= 2 && bullet.lines().size() <= 4);
+    }
+
+    @Test
     void theEnlargedBookFitsFarMoreOnOneSpread() {
         BookAppearance.Metrics big = BookAppearance.responsive(854, 480,
                 BookAppearance.Metrics.DEFAULT, false);
@@ -655,5 +684,71 @@ class SpreadPageLayoutTest {
             }
         }
         assertEquals(120, total, "every item lands exactly once");
+    }
+
+    @Test
+    void aHeadingCarriesWithItsShortParagraphInsteadOfOrphaning() {
+        // Fill most of page 1 so a heading + 1 line would fit, but a 3-line paragraph will carry whole.
+        List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Paragraph(List.of(FtbText.Token.text(
+                        "word ".repeat(35).trim())), false),
+                new PageDoc.Heading(2, List.of(FtbText.Token.text("Section"))),
+                new PageDoc.Paragraph(List.of(FtbText.Token.text(
+                        "short ".repeat(14).trim())), true));
+        SpreadPageLayout.Document doc = layout(MEASURER, input(blocks));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+        for (SpreadPageLayout.PageSide side : all) {
+            if (!side.blocks().isEmpty()) {
+                GuidePageLayout.Placed last = side.blocks().get(side.blocks().size() - 1);
+                assertTrue(!(last instanceof GuidePageLayout.PlacedHeading),
+                        "heading must not sit orphaned at the bottom of page " + side.pageNumber());
+            }
+        }
+    }
+
+    @Test
+    void aCardMovesWholeToTheNextPageInsteadOfSplittingMidCard() {
+        // Fill most of page 1 so a 4-line card cannot fit the remaining height, but fits easily on page 2.
+        PageDoc.Card card = new PageDoc.Card("minecraft:iron_ingot", "鉄の精錬", "基本", "accent", "box", List.of(
+                lines(2),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("手順 A"))),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("手順 B")))));
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6), card)));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size(), "page 1 keeps only the preceding paragraph");
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertEquals(1, all.get(1).blocks().size(), "the whole card moves atomically to page 2");
+        GuidePageLayout.PlacedCard placed = (GuidePageLayout.PlacedCard) all.get(1).blocks().get(0);
+        assertEquals("鉄の精錬", placed.title());
+        assertEquals(3, placed.blocks().size(), "all child blocks stay together inside the single card");
+        assertEquals(all.get(1).contentRect().y(), placed.y(), "starts cleanly at top of page 2");
+        assertTrue(placed.y() + placed.h() <= all.get(1).footerRect().y(), "never touches footer");
+    }
+
+    @Test
+    void anOversizedCardTallerThanAnEntirePageSplitsSafelyAcrossPages() {
+        List<PageDoc.Block> many = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            many.add(new PageDoc.Paragraph(List.of(FtbText.Token.text("Item line " + i + " " + "x".repeat(18))), false));
+        }
+        PageDoc.Card giant = new PageDoc.Card("", "Giant Catalog", "", "default", "box", many);
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(giant)));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        int cardChunks = 0;
+        int totalChildren = 0;
+        for (SpreadPageLayout.PageSide side : all) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                if (placed instanceof GuidePageLayout.PlacedCard c) {
+                    cardChunks++;
+                    totalChildren += c.blocks().size();
+                    assertTrue(c.y() + c.h() <= side.footerRect().y(),
+                            "fallback chunk stays above footer on page " + side.pageNumber());
+                }
+            }
+        }
+        assertTrue(cardChunks >= 2, "an oversized card splits across multiple pages safely: " + cardChunks);
+        assertEquals(12, totalChildren, "every child block is preserved across chunks");
     }
 }

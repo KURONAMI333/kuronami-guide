@@ -309,6 +309,8 @@ public final class GuidePageView {
             } else if (block instanceof PageDoc.Conditional conditional) {
                 collectParts(conditional.thenBlocks(), out);
                 collectParts(conditional.elseBlocks(), out);
+            } else if (block instanceof PageDoc.Card card) {
+                collectParts(card.blocks(), out);
             }
         }
     }
@@ -352,6 +354,13 @@ public final class GuidePageView {
                         filter(conditional.elseBlocks())));
                 continue;
             }
+            if (block instanceof PageDoc.Card card) {
+                List<PageDoc.Block> kept = filter(card.blocks());
+                if (!kept.isEmpty() || !card.icon().isEmpty() || !card.title().isEmpty() || !card.tag().isEmpty()) {
+                    out.add(new PageDoc.Card(card.icon(), card.title(), card.tag(), card.tone(), card.style(), kept));
+                }
+                continue;
+            }
             out.add(block);
         }
         return List.copyOf(out);
@@ -374,6 +383,7 @@ public final class GuidePageView {
             case PageDoc.QuestCard q -> "quest";
             case PageDoc.ActionButton b -> "button";
             case PageDoc.Flavor f -> "flavor";
+            case PageDoc.Card c -> "card";
             default -> null;
         };
     }
@@ -645,6 +655,7 @@ public final class GuidePageView {
                     }
                 }
             }
+            case GuidePageLayout.PlacedCard card -> drawCard(g, card, off, mouseX, mouseY);
             case GuidePageLayout.PlacedActionButton b -> {
                 int by = b.y() + off;
                 Ui.surface(g, b.x(), by, b.w(), b.h(), Ui.R2, b.done() ? Ui.PANEL_TRANSLUCENT : Ui.ACCENT);
@@ -679,6 +690,73 @@ public final class GuidePageView {
                         over ? Ui.BRIGHT : Ui.PAGE_HEADING);
                 addClick(q.x(), qy, q.w(), 10, () -> navigate(resolved));
             }
+        }
+    }
+
+    private void drawCard(GuiGraphicsExtractor g, GuidePageLayout.PlacedCard card, int off, int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
+        int cy = card.y() + off;
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        GuideDecorStyle.CardColors cc = GuideDecorStyle.cardColors(
+                card.tone(), card.style(), light, false,
+                Ui.PANEL, Ui.TEXT, Ui.HAIRLINE, Ui.DIVIDER,
+                Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                Ui.OVERLAY_0, Ui.GLASS_PAGE_CALLOUT_WARN);
+        boolean box = "box".equals(card.style());
+        if (box) {
+            if ((cc.bg() >>> 24) > 0) {
+                Ui.surface(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.bg());
+            }
+            if ((cc.border() >>> 24) > 0) {
+                Ui.outline(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.border());
+            }
+            g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
+        } else {
+            g.fill(card.x(), cy + 1, card.x() + 2, cy + card.h() - 1, cc.bar());
+        }
+        if (card.iconRect() != null && !card.icon().isEmpty()) {
+            GuidePageLayout.Rect ir = card.iconRect();
+            int iy = ir.y() + off;
+            ItemStack stack = stack(card.icon());
+            if (!stack.isEmpty()) {
+                float iconScale = ir.w() / 16f;
+                g.pose().pushMatrix();
+                g.pose().translate(ir.x(), iy);
+                g.pose().scale(iconScale, iconScale);
+                g.item(stack, 0, 0);
+                g.pose().popMatrix();
+                if (hit(mouseX, mouseY, ir.x(), iy, ir.w(), ir.h())) {
+                    hoverStack = stack;
+                }
+                addClick(ir.x(), iy, ir.w(), ir.h(), () -> showRecipes(stack));
+            }
+        }
+        if (!card.titleLines().isEmpty()) {
+            drawLines(g, card.titleLines(), off, 1f, cc.headerText(), mouseX, mouseY, false, false);
+        }
+        if (card.tagRect() != null && !card.tag().isEmpty()) {
+            GuidePageLayout.Rect tr = card.tagRect();
+            int ty = tr.y() + off;
+            String tagTone = "warn".equals(card.tone()) ? "warn"
+                    : "accent".equals(card.tone()) ? "accent" : "neutral";
+            GuideDecorStyle.BadgeColors tc = GuideDecorStyle.badgeColors(tagTone,
+                    Ui.PANEL, Ui.PAGE_HEADER, Ui.HAIRLINE, Ui.TEXT,
+                    Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                    Tiles.GREEN, Tiles.GREEN_TEXT);
+            Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
+            Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
+            String shown = QuestBand.trim(font, card.tag(), Math.max(4, tr.w() - 8));
+            String drawn = tc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+            int lh = Math.max(1, Math.round(9f * ClientConfig.textScale()));
+            Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lh) / 2), tc.text());
+        }
+        if (card.headerRuleY() >= 0) {
+            int innerX = card.x() + (box ? 10 : 8);
+            int innerRight = card.x() + card.w() - (box ? 8 : 0);
+            g.fill(innerX, card.headerRuleY() + off, innerRight, card.headerRuleY() + off + 1, cc.divider());
+        }
+        for (GuidePageLayout.Placed child : card.blocks()) {
+            drawBlock(g, child, off, mouseX, mouseY);
         }
     }
 
@@ -903,6 +981,46 @@ public final class GuidePageView {
                     Ui.textScaled(g, font, piece.text(), px + 4, py, scale, Ui.TEXT);
                     continue;
                 }
+                if (token.kind() == FtbText.Token.Kind.BADGE) {
+                    GuideDecorStyle.BadgeColors bc = GuideDecorStyle.badgeColors(token.badgeTone(),
+                            Ui.PANEL, Ui.PAGE_HEADER, Ui.HAIRLINE, Ui.TEXT,
+                            Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                            Tiles.GREEN, Tiles.GREEN_TEXT);
+                    Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
+                    Ui.outline(g, px, py, pw, ph, Ui.R2, bc.border());
+                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 8));
+                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    Ui.textScaled(g, font, drawn, px + 4, py, scale, bc.text());
+                    continue;
+                }
+                if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemBadge()) {
+                    GuideDecorStyle.BadgeColors bc = GuideDecorStyle.badgeColors(token.itemBadgeTone(),
+                            Ui.PANEL, Ui.PAGE_HEADER, Ui.HAIRLINE, Ui.TEXT,
+                            Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                            Tiles.GREEN, Tiles.GREEN_TEXT);
+                    Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
+                    Ui.outline(g, px, py, pw, ph, Ui.R2, over ? Ui.ACCENT : bc.border());
+                    ItemStack stack = tokenStack(token);
+                    if (!stack.isEmpty()) {
+                        float iconScale = 12f / 16f;
+                        g.pose().pushMatrix();
+                        g.pose().translate(px + 3, py + Math.max(0, (ph - 12) / 2));
+                        g.pose().scale(iconScale, iconScale);
+                        g.item(stack, 0, 0);
+                        g.pose().popMatrix();
+                    }
+                    int lh = Math.max(1, Math.round(9f * scale * ClientConfig.textScale()));
+                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 21));
+                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    Ui.textScaled(g, font, drawn, px + 17, py + Math.max(0, (ph - lh) / 2), scale, bc.text());
+                    if (!stack.isEmpty()) {
+                        if (over) {
+                            hoverStack = stack;
+                        }
+                        addClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> showRecipes(stack));
+                    }
+                    continue;
+                }
                 int textX = px;
                 int textW = pw;
                 if (token.kind() == FtbText.Token.Kind.TOOLTIP && piece.tipIcon()) {
@@ -921,12 +1039,23 @@ public final class GuidePageView {
                         || token.kind() == FtbText.Token.Kind.RECIPE
                         || token.kind() == FtbText.Token.Kind.OPEN_URL;
                 int color = link || token.kind() == FtbText.Token.Kind.COMMAND ? Ui.ACCENT : baseColor;
+                if (token.kind() == FtbText.Token.Kind.MARK) {
+                    GuideDecorStyle.MarkColors mc = GuideDecorStyle.markColors(token.markTone(),
+                            Ui.PANEL, Ui.ACCENT, Ui.CALLOUT_WARN, color);
+                    int bandH = Math.max(3, Math.round(ph * 0.45f));
+                    int bandY = py + ph - bandH;
+                    g.fill(px, bandY, px + pw, bandY + bandH, mc.band());
+                    color = mc.text();
+                }
                 if (italic) {
                     Ui.textScaled(g, font, Ui.italic(piece.text()), textX, py, scale, color);
                 } else if (boldTint && !link && (piece.text().indexOf("§l") >= 0 || piece.text().indexOf("§L") >= 0)) {
                     Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
                 } else {
                     Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
+                }
+                if (token.kind() == FtbText.Token.Kind.UNDERLINE) {
+                    g.fill(px, py + ph - 1, px + pw, py + ph, GuideDecorStyle.underlineColor(Ui.PAGE_HEADING));
                 }
                 if (token.kind() == FtbText.Token.Kind.TOOLTIP) {
                     g.fill(textX, py + ph - 1, textX + textW, py + ph, Ui.DIM);

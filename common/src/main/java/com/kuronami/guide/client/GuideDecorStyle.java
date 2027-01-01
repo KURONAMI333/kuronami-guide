@@ -1,0 +1,171 @@
+package com.kuronami.guide.client;
+
+/**
+ * Pure colour derivations for inline page decorations (badges, highlights, underlines), item cards and full-screen
+ * scene chrome. Game-independent so every contrast guarantee can be verified in JUnit across paper, dark,
+ * high-contrast, glass and custom palettes without booting Minecraft.
+ */
+final class GuideDecorStyle {
+
+    private GuideDecorStyle() {
+    }
+
+    /** Surface, border, text ink and bold flag for an inline or header badge. */
+    record BadgeColors(int bg, int border, int text, boolean bold) {
+    }
+
+    /** Lower-half highlighter strip colour and guaranteed-contrast text ink. */
+    record MarkColors(int band, int text) {
+    }
+
+    /** Surface, border, left accent stripe, header ink and divider colour for a {@code :::card} block. */
+    record CardColors(int bg, int border, int bar, int headerText, int divider) {
+    }
+
+    /** Scrim-safe chrome colours for the full-screen 3D scene viewer. */
+    record SceneChromeColors(int bright, int muted, int dim,
+                             int chipIdle, int chipHover, int chipActive, int chipBorder,
+                             boolean lightOnDark) {
+    }
+
+    /** Scales {@code argb}'s alpha channel by {@code alpha} (0..1); an RGB value with 0 alpha is treated as opaque. */
+    static int withAlpha(int argb, float alpha) {
+        int baseAlpha = (argb >>> 24) == 0 ? 255 : (argb >>> 24);
+        int outAlpha = (int) (Math.max(0f, Math.min(1f, alpha)) * baseAlpha);
+        return (outAlpha << 24) | (argb & 0xFFFFFF);
+    }
+
+    /** Composites a possibly translucent foreground over an opaque background for WCAG contrast checks. */
+    static int compositeOver(int fgArgb, int bgArgb) {
+        int alpha = (fgArgb >>> 24) & 0xFF;
+        if (alpha == 0) {
+            return 0xFF000000 | (bgArgb & 0xFFFFFF);
+        }
+        if (alpha == 255) {
+            return fgArgb;
+        }
+        return TextContrast.blendRgb(0xFF000000 | (bgArgb & 0xFFFFFF), fgArgb, alpha / 255f);
+    }
+
+    /** Badge palette for {@code neutral}, {@code accent}, {@code warn} or {@code ok}, with WCAG contrast enforced. */
+    static BadgeColors badgeColors(String tone, int panel, int pageHeader, int hairline, int text,
+                                   int accent, int pageHeading, int pageCalloutWarn, int calloutWarn,
+                                   int doneGreen, int doneText) {
+        String key = FtbText.normalizeBadgeTone(tone);
+        if ("accent".equals(key)) {
+            int bg = withAlpha(accent, 0.16f);
+            int border = withAlpha(accent, 0.45f);
+            int effBg = compositeOver(bg, panel);
+            int ink = TextContrast.readableAgainst(effBg, pageHeading);
+            return new BadgeColors(bg, border, ink, true);
+        }
+        if ("warn".equals(key)) {
+            int bg = pageCalloutWarn;
+            int border = withAlpha(calloutWarn, 0.55f);
+            int effBg = compositeOver(bg, panel);
+            int ink = TextContrast.readableAgainst(effBg, calloutWarn);
+            return new BadgeColors(bg, border, ink, false);
+        }
+        if ("ok".equals(key)) {
+            int bg = withAlpha(doneGreen, 0.16f);
+            int border = withAlpha(doneGreen, 0.48f);
+            int effBg = compositeOver(bg, panel);
+            int ink = TextContrast.readableAgainst(effBg, doneText);
+            return new BadgeColors(bg, border, ink, false);
+        }
+        int bg = pageHeader;
+        int effBg = compositeOver(bg, panel);
+        int ink = TextContrast.readableAgainst(effBg, text);
+        return new BadgeColors(bg, hairline, ink, false);
+    }
+
+    /** Highlighter palette for {@code accent} or {@code warn}, keeping body text legible over the translucent band. */
+    static MarkColors markColors(String tone, int panel, int accent, int calloutWarn, int baseText) {
+        String key = FtbText.normalizeMarkTone(tone);
+        int source = "warn".equals(key) ? calloutWarn : accent;
+        int band = withAlpha(source, 0.24f);
+        int effBg = compositeOver(band, panel);
+        int ink = TextContrast.readableAgainst(effBg, baseText);
+        return new MarkColors(band, ink);
+    }
+
+    /** Subtle underline colour: heading ink at 65% opacity so it reads distinctly from accent links. */
+    static int underlineColor(int pageHeading) {
+        return withAlpha(pageHeading, 0.65f);
+    }
+
+    /** Surface, border, left bar and header ink for a {@code :::card} block in {@code box} or {@code bar} style. */
+    static CardColors cardColors(String tone, String style, boolean light, boolean glassSheet,
+                                 int panel, int text, int hairline, int divider,
+                                 int accent, int pageHeading, int pageCalloutWarn, int calloutWarn,
+                                 int overlay0, int glassCalloutWarn) {
+        String t = PageDoc.normalizeCardTone(tone);
+        String s = PageDoc.normalizeCardStyle(style);
+        boolean box = "box".equals(s);
+        int bar;
+        int bg = 0;
+        int border = 0;
+        int rule = divider;
+        if ("warn".equals(t)) {
+            bar = calloutWarn;
+            if (box) {
+                bg = glassSheet ? glassCalloutWarn : pageCalloutWarn;
+                border = withAlpha(calloutWarn, 0.48f);
+            }
+            rule = withAlpha(calloutWarn, 0.25f);
+        } else if ("accent".equals(t)) {
+            bar = accent;
+            if (box) {
+                if (glassSheet) {
+                    bg = withAlpha(accent, 0.12f);
+                } else if (light) {
+                    int base = TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.04f);
+                    bg = 0xE8000000 | (TextContrast.blendRgb(base, accent, 0.07f) & 0xFFFFFF);
+                } else {
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), accent, 0.10f) & 0xFFFFFF);
+                }
+                border = withAlpha(accent, 0.42f);
+            }
+            rule = withAlpha(accent, 0.24f);
+        } else {
+            bar = withAlpha(pageHeading, 0.65f);
+            if (box) {
+                if (glassSheet) {
+                    bg = overlay0;
+                } else if (light) {
+                    // Warm slightly deeper ecru over paper washi so cards separate cleanly without heaviness.
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.045f) & 0xFFFFFF);
+                } else {
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), 0xFFFFFFFF, 0.05f) & 0xFFFFFF);
+                }
+                border = hairline;
+            }
+        }
+        int effBg = box ? compositeOver(bg, panel) : (0xFF000000 | (panel & 0xFFFFFF));
+        int desiredHeader = "warn".equals(t) ? calloutWarn : pageHeading;
+        int headerText = TextContrast.readableAgainst(effBg, desiredHeader);
+        return new CardColors(bg, border, bar, headerText, rule);
+    }
+
+    /**
+     * Header/footer chrome colours over {@link Ui#GROUND_SCRIM} in {@code GuideSceneScreen}. Light themes (such as
+     * {@code paper}) pair dark ink with a dark translucent scrim, sinking the title and controls; when the scrim is
+     * dark and the palette's own ink cannot meet WCAG 4.5:1 on it, switch to warm high-contrast light ink and light
+     * translucent chip frames.
+     */
+    static SceneChromeColors sceneChrome(int groundScrim, int bright, int muted, int dim,
+                                         int overlay0, int overlay1, int overlay2, int hairline) {
+        int scrimBg = 0xFF000000 | (groundScrim & 0xFFFFFF);
+        boolean darkScrim = TextContrast.luminance(scrimBg) < TextContrast.LIGHT_BACKGROUND;
+        boolean lowContrast = TextContrast.contrast(bright, scrimBg) < TextContrast.MIN_CONTRAST
+                || TextContrast.contrast(muted, scrimBg) < TextContrast.MIN_CONTRAST;
+        if (darkScrim && lowContrast) {
+            int lightBright = TextContrast.readableAgainst(scrimBg, 0xFFF5EFE2);
+            int lightMuted = TextContrast.readableAgainst(scrimBg, 0xFFD6CEBE);
+            int lightDim = TextContrast.readableAgainst(scrimBg, 0xFF9E9484);
+            return new SceneChromeColors(lightBright, lightMuted, lightDim,
+                    0x26F5EFE2, 0x3DF5EFE2, 0x55F5EFE2, 0x4CF5EFE2, true);
+        }
+        return new SceneChromeColors(bright, muted, dim, overlay0, overlay1, overlay2, hairline, false);
+    }
+}

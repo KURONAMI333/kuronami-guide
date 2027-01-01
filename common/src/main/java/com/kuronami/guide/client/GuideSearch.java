@@ -25,11 +25,13 @@ final class GuideSearch {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        // strip line-level Markdown markers (# headings, > callouts, - / * bullets) before flattening lines
+        // strip line-level Markdown markers (# headings, > callouts, - / * bullets, ::: fences) before flattening lines
         StringBuilder lines = new StringBuilder(raw.length());
         for (String line : raw.split("\\r?\\n")) {
             String trimmed = line.stripLeading();
-            if (trimmed.startsWith("#")) {
+            if (trimmed.startsWith(":::")) {
+                trimmed = PageDoc.isCardStart(trimmed) ? PageDoc.extractCardHeaderText(trimmed, true) : "";
+            } else if (trimmed.startsWith("#")) {
                 int i = 0;
                 while (i < trimmed.length() && trimmed.charAt(i) == '#') {
                     i++;
@@ -49,10 +51,7 @@ final class GuideSearch {
                 lines.append(trimmed);
             }
         }
-        String stripped = stripMarkup(lines.toString())
-                .replace("**", "")
-                .replace("__", "")
-                .replace("`", "");
+        String stripped = stripMarkup(lines.toString());
         return stripped.replaceAll("\\s+", " ").strip();
     }
 
@@ -61,13 +60,34 @@ final class GuideSearch {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        StringBuilder out = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
+        StringBuilder normalized = new StringBuilder(raw.length());
+        String[] split = raw.split("\\r?\\n");
+        for (int li = 0; li < split.length; li++) {
+            String line = split[li];
+            String trimmed = line.stripLeading();
+            if (trimmed.startsWith(":::")) {
+                String cardHead = PageDoc.isCardStart(trimmed) ? PageDoc.extractCardHeaderText(trimmed, true) : "";
+                if (!cardHead.isEmpty()) {
+                    if (!normalized.isEmpty()) {
+                        normalized.append(' ');
+                    }
+                    normalized.append(cardHead);
+                }
+                continue;
+            }
+            if (!normalized.isEmpty()) {
+                normalized.append(' ');
+            }
+            normalized.append(line);
+        }
+        String src = normalized.toString();
+        StringBuilder out = new StringBuilder(src.length());
+        for (int i = 0; i < src.length(); i++) {
+            char c = src.charAt(i);
             if (c == '{') {
-                int end = raw.indexOf('}', i + 1);
+                int end = FtbText.tokenEnd(src, i + 1);
                 if (end > i) {
-                    String body = raw.substring(i + 1, end);
+                    String body = src.substring(i + 1, end);
                     String label = label(body);
                     if (label != null && !label.isEmpty()) {
                         out.append(label).append(' ');
@@ -76,19 +96,19 @@ final class GuideSearch {
                     continue;
                 }
             }
-            if ((c == '&' || c == '\u00a7') && i + 1 < raw.length()
-                    && "0123456789abcdefklmnor".indexOf(Character.toLowerCase(raw.charAt(i + 1))) >= 0) {
+            if ((c == '&' || c == '\u00a7') && i + 1 < src.length()
+                    && "0123456789abcdefklmnor".indexOf(Character.toLowerCase(src.charAt(i + 1))) >= 0) {
                 i++;
                 continue;
             }
-            if (c == '\\' && i + 1 < raw.length() && (raw.charAt(i + 1) == 'n' || raw.charAt(i + 1) == '&')) {
-                out.append(raw.charAt(i + 1) == 'n' ? ' ' : '&');
+            if (c == '\\' && i + 1 < src.length() && (src.charAt(i + 1) == 'n' || src.charAt(i + 1) == '&')) {
+                out.append(src.charAt(i + 1) == 'n' ? ' ' : '&');
                 i++;
                 continue;
             }
             out.append(Character.isWhitespace(c) ? ' ' : c);
         }
-        return out.toString();
+        return PageDoc.stripMarkdownInline(out.toString()).replaceAll("\\s+", " ").strip();
     }
 
     /** NFKC folds full-width letters and spaces before the lower-casing both sides of a search use. */
@@ -96,14 +116,27 @@ final class GuideSearch {
         return Normalizer.normalize(raw == null ? "" : raw, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
     }
 
-    /** Link tokens search by their visible label; every other token is markup, not text. */
+    /** Link, tip, badge and mark tokens search by their visible label; every other token is markup, not text. */
     private static String label(String body) {
-        for (String prefix : new String[]{"open_url:", "quest:", "recipe:"}) {
+        for (String prefix : new String[]{"open_url:", "quest:", "link:", "recipe:"}) {
             if (body.startsWith(prefix)) {
                 String rest = body.substring(prefix.length()).strip();
                 int split = rest.indexOf(' ');
                 return split < 0 ? "" : rest.substring(split + 1).strip();
             }
+        }
+        if (body.startsWith("tip:")) {
+            String rest = body.substring("tip:".length());
+            int bar = rest.indexOf('|');
+            return bar > 0 ? rest.substring(0, bar).strip() : "";
+        }
+        if (body.startsWith("badge:")) {
+            String[] parsed = FtbText.parseStyledTokenBody(body.substring("badge:".length()));
+            return parsed == null ? "" : parsed[0];
+        }
+        if (body.startsWith("mark:")) {
+            String[] parsed = FtbText.parseStyledTokenBody(body.substring("mark:".length()));
+            return parsed == null ? "" : parsed[0];
         }
         return null;
     }

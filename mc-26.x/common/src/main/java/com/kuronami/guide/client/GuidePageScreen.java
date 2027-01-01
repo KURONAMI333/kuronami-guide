@@ -534,6 +534,8 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             } else if (block instanceof PageDoc.Conditional conditional) {
                 collectParts(conditional.thenBlocks(), out);
                 collectParts(conditional.elseBlocks(), out);
+            } else if (block instanceof PageDoc.Card card) {
+                collectParts(card.blocks(), out);
             }
         }
     }
@@ -2131,11 +2133,85 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                     }
                 }
             }
+            case GuidePageLayout.PlacedCard card -> drawCard(g, card, off, mouseX, mouseY, glassSheet);
             case GuidePageLayout.PlacedRecipeEmbed row -> drawRecipeEmbed(g, row, off, mouseX, mouseY);
             case GuidePageLayout.PlacedPart row -> drawPart(g, row, off, mouseX, mouseY);
             case GuidePageLayout.PlacedQuestCard q -> drawQuestCard(g, q, off, mouseX, mouseY);
             case GuidePageLayout.PlacedActionButton b -> drawActionButton(g, b, off, mouseX, mouseY);
         }
+    }
+
+    /** Draws an atomic {@code :::card} block in {@code box} or {@code bar} style with clickable icon, title, tag and body. */
+    private void drawCard(GuiGraphicsExtractor g, GuidePageLayout.PlacedCard card, int off, int mouseX, int mouseY,
+                          boolean glassSheet) {
+        int cy = card.y() + off;
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        GuideDecorStyle.CardColors cc = GuideDecorStyle.cardColors(
+                card.tone(), card.style(), light, glassSheet,
+                Ui.PANEL, Ui.TEXT, Ui.HAIRLINE, Ui.DIVIDER,
+                Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                Ui.OVERLAY_0, Ui.GLASS_PAGE_CALLOUT_WARN);
+        boolean box = "box".equals(card.style());
+        if (box) {
+            if ((cc.bg() >>> 24) > 0) {
+                Ui.surface(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.bg());
+            }
+            if ((cc.border() >>> 24) > 0) {
+                Ui.outline(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.border());
+            }
+            g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
+        } else {
+            g.fill(card.x(), cy + 1, card.x() + 2, cy + card.h() - 1, cc.bar());
+        }
+        if (card.iconRect() != null && !card.icon().isEmpty()) {
+            GuidePageLayout.Rect ir = card.iconRect();
+            int iy = ir.y() + off;
+            FtbText.Token iconTok = FtbText.Token.item(card.icon(), 1);
+            ItemStack stack = stackOf(iconTok);
+            drawItem(g, stack, ir.x(), iy, ir.w());
+            if (!stack.isEmpty()) {
+                if (hit(mouseX, mouseY, ir.x(), iy, ir.w(), ir.h()) && inBody(iy, ir.h())) {
+                    if (isTagToken(iconTok)) {
+                        hoverTip = List.of(stack.getHoverName(), Component.literal(card.icon()));
+                    } else {
+                        hoverStack = stack;
+                    }
+                }
+                bodyClick(ir.x(), iy, ir.w(), ir.h(), () -> {
+                    ProgressFeedback.click();
+                    showRecipes(stack);
+                });
+            }
+        }
+        if (!card.titleLines().isEmpty()) {
+            drawLines(g, card.titleLines(), off, 1f, cc.headerText(), mouseX, mouseY, false, false);
+        }
+        if (card.tagRect() != null && !card.tag().isEmpty()) {
+            GuidePageLayout.Rect tr = card.tagRect();
+            int ty = tr.y() + off;
+            String tagTone = "warn".equals(card.tone()) ? "warn"
+                    : "accent".equals(card.tone()) ? "accent" : "neutral";
+            GuideDecorStyle.BadgeColors tc = currentBadgeColors(tagTone);
+            Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
+            Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
+            String shown = QuestBand.trim(font, card.tag(), Math.max(4, tr.w() - 8));
+            String drawn = tc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+            Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lineHeight(1f)) / 2), tc.text());
+        }
+        if (card.headerRuleY() >= 0) {
+            int innerX = card.x() + (box ? 10 : 8);
+            int innerRight = card.x() + card.w() - (box ? 8 : 0);
+            g.fill(innerX, card.headerRuleY() + off, innerRight, card.headerRuleY() + off + 1, cc.divider());
+        }
+        for (GuidePageLayout.Placed child : card.blocks()) {
+            drawBlock(g, child, off, mouseX, mouseY, glassSheet);
+        }
+    }
+
+    private static GuideDecorStyle.BadgeColors currentBadgeColors(String tone) {
+        return GuideDecorStyle.badgeColors(tone, Ui.PANEL, Ui.PAGE_HEADER, Ui.HAIRLINE, Ui.TEXT,
+                Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
+                Tiles.GREEN, Tiles.GREEN_TEXT);
     }
 
     /** A {@code {quest_card:...}} block: the other quest's own strip (state, tasks, rewards, claim) under a title
@@ -2260,6 +2336,40 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                     Ui.textScaled(g, font, piece.text(), px + 4, py, scale, Ui.TEXT);
                     continue;
                 }
+                if (kind == FtbText.Token.Kind.BADGE) {
+                    GuideDecorStyle.BadgeColors bc = currentBadgeColors(token.badgeTone());
+                    Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
+                    Ui.outline(g, px, py, pw, ph, Ui.R2, bc.border());
+                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 8));
+                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    Ui.textScaled(g, font, drawn, px + 4, py, scale, bc.text());
+                    continue;
+                }
+                if (kind == FtbText.Token.Kind.ITEM && token.hasItemBadge()) {
+                    GuideDecorStyle.BadgeColors bc = currentBadgeColors(token.itemBadgeTone());
+                    Ui.surface(g, px, py, pw, ph, Ui.R2, bc.bg());
+                    Ui.outline(g, px, py, pw, ph, Ui.R2, over ? Ui.ACCENT : bc.border());
+                    ItemStack stack = stackOf(token);
+                    drawItem(g, stack, px + 3, py + Math.max(0, (ph - 12) / 2), 12);
+                    int lh = lineHeight(scale);
+                    String shown = QuestBand.trim(font, piece.text(), Math.max(4, pw - 21));
+                    String drawn = bc.bold() && !shown.startsWith("§l") ? "§l" + shown : shown;
+                    Ui.textScaled(g, font, drawn, px + 17, py + Math.max(0, (ph - lh) / 2), scale, bc.text());
+                    if (!stack.isEmpty()) {
+                        if (over) {
+                            if (isTagToken(token)) {
+                                hoverTip = List.of(stack.getHoverName(), Component.literal(token.target()));
+                            } else {
+                                hoverStack = stack;
+                            }
+                        }
+                        bodyClick(px, py, Math.max(1, pw), Math.max(1, ph), () -> {
+                            ProgressFeedback.click();
+                            showRecipes(stack);
+                        });
+                    }
+                    continue;
+                }
                 int textX = px;
                 int textW = pw;
                 if (kind == FtbText.Token.Kind.TOOLTIP && piece.tipIcon()) {
@@ -2283,6 +2393,14 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                         || kind == FtbText.Token.Kind.ITEM_NAME) && over) {
                     color = Ui.ACCENT;
                 }
+                if (kind == FtbText.Token.Kind.MARK) {
+                    GuideDecorStyle.MarkColors mc = GuideDecorStyle.markColors(token.markTone(),
+                            Ui.PANEL, Ui.ACCENT, Ui.CALLOUT_WARN, color);
+                    int bandH = Math.max(3, Math.round(ph * 0.45f));
+                    int bandY = py + ph - bandH;
+                    g.fill(px, bandY, px + pw, bandY + bandH, mc.band());
+                    color = mc.text();
+                }
                 if (italic) {
                     Ui.textScaled(g, font, Ui.italic(piece.text()), textX, py, scale, color);
                 } else if (boldTint && !link && (Ui.PAGE_BOLD >>> 24) > 0
@@ -2290,6 +2408,9 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                     Ui.textScaled(g, font, Ui.emphasizeBold(piece.text(), Ui.PAGE_BOLD), textX, py, scale, color);
                 } else {
                     Ui.textScaled(g, font, piece.text(), textX, py, scale, color);
+                }
+                if (kind == FtbText.Token.Kind.UNDERLINE) {
+                    g.fill(px, py + ph - 1, px + pw, py + ph, GuideDecorStyle.underlineColor(Ui.PAGE_HEADING));
                 }
                 if (kind == FtbText.Token.Kind.TOOLTIP) {
                     g.fill(textX, py + ph - 1, textX + textW, py + ph, Ui.DIM);
@@ -2445,6 +2566,11 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                         return found;
                     }
                 }
+            } else if (placed instanceof GuidePageLayout.PlacedCard card) {
+                GuidePageLayout.PlacedHeading found = headingAt(card.blocks(), ordinal, seen);
+                if (found != null) {
+                    return found;
+                }
             }
         }
         return null;
@@ -2506,7 +2632,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             List<GuidePageLayout.Piece> pieces = new ArrayList<>(line.pieces().size());
             for (GuidePageLayout.Piece piece : line.pieces()) {
                 String text = piece.text();
-                if (!piece.icon() && !text.isEmpty() && !text.startsWith("§l")) {
+                FtbText.Token.Kind tk = piece.token() == null ? null : piece.token().kind();
+                boolean chipPiece = tk == FtbText.Token.Kind.KEYBIND || tk == FtbText.Token.Kind.BADGE
+                        || (tk == FtbText.Token.Kind.ITEM && piece.token().hasItemBadge());
+                if (!piece.icon() && !chipPiece && !text.isEmpty() && !text.startsWith("§l")) {
                     text = "§l" + text;
                 }
                 pieces.add(new GuidePageLayout.Piece(piece.token(), text, piece.x() + dx, piece.y(),

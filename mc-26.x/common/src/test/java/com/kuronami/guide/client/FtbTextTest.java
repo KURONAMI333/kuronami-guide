@@ -292,6 +292,78 @@ class FtbTextTest {
         }
     }
 
+    @Test
+    void badgeTokensParseTextAndAllTones() {
+        FtbText.Token plain = tokens("{badge:基本}").get(0);
+        assertEquals(FtbText.Token.Kind.BADGE, plain.kind());
+        assertEquals("基本", plain.text());
+        assertEquals("neutral", plain.badgeTone());
+
+        FtbText.Token accent = tokens("{badge:Step 1 tone=accent}").get(0);
+        assertEquals(FtbText.Token.Kind.BADGE, accent.kind());
+        assertEquals("Step 1", accent.text());
+        assertEquals("accent", accent.badgeTone());
+
+        FtbText.Token warn = tokens("{badge:\"火傷注意\" tone=warn}").get(0);
+        assertEquals("火傷注意", warn.text());
+        assertEquals("warn", warn.badgeTone());
+
+        FtbText.Token ok = tokens("{badge:達成 tone=ok}").get(0);
+        assertEquals("達成", ok.text());
+        assertEquals("ok", ok.badgeTone());
+
+        FtbText.Token fallback = tokens("{badge:Misc tone=unknown}").get(0);
+        assertEquals("Misc", fallback.text());
+        assertEquals("neutral", fallback.badgeTone());
+
+        for (String bad : List.of("{badge:}", "{badge:   }", "{badge:tone=accent}", "{badge:\"unclosed}")) {
+            assertTrue(tokens("x " + bad + " y").stream().noneMatch(t -> t.kind() == FtbText.Token.Kind.BADGE),
+                    "not a badge: " + bad);
+        }
+    }
+
+    @Test
+    void markTokensParseTextAndTones() {
+        FtbText.Token accent = tokens("{mark:重要ポイント}").get(0);
+        assertEquals(FtbText.Token.Kind.MARK, accent.kind());
+        assertEquals("重要ポイント", accent.text());
+        assertEquals("accent", accent.markTone());
+
+        FtbText.Token warn = tokens("{mark:焦げやすい tone=warn}").get(0);
+        assertEquals(FtbText.Token.Kind.MARK, warn.kind());
+        assertEquals("焦げやすい", warn.text());
+        assertEquals("warn", warn.markTone());
+
+        for (String bad : List.of("{mark:}", "{mark:   }", "{mark:tone=warn}")) {
+            assertTrue(tokens("x " + bad + " y").stream().noneMatch(t -> t.kind() == FtbText.Token.Kind.MARK),
+                    "not a mark: " + bad);
+        }
+    }
+
+    @Test
+    void anItemTokenCanCarryBadgeModeAndTone() {
+        FtbText.Token neutral = tokens("{item:minecraft:iron_ingot badge}").get(0);
+        assertEquals(FtbText.Token.Kind.ITEM, neutral.kind());
+        assertEquals("minecraft:iron_ingot", neutral.target());
+        assertTrue(neutral.hasItemBadge());
+        assertEquals("neutral", neutral.itemBadgeTone());
+        assertEquals(1, neutral.count());
+
+        FtbText.Token accent = tokens("{item:minecraft:iron_ingot 4 badge tone=accent}").get(0);
+        assertTrue(accent.hasItemBadge());
+        assertEquals("accent", accent.itemBadgeTone());
+        assertEquals(4, accent.count());
+
+        FtbText.Token tagged = tokens("{tag:minecraft:planks badge tone=accent}").get(0);
+        assertEquals("#minecraft:planks", tagged.target());
+        assertTrue(tagged.hasItemBadge());
+        assertEquals("accent", tagged.itemBadgeTone());
+
+        FtbText.Token plain = tokens("{item:minecraft:iron_ingot label}").get(0);
+        assertTrue(plain.hasItemLabel());
+        assertFalse(plain.hasItemBadge());
+    }
+
     private static int visibleWidth(String s) {
         return s.replaceAll("§.", "").length();
     }

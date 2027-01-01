@@ -705,4 +705,50 @@ class SpreadPageLayoutTest {
             }
         }
     }
+
+    @Test
+    void aCardMovesWholeToTheNextPageInsteadOfSplittingMidCard() {
+        // Fill most of page 1 so a 4-line card cannot fit the remaining height, but fits easily on page 2.
+        PageDoc.Card card = new PageDoc.Card("minecraft:iron_ingot", "鉄の精錬", "基本", "accent", "box", List.of(
+                lines(2),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("手順 A"))),
+                new PageDoc.Bullet(List.of(FtbText.Token.text("手順 B")))));
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(lines(6), card)));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        assertEquals(1, all.get(0).blocks().size(), "page 1 keeps only the preceding paragraph");
+        assertTrue(all.get(0).blocks().get(0) instanceof GuidePageLayout.PlacedParagraph);
+        assertEquals(1, all.get(1).blocks().size(), "the whole card moves atomically to page 2");
+        GuidePageLayout.PlacedCard placed = (GuidePageLayout.PlacedCard) all.get(1).blocks().get(0);
+        assertEquals("鉄の精錬", placed.title());
+        assertEquals(3, placed.blocks().size(), "all child blocks stay together inside the single card");
+        assertEquals(all.get(1).contentRect().y(), placed.y(), "starts cleanly at top of page 2");
+        assertTrue(placed.y() + placed.h() <= all.get(1).footerRect().y(), "never touches footer");
+    }
+
+    @Test
+    void anOversizedCardTallerThanAnEntirePageSplitsSafelyAcrossPages() {
+        List<PageDoc.Block> many = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            many.add(new PageDoc.Paragraph(List.of(FtbText.Token.text("Item line " + i + " " + "x".repeat(18))), false));
+        }
+        PageDoc.Card giant = new PageDoc.Card("", "Giant Catalog", "", "default", "box", many);
+        SpreadPageLayout.Document doc = layout(MEASURER, input(List.of(giant)));
+        List<SpreadPageLayout.PageSide> all = pages(doc);
+
+        int cardChunks = 0;
+        int totalChildren = 0;
+        for (SpreadPageLayout.PageSide side : all) {
+            for (GuidePageLayout.Placed placed : side.blocks()) {
+                if (placed instanceof GuidePageLayout.PlacedCard c) {
+                    cardChunks++;
+                    totalChildren += c.blocks().size();
+                    assertTrue(c.y() + c.h() <= side.footerRect().y(),
+                            "fallback chunk stays above footer on page " + side.pageNumber());
+                }
+            }
+        }
+        assertTrue(cardChunks >= 2, "an oversized card splits across multiple pages safely: " + cardChunks);
+        assertEquals(12, totalChildren, "every child block is preserved across chunks");
+    }
 }

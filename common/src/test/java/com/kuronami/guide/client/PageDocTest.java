@@ -352,6 +352,79 @@ class PageDocTest {
                 "an icon alone is no words");
         assertTrue(PageDoc.headingListed(List.of(FtbText.Token.item("minecraft:iron_ingot", 1,
                 Map.of("label", "true")))));
+        assertTrue(PageDoc.headingListed(List.of(FtbText.Token.item("minecraft:iron_ingot", 1,
+                Map.of("badge", "true")))));
         assertTrue(PageDoc.headingListed(List.of(FtbText.Token.itemName("minecraft:iron_ingot"))));
+    }
+
+    @Test
+    void inlineShorthandsCreateBadgeMarkAndUnderlineTokensWhileUnclosedStayLiteral() {
+        PageDoc.Paragraph p = (PageDoc.Paragraph) parse("手順: `右クリック` で ==強火== にして __弱火__ を保つ").get(0);
+        assertTrue(p.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.BADGE
+                && "右クリック".equals(t.text()) && "neutral".equals(t.badgeTone())));
+        assertTrue(p.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.MARK
+                && "強火".equals(t.text()) && "accent".equals(t.markTone())));
+        assertTrue(p.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.UNDERLINE
+                && "弱火".equals(t.text())));
+
+        // Unclosed backtick, highlight and underline stay literal
+        assertEquals("a `unclosed", textOf(((PageDoc.Paragraph) parse("a `unclosed").get(0)).tokens()));
+        assertEquals("a ==unclosed", textOf(((PageDoc.Paragraph) parse("a ==unclosed").get(0)).tokens()));
+        assertEquals("a __unclosed", textOf(((PageDoc.Paragraph) parse("a __unclosed").get(0)).tokens()));
+        assertTrue(((PageDoc.Paragraph) parse("a `unclosed").get(0)).tokens().stream()
+                .noneMatch(t -> t.kind() == FtbText.Token.Kind.BADGE));
+        assertTrue(((PageDoc.Paragraph) parse("a ==unclosed").get(0)).tokens().stream()
+                .noneMatch(t -> t.kind() == FtbText.Token.Kind.MARK));
+        assertTrue(((PageDoc.Paragraph) parse("a __unclosed").get(0)).tokens().stream()
+                .noneMatch(t -> t.kind() == FtbText.Token.Kind.UNDERLINE));
+    }
+
+    @Test
+    void doubleUnderscoreNeverMisfiresInsideIdentifiersOrBlankSpans() {
+        for (String ident : List.of("foo__bar", "foo__bar__baz", "a_b_c", "minecraft:iron_ingot",
+                "____", "__   __", "a __ b __ c")) {
+            PageDoc.Paragraph p = (PageDoc.Paragraph) parse(ident).get(0);
+            assertTrue(p.tokens().stream().noneMatch(t -> t.kind() == FtbText.Token.Kind.UNDERLINE),
+                    "must not underline: " + ident + " -> " + p.tokens());
+            assertEquals(ident, textOf(p.tokens()), "must stay intact: " + ident);
+        }
+        PageDoc.Paragraph jp = (PageDoc.Paragraph) parse("これは__重要語__です").get(0);
+        assertTrue(jp.tokens().stream().anyMatch(t -> t.kind() == FtbText.Token.Kind.UNDERLINE
+                && "重要語".equals(t.text())), "Japanese prose around __...__ parses cleanly: " + jp.tokens());
+    }
+
+    @Test
+    void cardFenceParsesAttributesAndNestedBlocksAndPlaysNiceWithIfAndRow() {
+        String doc = """
+                :::card icon=minecraft:iron_ingot title="鉄インゴット" tag="素材" tone=accent style=bar
+                基本の `精錬` 素材。
+                - ==溶鉱炉== で焼く
+                :::if reached:self
+                解放済み
+                :::
+                :::
+                """;
+        List<PageDoc.Block> blocks = parse(doc);
+        assertEquals(1, blocks.size());
+        PageDoc.Card card = (PageDoc.Card) blocks.get(0);
+        assertEquals("minecraft:iron_ingot", card.icon());
+        assertEquals("鉄インゴット", card.title());
+        assertEquals("素材", card.tag());
+        assertEquals("accent", card.tone());
+        assertEquals("bar", card.style());
+        assertEquals(3, card.blocks().size());
+        assertTrue(card.blocks().get(0) instanceof PageDoc.Paragraph);
+        assertTrue(card.blocks().get(1) instanceof PageDoc.Bullet);
+        assertTrue(card.blocks().get(2) instanceof PageDoc.Conditional);
+        assertEquals("reached:self", ((PageDoc.Conditional) card.blocks().get(2)).condition());
+
+        // Card nested inside :::if keeps its own :::
+        String nested = ":::if reached:self\n:::card title=\"内側\"\n本文\n:::\n:::";
+        List<PageDoc.Block> outer = parse(nested);
+        assertEquals(1, outer.size());
+        PageDoc.Conditional cond = (PageDoc.Conditional) outer.get(0);
+        assertEquals(1, cond.thenBlocks().size());
+        assertTrue(cond.thenBlocks().get(0) instanceof PageDoc.Card);
+        assertEquals("内側", ((PageDoc.Card) cond.thenBlocks().get(0)).title());
     }
 }

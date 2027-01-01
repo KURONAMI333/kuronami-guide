@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.7.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Inline text decoration primitives across spread, single-page, and canvas layouts (automatically theme-aware across `paper`, `dark`, `high_contrast`, `glass`, and custom palettes with WCAG contrast protection):
+  - **Inline badges**: `{badge:<text> [tone=neutral|accent|warn|ok]}` and Markdown backtick shorthand `` `<text>` `` (`neutral` tone), rendered as rounded chips matching `{key:...}` metrics. Unclosed backticks remain literal.
+  - **Item chips**: `{item:<id> badge [tone=neutral|accent]}` (also supported on `{tag:<id> badge ...}` and counted stacks), wrapping a 12px item icon and live item name inside a single rounded badge with full-chip hover tooltips and JEI/EMI/REI recipe lookup on click.
+  - **Notebook highlighters**: `==<text>==` (`accent`) and `{mark:<text> [tone=accent|warn]}`, painting a translucent lower-half marker band beneath the text without obscuring readability. Unclosed `==` remains literal.
+  - **Subtle underlines**: `__<text>__`, rendered as a 1px heading-ink underline distinct from accent links, with strict ASCII identifier boundary checks so `foo__bar` and `a_b_c` never misfire while prose works naturally across languages.
+- Atomic item card blocks (`:::card`):
+  - Added fenced `:::card [icon=<item_id>] [title=...] [tag=...] [tone=default|accent|warn] [style=box|bar]` ... `:::` containers supporting nested paragraphs, bullet lists, tables, badges, markers, keys, and item tokens.
+  - Automatically falls back to the live display name of `icon` when `title` is omitted, provides a clickable 12px header icon with item tooltips and recipe lookup, and displays `tag` as a right-aligned mini-badge.
+  - Measures each card atomically during spread pagination (`SpreadPageLayout`) so cards move intact to the next page instead of splitting mid-card (falling back to safe multi-page chunking only when a single card exceeds a full page height).
+- Plain-text extraction hygiene:
+  - Updated hover auto-summaries (`ClientText`) and full-text search indexing (`GuideSearch`) to extract clean readable prose from badges, highlighters, underlines, and `:::card` headers/bodies without leaking raw markup tokens.
+- `GuideSceneScreen` paper-theme contrast fix:
+  - Fixed header titles, subtitles, and footer control hints blending into the dark ground scrim (`GROUND_SCRIM`) on `paper` and other light themes by switching scrim-mounted chrome text and chips to high-contrast light inks while keeping materials cards and tooltips on their own surfaces.
+
 ## 2.6.1
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

@@ -17,7 +17,7 @@ final class PageDoc {
     /** One block of the page, in source order. */
     sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
             Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType,
-            Stamp {
+            Stamp, Card {
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -296,7 +296,42 @@ final class PageDoc {
         }
     }
 
-    /** One entry of a page's table of contents: heading level, its tokens and its plain title text. */
+    /**
+     * A fenced item card ({@code :::card [icon=<item_id>] [title="..."] [tag="..."] [tone=default|accent|warn]
+     * [style=box|bar]} ... {@code :::}): groups an item/topic heading and nested blocks into one atomic container
+     * that moves whole across spread page boundaries.
+     */
+    record Card(String icon, String title, String tag, String tone, String style, List<Block> blocks)
+            implements Block {
+        Card {
+            icon = icon == null ? "" : icon.strip();
+            title = title == null ? "" : title.strip();
+            tag = tag == null ? "" : tag.strip();
+            tone = normalizeCardTone(tone);
+            style = normalizeCardStyle(style);
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
+        }
+    }
+
+    /** Normalises a {@code :::card} tone to {@code default}, {@code accent} or {@code warn}. */
+    static String normalizeCardTone(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "default";
+        }
+        String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+        if ("accent".equals(s) || "warn".equals(s)) {
+            return s;
+        }
+        return "default";
+    }
+
+    /** Normalises a {@code :::card} style to {@code box} or {@code bar}. */
+    static String normalizeCardStyle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "box";
+        }
+        return "bar".equals(raw.strip().toLowerCase(java.util.Locale.ROOT)) ? "bar" : "box";
+    }
     record TocEntry(int level, List<FtbText.Token> tokens, String title) {
     }
 
@@ -321,8 +356,8 @@ final class PageDoc {
                     }
                 }
                 case ITEM -> {
-                    // an icon alone is no words of its own; a labelled item draws its live name
-                    if (token.hasItemLabel()) {
+                    // an icon alone is no words of its own; a labelled or badged item draws its live name
+                    if (token.hasItemLabel() || token.hasItemBadge()) {
                         return true;
                     }
                 }
@@ -375,6 +410,8 @@ final class PageDoc {
             } else if (block instanceof Conditional conditional) {
                 collectTocEntries(conditional.thenBlocks(), out);
                 collectTocEntries(conditional.elseBlocks(), out);
+            } else if (block instanceof Card card) {
+                collectTocEntries(card.blocks(), out);
             }
         }
     }
@@ -488,11 +525,14 @@ final class PageDoc {
     /** How deep {@code :::if} fences may nest; a fence opened deeper than this is flattened into its parent. */
     private static final int MAX_IF_DEPTH = 3;
 
+    /** How deep {@code :::card} fences may nest; a fence opened deeper than this is flattened into its parent. */
+    private static final int MAX_CARD_DEPTH = 2;
+
     private static List<Block> parseRange(List<FtbText.Line> lines, int depth) {
-        return parseRange(lines, depth, 0);
+        return parseRange(lines, depth, 0, 0);
     }
 
-    private static List<Block> parseRange(List<FtbText.Line> lines, int depth, int ifDepth) {
+    private static List<Block> parseRange(List<FtbText.Line> lines, int depth, int ifDepth, int cardDepth) {
         List<Block> out = new ArrayList<>();
         boolean blankBefore = false;
         int i = 0;
@@ -514,9 +554,23 @@ final class PageDoc {
                     }
                     IfScan scan = scanIf(lines, i);
                     out.add(new Conditional(conditionOf(trimmed),
-                            parseRange(scan.thenLines(), depth, ifDepth + 1),
+                            parseRange(scan.thenLines(), depth, ifDepth + 1, cardDepth),
                             scan.elseLines() == null ? List.of()
-                                    : parseRange(scan.elseLines(), depth, ifDepth + 1)));
+                                    : parseRange(scan.elseLines(), depth, ifDepth + 1, cardDepth)));
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
+                if (isCardStart(trimmed)) {
+                    if (cardDepth >= MAX_CARD_DEPTH) {
+                        i++;
+                        continue;
+                    }
+                    CardScan scan = scanCard(lines, i);
+                    Block card = buildCard(trimmed, scan, depth, ifDepth, cardDepth);
+                    if (card != null) {
+                        out.add(card);
+                    }
                     i = scan.next();
                     blankBefore = false;
                     continue;
@@ -537,7 +591,7 @@ final class PageDoc {
                         continue;
                     }
                     RowScan scan = scanRow(lines, i);
-                    Block row = buildRow(scan, depth);
+                    Block row = buildRow(scan, depth, ifDepth, cardDepth);
                     if (row != null) {
                         out.add(row);
                     }
@@ -1083,11 +1137,12 @@ final class PageDoc {
     }
 
     /**
-     * Turns paired inline markers in every TEXT token into legacy markup: {@code **bold**} {@code §l},
-     * {@code *italic*} and {@code _italic_} {@code §o}, {@code __underline__} {@code §n}, {@code ~~strike~~}
-     * {@code §m} and {@code `code`} {@code §7}. An unclosed marker stays as written, and a backslash before a
-     * marker character writes it literally. A single {@code _} only opens when the characters outside it are not
-     * letters or digits, so {@code minecraft:iron_ingot} keeps its underscores.
+     * Turns paired inline markers in every TEXT token into inline tokens and legacy markup:
+     * {@code `<text>`} becomes a neutral {@link FtbText.Token.Kind#BADGE}, {@code ==<text>==} becomes an accent
+     * {@link FtbText.Token.Kind#MARK}, {@code __<text>__} (strictly bounded against identifier words) becomes an
+     * {@link FtbText.Token.Kind#UNDERLINE}, while {@code **bold**} ({@code §l}), {@code *italic*} / {@code _italic_}
+     * ({@code §o}) and {@code ~~strike~~} ({@code §m}) stay legacy codes. Unclosed markers stay as written, and a
+     * backslash before a marker character writes it literally.
      */
     private static List<FtbText.Token> decorate(List<FtbText.Token> tokens) {
         List<FtbText.Token> out = new ArrayList<>(tokens.size());
@@ -1096,27 +1151,116 @@ final class PageDoc {
                 out.add(token);
                 continue;
             }
-            String text = decorate(token.text());
-            if (!text.isEmpty()) {
-                out.add(withText(token, text));
-            }
+            decorateTextInto(token.text(), out);
         }
         return List.copyOf(out);
     }
 
-    private static String decorate(String text) {
+    private static void decorateTextInto(String text, List<FtbText.Token> out) {
+        StringBuilder buf = new StringBuilder(text.length());
+        int i = 0;
+        int len = text.length();
+        while (i < len) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < len && "\\*_`~=".indexOf(text.charAt(i + 1)) >= 0) {
+                buf.append(text.charAt(i + 1));
+                i += 2;
+                continue;
+            }
+            if (c == '`') {
+                int close = text.indexOf('`', i + 1);
+                if (close > i + 1) {
+                    String inner = text.substring(i + 1, close);
+                    if (!inner.isBlank()) {
+                        flushText(buf, out);
+                        out.add(FtbText.Token.badge(inner, "neutral"));
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                buf.append('`');
+                i++;
+                continue;
+            }
+            if (text.startsWith("==", i)) {
+                int close = closeOfMark(text, i);
+                if (close > i + 2) {
+                    String inner = text.substring(i + 2, close);
+                    flushText(buf, out);
+                    out.add(FtbText.Token.mark(decorateLegacyOnly(inner), "accent"));
+                    i = close + 2;
+                    continue;
+                }
+                buf.append("==");
+                i += 2;
+                continue;
+            }
+            if (text.startsWith("__", i)) {
+                int runEnd = i;
+                while (runEnd < len && text.charAt(runEnd) == '_') {
+                    runEnd++;
+                }
+                if (runEnd - i == 2) {
+                    int close = closeOfUnderline(text, i);
+                    if (close > i + 2) {
+                        String inner = text.substring(i + 2, close);
+                        flushText(buf, out);
+                        out.add(FtbText.Token.underline(decorateLegacyOnly(inner)));
+                        i = close + 2;
+                        continue;
+                    }
+                }
+                buf.append(text, i, runEnd);
+                i = runEnd;
+                continue;
+            }
+            String[] legacy = {"**", "~~", "*", "_"};
+            boolean matched = false;
+            for (String marker : legacy) {
+                if (!text.startsWith(marker, i)) {
+                    continue;
+                }
+                int close = closeOf(text, marker, i);
+                if (close < 0) {
+                    buf.append(marker);
+                    i += marker.length();
+                } else {
+                    char code = switch (marker) {
+                        case "**" -> 'l';
+                        case "~~" -> 'm';
+                        default -> 'o';
+                    };
+                    buf.append('\u00a7').append(code)
+                            .append(text, i + marker.length(), close)
+                            .append("\u00a7r");
+                    i = close + marker.length();
+                }
+                matched = true;
+                break;
+            }
+            if (!matched) {
+                buf.append(c);
+                i++;
+            }
+        }
+        flushText(buf, out);
+    }
+
+    /** Applies only legacy markers ({@code **}, {@code ~~}, {@code *}, {@code _}) inside a mark or underline run. */
+    private static String decorateLegacyOnly(String text) {
         StringBuilder out = new StringBuilder(text.length());
         int i = 0;
-        while (i < text.length()) {
+        int len = text.length();
+        while (i < len) {
             char c = text.charAt(i);
-            if (c == '\\' && i + 1 < text.length() && "\\*_`~".indexOf(text.charAt(i + 1)) >= 0) {
+            if (c == '\\' && i + 1 < len && "\\*_`~=".indexOf(text.charAt(i + 1)) >= 0) {
                 out.append(text.charAt(i + 1));
                 i += 2;
                 continue;
             }
-            String[] markers = {"**", "__", "~~", "`", "*", "_"};
+            String[] legacy = {"**", "~~", "*", "_"};
             boolean matched = false;
-            for (String marker : markers) {
+            for (String marker : legacy) {
                 if (!text.startsWith(marker, i)) {
                     continue;
                 }
@@ -1127,9 +1271,7 @@ final class PageDoc {
                 } else {
                     char code = switch (marker) {
                         case "**" -> 'l';
-                        case "__" -> 'n';
                         case "~~" -> 'm';
-                        case "`" -> '7';
                         default -> 'o';
                     };
                     out.append('\u00a7').append(code)
@@ -1146,6 +1288,81 @@ final class PageDoc {
             }
         }
         return out.toString();
+    }
+
+    private static void flushText(StringBuilder buf, List<FtbText.Token> out) {
+        if (!buf.isEmpty()) {
+            out.add(FtbText.Token.text(buf.toString()));
+            buf.setLength(0);
+        }
+    }
+
+    /**
+     * Strips paired inline Markdown markers ({@code `...`}, {@code ==...==}, {@code __...__}, {@code **...**},
+     * {@code ~~...~~}, {@code *...*}, {@code _..._}) to clean plain text using the exact same boundary rules as
+     * {@link #decorate}, so identifiers like {@code foo__bar} and {@code a_b_c} stay intact.
+     */
+    static String stripMarkdownInline(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        List<FtbText.Token> tokens = new ArrayList<>();
+        decorateTextInto(text, tokens);
+        return plainText(tokens);
+    }
+
+    /** Where an {@code ==...==} highlight opened at {@code open} closes, or -1 when unclosed or blank/all-'='. */
+    private static int closeOfMark(String text, int open) {
+        int close = text.indexOf("==", open + 2);
+        if (close <= open + 2) {
+            return -1;
+        }
+        String inner = text.substring(open + 2, close);
+        if (inner.isBlank()) {
+            return -1;
+        }
+        boolean allEquals = true;
+        for (int k = 0; k < inner.length(); k++) {
+            if (inner.charAt(k) != '=') {
+                allEquals = false;
+                break;
+            }
+        }
+        return allEquals ? -1 : close;
+    }
+
+    /**
+     * Where an {@code __...__} underline opened at {@code open} closes, or -1 when unclosed, blank or inside an
+     * ASCII identifier ({@code foo__bar}, {@code a_b_c}). Non-ASCII prose (such as Japanese) is allowed outside the
+     * delimiters while ASCII word characters are rejected.
+     */
+    private static int closeOfUnderline(String text, int open) {
+        int len = text.length();
+        if (open > 0 && isAsciiIdent(text.charAt(open - 1))) {
+            return -1;
+        }
+        if (open + 2 >= len || text.charAt(open + 2) == '_' || Character.isWhitespace(text.charAt(open + 2))) {
+            return -1;
+        }
+        int from = open + 2;
+        while (from < len) {
+            int close = text.indexOf("__", from);
+            if (close < 0) {
+                return -1;
+            }
+            if (close > open + 2
+                    && !Character.isWhitespace(text.charAt(close - 1))
+                    && text.charAt(close - 1) != '_'
+                    && (close + 2 >= len || !isAsciiIdent(text.charAt(close + 2)))) {
+                return close;
+            }
+            from = close + 1;
+        }
+        return -1;
+    }
+
+    private static boolean isAsciiIdent(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
     }
 
     /**
@@ -1237,6 +1454,8 @@ final class PageDoc {
                 stack.add('I');
             } else if (isRowStart(trimmed)) {
                 stack.add('R');
+            } else if (isCardStart(trimmed)) {
+                stack.add('C');
             } else if (isElse(trimmed)) {
                 if (stack.size() == 1 && elseAt < 0) {
                     elseAt = j;
@@ -1253,6 +1472,83 @@ final class PageDoc {
         List<FtbText.Line> elseLines = elseAt >= 0
                 ? List.copyOf(lines.subList(elseAt + 1, end)) : null;
         return new IfScan(thenLines, elseLines, end < lines.size() ? end + 1 : lines.size());
+    }
+
+    /** Whether a trimmed plain line opens a card fence ({@code :::card [icon=...] [title=...] ...}). */
+    static boolean isCardStart(String trimmed) {
+        return trimmed.equals(":::card") || trimmed.startsWith(":::card ") || trimmed.startsWith(":::card\t");
+    }
+
+    /**
+     * Extracts plain readable header words ({@code title} and {@code tag}) from a {@code :::card ...} opening line
+     * for plain-text summaries and search indexing, never leaking syntax attributes.
+     */
+    static String extractCardHeaderText(String trimmedCardLine, boolean includeTag) {
+        if (trimmedCardLine == null || !isCardStart(trimmedCardLine)) {
+            return "";
+        }
+        String rest = trimmedCardLine.length() > ":::card".length()
+                ? trimmedCardLine.substring(":::card".length()).strip() : "";
+        if (rest.isEmpty()) {
+            return "";
+        }
+        java.util.Map<String, String> attrs = FtbText.parseAttrs(FtbText.splitQuoted(rest), 0);
+        String title = attrs.getOrDefault("title", "").strip();
+        String tag = includeTag ? attrs.getOrDefault("tag", "").strip() : "";
+        if (!title.isEmpty() && !tag.isEmpty()) {
+            return title + " " + tag;
+        }
+        return !title.isEmpty() ? title : tag;
+    }
+
+    private record CardScan(List<FtbText.Line> bodyLines, int next) {
+    }
+
+    /** Collects the lines inside a {@code :::card} fence, keeping nested fences intact with their own {@code :::}. */
+    private static CardScan scanCard(List<FtbText.Line> lines, int start) {
+        List<Character> stack = new ArrayList<>();
+        stack.add('C');
+        int end = lines.size();
+        for (int j = start + 1; j < lines.size(); j++) {
+            String fence = plain(lines.get(j));
+            if (fence == null) {
+                continue;
+            }
+            String trimmed = fence.strip();
+            if (isIfStart(trimmed)) {
+                stack.add('I');
+            } else if (isRowStart(trimmed)) {
+                stack.add('R');
+            } else if (isCardStart(trimmed)) {
+                stack.add('C');
+            } else if (isRowEnd(trimmed)) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
+                    end = j;
+                    break;
+                }
+            }
+        }
+        List<FtbText.Line> body = List.copyOf(lines.subList(start + 1, end));
+        return new CardScan(body, end < lines.size() ? end + 1 : lines.size());
+    }
+
+    private static Block buildCard(String trimmedHead, CardScan scan, int depth, int ifDepth, int cardDepth) {
+        String rest = trimmedHead.length() > ":::card".length()
+                ? trimmedHead.substring(":::card".length()).strip() : "";
+        java.util.Map<String, String> attrs = rest.isEmpty()
+                ? java.util.Map.of() : FtbText.parseAttrs(FtbText.splitQuoted(rest), 0);
+        String rawIcon = attrs.getOrDefault("icon", "").strip();
+        String icon = !rawIcon.isEmpty() && FtbText.itemTargetOk(rawIcon) ? rawIcon : "";
+        String title = attrs.getOrDefault("title", "").strip();
+        String tag = attrs.getOrDefault("tag", "").strip();
+        String tone = normalizeCardTone(attrs.get("tone"));
+        String style = normalizeCardStyle(attrs.get("style"));
+        List<Block> body = parseRange(scan.bodyLines(), depth, ifDepth, cardDepth + 1);
+        if (icon.isEmpty() && title.isEmpty() && tag.isEmpty() && body.isEmpty()) {
+            return null;
+        }
+        return new Card(icon, title, tag, tone, style, body);
     }
 
     /** Whether a trimmed plain line opens a row fence ({@code :::row} optionally followed by {@code 1:2} weights). */
@@ -1313,6 +1609,8 @@ final class PageDoc {
                 stack.add('R');
             } else if (trimmed != null && isIfStart(trimmed)) {
                 stack.add('I');
+            } else if (trimmed != null && isCardStart(trimmed)) {
+                stack.add('C');
             } else if (trimmed != null && isRowCol(trimmed) && stack.size() == 1) {
                 columns.add(new ArrayList<>());
                 j++;
@@ -1331,11 +1629,11 @@ final class PageDoc {
     }
 
     /** The row block a scanned fence makes: each column parsed on its own, empty columns dropped with their weight. */
-    private static Block buildRow(RowScan scan, int depth) {
+    private static Block buildRow(RowScan scan, int depth, int ifDepth, int cardDepth) {
         List<List<Block>> columns = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
         for (int c = 0; c < scan.columns().size(); c++) {
-            List<Block> parsed = parseRange(scan.columns().get(c), depth + 1);
+            List<Block> parsed = parseRange(scan.columns().get(c), depth + 1, ifDepth, cardDepth);
             if (parsed.isEmpty()) {
                 continue;
             }

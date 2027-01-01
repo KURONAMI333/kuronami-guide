@@ -64,4 +64,22 @@ class ClientTextTest {
         String expected = "## Introduction\n\nHello there\n\n> Welcome";
         assertEquals(expected, ClientText.resolveMarkdownLangKeys(body, ClientTextTest::lang));
     }
+
+    @Test
+    void firstSummaryLineExtractsCleanPlainTextFromNewDecorationsAndCards() {
+        String body = """
+                :::card icon=minecraft:iron_ingot title="かまど" tag="調理器具" tone=accent
+                {badge:基本 tone=accent} の ==薪をくべて== `右クリック` と __弱火__ で炊く。
+                :::
+                """;
+        String summary = ClientText.firstSummaryLine(body, 64);
+        assertEquals("基本 の 薪をくべて 右クリック と 弱火 で炊く。", summary);
+
+        String markOnly = "{mark:焦げ注意 tone=warn} の扱いと foo__bar を確認する。";
+        assertEquals("焦げ注意 の扱いと foo__bar を確認する。", ClientText.firstSummaryLine(markOnly, 64));
+
+        // Card with no body prose falls back cleanly to its title without leaking card syntax
+        String headerOnly = ":::card icon=minecraft:iron_ingot title=\"かまど\" tag=\"基本\" style=box\n{item_grid:minecraft:iron_ingot}\n:::";
+        assertEquals("かまど", ClientText.firstSummaryLine(headerOnly, 48));
+    }
 }

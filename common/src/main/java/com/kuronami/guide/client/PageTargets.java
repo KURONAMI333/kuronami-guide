@@ -152,6 +152,8 @@ public final class PageTargets {
             } else if (block instanceof PageDoc.Conditional conditional) {
                 walkBlocks(conditionHolds(nodeKey, conditional.condition())
                         ? conditional.thenBlocks() : conditional.elseBlocks(), nodeKey, out);
+            } else if (block instanceof PageDoc.Card card) {
+                walkBlocks(card.blocks(), nodeKey, out);
             } else {
                 out.accept(block);
             }

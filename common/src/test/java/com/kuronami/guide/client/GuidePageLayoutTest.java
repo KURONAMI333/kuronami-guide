@@ -1085,4 +1085,54 @@ class GuidePageLayoutTest {
                 icon.get(0), "the table cell reserves the icon plus its gap");
     }
 
+    @Test
+    void inlineBadgeItemBadgeMarkAndUnderlineFlowCleanly() {
+        List<PageDoc.Block> parsed = PageDoc.parse(FtbText.descriptionLines(
+                "{badge:基本} {badge:重要 tone=accent} {item:minecraft:iron_ingot badge tone=accent} ==ハイライト== __下線__"));
+        GuidePageLayout.Page page = GuidePageLayout.layout(800, 500, false, false, "Ch", "T", "", "Back",
+                parsed, 0, List.of(), List.of(), MEASURER);
+        GuidePageLayout.PlacedParagraph para = (GuidePageLayout.PlacedParagraph) page.blocks().get(0);
+        List<GuidePageLayout.Piece> pieces = para.lines().stream().flatMap(l -> l.pieces().stream()).toList();
+
+        GuidePageLayout.Piece neutralBadge = pieces.stream()
+                .filter(p -> p.token().kind() == FtbText.Token.Kind.BADGE && "neutral".equals(p.token().badgeTone()))
+                .findFirst().orElseThrow();
+        assertEquals(MEASURER.width("基本", 1f) + 8, neutralBadge.w());
+
+        GuidePageLayout.Piece itemBadge = pieces.stream()
+                .filter(p -> p.token().kind() == FtbText.Token.Kind.ITEM && p.token().hasItemBadge())
+                .findFirst().orElseThrow();
+        assertFalse(itemBadge.icon(), "item badge is one unified chip piece");
+        assertTrue(itemBadge.w() >= 21 + MEASURER.width("minecraft:iron_ingot", 1f));
+        assertTrue(itemBadge.h() >= 12);
+
+        assertTrue(pieces.stream().anyMatch(p -> p.token().kind() == FtbText.Token.Kind.MARK
+                && "ハイライト".equals(p.text())));
+        assertTrue(pieces.stream().anyMatch(p -> p.token().kind() == FtbText.Token.Kind.UNDERLINE
+                && "下線".equals(p.text())));
+    }
+
+    @Test
+    void cardBlockResolvesIconTitleTagAndNestedBlocksInBoxAndBarStyles() {
+        List<PageDoc.Block> blocks = PageDoc.parse(FtbText.descriptionLines(
+                ":::card icon=minecraft:iron_ingot tag=\"素材\" tone=accent style=box\n本文行\n:::\n"
+                        + ":::card title=\"簡略\" style=bar\n箇条書き\n:::"));
+        GuidePageLayout.Page page = GuidePageLayout.layout(800, 500, false, false, "Ch", "T", "", "Back",
+                blocks, 0, List.of(), List.of(), MEASURER);
+        assertEquals(2, page.blocks().size());
+        GuidePageLayout.PlacedCard box = (GuidePageLayout.PlacedCard) page.blocks().get(0);
+        assertEquals("box", box.style());
+        assertEquals("minecraft:iron_ingot", box.title(), "omitted title falls back to live item name");
+        assertNotNull(box.iconRect());
+        assertNotNull(box.tagRect());
+        assertTrue(box.headerRuleY() > box.y(), "box card with header and body places a header rule");
+        assertEquals(1, box.blocks().size());
+        assertTrue(box.tagRect().x() >= box.iconRect().right());
+
+        GuidePageLayout.PlacedCard bar = (GuidePageLayout.PlacedCard) page.blocks().get(1);
+        assertEquals("bar", bar.style());
+        assertEquals(-1, bar.headerRuleY(), "bar card omits the heavy horizontal divider");
+        assertTrue(bar.y() >= box.y() + box.h(), "cards stack without overlapping");
+    }
+
 }
