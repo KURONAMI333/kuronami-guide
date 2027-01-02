@@ -630,8 +630,9 @@ public final class BookLibraryScreen extends GuideScreen {
         if (searchOverlay != null && searchOverlay.isOpen()) {
             return searchOverlay.mouseScrolled(mouseX, mouseY, deltaY);
         }
+        double ly = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
         if (lastPlan != null && lastPlan.maxScroll() > 0
-                && mouseY >= lastPlan.viewTop() && mouseY < lastPlan.viewBottom()) {
+                && ly >= lastPlan.viewTop() && ly < lastPlan.viewBottom()) {
             scrollTarget = Math.clamp(scrollTarget - (float) deltaY * 38f, 0, lastPlan.maxScroll());
             return true;
         }

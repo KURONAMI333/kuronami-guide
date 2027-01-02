@@ -633,19 +633,29 @@ public final class SettingsScreen extends GuideScreen {
     private void renderPlain(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
         g.fill(0, 0, width, height, Ui.GROUND);
-        int x = (width - PANEL_W) / 2;
+        int uw = logicalWidth();
+        int lmx = (int) Math.round(GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio));
+        int lmy = (int) Math.round(GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio));
+        int x = (uw - PANEL_W) / 2;
         int y = titleY();
         int top = panelTop();
         int h = panelHeight();
         scrollTarget = Math.clamp(scrollTarget, 0, maxScroll());
         scroll += (scrollTarget - scroll) * 0.35f;
         scroll = Math.clamp(scroll, 0, maxScroll());
-        Ui.textCenter(g, font, title, width / 2, y, Ui.TEXT);
+        g.pose().pushMatrix();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio);
+        }
+        Ui.textCenter(g, font, title, uw / 2, y, Ui.TEXT);
         Ui.surface(g, x, top, PANEL_W, h, Ui.R4, Ui.PANEL_TRANSLUCENT);
         Ui.outline(g, x, top, PANEL_W, h, Ui.R4, Ui.HAIRLINE);
         int listTop = top + 4;
         int listBottom = top + h - 4;
-        drawRows(g, x, listTop, PANEL_W, listBottom, mouseX, mouseY, null);
+        int[] sc = uiScaleRatio != 1f
+                ? GuideUiScale.toMcScissor(x, listTop, x + PANEL_W, listBottom, uiScaleRatio)
+                : null;
+        drawRows(g, x, listTop, PANEL_W, listBottom, lmx, lmy, sc);
         if (maxScroll() > 0) {
             int track = h - 8;
             int knobH = Math.max(12, Math.round(track * h / (float) contentHeight()));
@@ -829,9 +839,11 @@ public final class SettingsScreen extends GuideScreen {
             }
             return true;
         }
-        int x = (width - PANEL_W) / 2;
+        double lx = GuideUiScale.toLogicalMouse(mx, uiScaleRatio);
+        double ly = GuideUiScale.toLogicalMouse(my, uiScaleRatio);
+        int x = (logicalWidth() - PANEL_W) / 2;
         int top = panelTop();
-        if (maxScroll() > 0 && mx >= x && mx < x + PANEL_W && my >= top && my < top + panelHeight()) {
+        if (maxScroll() > 0 && lx >= x && lx < x + PANEL_W && ly >= top && ly < top + panelHeight()) {
             scrollTarget = Math.clamp(scrollTarget - (float) scrollY * rowHeight() * 2, 0, maxScroll());
             return true;
         }

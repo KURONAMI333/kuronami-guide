@@ -250,12 +250,11 @@ public class ProgressScreen extends GuideScreen {
                 return;
             }
         }
-        if (chapter != null && BookIndexLogic.indexLayoutOf(m,
-                BookIndexLogic.effectiveBookId(chapter)) != null) {
-            String wanted = BookIndexLogic.effectiveBookId(chapter);
-            ClientModel.BookMeta meta = m.bookMeta(wanted);
-            BookSpreadIndexScreen.open(null, wanted, meta != null && meta.softProgress() ? null : chapter.id);
-            return;
+        if (chapter != null) {
+            String chapterBook = BookIndexLogic.effectiveBookId(chapter);
+            if (chapterBook != null && openBookRoute(null, m, chapterBook, chapter, false, false)) {
+                return;
+            }
         }
         ProgressFeedback.click();
         GuiCompat.setScreen(Minecraft.getInstance(), new ProgressScreen());
@@ -270,18 +269,16 @@ public class ProgressScreen extends GuideScreen {
             return;
         }
         String remembered = rememberedChapter(bookId);
-        String chapterId = chapters.get(0).id;
+        ClientModel.Chapter entry = chapters.get(0);
         for (ClientModel.Chapter chapter : chapters) {
             if (chapter.id.equals(remembered)) {
-                chapterId = chapter.id;
+                entry = chapter;
                 break;
             }
         }
-        ClientModel.BookMeta meta = m.bookMeta(bookId);
-        if (BookIndexLogic.indexLayoutOf(m, bookId) != null) {
-            BookSpreadIndexScreen.open(null, bookId, meta != null && meta.softProgress() ? null : chapterId);
-        } else {
-            openTree(bookId, chapterId);
+        String wanted = BookIndexLogic.effectiveBookId(entry);
+        if (!openBookRoute(null, m, wanted, entry, true, true)) {
+            openTree(wanted, entry.id);
         }
     }
 
@@ -415,37 +412,7 @@ public class ProgressScreen extends GuideScreen {
             }
         }
         String wanted = BookIndexLogic.effectiveBookId(entry);
-        ClientModel.BookMeta meta = m.bookMeta(wanted);
-        BookShell shell = meta == null ? BookShell.EMPTY
-                : meta.shell().resolved(net.minecraft.client.Minecraft.getInstance().getResourceManager());
-        // the same suspension the index and page entries make: moving between book screens flushes no toasts
-        PendingToasts.suspendOnce();
-        java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
-                shell.screen(), new BookScreenFactory.Context(null, wanted, entry.id, null));
-        if (bookScreen.isPresent()) {
-            BookOpenHistory.get().recordOpen(wanted);
-            GuiCompat.setScreen(Minecraft.getInstance(), bookScreen.get());
-            return;
-        }
-        // a canvas book draws its own screen from its frame's slots
-        if (CanvasBookScreen.openIfCanvas(null, wanted, entry.id, null)) {
-            BookOpenHistory.get().recordOpen(wanted);
-            return;
-        }
-        boolean split = meta != null && ("split".equals(meta.pageLayout())
-                || "split".equals(shell.frame().layout()));
-        if (split) {
-            // a split book opens straight on its two panes, at the first node it can show
-            String first = firstDisplayableNode(m, entry, wanted);
-            if (first != null) {
-                BookOpenHistory.get().recordOpen(wanted);
-                GuidePageScreen.open(null, first);
-                return;
-            }
-        }
-        if (BookIndexLogic.indexLayoutOf(m, wanted) != null) {
-            BookSpreadIndexScreen.open(null, wanted, meta != null && meta.softProgress() ? null : entry.id);
-        } else {
+        if (!openBookRoute(null, m, wanted, entry, true, true)) {
             BookOpenHistory.get().recordOpen(wanted);
             openTree(wanted, entry.id);
         }

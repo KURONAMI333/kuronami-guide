@@ -266,18 +266,22 @@ public final class RecipePanelStyle {
             return;
         }
         ClientModel.BookMeta book = currentBook();
+        PanelOverride ov = currentOverride();
         if (ClientConfig.highContrast()) {
             drawFlat(g, x, y, w, h, Ui.RECIPE_PANEL, Ui.RECIPE_PANEL_EDGE);
             return;
         }
-        String panel = book == null ? null : book.recipePanel();
-        int fill = panelColor(panel, Ui.RECIPE_PANEL);
-        int edge = edgeColor(panel, book == null ? null : book.recipePanelEdge(), Ui.RECIPE_PANEL_EDGE);
-        Identifier texture = resolveTexture(book == null ? null : book.recipePanelTexture());
-        if (texture != null && nineSlice(g, texture, x, y, w, h)) {
-            return;
+        int[] colors = resolveColors(book, ov, Ui.RECIPE_PANEL, Ui.RECIPE_PANEL_EDGE);
+        boolean explicitColor = ov != null && (ov.bg() != null || ov.edge() != null);
+        if (!explicitColor) {
+            String effectiveTheme = resolveEffectiveTheme(book, ov);
+            Identifier texture = resolveTexture(book == null ? null : book.recipePanelTexture(),
+                    effectiveTheme != null ? effectiveTheme : Ui.activeTheme());
+            if (texture != null && nineSlice(g, texture, x, y, w, h)) {
+                return;
+            }
         }
-        drawFlat(g, x, y, w, h, fill, edge);
+        drawFlat(g, x, y, w, h, colors[0], colors[1]);
     }
 
     private static void drawFlat(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int edge) {
@@ -294,12 +298,12 @@ public final class RecipePanelStyle {
         TEXTURES.clear();
     }
 
-    private static Identifier resolveTexture(String bookTexture) {
+    private static Identifier resolveTexture(String bookTexture, String themeId) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getResourceManager() == null) {
             return null;
         }
-        for (String candidate : textureCandidates(bookTexture, Ui.activeTheme())) {
+        for (String candidate : textureCandidates(bookTexture, themeId)) {
             Optional<Identifier> resolved = TEXTURES.computeIfAbsent(candidate, RecipePanelStyle::lookupTexture);
             if (resolved.isPresent()) {
                 return resolved.get();

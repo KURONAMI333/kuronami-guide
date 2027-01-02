@@ -181,6 +181,13 @@ final class GuideEntityPreview {
                           float scale, float rotationDeg, float offset, @Nullable int[] scissor,
                           @Nullable String style, @Nullable Integer tint,
                           @Nullable EntityPreviewContext context) {
+        return render(g, entity, id, x, y, w, h, scale, rotationDeg, offset, scissor, style, tint, context, Float.NaN);
+    }
+
+    static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
+                          float scale, float rotationDeg, float offset, @Nullable int[] scissor,
+                          @Nullable String style, @Nullable Integer tint,
+                          @Nullable EntityPreviewContext context, float pitchOverrideDeg) {
         if (entity == null || w <= 0 || h <= 0) {
             return false;
         }
@@ -193,10 +200,14 @@ final class GuideEntityPreview {
             GuideClientApi.applyEntityPreviewCustomizer(baseEntityId, entity, context);
         }
         String mode = PageDoc.normalizeEntityStyle(style, false);
-        float bbW = Math.max(0.1f, entity.getBbWidth());
-        float bbH = Math.max(0.1f, entity.getBbHeight());
-        float fit = Math.min(w / (bbW * 2.2f), h / (bbH * 1.15f));
-        float size = Math.max(1f, fit * Math.max(0.1f, scale));
+        // Display entities (ItemDisplay / BlockDisplay) are sized (0, 0) in EntityTypes; treat them as 1x1x1 unit cubes
+        boolean isDisplay = entity instanceof net.minecraft.world.entity.Display;
+        net.minecraft.world.phys.AABB box = isDisplay ? null : entity.getBoundingBox();
+        double aabbW = isDisplay ? 1.0 : (box != null && box.getXsize() > 0.05 ? box.getXsize() : Math.max(0.1, entity.getBbWidth()));
+        double aabbH = isDisplay ? 1.0 : (box != null && box.getYsize() > 0.05 ? box.getYsize() : Math.max(0.1, entity.getBbHeight()));
+        double aabbD = isDisplay ? 1.0 : (box != null && box.getZsize() > 0.05 ? box.getZsize() : aabbW);
+        ModelStageMath.EntityFit fit = ModelStageMath.fitEntityAabb(aabbW, aabbH, aabbD, x, y, w, h, scale, offset);
+        float size = fit.size();
 
         float savedYRot = entity.getYRot();
         float savedXRot = entity.getXRot();
@@ -241,13 +252,14 @@ final class GuideEntityPreview {
                 livingState.eyeHeight = livingState.eyeHeight / livingState.scale;
                 livingState.scale = 1.0F;
             }
-            float pitchDeg = bbH < bbW * 0.85f ? 32f : 14f;
+            float pitchDeg = Float.isFinite(pitchOverrideDeg) ? pitchOverrideDeg
+                    : (isDisplay ? 14f : fit.pitchDeg());
             Quaternionf yaw = new Quaternionf().rotateY(Mth.DEG_TO_RAD * rotationDeg);
             Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI)
                     .rotateX(Mth.DEG_TO_RAD * (-pitchDeg));
             rotation.mul(yaw);
-            // centre the entity vertically inside the box instead of gluing flat mobs to the bottom edge
-            float translateY = (bbH / 2f) - offset;
+            // centre the entity vertically inside the box; Display entities are already origin-centred
+            float translateY = isDisplay ? -offset : ((float) aabbH / 2f) - offset;
             Vector3f translation = new Vector3f(0.0F, translateY, 0.0F);
             g.entity(state, size, translation, rotation, yaw, x, y, x + w, y + h);
             return true;

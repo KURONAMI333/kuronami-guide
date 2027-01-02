@@ -209,10 +209,28 @@ public final class GuideRecipeWidget {
         g.pose().pushMatrix();
         g.pose().translate(drawnX, drawnY);
         g.pose().scale(scale, scale);
+        boolean pushedBook = false;
+        boolean pushedOverride = false;
+        com.kuronami.guide.client.ClientModel model = com.kuronami.guide.client.ClientProgress.model();
+        String resolvedBookId = resolveBookId(model);
+        if (resolvedBookId != null && model != null
+                && (explicitBookId != null || com.kuronami.guide.client.RecipePanelStyle.currentBook() == null)) {
+            com.kuronami.guide.client.RecipePanelStyle.pushBook(model.bookMeta(resolvedBookId));
+            pushedBook = true;
+        }
+        if (explicitThemeId != null || explicitPanelBg != null || explicitPanelEdge != null) {
+            com.kuronami.guide.client.RecipePanelStyle.pushOverride(explicitThemeId, explicitPanelBg, explicitPanelEdge);
+            pushedOverride = true;
+        }
         try {
-            // the host's ambient book (RecipePanelStyle.pushBook) decides the panel look; a widget pushes none
             recipe.render(g, 0, 0, localX, localY, partialTick);
         } finally {
+            if (pushedOverride) {
+                com.kuronami.guide.client.RecipePanelStyle.popOverride();
+            }
+            if (pushedBook) {
+                com.kuronami.guide.client.RecipePanelStyle.popBook();
+            }
             g.pose().popMatrix();
         }
         Font font = Minecraft.getInstance().font;

@@ -134,11 +134,14 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         PendingToasts.suspendOnce();
         String wantedChapter = chapterId == null ? chapters.get(0).id : chapterId;
         // a book that names its own screen opens that instead of the standard index
+        String screenId = book == null ? null : book.shell().screen();
         java.util.Optional<net.minecraft.client.gui.screens.Screen> bookScreen = GuideClientApi.createBookScreen(
-                book == null ? null : book.shell().screen(),
+                screenId,
                 new BookScreenFactory.Context(parent, wanted, wantedChapter, null));
         if (bookScreen.isPresent()) {
-            ProgressFeedback.bookOpening(book == null ? null : book.openSound());
+            if (!GuideClientApi.bookScreenHandlesOpenSound(screenId)) {
+                ProgressFeedback.bookOpening(book == null ? null : book.openSound());
+            }
             GuiCompat.setScreen(Minecraft.getInstance(), bookScreen.get());
             return;
         }
@@ -450,18 +453,21 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         FrameDraw.drawFrame(g, noSurfaceCopy(frame), bookCtx, () -> { });
         // the same responsive size the page spread uses, around the same centre, so this book is exactly as
         // large there as on a page; every press converts back through spreadScale
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
-        int umx = spreadScale == 1f ? mouseX
-                : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
-        int umy = spreadScale == 1f ? mouseY
-                : Math.round(height / 2f + (mouseY - height / 2f) / spreadScale);
+        spreadScale = BookAppearance.spreadScale(uiWidth, uiHeight, baseMt, BookAppearance.compact(bookId));
+        int umx = spreadScale == 1f ? lmx
+                : Math.round(uiWidth / 2f + (lmx - uiWidth / 2f) / spreadScale);
+        int umy = spreadScale == 1f ? lmy
+                : Math.round(uiHeight / 2f + (lmy - uiHeight / 2f) / spreadScale);
         g.pose().pushMatrix();
-        if (spreadScale != 1f) {
-            g.pose().translate(width / 2f, height / 2f);
-            g.pose().scale(spreadScale, spreadScale);
-            g.pose().translate(-width / 2f, -height / 2f);
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio);
         }
-        if (bookTreeMode) {
+        if (spreadScale != 1f) {
+            g.pose().translate(uiWidth / 2f, uiHeight / 2f);
+            g.pose().scale(spreadScale, spreadScale);
+            g.pose().translate(-uiWidth / 2f, -uiHeight / 2f);
+        }
+        if (isBoardMode()) {
             // one seamless board: leather frame and corner fittings kept, the spine and its stitch left out
             BookAppearance.drawBoard(g, resolved, lastBookX, lastBookY, mt);
         } else {
@@ -475,8 +481,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         lastLeft = contentOf(leftPage, mt, true);
         lastRight = contentOf(rightPage, mt, false);
 
-        if (bookTreeMode) {
+        if (isBoardTreeMode()) {
             drawBookTree(g, m, umx, umy);
+        } else if (isBoardGalleryMode()) {
+            drawBoardGallery(g, m, umx, umy);
         } else if (indexMode) {
             drawFlat(g, m, mt, umx, umy);
         } else {
@@ -488,9 +496,6 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         }
         if (chromeOn(frame.chrome().bookmarks())) {
             drawBookmarks(g, m, mt, umx, umy);
-        }
-        if (chromeOn(frame.chrome().sizeToggle())) {
-            drawSizeToggle(g, mt, umx, umy);
         }
         g.pose().popMatrix();
         FrameDraw.drawForeground(g, frame, bookCtx);
@@ -532,15 +537,59 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         int cap = rowCapacity(y, footerY - lift, ROW_H, ROW_GAP);
-        chapterPage = clampPage(chapterPage, bookChapters.size(), cap);
-        for (ClientModel.Chapter chapter : pageSlice(bookChapters, chapterPage, cap)) {
-            drawChapterRow(g, m, chapter, c.x(), y, c.w(), mouseX, mouseY);
+        List<ChapterSlot> slots = buildChapterSlots(bookChapters);
+        chapterPage = clampPage(chapterPage, slots.size(), cap);
+        for (ChapterSlot slot : pageSlice(slots, chapterPage, cap)) {
+            if (slot.chapter() != null) {
+                drawChapterRow(g, m, slot.chapter(), c.x(), y, c.w(), mouseX, mouseY);
+            } else {
+                drawChapterSectionRow(g, slot.sectionLabel(), c.x(), y, c.w());
+            }
             y += ROW_H + ROW_GAP;
         }
-        drawPager(g, mt, c.x(), footerY + 1, c.w(), chapterPage, pageCount(bookChapters.size(), cap),
-                () -> chapterPage = clampPage(chapterPage - 1, bookChapters.size(), cap), mouseX, mouseY,
-                () -> chapterPage = clampPage(chapterPage + 1, bookChapters.size(), cap));
+        drawPager(g, mt, c.x(), footerY + 1, c.w(), chapterPage, pageCount(slots.size(), cap),
+                () -> chapterPage = clampPage(chapterPage - 1, slots.size(), cap), mouseX, mouseY,
+                () -> chapterPage = clampPage(chapterPage + 1, slots.size(), cap));
         drawSoftNext(g, m, c.x(), c.w(), footerY, mouseX, mouseY);
+    }
+
+    private record ChapterSlot(@Nullable ClientModel.Chapter chapter, @Nullable String sectionLabel) {
+    }
+
+    private static List<ChapterSlot> buildChapterSlots(List<ClientModel.Chapter> chapters) {
+        List<ChapterSlot> out = new ArrayList<>(chapters.size() + 4);
+        String prevSection = null;
+        for (int i = 0; i < chapters.size(); i++) {
+            ClientModel.Chapter ch = chapters.get(i);
+            String sec = ch.section == null ? null : ch.section.getString().trim();
+            if (sec != null && sec.isEmpty()) {
+                sec = null;
+            }
+            if (sec != null && !sec.equals(prevSection)) {
+                out.add(new ChapterSlot(null, sec));
+                prevSection = sec;
+            } else if (i > 0 && ch.groupDivider) {
+                out.add(new ChapterSlot(null, null));
+            }
+            out.add(new ChapterSlot(ch, null));
+        }
+        return out;
+    }
+
+    private void drawChapterSectionRow(GuiGraphicsExtractor g, @Nullable String label, int x, int y, int w) {
+        int lineY = y + ROW_H / 2;
+        if (label == null || label.isBlank()) {
+            Ui.divider(g, x + 2, lineY, Math.max(4, w - 4));
+            return;
+        }
+        String shown = trim(label, Math.max(12, w - 16));
+        int tw = Ui.textWidth(font, shown);
+        Ui.text(g, font, shown, x + 2, y + 4, Ui.MUTED);
+        int ruleX = x + 6 + tw;
+        int ruleW = x + w - ruleX - 2;
+        if (ruleW > 6) {
+            Ui.divider(g, ruleX, y + 8, ruleW);
+        }
     }
 
     private void drawIntro(GuiGraphicsExtractor g, BookAppearance.Metrics mt, GuidePageLayout.Rect c, int y, int footerY,
@@ -1518,7 +1567,8 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         BookTreeLayout.Camera cam = treeCamera(canvas);
         String hovered = treeDragging ? null
                 : BookTreeLayout.hitTest(boxes, cam, canvas.x(), canvas.y(), canvas.w(), canvas.h(), mouseX, mouseY);
-        int[] sc = BookTreeLayout.toScreenScissor(canvas, width, height, spreadScale);
+        int[] sc = BookTreeLayout.toScreenScissor(canvas, uiWidth, uiHeight, spreadScale);
+        sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         drawCanvasGround(g, canvas, cam, light);

@@ -387,11 +387,14 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         ClientModel.BookMeta meta = bid == null ? null : m.bookMeta(bid);
         ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
         // a book that names its own screen opens that instead of the standard page
+        String screenId = meta == null ? null : meta.shell().screen();
         java.util.Optional<Screen> bookScreen = GuideClientApi.createBookScreen(
-                meta == null ? null : meta.shell().screen(),
+                screenId,
                 new BookScreenFactory.Context(parent, bid, chapter == null ? null : chapter.id, nodeKey));
         if (bookScreen.isPresent()) {
-            ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
+            if (!GuideClientApi.bookScreenHandlesOpenSound(screenId)) {
+                ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
+            }
             GuiCompat.setScreen(Minecraft.getInstance(), bookScreen.get());
             return;
         }
@@ -399,8 +402,18 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         if (CanvasBookScreen.openIfCanvas(parent, bid, chapter == null ? null : chapter.id, nodeKey)) {
             return;
         }
+        if (meta != null && "scroll".equals(meta.shell().style())) {
+            ScrollBookScreen.open(parent, bid, chapter == null ? null : chapter.id, nodeKey);
+            return;
+        }
+        if (meta != null && "sidebar".equals(meta.shell().style())) {
+            SidebarBookScreen.open(parent, bid, chapter == null ? null : chapter.id, nodeKey);
+            return;
+        }
         ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
-        GuiCompat.setScreen(Minecraft.getInstance(), new GuidePageScreen(parent, nodeKey, origin, section));
+        GuidePageScreen nextScreen = new GuidePageScreen(parent, nodeKey, origin, section);
+        nextScreen.playedOpenSound = true;
+        GuiCompat.setScreen(Minecraft.getInstance(), nextScreen);
     }
 
     /**
@@ -707,8 +720,10 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
 
     /** The frame's geometry for this frame's draw or press; {@code g} is null on a press. */
     private FrameRenderContext frameContext(@Nullable GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
-        return new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page", width, height,
+        int uw = uiWidth > 0 ? uiWidth : width;
+        int uh = uiHeight > 0 ? uiHeight : height;
+        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(uw, uh, frameSpec, splitMode);
+        return new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page", uw, uh,
                 frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(), mouseX, mouseY, partialTick,
                 elapsedSeconds());
     }
@@ -719,10 +734,15 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
      * {@link GuiGraphicsExtractor}, whose pose stack belongs to that frame.
      */
     private FrameRenderContext pressFrameContext(int mouseX, int mouseY) {
-        GuidePageLayout.Rect frameRect = spreadMode ? new GuidePageLayout.Rect(0, 0, width, height)
-                : FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
-        return new FrameRenderContext(null, bookId, splitMode ? "split" : spreadMode ? "spread" : "single",
-                "page", width, height, frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(),
+        if (spreadMode) {
+            return new FrameRenderContext(null, bookId, "spread", "page", width, height,
+                    0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+        }
+        int uw = uiWidth > 0 ? uiWidth : width;
+        int uh = uiHeight > 0 ? uiHeight : height;
+        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(uw, uh, frameSpec, splitMode);
+        return new FrameRenderContext(null, bookId, splitMode ? "split" : "single",
+                "page", uw, uh, frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(),
                 mouseX, mouseY, partialTick, elapsedSeconds());
     }
 
@@ -1290,27 +1310,32 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                     hasViewer, hasPonder, showTree, showIndex, hasQuest, stripH, hasQuest ? 18 : 0, blocks,
                     flavorText, flavorByText, List.copyOf(next), List.copyOf(requires), 1f, pageChrome,
                     showLibrary, goalH);
-            spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
+            spreadDoc = SpreadPageLayout.layout(mt, measurer, uiWidth, uiHeight, input);
             spreadKey = key;
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
         applyPendingSection();
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
-        int umx = spreadScale == 1f ? mouseX
-                : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
-        int umy = spreadScale == 1f ? mouseY
-                : Math.round(height / 2f + (mouseY - height / 2f) / spreadScale);
+        spreadScale = BookAppearance.spreadScale(uiWidth, uiHeight, baseMt, BookAppearance.compact(bookId));
+        int umx = spreadScale == 1f ? lmx
+                : Math.round(uiWidth / 2f + (lmx - uiWidth / 2f) / spreadScale);
+        int umy = spreadScale == 1f ? lmy
+                : Math.round(uiHeight / 2f + (lmy - uiHeight / 2f) / spreadScale);
 
         FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "page", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
         FrameDraw.drawBackdrop(g, width, height, resolvedShell(), frameCtx,
                 () -> renderBlurredBackground(partialTick));
+        atmosphere.setPreset(bookMeta == null ? "none" : bookMeta.shell().atmosphere());
+        atmosphere.render(g, width, height, elapsedSeconds(), ClientConfig.reduceMotion());
         FrameDraw.drawFrame(g, frameSpec, frameCtx, () -> { });
         g.pose().pushMatrix();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio);
+        }
         if (spreadScale != 1f) {
-            g.pose().translate(width / 2f, height / 2f);
+            g.pose().translate(uiWidth / 2f, uiHeight / 2f);
             g.pose().scale(spreadScale, spreadScale);
-            g.pose().translate(-width / 2f, -height / 2f);
+            g.pose().translate(-uiWidth / 2f, -uiHeight / 2f);
         }
         BookAppearance.drawBook(g, spreadAppearance, spreadDoc.bookX(), spreadDoc.bookY(), mt);
         if (!spreadDoc.spreads().isEmpty()) {
@@ -1784,29 +1809,6 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             hoverTip = List.of(marked.title);
         }
         headerClicks.add(new Click(x, y, strip.w(), strip.h(), action, ItemStack.EMPTY));
-    }
-
-    /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
-     *  screen top: minus while fitted, plus at natural size. Shown only where fitting enlarges the book at all. */
-    private void drawSizeToggle(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        BookAppearance.Metrics mt = spreadMetrics();
-        if (mt == null || !BookAppearance.canEnlarge(width, height, spreadAppearance.metrics())) {
-            return;
-        }
-        int size = 16;
-        int x = spreadDoc.bookX() + mt.bookmarkX() + 2;
-        int y = spreadDoc.bookY() + spreadDoc.bookH() - size - 6;
-        boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
-        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.FLOATING);
-        if (over) {
-            hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
-        }
-        Tiles.icon(g, BookAppearance.compact(bookId) ? "plus" : "minus", x + (size - 10) / 2f,
-                y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
-        headerClicks.add(new Click(x, y, size, size, () -> {
-            BookAppearance.toggleCompact(bookId);
-            ProgressFeedback.click();
-        }, ItemStack.EMPTY));
     }
 
     /** The picture a book sets on its last page when nothing reached it, centred in the page's inside. */
@@ -4715,8 +4717,8 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             }
         }
         if (GuiCompat.controlDown()) {
-            int zx = spreadMode ? spreadMouseX(mouseX) : (int) mouseX;
-            int zy = spreadMode ? spreadMouseY(mouseY) : (int) mouseY;
+            int zx = spreadMode ? spreadMouseX(mouseX) : lmx;
+            int zy = spreadMode ? spreadMouseY(mouseY) : lmy;
             for (SceneHit hit : sceneHits) {
                 if (hit.rect().contains(zx, zy)) {
                     com.kuronami.guide.scene.SceneOptions o = sceneOptionsFor(hit.scene());

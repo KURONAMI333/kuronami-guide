@@ -3053,7 +3053,7 @@ final class GuidePageLayout {
     }
 
     /**
-     * Full CJK line-start kinsoku set (consolidated from EmakiProseLayout): closing brackets, punctuation,
+     * Full CJK line-start kinsoku set (JIS X 4051 gyoto kinsoku): closing brackets, punctuation,
      * iteration marks and small kana never start a wrapped line.
      */
     private static final String NO_LINE_START =

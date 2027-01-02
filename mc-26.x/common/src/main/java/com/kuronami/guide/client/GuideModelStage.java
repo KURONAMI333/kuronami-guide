@@ -7,6 +7,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
@@ -86,14 +88,14 @@ final class GuideModelStage {
             return false;
         }
         return switch (spec.mode()) {
-            case "item" -> renderItem3d(g, spec.target(), x, y, w, h, spec.scale(), yawDeg, scissor,
+            case "item" -> renderItem3d(g, spec.target(), x, y, w, h, spec.scale(), yawDeg, pitchDeg, scissor,
                     spec.style(), spec.tint());
-            case "armor_set" -> renderArmorSet(g, spec, x, y, w, h, yawDeg, scissor, context);
+            case "armor_set" -> renderArmorSet(g, spec, x, y, w, h, yawDeg, pitchDeg, scissor, context);
             case "block" -> renderBlock3d(g, spec.target(), spec.blockState(), x, y, w, h,
-                    spec.scale(), yawDeg, scissor, spec.style(), spec.tint());
+                    spec.scale(), yawDeg, pitchDeg, scissor, spec.style(), spec.tint());
             case "entity" -> renderEntity3d(g, spec.target(), spec.nbt(), x, y, w, h,
-                    spec.scale(), yawDeg, scissor, spec.style(), spec.tint(), context);
-            default -> renderItem3d(g, spec.target(), x, y, w, h, spec.scale(), yawDeg, scissor,
+                    spec.scale(), yawDeg, pitchDeg, scissor, spec.style(), spec.tint(), context);
+            default -> renderItem3d(g, spec.target(), x, y, w, h, spec.scale(), yawDeg, pitchDeg, scissor,
                     spec.style(), spec.tint());
         };
     }
@@ -119,7 +121,7 @@ final class GuideModelStage {
 
     /** Renders a 3D rotating item through a client-only item display entity. */
     static boolean renderItem3d(GuiGraphicsExtractor g, String itemSpec, int x, int y, int w, int h,
-                                float scale, float yawDeg, @Nullable int[] scissor,
+                                float scale, float yawDeg, float pitchDeg, @Nullable int[] scissor,
                                 @Nullable String style, @Nullable Integer tint) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || itemSpec == null || itemSpec.isBlank()) {
@@ -152,6 +154,8 @@ final class GuideModelStage {
                 if (encoded.isEmpty()) {
                     display.getSlot(0).set(stack.copy());
                 }
+                // Display.tick() populates renderState and itemRenderState from SynchedEntityData
+                display.tick();
                 ITEM_DISPLAYS.put(key, display);
             } catch (Throwable t) {
                 FAILED.add(key);
@@ -160,7 +164,7 @@ final class GuideModelStage {
             }
         }
         boolean ok = GuideEntityPreview.render(g, display, key, x, y, w, h, scale, yawDeg, 0f,
-                scissor, style, tint, null);
+                scissor, style, tint, null, pitchDeg);
         if (!ok) {
             FAILED.add(key);
         }
@@ -168,32 +172,28 @@ final class GuideModelStage {
     }
 
     /**
-     * Flat 2D item fallback used by {@code gallery} cards with {@code unknown_style: "silhouette"}.
-     * 26.x has no 3D item GUI API, so the item is drawn through {@link GuiGraphicsExtractor#item}.
+     * Dark pixel silhouette for {@code gallery} cards with {@code unknown_style: "silhouette"}: routes through the
+     * {@code Display.ItemDisplay} pipeline with {@code style="silhouette"} ({@code lightCoords = 0}) so undiscovered
+     * items never leak full-color pixels; returns {@code false} if unavailable so callers fall back to a dark emblem.
      */
     static boolean renderItemSilhouette(GuiGraphicsExtractor g, ItemStack stack, int x, int y, int size, boolean light) {
         if (g == null || stack == null || stack.isEmpty() || size <= 0) {
             return false;
         }
-        try {
-            Matrix3x2fStack pose = g.pose();
-            pose.pushMatrix();
-            try {
-                pose.translate(x, y);
-                pose.scale(size / 16f, size / 16f);
-                g.item(stack, 0, 0);
-            } finally {
-                pose.popMatrix();
-            }
-            return true;
-        } catch (Throwable ignored) {
+        Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (itemId == null) {
             return false;
         }
+        float ratio = Ui.guideUiScaleRatio();
+        int[] sc = ratio != 1f
+                ? GuideUiScale.toMcScissor(x - 1, y - 1, x + size + 1, y + size + 1, ratio)
+                : null;
+        return renderItem3d(g, itemId.toString(), x, y, size, size, 1.0f, 0f, 0f, sc, "silhouette", null);
     }
 
     /** Renders a full 3D armor set (vanilla + GeckoLib armor renderers) on an invisible client-only mannequin. */
     private static boolean renderArmorSet(GuiGraphicsExtractor g, PageTargets.ModelSpec spec, int x, int y, int w, int h,
-                                          float yawDeg, @Nullable int[] scissor,
+                                          float yawDeg, float pitchDeg, @Nullable int[] scissor,
                                           @Nullable EntityPreviewContext context) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) {
@@ -235,12 +235,12 @@ final class GuideModelStage {
             }
         }
         return GuideEntityPreview.render(g, stand, key, x, y, w, h, spec.scale(), yawDeg, 0f,
-                scissor, spec.style(), spec.tint(), context);
+                scissor, spec.style(), spec.tint(), context, pitchDeg);
     }
 
     /** Renders a single 3D block through a client-only block display entity. */
     static boolean renderBlock3d(GuiGraphicsExtractor g, String target, @Nullable String blockStateSpec,
-                                 int x, int y, int w, int h, float scale, float yawDeg,
+                                 int x, int y, int w, int h, float scale, float yawDeg, float pitchDeg,
                                  @Nullable int[] scissor, @Nullable String style, @Nullable Integer tint) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) {
@@ -263,6 +263,26 @@ final class GuideModelStage {
                 CompoundTag tag = new CompoundTag();
                 tag.putFloat("width", 1.0f);
                 tag.putFloat("height", 1.0f);
+                // BlockDisplay draws over [0..1]^3; center it on the entity origin so yaw/pitch orbits the cube center
+                CompoundTag tr = new CompoundTag();
+                ListTag translation = new ListTag();
+                translation.add(FloatTag.valueOf(-0.5f));
+                translation.add(FloatTag.valueOf(-0.5f));
+                translation.add(FloatTag.valueOf(-0.5f));
+                tr.put("translation", translation);
+                ListTag identityQuat = new ListTag();
+                identityQuat.add(FloatTag.valueOf(0f));
+                identityQuat.add(FloatTag.valueOf(0f));
+                identityQuat.add(FloatTag.valueOf(0f));
+                identityQuat.add(FloatTag.valueOf(1f));
+                tr.put("left_rotation", identityQuat);
+                tr.put("right_rotation", identityQuat.copy());
+                ListTag unitScale = new ListTag();
+                unitScale.add(FloatTag.valueOf(1f));
+                unitScale.add(FloatTag.valueOf(1f));
+                unitScale.add(FloatTag.valueOf(1f));
+                tr.put("scale", unitScale);
+                tag.put("transformation", tr);
                 var encoded = BlockState.CODEC.encodeStart(NbtOps.INSTANCE, state).result();
                 if (encoded.isEmpty()) {
                     return false;
@@ -270,6 +290,8 @@ final class GuideModelStage {
                 tag.put("block_state", encoded.get());
                 display.load(TagValueInput.create(ProblemReporter.DISCARDING,
                         mc.level.registryAccess(), tag));
+                // Display.tick() populates renderState and blockRenderState from SynchedEntityData
+                display.tick();
                 BLOCK_DISPLAYS.put(key, display);
             } catch (Throwable t) {
                 FAILED.add(key);
@@ -278,7 +300,7 @@ final class GuideModelStage {
             }
         }
         boolean ok = GuideEntityPreview.render(g, display, key, x, y, w, h, scale, yawDeg, 0f,
-                scissor, style, tint, null);
+                scissor, style, tint, null, pitchDeg);
         if (!ok) {
             FAILED.add(key);
         }
@@ -286,7 +308,7 @@ final class GuideModelStage {
     }
 
     private static boolean renderEntity3d(GuiGraphicsExtractor g, String entityId, @Nullable String nbt,
-                                          int x, int y, int w, int h, float scale, float yawDeg,
+                                          int x, int y, int w, int h, float scale, float yawDeg, float pitchDeg,
                                           @Nullable int[] scissor, @Nullable String style,
                                           @Nullable Integer tint, @Nullable EntityPreviewContext context) {
         if (entityId == null || entityId.isBlank()) {
@@ -297,7 +319,7 @@ final class GuideModelStage {
             return false;
         }
         return GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(entityId, nbt),
-                x, y, w, h, scale, yawDeg, 0f, scissor, style, tint, context);
+                x, y, w, h, scale, yawDeg, 0f, scissor, style, tint, context, pitchDeg);
     }
 
     private static void ensureId(Entity entity) {
