@@ -175,6 +175,11 @@ final class GuidePageLayout {
                 out.add(expanded != card.blocks()
                         ? new PageDoc.Card(card.icon(), card.title(), card.tag(), card.tone(), card.style(), expanded)
                         : card);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                List<PageDoc.Block> leftExp = expandConditionals(spread.leftBlocks(), measurer);
+                List<PageDoc.Block> rightExp = expandConditionals(spread.rightBlocks(), measurer);
+                out.add(leftExp != spread.leftBlocks() || rightExp != spread.rightBlocks()
+                        ? new PageDoc.SpreadSplit(leftExp, rightExp) : spread);
             } else {
                 out.add(block);
             }
@@ -1266,6 +1271,27 @@ final class GuidePageLayout {
                 case PageDoc.PageType ignored -> {
                     // the whole-page declaration: it takes no row in the body
                 }
+                case PageDoc.PageBreak ignored -> {
+                    if (!first) {
+                        y += 8;
+                    }
+                }
+                case PageDoc.SpreadSplit spread -> {
+                    List<List<PageDoc.Block>> cols = new ArrayList<>(2);
+                    if (!spread.leftBlocks().isEmpty()) {
+                        cols.add(spread.leftBlocks());
+                    }
+                    if (!spread.rightBlocks().isEmpty()) {
+                        cols.add(spread.rightBlocks());
+                    }
+                    if (!cols.isEmpty()) {
+                        y += first ? 0 : 8;
+                        PlacedRow row = layoutRow(new PageDoc.Row(cols, List.of(1, 1)), contentX, y, contentW,
+                                measurer, 1f, tocEntries);
+                        placed.add(row);
+                        y += row.h() + 8;
+                    }
+                }
             }
             first = false;
         }
@@ -1879,14 +1905,30 @@ final class GuidePageLayout {
 
     /**
      * The lines drawn under a labelled grid cell: the name at {@link #ITEM_GRID_LABEL_SCALE}, wrapped to
-     * {@code width}, at most two lines, the second ended with {@code …} when the name ran longer.
+     * {@code width}, at most two lines, balanced so the second line does not strand a single katakana/kanji orphan,
+     * and ended with {@code …} when the name ran longer.
      */
     static List<String> itemGridLabelLines(String label, int width, ToIntFunction<String> measure) {
         if (label == null || label.isEmpty() || width <= 0) {
             return List.of();
         }
         List<String> wrapped = wrapLines(label, width, width, measure);
-        if (wrapped.size() <= 2) {
+        if (wrapped.size() <= 1) {
+            return wrapped;
+        }
+        if (wrapped.size() == 2) {
+            String first = wrapped.get(0);
+            String second = wrapped.get(1);
+            int firstCount = first.codePointCount(0, first.length());
+            int secondCount = second.codePointCount(0, second.length());
+            if (secondCount == 1 && firstCount >= 3) {
+                int cut = first.offsetByCodePoints(first.length(), -1);
+                String candFirst = first.substring(0, cut).stripTrailing();
+                String candSecond = first.substring(cut) + second;
+                if (!candFirst.isEmpty() && measure.applyAsInt(candSecond) <= width) {
+                    return List.of(candFirst, candSecond);
+                }
+            }
             return wrapped;
         }
         String second = wrapped.get(1);
@@ -1904,13 +1946,18 @@ final class GuidePageLayout {
     /**
      * An item grid centred in {@code availW} at {@code x}/{@code y}. A labelled grid trades columns for room
      * under each cell (two text lines at {@link #ITEM_GRID_LABEL_SCALE}), so its slot and row measures differ
-     * from a plain grid's; without labels every measure is the cell and pitch it always was.
+     * from a plain grid's; without labels (or when {@code labels=auto} detects a cramped column) every measure is
+     * the compact icon-only cell and pitch.
      */
     static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW, Measurer measurer,
                                            float scale) {
         int cell = itemGridCell(grid.scale());
         int pitch = itemGridPitch(grid.scale());
-        if (!grid.labels()) {
+        boolean showLabels = grid.labels();
+        if (grid.isAutoLabels()) {
+            showLabels = availW >= 110 && (grid.items().size() <= 6 || (grid.cols() > 0 && grid.cols() <= 3));
+        }
+        if (!showLabels) {
             int cols = itemGridCols(grid, availW);
             int w = Math.min(availW, itemGridWidth(cols, cell, pitch));
             int h = itemGridHeight(grid.items().size(), cols, cell, pitch);
@@ -1921,8 +1968,8 @@ final class GuidePageLayout {
         int labelH = labelLineH * 2 + 1;
         int rowH = cell + 3 + labelH;
         int rowPitch = rowH + 5;
-        int colGap = 2;
-        int minSlotW = Math.min(availW, Math.max(cell + 10, 44));
+        int colGap = 4;
+        int minSlotW = Math.min(availW, Math.max(cell + 12, 54));
         int minColPitch = minSlotW + colGap;
         int fit = Math.max(1, (availW + colGap) / minColPitch);
         int cols = grid.cols() > 0 ? Math.min(grid.cols(), fit) : fit;
@@ -1930,7 +1977,7 @@ final class GuidePageLayout {
             cols = Math.min(cols, grid.items().size());
         }
         cols = Math.max(1, cols);
-        int maxSlotW = Math.max(minSlotW, 64);
+        int maxSlotW = Math.max(minSlotW, 76);
         int slotW = Math.min(maxSlotW, Math.max(minSlotW, (availW - colGap * (cols - 1)) / cols));
         slotW = Math.min(availW, slotW);
         int colPitch = slotW + colGap;
@@ -2008,11 +2055,12 @@ final class GuidePageLayout {
 
     static PlacedCard layoutCard(PageDoc.Card card, int x, int y, int availW, Measurer measurer, float scale,
                                  List<PageDoc.TocEntry> tocEntries) {
-        boolean box = "box".equals(card.style());
-        int padLeft = box ? 10 : 8;
-        int padRight = box ? 8 : 0;
-        int padTop = box ? 6 : 2;
-        int padBottom = box ? 6 : 2;
+        boolean framed = PageDoc.isCardFramed(card.style());
+        boolean leftStripe = PageDoc.hasCardLeftStripe(card.style(), card.tone());
+        int padLeft = framed ? (leftStripe ? 10 : 8) : (leftStripe ? 8 : 2);
+        int padRight = framed ? 8 : 2;
+        int padTop = framed ? 6 : 3;
+        int padBottom = framed ? 6 : 3;
         int innerX = x + padLeft;
         int innerW = Math.max(40, availW - padLeft - padRight);
         int lineH = measurer.lineHeight(scale);
@@ -2040,15 +2088,31 @@ final class GuidePageLayout {
                 iconRect = new Rect(innerX, cursor, iconSize, iconSize);
             }
             int titleX = hasIcon ? innerX + iconSize + 4 : innerX;
+            int fullTitleW = Math.max(24, innerX + innerW - titleX);
             int rightEdge = innerX + innerW;
+            boolean tagBelow = false;
+            int tagW = 0;
+            int tagH = lineH;
             if (hasTag) {
-                boolean accentTag = "accent".equals(card.tone());
-                int rawTagW = measurer.width(accentTag ? "§l" + card.tag() : card.tag(), scale) + 8;
-                int maxTagW = hasTitle ? Math.max(24, innerW / 2) : innerW;
-                int tagW = Math.min(maxTagW, rawTagW);
-                int tagH = Math.max(lineH, 9);
-                tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
-                rightEdge = tagRect.x() - 4;
+                int rawTagW = measurer.width(card.tag(), scale);
+                if (hasTitle) {
+                    String boldTitle = resolvedTitle.startsWith("§l") ? resolvedTitle : "§l" + resolvedTitle;
+                    int singleTitleW = measurer.width(boldTitle, scale);
+                    if (singleTitleW + 8 + rawTagW <= fullTitleW) {
+                        tagW = rawTagW;
+                        tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
+                        rightEdge = tagRect.x() - 6;
+                    } else {
+                        // Narrow column or long title (e.g. English/German): give the title the full row and place
+                        // the tag cleanly underneath as a quiet attribute line so the title never shatters vertically.
+                        tagBelow = true;
+                        tagW = Math.min(fullTitleW, rawTagW);
+                    }
+                } else {
+                    tagW = Math.min(innerW, rawTagW);
+                    tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
+                    rightEdge = tagRect.x() - 6;
+                }
             }
             int titleH = 0;
             if (hasTitle) {
@@ -2057,6 +2121,10 @@ final class GuidePageLayout {
                 titleLines = flow(List.of(FtbText.Token.text(boldTitle)), titleX, titleW, scale, headerTextY, 2,
                         measurer);
                 titleH = heightOf(titleLines, headerTextY);
+            }
+            if (tagBelow) {
+                int tagY = Math.max(headerTextY + titleH + 2, iconRect != null ? iconRect.bottom() + 2 : headerTextY + 2);
+                tagRect = new Rect(titleX, tagY, tagW, tagH);
             }
             int headerBottom = cursor;
             if (iconRect != null) {
@@ -2075,12 +2143,8 @@ final class GuidePageLayout {
         List<Placed> childBlocks = List.of();
         if (!expandedChildren.isEmpty()) {
             if (hasHeader) {
-                if (box) {
-                    headerRuleY = cursor + 3;
-                    cursor = headerRuleY + 4;
-                } else {
-                    cursor += 3;
-                }
+                headerRuleY = cursor + 3;
+                cursor = headerRuleY + 4;
             }
             childBlocks = flowBlocks(expandedChildren, innerX, cursor, innerW, measurer, scale, tocEntries);
             cursor = blocksBottom(childBlocks, cursor);
@@ -2338,6 +2402,27 @@ final class GuidePageLayout {
                 case PageDoc.PageType ignored -> {
                     // the whole-page declaration: it takes no row in the body
                 }
+                case PageDoc.PageBreak ignored -> {
+                    if (!first) {
+                        cursor += 8;
+                    }
+                }
+                case PageDoc.SpreadSplit spread -> {
+                    List<List<PageDoc.Block>> cols = new ArrayList<>(2);
+                    if (!spread.leftBlocks().isEmpty()) {
+                        cols.add(spread.leftBlocks());
+                    }
+                    if (!spread.rightBlocks().isEmpty()) {
+                        cols.add(spread.rightBlocks());
+                    }
+                    if (!cols.isEmpty()) {
+                        cursor += first ? 0 : 8;
+                        PlacedRow row = layoutRow(new PageDoc.Row(cols, List.of(1, 1)), x, cursor, availW,
+                                measurer, scale, tocEntries);
+                        out.add(row);
+                        cursor += row.h() + 8;
+                    }
+                }
             }
             first = false;
         }
@@ -2503,21 +2588,51 @@ final class GuidePageLayout {
                         continue;
                     }
                     boolean bold = "accent".equals(token.badgeTone());
-                    int textW = measurer.width(bold ? "§l" + label : label, scale);
-                    int w = Math.min(Math.max(16, width), textW + 8);
-                    if (cx > x && cx + w > right) {
-                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
-                        pieces.clear();
-                        y = Math.max(y + advance, lineBottom + 2);
-                        lineBottom = y + lineH;
-                        cx = x;
+                    String styled = bold ? "§l" + label : label;
+                    int textW = measurer.width(styled, scale);
+                    int glue = trailingGlueWidth(tokens, ti, measurer, scale);
+                    if (textW + 8 <= Math.max(16, width)) {
+                        int w = textW + 8;
+                        if (cx > x && cx + w + glue > right) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y = Math.max(y + advance, lineBottom + 2);
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                        cx += w + 2;
+                    } else {
+                        // Long badge wider than the line: wrap cleanly across multiple pieces instead of clipping.
+                        if (cx > x) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y = Math.max(y + advance, lineBottom + 2);
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        int innerMax = Math.max(12, width - 8);
+                        List<String> wrappedBadge = measurer.wrap(label, innerMax, innerMax, scale);
+                        for (int wi = 0; wi < wrappedBadge.size(); wi++) {
+                            if (wi > 0) {
+                                out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                                pieces.clear();
+                                y = Math.max(y + advance, lineBottom + 2);
+                                lineBottom = y + lineH;
+                                cx = x;
+                            }
+                            String part = wrappedBadge.get(wi);
+                            int pw = Math.min(Math.max(16, width),
+                                    measurer.width(bold ? "§l" + part : part, scale) + 8);
+                            pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                            cx += pw + 2;
+                        }
                     }
-                    pieces.add(new Piece(token, label, cx, y, w, lineH, false));
-                    cx += w + 2;
                 }
                 case ITEM, ENTITY -> {
                     // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
                     int icon = 12;
+                    int glue = trailingGlueWidth(tokens, ti, measurer, scale);
                     if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemBadge()) {
                         // {item:... badge [tone=neutral|accent]}: 12px icon + live name in one rounded chip
                         String label = itemLabel(token, measurer);
@@ -2525,7 +2640,7 @@ final class GuidePageLayout {
                         int textW = measurer.width(bold ? "§l" + label : label, scale);
                         int chipW = Math.min(Math.max(24, width), 3 + icon + 2 + textW + 4);
                         int chipH = Math.max(lineH, icon);
-                        if (cx > x && cx + chipW > right) {
+                        if (cx > x && cx + chipW + glue > right) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
                             y = Math.max(y + advance, lineBottom + 2);
@@ -2883,8 +2998,43 @@ final class GuidePageLayout {
         return keep > right - cx;
     }
 
-    private static final String NO_LINE_START = "、。，．！？）」』】〉》〕］｝・：；ー〜,.!?)]}";
-    private static final String NO_LINE_END = "（「『【〈《〔［｛([{";
+    /**
+     * Full CJK line-start kinsoku set (consolidated from EmakiProseLayout): closing brackets, punctuation,
+     * iteration marks and small kana never start a wrapped line.
+     */
+    private static final String NO_LINE_START =
+            "、。，．！？）」』】〉》〕］｝・：；ー〜―…"
+            + "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〆ヽヾゝゞ"
+            + ",.!?)]}:;";
+    /** Opening brackets and currency prefixes never end a wrapped line. */
+    private static final String NO_LINE_END = "（「『【〈《〔［｛([{￥$";
+    /** Short Japanese particles that stay glued to a preceding inline item/badge instead of starting the next line. */
+    private static final String TRAILING_PARTICLES = "のをにでがはとへやも";
+    /** Single-character binary symbols that should not strand alone at line start or line end. */
+    private static final String ISOLATED_SYMBOLS = "+/×=→⇒";
+
+    /**
+     * Width of a leading punctuation/particle character in the immediately following TEXT token that must stay on the
+     * same line as an inline item or badge so particles/commas never orphan at the start of the next line.
+     */
+    private static int trailingGlueWidth(List<FtbText.Token> tokens, int index, Measurer measurer, float scale) {
+        if (index + 1 >= tokens.size()) {
+            return 0;
+        }
+        FtbText.Token next = tokens.get(index + 1);
+        if (next.kind() != FtbText.Token.Kind.TEXT || next.text() == null || next.text().isEmpty()) {
+            return 0;
+        }
+        int[] vis = visibleStarts(next.text());
+        if (vis.length == 0) {
+            return 0;
+        }
+        int cp = next.text().codePointAt(vis[0]);
+        if (isNoLineStart(cp) || (cp <= 0xFFFF && TRAILING_PARTICLES.indexOf((char) cp) >= 0)) {
+            return measurer.width(next.text().substring(0, visibleEnd(next.text(), vis, 1)), scale);
+        }
+        return 0;
+    }
 
     /**
      * Wraps {@code text} (which may carry {@code §} formatting codes) into lines that stay within {@code firstWidth}
@@ -2980,7 +3130,7 @@ final class GuidePageLayout {
         for (int step = 0; step < 3 && c > 1; step++) {
             int nextCp = s.codePointAt(vis[c]);
             int prevCp = s.codePointAt(vis[c - 1]);
-            if (isNoLineStart(nextCp)) {
+            if (isNoLineStart(nextCp) || isIsolatedSymbol(nextCp)) {
                 c--;
                 if (c > 1 && isAsciiWord(s.codePointAt(vis[c])) && isAsciiWord(s.codePointAt(vis[c - 1]))) {
                     int wordStart = c;
@@ -2991,7 +3141,7 @@ final class GuidePageLayout {
                         c = wordStart;
                     }
                 }
-            } else if (isNoLineEnd(prevCp)) {
+            } else if (isNoLineEnd(prevCp) || isIsolatedSymbol(prevCp)) {
                 c--;
             } else {
                 break;
@@ -3001,6 +3151,10 @@ final class GuidePageLayout {
             c--;
         }
         return c;
+    }
+
+    private static boolean isIsolatedSymbol(int cp) {
+        return cp <= 0xFFFF && ISOLATED_SYMBOLS.indexOf((char) cp) >= 0;
     }
 
     private static boolean isAsciiWord(int cp) {

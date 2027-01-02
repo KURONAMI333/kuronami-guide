@@ -40,7 +40,7 @@ final class FtbText {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ITEM_NAME, ENTITY, RECIPE_EMBED, SCENE, PART,
             KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
-            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP, BADGE, MARK, UNDERLINE
+            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP, BADGE, MARK, UNDERLINE, PAGE_BREAK
         }
 
         Token {
@@ -201,6 +201,11 @@ final class FtbText {
             return new Token(Kind.ACTION_BUTTON, "", target, 0, 0, 1, args);
         }
 
+        /** An explicit spread page break ({@code {page_break}}). */
+        static Token pageBreak() {
+            return new Token(Kind.PAGE_BREAK, "", "", 0, 0, 1, Map.of());
+        }
+
         /** A whole-page type declaration: {@code target} is the page-type id, {@code args} its page arguments. */
         static Token pageType(String target, Map<String, String> args) {
             return new Token(Kind.PAGE_TYPE, "", target, 0, 0, 1, args);
@@ -221,6 +226,7 @@ final class FtbText {
                         || t.kind() == Token.Kind.ENTITY_VIEW || t.kind() == Token.Kind.ITEM_GRID
                         || t.kind() == Token.Kind.QUEST_CARD || t.kind() == Token.Kind.ACTION_BUTTON
                         || t.kind() == Token.Kind.PAGE_TYPE || t.kind() == Token.Kind.STAMP
+                        || t.kind() == Token.Kind.PAGE_BREAK
                         || !t.text().isBlank()) {
                     return false;
                 }
@@ -561,6 +567,9 @@ final class FtbText {
         }
         if (body.startsWith("item_grid:")) {
             return itemGridToken(body.substring("item_grid:".length()));
+        }
+        if (body.equals("page_break")) {
+            return Token.pageBreak();
         }
         if (body.equals("toc")) {
             return Token.toc();

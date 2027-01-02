@@ -611,4 +611,41 @@ final class BookIndexLogic {
         }
         return unseen;
     }
+
+    /**
+     * Whether a node participates in soft progression: true when the node itself declares {@code reached_when} or any
+     * of its requirements declares {@code reached_when}. Pure catalog / free-browse entries return false so they stay
+     * at full brightness rather than reading as unreached future milestones.
+     */
+    static boolean hasProgressCondition(boolean hasReachedWhen,
+                                        @Nullable Collection<String> requireKeys,
+                                        @Nullable Predicate<String> nodeHasReachedWhen) {
+        if (hasReachedWhen) {
+            return true;
+        }
+        if (requireKeys == null || requireKeys.isEmpty() || nodeHasReachedWhen == null) {
+            return false;
+        }
+        for (String req : requireKeys) {
+            if (req != null && nodeHasReachedWhen.test(req)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Soft-progress tile mark for {@link Tiles#bookTile}: {@code 2} for the current recommended stop, {@code 1} for a
+     * reached stop, {@code -1} for an unreached stop that actually has a progress condition, and {@code 0} (full
+     * brightness plain tile) for catalog / free-browse entries with no progress gate.
+     */
+    static int softNodeMark(boolean isCurrent, boolean isReached, boolean hasProgressCondition) {
+        if (isCurrent) {
+            return 2;
+        }
+        if (isReached) {
+            return 1;
+        }
+        return hasProgressCondition ? -1 : 0;
+    }
 }

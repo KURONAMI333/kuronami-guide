@@ -772,5 +772,14 @@
   "screen.kuronami_guide.page.scene_stack": "累積",
   "screen.kuronami_guide.page.scene_blocks": "材料",
   "screen.kuronami_guide.page.scene_expand": "拡大",
-  "screen.kuronami_guide.page.scene_back": "戻る"
+  "screen.kuronami_guide.page.scene_back": "戻る",
+  "screen.kuronami_guide.settings.ui_scale": "ガイドUIサイズ",
+  "screen.kuronami_guide.settings.ui_scale.auto": "自動",
+  "screen.kuronami_guide.settings.ui_scale.1x": "1x",
+  "screen.kuronami_guide.settings.ui_scale.2x": "2x",
+  "screen.kuronami_guide.settings.ui_scale.3x": "3x",
+  "screen.kuronami_guide.settings.book_size": "本の大きさ",
+  "screen.kuronami_guide.settings.book_size.standard": "標準",
+  "screen.kuronami_guide.settings.book_size.compact": "コンパクト",
+  "screen.kuronami_guide.page.index_short": "一覧"
 }

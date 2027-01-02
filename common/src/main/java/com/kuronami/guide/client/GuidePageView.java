@@ -311,6 +311,9 @@ public final class GuidePageView {
                 collectParts(conditional.elseBlocks(), out);
             } else if (block instanceof PageDoc.Card card) {
                 collectParts(card.blocks(), out);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                collectParts(spread.leftBlocks(), out);
+                collectParts(spread.rightBlocks(), out);
             }
         }
     }
@@ -358,6 +361,14 @@ public final class GuidePageView {
                 List<PageDoc.Block> kept = filter(card.blocks());
                 if (!kept.isEmpty() || !card.icon().isEmpty() || !card.title().isEmpty() || !card.tag().isEmpty()) {
                     out.add(new PageDoc.Card(card.icon(), card.title(), card.tag(), card.tone(), card.style(), kept));
+                }
+                continue;
+            }
+            if (block instanceof PageDoc.SpreadSplit spread) {
+                List<PageDoc.Block> keptLeft = filter(spread.leftBlocks());
+                List<PageDoc.Block> keptRight = filter(spread.rightBlocks());
+                if (!keptLeft.isEmpty() || !keptRight.isEmpty()) {
+                    out.add(new PageDoc.SpreadSplit(keptLeft, keptRight));
                 }
                 continue;
             }
@@ -707,16 +718,19 @@ public final class GuidePageView {
                 Ui.PANEL, Ui.TEXT, Ui.HAIRLINE, Ui.DIVIDER,
                 Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
                 Ui.OVERLAY_0, Ui.GLASS_PAGE_CALLOUT_WARN);
-        boolean box = "box".equals(card.style());
-        if (box) {
+        boolean framed = PageDoc.isCardFramed(card.style());
+        boolean leftStripe = PageDoc.hasCardLeftStripe(card.style(), card.tone());
+        if (framed) {
             if ((cc.bg() >>> 24) > 0) {
                 Ui.surface(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.bg());
             }
             if ((cc.border() >>> 24) > 0) {
                 Ui.outline(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.border());
             }
-            g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
-        } else {
+            if (leftStripe) {
+                g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
+            }
+        } else if (leftStripe) {
             g.fill(card.x(), cy + 1, card.x() + 2, cy + card.h() - 1, cc.bar());
         }
         if (card.iconRect() != null && !card.icon().isEmpty()) {
@@ -747,21 +761,17 @@ public final class GuidePageView {
         if (card.tagRect() != null && !card.tag().isEmpty()) {
             GuidePageLayout.Rect tr = card.tagRect();
             int ty = tr.y() + off;
-            String tagTone = "warn".equals(card.tone()) ? "warn"
-                    : "accent".equals(card.tone()) ? "accent" : "neutral";
-            GuideDecorStyle.BadgeColors tc = GuideDecorStyle.badgeColors(tagTone,
-                    Ui.PANEL, Ui.PAGE_HEADER, Ui.HAIRLINE, Ui.TEXT,
-                    Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
-                    Tiles.GREEN, Tiles.GREEN_TEXT);
-            Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
-            Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
-            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w() - 8), tc.bold(), 1f);
+            int effBg = (cc.bg() >>> 24) > 0 ? GuideDecorStyle.compositeOver(cc.bg(), Ui.PANEL) : Ui.PANEL;
+            int tagInk = GuideDecorStyle.cardTagColor(card.tone(), effBg, Ui.MUTED, Ui.PAGE_HEADING, Ui.CALLOUT_WARN);
+            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w()), false, 1f);
             int lh = Math.max(1, Math.round(9f * ClientConfig.textScale()));
-            Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lh) / 2), tc.text());
+            Ui.text(g, font, drawn, tr.x(), ty + Math.max(0, (tr.h() - lh) / 2), tagInk);
         }
         if (card.headerRuleY() >= 0) {
-            int innerX = card.x() + (box ? 10 : 8);
-            int innerRight = card.x() + card.w() - (box ? 8 : 0);
+            int padLeft = framed ? (leftStripe ? 10 : 8) : (leftStripe ? 8 : 2);
+            int padRight = framed ? 8 : 2;
+            int innerX = card.x() + padLeft;
+            int innerRight = card.x() + card.w() - padRight;
             g.fill(innerX, card.headerRuleY() + off, innerRight, card.headerRuleY() + off + 1, cc.divider());
         }
         for (GuidePageLayout.Placed child : card.blocks()) {

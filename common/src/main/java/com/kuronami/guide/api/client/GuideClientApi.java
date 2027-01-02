@@ -680,6 +680,9 @@ public final class GuideClientApi {
     /** The book ids whose factory is running on this thread, so one factory can open another book but not itself. */
     private static final ThreadLocal<Set<String>> BOOK_SCREEN_DISPATCH =
             ThreadLocal.withInitial(java.util.HashSet::new);
+    /** Remembers which book id created each custom book screen so widgets like GuideRecipeWidget inherit its theme. */
+    private static final Map<Screen, String> CUSTOM_SCREEN_BOOKS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * Registers the screen one book asks for by id ({@code "screen"} in its settings). Registering an id again
@@ -718,6 +721,27 @@ public final class GuideClientApi {
         return BOOK_SCREENS.get(key);
     }
 
+    /** Whether the registered custom book screen handles its own {@code open_sound} (defaults to {@code true}). */
+    public static boolean bookScreenHandlesOpenSound(String id) {
+        BookScreenFactory factory = bookScreenFactoryOf(id);
+        if (factory == null) {
+            return false;
+        }
+        try {
+            return factory.handlesOpenSound();
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    /** Returns the book id associated with a custom {@link BookScreenFactory} screen, or null if unrelated. */
+    public static @org.jetbrains.annotations.Nullable String bookIdOfScreen(
+            @org.jetbrains.annotations.Nullable Screen screen) {
+        return screen == null ? null : CUSTOM_SCREEN_BOOKS.get(screen);
+    }
+
     /**
      * Builds the screen a book's id names, or empty when none is registered (the caller opens the standard
      * screen), the factory failed already, or it returned null. A throwing factory is logged once and dropped for
@@ -735,7 +759,11 @@ public final class GuideClientApi {
             return java.util.Optional.empty();
         }
         try {
-            return java.util.Optional.ofNullable(factory.create(context));
+            Screen created = factory.create(context);
+            if (created != null && context.bookId() != null && !context.bookId().isBlank()) {
+                CUSTOM_SCREEN_BOOKS.put(created, context.bookId());
+            }
+            return java.util.Optional.ofNullable(created);
         } catch (VirtualMachineError ex) {
             throw ex;
         } catch (Throwable ex) {

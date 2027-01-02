@@ -154,6 +154,9 @@ public final class PageTargets {
                         ? conditional.thenBlocks() : conditional.elseBlocks(), nodeKey, out);
             } else if (block instanceof PageDoc.Card card) {
                 walkBlocks(card.blocks(), nodeKey, out);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                walkBlocks(spread.leftBlocks(), nodeKey, out);
+                walkBlocks(spread.rightBlocks(), nodeKey, out);
             } else {
                 out.accept(block);
             }

@@ -67,6 +67,9 @@ public final class ClientModel {
     public final Map<String, List<Node>> dependants = new LinkedHashMap<>();
     private final Map<String, String> text = new LinkedHashMap<>();
     private final Map<String, String> fallback = new LinkedHashMap<>();
+    private final JsonObject rawLang;
+    private final Map<String, String> rawGroupTitles = new LinkedHashMap<>();
+    private String activeLocale;
     /** Scene JSON by {@code ns:id}, sent with the bundle so datapack scenes render on clients without a resource pack. */
     private final Map<String, String> scenes = new LinkedHashMap<>();
     /** Inline titles written on {@code bundle.groups} entries (e.g. imported guide books whose group id is a book id). */
@@ -102,8 +105,10 @@ public final class ClientModel {
         }
         this.wikiUrl = url(settingsJson, "wiki_url");
         this.guideUrl = url(settingsJson, "guide_url");
-        String locale = Minecraft.getInstance().getLanguageManager().getSelected().toLowerCase(Locale.ROOT);
+        String locale = currentLocale();
+        this.activeLocale = locale;
         JsonObject lang = obj(bundle, "lang");
+        this.rawLang = lang;
         copyText(lang, "en_us", fallback);
         copyText(lang, locale, text);
         Map<String, Integer> groupOrder = new LinkedHashMap<>();
@@ -114,6 +119,7 @@ public final class ClientModel {
                 groupOrder.put(gid, PackNumbers.intOr(go.get("order"), groupOrder.size()));
                 String title = inlineText(go, "title");
                 if (title != null) {
+                    rawGroupTitles.put(gid, title);
                     groupTitles.put(gid, parseText(resolveKeyOrLiteral(title, this::translate)));
                 }
             }
@@ -161,8 +167,53 @@ public final class ClientModel {
         }
     }
 
+    private static String currentLocale() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getLanguageManager() == null || mc.getLanguageManager().getSelected() == null) {
+            return "en_us";
+        }
+        return mc.getLanguageManager().getSelected().toLowerCase(Locale.ROOT);
+    }
+
+    /** Refreshes locale-dependent lookup tables when the player switches Minecraft's language. */
+    public void ensureLocaleCurrent() {
+        if (rawLang == null || text == null) {
+            return;
+        }
+        String locale = currentLocale();
+        if (locale.equals(activeLocale)) {
+            return;
+        }
+        refreshLocale(locale);
+    }
+
+    /** Rebuilds bundle text and cached library/group titles for the current language (e.g. on resource reload). */
+    public void refreshLocale() {
+        if (rawLang == null || text == null) {
+            return;
+        }
+        refreshLocale(currentLocale());
+    }
+
+    private void refreshLocale(String locale) {
+        if (rawLang == null || text == null) {
+            return;
+        }
+        activeLocale = locale;
+        text.clear();
+        copyText(rawLang, locale, text);
+        cachedLibrarySettings = null;
+        if (groupTitles != null && rawGroupTitles != null) {
+            groupTitles.clear();
+            for (Map.Entry<String, String> e : rawGroupTitles.entrySet()) {
+                groupTitles.put(e.getKey(), parseText(resolveKeyOrLiteral(e.getValue(), this::translate)));
+            }
+        }
+    }
+
     /** Translation from the synced data, or null. */
     public String lookup(String key) {
+        ensureLocaleCurrent();
         String v = text.get(key);
         return v != null ? v : fallback.get(key);
     }
@@ -275,6 +326,7 @@ public final class ClientModel {
 
     /** Parses and caches the optional {@code settings.library} object; returns {@link LibrarySettings#EMPTY} when absent. */
     public LibrarySettings librarySettings() {
+        ensureLocaleCurrent();
         if (cachedLibrarySettings == null) {
             cachedLibrarySettings = LibrarySettings.parse(settingsJson, this::translate);
         }
@@ -467,7 +519,7 @@ public final class ClientModel {
             features = features == null ? BookFeatures.DEFAULT : features;
             role = "featured".equalsIgnoreCase(role) ? "featured" : "handbook";
             firstOpen = "cover".equalsIgnoreCase(firstOpen) ? "cover" : "default";
-            nodeLabels = normalizeNodeLabels(nodeLabels, "current");
+            nodeLabels = normalizeNodeLabels(nodeLabels, "auto");
             // the vessel's sounds and the old top-level fields are one thing to a caller: sounds.* wins
             if (shell.sounds().open() != null) {
                 openSound = shell.sounds().open();
@@ -482,6 +534,7 @@ public final class ClientModel {
                 return fallback;
             }
             return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "auto" -> "auto";
                 case "current" -> "current";
                 case "milestones" -> "milestones";
                 case "all" -> "all";
@@ -514,7 +567,7 @@ public final class ClientModel {
             this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
                     flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
                     recipePanelTexture, shell, openWithoutBook, pauseGameOverride, hud, features,
-                    null, "handbook", null, "default", "current");
+                    null, "handbook", null, "default", "auto");
         }
 
         /** A book's form written before page macros existed: no macros. */
@@ -680,6 +733,7 @@ public final class ClientModel {
 
     /** The form of one book ({@code book_settings.<id>}), for the screens that draw it as a book. */
     public BookMeta bookMeta(String bookId) {
+        ensureLocaleCurrent();
         JsonObject book = bookId != null && bookSettings.has(bookId) && bookSettings.get(bookId).isJsonObject()
                 ? bookSettings.getAsJsonObject(bookId) : null;
         Component titled = bookId == null ? null : groupTitles.get(bookId);
@@ -926,6 +980,10 @@ public final class ClientModel {
         public final Component title;
         /** Optional one-line chapter subtitle / goal ({@code subtitle} or {@code progression.<ns>.<path>.subtitle}), or null. */
         public final @Nullable Component subtitle;
+        /** Optional section label shown as a visual divider before this chapter in chapter lists and ribbons, or null. */
+        public final @Nullable Component section;
+        /** Optional explicit visual divider placed before this chapter even without a named section. */
+        public final boolean groupDivider;
         public final Map<String, Node> nodes = new LinkedHashMap<>();
         public final List<Decoration> decorations = new ArrayList<>();
         /** The chapter's "defaults.shape"; null when unset, so each node takes the shape of its role. */
@@ -1025,6 +1083,12 @@ public final class ClientModel {
                     namespace, path, m::translate);
             Component parsedSub = resolvedSub == null ? null : parseText(resolvedSub);
             this.subtitle = parsedSub != null && !parsedSub.getString().isBlank() ? parsedSub : null;
+            String inlineSec = inlineText(o, "section");
+            Component parsedSec = inlineSec != null
+                    ? parseText(resolveMarkdownLangKeys(resolveKeyOrLiteral(inlineSec, m::translate), m::translate))
+                    : null;
+            this.section = parsedSec != null && !parsedSec.getString().isBlank() ? parsedSec : null;
+            this.groupDivider = ProgressModel.boolOf(o, "group_divider");
             BackgroundLayer.read(o.get("background"), background);
             for (Map.Entry<String, JsonElement> n : obj(o, "nodes").entrySet()) {
                 if (!n.getValue().isJsonObject()) {

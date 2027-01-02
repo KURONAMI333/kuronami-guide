@@ -135,6 +135,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private final List<String> bookmarkHitKeys = new ArrayList<>();
     /** The scale the last spread frame was drawn at (the screen fit, or 1 in compact mode): presses convert back through it. */
     private float spreadScale = 1f;
+    private float uiScaleRatio = 1f;
+    private int uiWidth;
+    private int uiHeight;
     /** The responsive metrics the last spread frame was laid out at; null until the first spread render. */
     private BookAppearance.Metrics activeSpread;
     private SpreadPageLayout.Document spreadDoc;
@@ -373,11 +376,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         ClientModel.BookMeta meta = bid == null ? null : m.bookMeta(bid);
         ClientModel.Chapter chapter = m.chapterOf.get(nodeKey);
         // a book that names its own screen opens that instead of the standard page
+        String screenId = meta == null ? null : meta.shell().screen();
         java.util.Optional<Screen> bookScreen = GuideClientApi.createBookScreen(
-                meta == null ? null : meta.shell().screen(),
+                screenId,
                 new BookScreenFactory.Context(parent, bid, chapter == null ? null : chapter.id, nodeKey));
         if (bookScreen.isPresent()) {
-            ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
+            if (!GuideClientApi.bookScreenHandlesOpenSound(screenId)) {
+                ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
+            }
             Minecraft.getInstance().setScreen(bookScreen.get());
             return;
         }
@@ -386,7 +392,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             return;
         }
         ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
-        Minecraft.getInstance().setScreen(new GuidePageScreen(parent, nodeKey, origin, section));
+        GuidePageScreen nextScreen = new GuidePageScreen(parent, nodeKey, origin, section);
+        nextScreen.playedOpenSound = true;
+        Minecraft.getInstance().setScreen(nextScreen);
     }
 
     /**
@@ -533,6 +541,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 collectParts(conditional.elseBlocks(), out);
             } else if (block instanceof PageDoc.Card card) {
                 collectParts(card.blocks(), out);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                collectParts(spread.leftBlocks(), out);
+                collectParts(spread.rightBlocks(), out);
             }
         }
     }
@@ -689,8 +700,10 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
 
     /** The frame's geometry for this frame's draw or press; {@code g} is null on a press. */
     private FrameRenderContext frameContext(@Nullable GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
-        return new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page", width, height,
+        int uw = uiWidth > 0 ? uiWidth : width;
+        int uh = uiHeight > 0 ? uiHeight : height;
+        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(uw, uh, frameSpec, splitMode);
+        return new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page", uw, uh,
                 frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(), mouseX, mouseY, partialTick,
                 elapsedSeconds());
     }
@@ -701,17 +714,21 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
      * {@link GuiGraphics}, whose pose stack belongs to that frame.
      */
     private FrameRenderContext pressFrameContext(int mouseX, int mouseY) {
-        GuidePageLayout.Rect frameRect = spreadMode ? new GuidePageLayout.Rect(0, 0, width, height)
-                : FrameDraw.computeFrameRect(width, height, frameSpec, splitMode);
-        return new FrameRenderContext(null, bookId, splitMode ? "split" : spreadMode ? "spread" : "single",
-                "page", width, height, frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(),
+        if (spreadMode) {
+            return new FrameRenderContext(null, bookId, "spread", "page", width, height,
+                    0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+        }
+        int uw = uiWidth > 0 ? uiWidth : width;
+        int uh = uiHeight > 0 ? uiHeight : height;
+        GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(uw, uh, frameSpec, splitMode);
+        return new FrameRenderContext(null, bookId, splitMode ? "split" : "single",
+                "page", uw, uh, frameRect.x(), frameRect.y(), frameRect.w(), frameRect.h(),
                 mouseX, mouseY, partialTick, elapsedSeconds());
     }
 
-    /** The frame's own drawing (backdrop, surface, layers), then the split view's navigation pane. */
+    /** The frame's own drawing (surface, layers), then the split view's navigation pane, in scaled logical space. */
     private void renderFrameChrome(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         FrameRenderContext ctx = frameContext(g, mouseX, mouseY, partialTick);
-        FrameDraw.drawBackdrop(g, width, height, resolvedShell(), ctx, () -> renderBlurredBackground(partialTick));
         FrameDraw.drawFrame(g, frameSpec, ctx, () -> {
             Ui.surface(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), Ui.R4, Ui.PANEL);
             Ui.outline(g, ctx.frameX(), ctx.frameY(), ctx.frameW(), ctx.frameH(), Ui.R4, Ui.HAIRLINE);
@@ -752,7 +769,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         int listBottom = y + h - 6;
         int rowH = 18;
         int rowY = listTop - navScroll;
-        g.enableScissor(x, listTop, x + w, listBottom);
+        int[] navSc = GuideUiScale.toMcScissor(x, listTop, x + w, listBottom, uiScaleRatio);
+        g.enableScissor(navSc[0], navSc[1], navSc[2], navSc[3]);
         try {
             if (m != null) {
                 for (ClientModel.Chapter c : BookIndexLogic.chaptersOf(m, bookId, chapterId)) {
@@ -890,12 +908,30 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         embedOccurrences.clear();
         embedKeys.clear();
         customDrawnThisFrame = false;
-        if (suppressOwnBackdrop) {
-            renderFrameChrome(g, mouseX, mouseY, partialTick);
-        }
         if (spreadMode && node != null && spreadAppearance != null) {
             renderSpread(g, mouseX, mouseY, partialTick);
             return;
+        }
+        uiScaleRatio = Ui.guideUiScaleRatio();
+        uiWidth = GuideUiScale.logicalExtent(width, uiScaleRatio);
+        uiHeight = GuideUiScale.logicalExtent(height, uiScaleRatio);
+        int lmx = (int) Math.round(GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio));
+        int lmy = (int) Math.round(GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio));
+        if (splitMode) {
+            GuidePageLayout.Rect frameRect = FrameDraw.computeFrameRect(uiWidth, uiHeight, frameSpec, true);
+            int navW = FrameDraw.splitNavWidth(frameRect.w(), frameSpec);
+            forcedSheet = new GuidePageLayout.Rect(frameRect.x() + navW + 1, frameRect.y(),
+                    Math.max(1, frameRect.w() - navW - 1), frameRect.h());
+        } else if (suppressOwnBackdrop && frameConfigured(frameSpec)) {
+            forcedSheet = FrameDraw.computeFrameRect(uiWidth, uiHeight, frameSpec, false);
+        }
+        if (suppressOwnBackdrop) {
+            FrameRenderContext bgCtx = new FrameRenderContext(g, bookId, splitMode ? "split" : "single", "page",
+                    width, height, 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
+            FrameDraw.drawBackdrop(g, width, height, resolvedShell(), bgCtx, () -> renderBlurredBackground(partialTick));
+        } else {
+            renderBlurredBackground(partialTick);
+            Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
         }
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
@@ -927,7 +963,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             if (QuestBand.has(m, node, m.chapterOf.get(nodeKey))) {
                 stripH = QuestBand.measureStrip(m, node, forcedSheet != null
-                        ? Math.max(100, forcedSheet.w() - 28) : GuidePageLayout.contentWidth(width));
+                        ? Math.max(100, forcedSheet.w() - 28) : GuidePageLayout.contentWidth(uiWidth));
             }
         }
         boolean hasPonder = node != null && PonderBridge.canOpen(node.icon);
@@ -940,7 +976,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         boolean showLibrary = hasLibraryButton(m, pageChrome);
         String goalText = goalHintText();
         int goalH = goalText != null ? GOAL_BAR_H : 0;
-        LayoutKey key = new LayoutKey(width, height, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel,
+        LayoutKey key = new LayoutKey(uiWidth, uiHeight, hasIcon, hasViewer, chapterTitle, title, subtitle, backLabel,
                 blocks, stripH, List.copyOf(next), List.copyOf(requires), hasPonder, List.copyOf(pageProblems),
                 flavorText, flavorByText,
                 ClientConfig.textScale(), PartClient.dataGeneration(),
@@ -956,7 +992,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
                             measurer, hasPonder, pageProblems, flavorText, flavorByText, headerShown(),
                             pageChrome, showLibrary, goalH)
-                    : GuidePageLayout.layout(width, height, hasIcon, hasViewer,
+                    : GuidePageLayout.layout(uiWidth, uiHeight, hasIcon, hasViewer,
                             chapterTitle, title, subtitle, backLabel, blocks, stripH, next, requires,
                             measurer, hasPonder, pageProblems, flavorText, flavorByText, pageChrome,
                             showLibrary, goalH);
@@ -968,16 +1004,18 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         scroll = smoothScroll.tick(System.nanoTime());
         applyPendingSection();
 
-        // the book's blur, ground and one sheet, so the page reads as part of the book (and follows its theme and packs)
-        if (!suppressOwnBackdrop) {
-            renderBlurredBackground(partialTick);
-            Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
+        g.pose().pushPose();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio, 1f);
+        }
+        if (suppressOwnBackdrop) {
+            renderFrameChrome(g, lmx, lmy, partialTick);
         }
         GuidePageLayout.Rect sheet = current.sheet();
         boolean glassSheet = !suppressOwnBackdrop && ClientConfig.glass() && GlassPanel.on();
         if (glassSheet) {
             GlassPanel.render(g, GlassPanel.SHEET, GlassPanel.Kind.REGULAR, sheet.x(), sheet.y(), sheet.w(),
-                    sheet.h(), Ui.R4, mouseX, mouseY);
+                    sheet.h(), Ui.R4, lmx, lmy);
         } else if (!suppressOwnBackdrop) {
             Ui.surface(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.PANEL);
         }
@@ -994,11 +1032,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             Ui.band(g, bx, headerTop, bw, head.dividerY() - headerTop, bandR, true, headerBg);
         }
         if (headerShown()) {
-            drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+            drawHeader(g, current.header(), title, subtitle, hasIcon, hasViewer, lmx, lmy);
         }
 
         // the body scissor spans the band width so the strip runs flush edge to edge while text keeps the content column
-        g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
+        int[] bodySc = GuideUiScale.toMcScissor(bx, current.contentTop(), bx + bw, current.contentBottom(), uiScaleRatio);
+        g.enableScissor(bodySc[0], bodySc[1], bodySc[2], bodySc[3]);
         int off = -scroll;
         if (current.problemCard() != null) {
             drawProblemCard(g, current.problemCard(), off);
@@ -1007,7 +1046,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             GuidePageLayout.Rect gr = current.goalRect();
             drawGoalHintBar(g, new GuidePageLayout.Rect(gr.x(), gr.y() + off, gr.w(), gr.h()),
                     goalText, ClientProgress.isGuideReached(nodeKey),
-                    BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT), mouseX, mouseY);
+                    BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT), lmx, lmy);
         }
         if (current.questStrip() != null && m != null && node != null) {
             GuidePageLayout.Rect strip = current.questStrip();
@@ -1021,7 +1060,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             if ((stripBg >>> 24) > 0) {
                 Ui.surface(g, bx, by, bw, strip.h(), 0, stripBg);
             }
-            band.renderStrip(g, bandHost, m, node, strip.x(), by, strip.w(), mouseX, mouseY,
+            band.renderStrip(g, bandHost, m, node, strip.x(), by, strip.w(), lmx, lmy,
                     current.contentTop(), current.contentBottom());
         }
         boolean customDrawn = false;
@@ -1032,11 +1071,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             int cy = Math.min(current.contentBottom(), Math.max(current.contentTop(), stripBottom));
             PageRenderContext ctx = buildCustomContext(current.contentX(), cy, current.contentW(),
                     Math.max(0, current.contentBottom() - cy), current.contentX(), current.contentW());
-            customDrawn = GuideClientApi.renderPageRenderer(ctx, g, mouseX, mouseY, partialTick);
+            customDrawn = GuideClientApi.renderPageRenderer(ctx, g, lmx, lmy, partialTick);
         }
         if (!customDrawn) {
             for (GuidePageLayout.Placed placed : current.blocks()) {
-                drawBlock(g, placed, off, mouseX, mouseY, glassSheet);
+                drawBlock(g, placed, off, lmx, lmy, glassSheet);
             }
             if (current.flavor() != null) {
                 drawFlavorSection(g, current.flavor(), off);
@@ -1064,7 +1103,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 // hover they set, so a press or tooltip in the footer's band belongs to the footer alone.
                 if (fy < current.contentBottom()) {
                     trimHitsUnderFooter(fy);
-                    if (mouseY >= fy && mouseY < current.contentBottom()) {
+                    if (lmy >= fy && lmy < current.contentBottom()) {
                         hoverStack = ItemStack.EMPTY;
                         sceneHoverStack = ItemStack.EMPTY;
                         hoverTip = null;
@@ -1075,12 +1114,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 int footerBg = glassSheet ? Ui.GLASS_PAGE_FOOTER : Ui.PAGE_FOOTER;
                 if (fy < sheetBottom && (footerBg >>> 24) > 0) {
                     // the recessed footer band runs flush to the sheet's bottom edge (1px inside on Liquid Glass)
-                    g.enableScissor(bx, current.contentTop(), bx + bw, sheetBottom);
+                    int[] fbgSc = GuideUiScale.toMcScissor(bx, current.contentTop(), bx + bw, sheetBottom, uiScaleRatio);
+                    g.enableScissor(fbgSc[0], fbgSc[1], fbgSc[2], fbgSc[3]);
                     Ui.band(g, bx, fy, bw, sheetBottom - fy, bandR, false, footerBg);
                     g.disableScissor();
                 }
-                g.enableScissor(bx, current.contentTop(), bx + bw, current.contentBottom());
-                drawFooter(g, footer, footerOff, m, mouseX, mouseY);
+                g.enableScissor(bodySc[0], bodySc[1], bodySc[2], bodySc[3]);
+                drawFooter(g, footer, footerOff, m, lmx, lmy);
                 g.disableScissor();
             }
         }
@@ -1094,9 +1134,15 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             Ui.outline(g, sheet.x(), sheet.y(), sheet.w(), sheet.h(), Ui.R4, Ui.HAIRLINE);
         }
 
-        drawScrollbar(g, current, mouseX, mouseY);
+        drawScrollbar(g, current, lmx, lmy);
         if (!searchOverlay().isOpen()) {
             drawPendingEmbedOverlays(g);
+        }
+        if (suppressOwnBackdrop) {
+            FrameDraw.drawForeground(g, frameSpec, frameContext(g, lmx, lmy, partialTick));
+        }
+        g.pose().popPose();
+        if (!searchOverlay().isOpen()) {
             if (!hoverStack.isEmpty()) {
                 g.renderTooltip(font, hoverStack, mouseX, mouseY);
             } else if (hoverTip != null) {
@@ -1105,9 +1151,6 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
         drawLightbox(g, mouseX, mouseY);
         searchOverlay().render(g, width, height, mouseX, mouseY);
-        if (suppressOwnBackdrop) {
-            FrameDraw.drawForeground(g, frameSpec, frameContext(g, mouseX, mouseY, partialTick));
-        }
     }
 
     /**
@@ -1174,8 +1217,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private void renderSpread(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         customDrawnThisFrame = false;
         ClientModel m = ClientProgress.model();
+        uiScaleRatio = Ui.guideUiScaleRatio();
+        uiWidth = GuideUiScale.logicalExtent(width, uiScaleRatio);
+        uiHeight = GuideUiScale.logicalExtent(height, uiScaleRatio);
+        int lmx = (int) Math.round(GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio));
+        int lmy = (int) Math.round(GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio));
         BookAppearance.Metrics baseMt = spreadAppearance.metrics();
-        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt, BookAppearance.compact(bookId));
+        BookAppearance.Metrics mt = BookAppearance.responsive(uiWidth, uiHeight, baseMt, BookAppearance.compact(bookId));
         activeSpread = mt;
         boolean hasIcon = node != null && !node.icon.isEmpty();
         boolean hasViewer = RecipeViewer.Holder.get() != null
@@ -1217,7 +1265,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 || !breadcrumbShown() || chapterTitle == null || chapterTitle.isBlank();
         String goalText = goalHintText();
         int goalH = goalText != null ? GOAL_BAR_H : 0;
-        SpreadKey key = new SpreadKey(width, height, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
+        SpreadKey key = new SpreadKey(uiWidth, uiHeight, mt, spreadAppearance.texture(), hasIcon, hasViewer, hasPonder,
                 hasQuest, showTree, showIndex, chapterTitle, title, subtitle, stripH, blocks, List.copyOf(next),
                 List.copyOf(requires), flavorText, flavorByText, ClientConfig.textScale(), PartClient.dataGeneration(),
                 System.identityHashCode(ClientProgress.view()),
@@ -1228,16 +1276,16 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     hasViewer, hasPonder, showTree, showIndex, hasQuest, stripH, hasQuest ? 18 : 0, blocks,
                     flavorText, flavorByText, List.copyOf(next), List.copyOf(requires), 1f, pageChrome,
                     showLibrary, goalH);
-            spreadDoc = SpreadPageLayout.layout(mt, measurer, width, height, input);
+            spreadDoc = SpreadPageLayout.layout(mt, measurer, uiWidth, uiHeight, input);
             spreadKey = key;
         }
         spreadIndex = Math.max(0, Math.min(spreadIndex, Math.max(0, spreadDoc.spreads().size() - 1)));
         applyPendingSection();
-        spreadScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
-        int umx = spreadScale == 1f ? mouseX
-                : Math.round(width / 2f + (mouseX - width / 2f) / spreadScale);
-        int umy = spreadScale == 1f ? mouseY
-                : Math.round(height / 2f + (mouseY - height / 2f) / spreadScale);
+        spreadScale = BookAppearance.spreadScale(uiWidth, uiHeight, baseMt, BookAppearance.compact(bookId));
+        int umx = spreadScale == 1f ? lmx
+                : Math.round(uiWidth / 2f + (lmx - uiWidth / 2f) / spreadScale);
+        int umy = spreadScale == 1f ? lmy
+                : Math.round(uiHeight / 2f + (lmy - uiHeight / 2f) / spreadScale);
 
         FrameRenderContext frameCtx = new FrameRenderContext(g, bookId, "spread", "page", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
@@ -1245,10 +1293,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 () -> renderBlurredBackground(partialTick));
         FrameDraw.drawFrame(g, frameSpec, frameCtx, () -> { });
         g.pose().pushPose();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio, 1f);
+        }
         if (spreadScale != 1f) {
-            g.pose().translate(width / 2f, height / 2f, 0);
+            g.pose().translate(uiWidth / 2f, uiHeight / 2f, 0);
             g.pose().scale(spreadScale, spreadScale, 1f);
-            g.pose().translate(-width / 2f, -height / 2f, 0);
+            g.pose().translate(-uiWidth / 2f, -uiHeight / 2f, 0);
         }
         BookAppearance.drawBook(g, spreadAppearance, spreadDoc.bookX(), spreadDoc.bookY(), mt);
         if (!spreadDoc.spreads().isEmpty()) {
@@ -1258,9 +1309,6 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
         if (chromeOn(frameSpec.chrome().bookmarks())) {
             drawSpreadBookmarks(g, m, umx, umy);
-        }
-        if (chromeOn(frameSpec.chrome().sizeToggle())) {
-            drawSizeToggle(g, umx, umy);
         }
         drawPendingEmbedOverlays(g);
         g.pose().popPose();
@@ -1295,11 +1343,15 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 spreadDoc.bookW(), spreadDoc.bookH());
         page = new GuidePageLayout.Page(book, 0, c.y() - spreadDoc.bookY(), c.x(), c.w(), c.y(),
                 c.y() + c.h(), 0, null, null, List.of(), null, null, 0, 0, null);
-        int[] sc = SpreadPageLayout.scaledScissor(width, height, spreadScale, c.x(), c.y(), c.x() + c.w(),
+        int[] sc = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, c.x(), c.y(), c.x() + c.w(),
                 c.y() + c.h());
+        sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
         if (side.header() != null) {
-            drawSpreadHeader(g, side.header(), title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+            drawSpreadHeader(g, side.header(), c, title, subtitle, hasIcon, hasViewer, mouseX, mouseY);
+        }
+        if (side.runningHeader() != null) {
+            drawSpreadRunningHeader(g, side.runningHeader(), c, title, mouseX, mouseY);
         }
         String goalText = goalHintText();
         if (side.goalRect() != null && goalText != null) {
@@ -1355,10 +1407,10 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         drawSpreadFooter(g, side, left, mouseX, mouseY);
     }
 
-    /** The first page's head: the breadcrumb, the viewer and ponder buttons, the tree and index switches, back,
-     *  the hero icon and the title. The tree and index actions play their own sounds, so they register bare. */
-    private void drawSpreadHeader(GuiGraphics g, SpreadPageLayout.Header h, String title, String subtitle,
-                                  boolean hasIcon, boolean hasViewer, int mouseX, int mouseY) {
+    /** The first page's head: left back + chapter crumb, right search/view/settings, hero icon and title. */
+    private void drawSpreadHeader(GuiGraphics g, SpreadPageLayout.Header h, GuidePageLayout.Rect content,
+                                  String title, String subtitle, boolean hasIcon, boolean hasViewer,
+                                  int mouseX, int mouseY) {
         GuidePageLayout.Rect crumb = h.breadcrumb();
         String crumbText = crumb == null || crumb.w() <= 0 || chapterTitle == null
                 ? "" : QuestBand.trim(font, chapterTitle, crumb.w());
@@ -1371,20 +1423,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(),
                     crumbAction, ItemStack.EMPTY));
         }
-        RecipeViewer viewer = RecipeViewer.Holder.get();
-        if (viewerButtonsShown() && hasViewer && hasIcon && h.recipe() != null && h.uses() != null) {
-            String item = node.icon.getHoverName().getString();
-            headerButton(g, "recipe", h.recipe(),
-                    Component.translatable("screen.kuronami_guide.page.recipe_tip_item", item), mouseX, mouseY,
-                    () -> viewer.showRecipes(node.icon.copy()));
-            headerButton(g, "uses", h.uses(),
-                    Component.translatable("screen.kuronami_guide.page.uses_tip_item", item), mouseX, mouseY,
-                    () -> viewer.showUses(node.icon.copy()));
-        }
-        if (viewerButtonsShown() && h.ponder() != null && hasIcon) {
-            headerButton(g, "scene_replay", h.ponder(),
-                    Component.translatable("screen.kuronami_guide.page.ponder_tip"), mouseX, mouseY,
-                    () -> PonderBridge.open(node.icon));
+        if (h.search() != null) {
+            spreadIconButton(g, "search", h.search(),
+                    Component.translatable("screen.kuronami_guide.search"), mouseX, mouseY,
+                    () -> {
+                        ProgressFeedback.click();
+                        searchOverlay().open(this);
+                    });
         }
         if (treeButtonShown() && h.tree() != null && !pureGuideBookType) {
             boolean bookTree = bookMeta != null && BookIndexLogic.isBookTree(bookMeta.indexLayout());
@@ -1422,15 +1467,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
         }
         if (backShown()) {
-        Tiles.icon(g, "back", backRect.x() + (backRect.w() - 9) / 2f, backRect.y() + (backRect.h() - 9) / 2f,
-                9, overBack ? Ui.BRIGHT : Ui.MUTED);
-        headerClicks.add(new Click(backRect.x(), backRect.y(), backRect.w(), backRect.h(), this::back,
-                ItemStack.EMPTY));
+            Tiles.icon(g, "back", backRect.x() + (backRect.w() - 9) / 2f, backRect.y() + (backRect.h() - 9) / 2f,
+                    9, overBack ? Ui.BRIGHT : Ui.MUTED);
+            headerClicks.add(new Click(backRect.x(), backRect.y(), backRect.w(), backRect.h(), this::back,
+                    ItemStack.EMPTY));
         }
-        int dividerLeft = crumb != null ? crumb.x() : backRect.x();
-        int dividerW = (backRect.x() + backRect.w()) - dividerLeft;
-        if (dividerW > 0) {
-            BookAppearance.drawSeparator(g, spreadAppearance, dividerLeft + dividerW / 2, h.dividerY(), dividerW);
+        if (content.w() > 0) {
+            BookAppearance.drawSeparator(g, spreadAppearance, content.x() + content.w() / 2, h.dividerY(), content.w());
         }
         if (hasIcon && h.heroIcon() != null) {
             GuidePageLayout.Rect hero = h.heroIcon();
@@ -1449,6 +1492,55 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (h.subtitleH() > 0) {
             drawWrapped(g, subtitle, h.subtitleX(), h.subtitleY(), h.subtitleW(), 1f, Ui.MUTED, 2);
         }
+    }
+
+    /** Persistent quiet running header on Page 3+ left pages: [<] + Chapter / Title + Search / Settings. */
+    private void drawSpreadRunningHeader(GuiGraphics g, SpreadPageLayout.RunningHeader rh, GuidePageLayout.Rect content,
+                                         String title, int mouseX, int mouseY) {
+        GuidePageLayout.Rect backRect = rh.back();
+        if (backShown() && backRect != null) {
+            boolean overBack = backRect.contains(mouseX, mouseY);
+            if (overBack) {
+                Ui.surface(g, backRect.x(), backRect.y(), backRect.w(), backRect.h(), Ui.R2, Ui.OVERLAY_1);
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.back_tip"));
+            }
+            Tiles.icon(g, "back", backRect.x() + (backRect.w() - 8) / 2f, backRect.y() + (backRect.h() - 8) / 2f,
+                    8, overBack ? Ui.BRIGHT : Ui.MUTED);
+            headerClicks.add(new Click(backRect.x(), backRect.y(), backRect.w(), backRect.h(), this::back,
+                    ItemStack.EMPTY));
+        }
+        GuidePageLayout.Rect crumb = rh.crumb();
+        if (crumb != null && crumb.w() > 8) {
+            String label = (chapterTitle != null && !chapterTitle.isBlank())
+                    ? (title != null && !title.isBlank() ? chapterTitle + " / " + title : chapterTitle)
+                    : (title == null ? "" : title);
+            String shown = QuestBand.trim(font, label, crumb.w());
+            if (BookIndexLogic.crumbHasText(shown)) {
+                boolean over = crumb.contains(mouseX, mouseY);
+                Ui.text(g, font, shown, crumb.x(), crumb.y() + (crumb.h() - 8) / 2, over ? Ui.BRIGHT : Ui.MUTED);
+                Runnable crumbAction = pureGuideBookType
+                        ? () -> BookSpreadIndexScreen.open(this, bookId, chapterId)
+                        : () -> ProgressScreen.openChapterAt(this, chapterId);
+                headerClicks.add(new Click(crumb.x(), crumb.y(), crumb.w(), crumb.h(), crumbAction, ItemStack.EMPTY));
+            }
+        }
+        if (rh.search() != null) {
+            spreadIconButton(g, "search", rh.search(),
+                    Component.translatable("screen.kuronami_guide.search"), mouseX, mouseY,
+                    () -> {
+                        ProgressFeedback.click();
+                        searchOverlay().open(this);
+                    });
+        }
+        if (settingsButtonShown() && rh.settings() != null) {
+            spreadIconButton(g, "gear", rh.settings(),
+                    Component.translatable("screen.kuronami_guide.settings"), mouseX, mouseY,
+                    () -> {
+                        ProgressFeedback.click();
+                        Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId));
+                    });
+        }
+        Ui.divider(g, content.x(), rh.dividerY(), content.w());
     }
 
     /** A header switch whose action plays its own sound (the tree hop, the index): icon, hover shade, tooltip. */
@@ -1683,29 +1775,6 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         headerClicks.add(new Click(x, y, strip.w(), strip.h(), action, ItemStack.EMPTY));
     }
 
-    /** The size switch beside the book's bottom-right fore-edge, inside the fit bounds so it never clips at the
-     *  screen top: minus while fitted, plus at natural size. Shown only where fitting enlarges the book at all. */
-    private void drawSizeToggle(GuiGraphics g, int mouseX, int mouseY) {
-        BookAppearance.Metrics mt = spreadMetrics();
-        if (mt == null || !BookAppearance.canEnlarge(width, height, spreadAppearance.metrics())) {
-            return;
-        }
-        int size = 16;
-        int x = spreadDoc.bookX() + mt.bookmarkX() + 2;
-        int y = spreadDoc.bookY() + spreadDoc.bookH() - size - 6;
-        boolean over = mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
-        Ui.surface(g, x, y, size, size, Ui.R2, over ? Ui.OVERLAY_1 : Ui.FLOATING);
-        if (over) {
-            hoverTip = List.of(Component.translatable("screen.kuronami_guide.book_resize"));
-        }
-        Tiles.icon(g, BookAppearance.compact(bookId) ? "plus" : "minus", x + (size - 10) / 2f,
-                y + (size - 10) / 2f, 10, over ? Ui.BRIGHT : Ui.MUTED);
-        headerClicks.add(new Click(x, y, size, size, () -> {
-            BookAppearance.toggleCompact(bookId);
-            ProgressFeedback.click();
-        }, ItemStack.EMPTY));
-    }
-
     /** The picture a book sets on its last page when nothing reached it, centred in the page's inside. */
     private void drawSpreadFiller(GuiGraphics g, GuidePageLayout.Rect c) {
         if (bookMeta == null || bookMeta.fillerTexture() == null || bookMeta.fillerTexture().isBlank()) {
@@ -1831,15 +1900,19 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         return true;
     }
 
-    /** The pointer in the book's own coordinates: the fit scale turned back around the screen centre. */
+    /** The pointer in the book's own coordinates: uiScale and the fit scale turned back around the screen centre. */
     private int spreadMouseX(double mouseX) {
-        return spreadScale == 1f ? (int) mouseX
-                : Math.round(width / 2f + ((float) mouseX - width / 2f) / spreadScale);
+        double lx = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+        int uw = uiWidth > 0 ? uiWidth : width;
+        return spreadScale == 1f ? (int) Math.round(lx)
+                : Math.round(uw / 2f + ((float) lx - uw / 2f) / spreadScale);
     }
 
     private int spreadMouseY(double mouseY) {
-        return spreadScale == 1f ? (int) mouseY
-                : Math.round(height / 2f + ((float) mouseY - height / 2f) / spreadScale);
+        double ly = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        int uh = uiHeight > 0 ? uiHeight : height;
+        return spreadScale == 1f ? (int) Math.round(ly)
+                : Math.round(uh / 2f + ((float) ly - uh / 2f) / spreadScale);
     }
 
     /** The full-text search, built on the first Ctrl+K; pages open over the original parent, quest-only nodes open on the tree. */
@@ -2149,16 +2222,19 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 Ui.PANEL, Ui.TEXT, Ui.HAIRLINE, Ui.DIVIDER,
                 Ui.ACCENT, Ui.PAGE_HEADING, Ui.PAGE_CALLOUT_WARN, Ui.CALLOUT_WARN,
                 Ui.OVERLAY_0, Ui.GLASS_PAGE_CALLOUT_WARN);
-        boolean box = "box".equals(card.style());
-        if (box) {
+        boolean framed = PageDoc.isCardFramed(card.style());
+        boolean leftStripe = PageDoc.hasCardLeftStripe(card.style(), card.tone());
+        if (framed) {
             if ((cc.bg() >>> 24) > 0) {
                 Ui.surface(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.bg());
             }
             if ((cc.border() >>> 24) > 0) {
                 Ui.outline(g, card.x(), cy, card.w(), card.h(), Ui.R2, cc.border());
             }
-            g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
-        } else {
+            if (leftStripe) {
+                g.fill(card.x() + 1, cy + 2, card.x() + 3, cy + card.h() - 2, cc.bar());
+            }
+        } else if (leftStripe) {
             g.fill(card.x(), cy + 1, card.x() + 2, cy + card.h() - 1, cc.bar());
         }
         if (card.iconRect() != null && !card.icon().isEmpty()) {
@@ -2187,17 +2263,16 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (card.tagRect() != null && !card.tag().isEmpty()) {
             GuidePageLayout.Rect tr = card.tagRect();
             int ty = tr.y() + off;
-            String tagTone = "warn".equals(card.tone()) ? "warn"
-                    : "accent".equals(card.tone()) ? "accent" : "neutral";
-            GuideDecorStyle.BadgeColors tc = currentBadgeColors(tagTone);
-            Ui.surface(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.bg());
-            Ui.outline(g, tr.x(), ty, tr.w(), tr.h(), Ui.R2, tc.border());
-            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w() - 8), tc.bold(), 1f);
-            Ui.text(g, font, drawn, tr.x() + 4, ty + Math.max(0, (tr.h() - lineHeight(1f)) / 2), tc.text());
+            int effBg = (cc.bg() >>> 24) > 0 ? GuideDecorStyle.compositeOver(cc.bg(), Ui.PANEL) : Ui.PANEL;
+            int tagInk = GuideDecorStyle.cardTagColor(card.tone(), effBg, Ui.MUTED, Ui.PAGE_HEADING, Ui.CALLOUT_WARN);
+            String drawn = Ui.trimStyled(font, card.tag(), Math.max(4, tr.w()), false, 1f);
+            Ui.text(g, font, drawn, tr.x(), ty + Math.max(0, (tr.h() - lineHeight(1f)) / 2), tagInk);
         }
         if (card.headerRuleY() >= 0) {
-            int innerX = card.x() + (box ? 10 : 8);
-            int innerRight = card.x() + card.w() - (box ? 8 : 0);
+            int padLeft = framed ? (leftStripe ? 10 : 8) : (leftStripe ? 8 : 2);
+            int padRight = framed ? 8 : 2;
+            int innerX = card.x() + padLeft;
+            int innerRight = card.x() + card.w() - padRight;
             g.fill(innerX, card.headerRuleY() + off, innerRight, card.headerRuleY() + off + 1, cc.divider());
         }
         for (GuidePageLayout.Placed child : card.blocks()) {
@@ -2901,9 +2976,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         boolean drawn = false;
         if (entity != null) {
             int[] scissor = null;
-            if (spreadMode && spreadScale != 1f) {
-                scissor = SpreadPageLayout.scaledScissor(width, height, spreadScale, view.boxX(), by,
+            if (spreadMode && (spreadScale != 1f || uiScaleRatio != 1f)) {
+                scissor = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, view.boxX(), by,
                         view.boxX() + view.boxW(), by + view.boxH());
+                scissor = GuideUiScale.toMcScissor(scissor[0], scissor[1], scissor[2], scissor[3], uiScaleRatio);
+            } else if (!spreadMode && uiScaleRatio != 1f) {
+                int y0 = page != null ? Math.max(by, page.contentTop()) : by;
+                int y1 = page != null ? Math.min(by + view.boxH(), page.contentBottom()) : by + view.boxH();
+                scissor = GuideUiScale.toMcScissor(view.boxX(), y0, view.boxX() + view.boxW(), Math.max(y0, y1), uiScaleRatio);
             }
             drawn = GuideEntityPreview.render(g, entity,
                     GuideEntityPreview.cacheKey(view.entityId(), view.nbt()), view.boxX(), by, view.boxW(),
@@ -3281,9 +3361,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         GuideScene scene = loaded.get();
         com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
         int[] scissor = null;
-        if (spreadMode && spreadScale != 1f) {
-            scissor = SpreadPageLayout.scaledScissor(width, height, spreadScale, s.x(), y, s.x() + s.w(),
+        if (spreadMode && (spreadScale != 1f || uiScaleRatio != 1f)) {
+            scissor = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, s.x(), y, s.x() + s.w(),
                     y + scene.frameHeight());
+            scissor = GuideUiScale.toMcScissor(scissor[0], scissor[1], scissor[2], scissor[3], uiScaleRatio);
+        } else if (!spreadMode && uiScaleRatio != 1f) {
+            int y0 = page != null ? Math.max(y + 1, page.contentTop()) : y + 1;
+            int y1 = page != null ? Math.min(y + scene.frameHeight() - 1, page.contentBottom()) : y + scene.frameHeight() - 1;
+            scissor = GuideUiScale.toMcScissor(s.x() + 1, y0, s.x() + s.w() - 1, Math.max(y0, y1), uiScaleRatio);
         }
         scene.renderView(g, font, s.x(), y, s.w(), partialTick, shown, scissor);
         int fh = scene.frameHeight();
@@ -4210,15 +4295,23 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             return true;
         }
+        double lmxD = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+        double lmyD = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        int lmx = (int) Math.round(lmxD);
+        int lmy = (int) Math.round(lmyD);
         if (suppressOwnBackdrop || spreadMode) {
-            FrameRenderContext frameCtx = pressFrameContext((int) mouseX, (int) mouseY);
-            if (GuideClientApi.clickFrame(frameSpec.renderer(), frameCtx, mouseX, mouseY, button)) {
+            int fmx = spreadMode ? (int) mouseX : lmx;
+            int fmy = spreadMode ? (int) mouseY : lmy;
+            double fmxD = spreadMode ? mouseX : lmxD;
+            double fmyD = spreadMode ? mouseY : lmyD;
+            FrameRenderContext frameCtx = pressFrameContext(fmx, fmy);
+            if (GuideClientApi.clickFrame(frameSpec.renderer(), frameCtx, fmxD, fmyD, button)) {
                 return true;
             }
         }
         if (splitMode) {
             for (NavHit navHit : navHits) {
-                if (hit((int) mouseX, (int) mouseY, navHit.rect().x(), navHit.rect().y(),
+                if (hit(lmx, lmy, navHit.rect().x(), navHit.rect().y(),
                         navHit.rect().w(), navHit.rect().h())) {
                     navClick(navHit);
                     return true;
@@ -4231,11 +4324,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (spreadMode && spreadDoc != null) {
             return mouseClickedSpread(spreadMouseX(mouseX), spreadMouseY(mouseY), button);
         }
-        int mx = (int) mouseX;
-        int my = (int) mouseY;
+        int mx = lmx;
+        int my = lmy;
         if (customContext != null && customContext.x() <= mx && mx < customContext.x() + customContext.width()
                 && customContext.y() <= my && my < customContext.y() + customContext.height()
-                && GuideClientApi.clickPageRenderer(customContext, mouseX, mouseY, button)) {
+                && GuideClientApi.clickPageRenderer(customContext, lmxD, lmyD, button)) {
             return true;
         }
         if (page != null && my >= page.contentTop() && my < page.contentBottom()) {
@@ -4287,14 +4380,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
             if (page.maxScroll() > 0 && mx >= page.scrollbarX() - 2 && mx <= page.scrollbarX() + 5) {
                 draggingScroll = true;
-                dragScrollTo(mouseY, page);
+                dragScrollTo(lmyD, page);
                 return true;
             }
             for (SceneHit hit : sceneHits) {
                 if (hit.rect().contains(mx, my)) {
                     dragScene = hit.scene();
-                    scenePressX = mouseX;
-                    scenePressY = mouseY;
+                    scenePressX = lmxD;
+                    scenePressY = lmyD;
                     return true;
                 }
             }
@@ -4322,24 +4415,27 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (lightboxTargets != null) {
             return true;
         }
+        double lmxD = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+        double lmyD = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        double uiStretch = uiScaleRatio > 0f ? uiScaleRatio : 1f;
         if (customContext != null) {
-            double cx = spreadMode ? spreadMouseX(mouseX) : mouseX;
-            double cy = spreadMode ? spreadMouseY(mouseY) : mouseY;
-            double stretch = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
+            double cx = spreadMode ? spreadMouseX(mouseX) : lmxD;
+            double cy = spreadMode ? spreadMouseY(mouseY) : lmyD;
+            double stretch = spreadMode ? Math.max(0.01f, spreadScale * uiStretch) : uiStretch;
             if (GuideClientApi.dragPageRenderer(customContext, cx, cy, button,
                     dragX / stretch, dragY / stretch)) {
                 return true;
             }
         }
         if (draggingScroll && page != null) {
-            dragScrollTo(mouseY, page);
+            dragScrollTo(lmyD, page);
             return true;
         }
         if (dragEntity != null) {
             // a horizontal drag turns the preview by hand; the angle it is left at is the one it keeps showing.
             // the press was taken in book coordinates, so the drag turns back the same way; with the vanilla
             // inventory orientation a rightward drag turns the model right, so the turn is subtracted.
-            double cx = spreadMode ? spreadMouseX(mouseX) : mouseX;
+            double cx = spreadMode ? spreadMouseX(mouseX) : lmxD;
             double delta = cx - entityDragLastX;
             entityDragLastX = cx;
             float turn = (float) delta * 0.5f;
@@ -4353,7 +4449,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
         if (dragScene != null) {
             if (sceneOptionsFor(dragScene).rotate()) {
-                float scale = spreadMode ? Math.max(0.01f, spreadScale) : 1f;
+                float scale = spreadMode ? Math.max(0.01f, spreadScale * (float) uiStretch) : (float) uiStretch;
                 dragScene.drag(dragX / scale, dragY / scale);
             }
             return true;
@@ -4369,10 +4465,15 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             endEntityDrag();
             return true;
         }
+        double rawMouseX = mouseX;
+        double rawMouseY = mouseY;
         if (spreadMode) {
             // the scene was pressed in the book's own coordinates: turn the release back the same way
             mouseX = spreadMouseX(mouseX);
             mouseY = spreadMouseY(mouseY);
+        } else {
+            mouseX = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+            mouseY = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
         }
         if (customContext != null
                 && GuideClientApi.releasePageRenderer(customContext, mouseX, mouseY, button)) {
@@ -4402,7 +4503,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 }
             }
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(rawMouseX, rawMouseY, button);
     }
 
     @Override
@@ -4414,7 +4515,11 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (lightboxTargets != null) {
             return true;
         }
-        if (splitMode && navPaneRect != null && navPaneRect.contains((int) mouseX, (int) mouseY)) {
+        double lmxD = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+        double lmyD = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        int lmx = (int) Math.round(lmxD);
+        int lmy = (int) Math.round(lmyD);
+        if (splitMode && navPaneRect != null && navPaneRect.contains(lmx, lmy)) {
             navScroll = Math.max(0, Math.min(maxNavScroll,
                     navScroll - (int) Math.round(deltaY * 18)));
             return true;
@@ -4429,8 +4534,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             }
         }
         if (Screen.hasControlDown()) {
-            int zx = spreadMode ? spreadMouseX(mouseX) : (int) mouseX;
-            int zy = spreadMode ? spreadMouseY(mouseY) : (int) mouseY;
+            int zx = spreadMode ? spreadMouseX(mouseX) : lmx;
+            int zy = spreadMode ? spreadMouseY(mouseY) : lmy;
             for (SceneHit hit : sceneHits) {
                 if (hit.rect().contains(zx, zy)) {
                     com.kuronami.guide.scene.SceneOptions o = sceneOptionsFor(hit.scene());
@@ -4452,9 +4557,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             return true;
         }
         if (customContext != null
-                && customContext.x() <= mouseX && mouseX < customContext.x() + customContext.width()
-                && customContext.y() <= mouseY && mouseY < customContext.y() + customContext.height()
-                && GuideClientApi.scrollPageRenderer(customContext, mouseX, mouseY, deltaX, deltaY)) {
+                && customContext.x() <= lmxD && lmxD < customContext.x() + customContext.width()
+                && customContext.y() <= lmyD && lmyD < customContext.y() + customContext.height()
+                && GuideClientApi.scrollPageRenderer(customContext, lmxD, lmyD, deltaX, deltaY)) {
             return true;
         }
         int max = page == null ? 0 : page.maxScroll();

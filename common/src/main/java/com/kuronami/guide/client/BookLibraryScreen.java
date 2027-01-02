@@ -42,6 +42,9 @@ public final class BookLibraryScreen extends Screen {
     private long openedAtNanos;
     private float scroll;
     private float scrollTarget;
+    private float uiScaleRatio = 1f;
+    private int uiWidth;
+    private int uiHeight;
 
     public BookLibraryScreen(@Nullable Screen parent) {
         this(parent, false);
@@ -147,6 +150,12 @@ public final class BookLibraryScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         Ui.textScale = ClientConfig.textScale();
+        uiScaleRatio = Ui.guideUiScaleRatio();
+        uiWidth = GuideUiScale.logicalExtent(width, uiScaleRatio);
+        uiHeight = GuideUiScale.logicalExtent(height, uiScaleRatio);
+        int lmx = (int) Math.round(GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio));
+        int lmy = (int) Math.round(GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio));
+
         if (libSettings.hasExplicitLook() && !resolvedShell.backdrop().equals(BookShell.BackdropSpec.EMPTY)) {
             FrameRenderContext ctx = new FrameRenderContext(g, null, "library", "library",
                     width, height, 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
@@ -160,8 +169,8 @@ public final class BookLibraryScreen extends Screen {
         clicks.clear();
         hoverTip = null;
         boolean overlayOpen = searchOverlay != null && searchOverlay.isOpen();
-        int effMx = overlayOpen ? Integer.MIN_VALUE : mouseX;
-        int effMy = overlayOpen ? Integer.MIN_VALUE : mouseY;
+        int effMx = overlayOpen ? Integer.MIN_VALUE : lmx;
+        int effMy = overlayOpen ? Integer.MIN_VALUE : lmy;
 
         ClientModel m = ClientProgress.model();
         List<BookIndexLogic.VisibleBook> books = books();
@@ -191,7 +200,7 @@ public final class BookLibraryScreen extends Screen {
                 ? libSettings.title() : title.getString();
         String headerSubtitle = libSettings.subtitle() != null && !libSettings.subtitle().isBlank()
                 ? libSettings.subtitle() : null;
-        BookLibraryLayout.Plan plan = BookLibraryLayout.layout(width, height, parent != null,
+        BookLibraryLayout.Plan plan = BookLibraryLayout.layout(uiWidth, uiHeight, parent != null,
                 headerSubtitle != null, specs);
         lastPlan = plan;
 
@@ -201,11 +210,16 @@ public final class BookLibraryScreen extends Screen {
         scroll = Mth.clamp(scroll, 0, maxScroll);
         int off = Math.round(scroll);
 
+        g.pose().pushPose();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio, 1f);
+        }
+
         // Header: title, optional subtitle, back button (left), cross-book search button (right)
-        Ui.textCenter(g, font, "§l" + headerTitle, width / 2, headerSubtitle != null ? 10 : 14, Ui.BRIGHT);
+        Ui.textCenter(g, font, "§l" + headerTitle, uiWidth / 2, headerSubtitle != null ? 10 : 14, Ui.BRIGHT);
         if (headerSubtitle != null) {
-            String subFit = trim(headerSubtitle, Math.max(80, width - 80));
-            Ui.textCenter(g, font, subFit, width / 2, 23, Ui.MUTED);
+            String subFit = trim(headerSubtitle, Math.max(80, uiWidth - 80));
+            Ui.textCenter(g, font, subFit, uiWidth / 2, 23, Ui.MUTED);
         }
         g.fill(plan.gridX(), plan.viewTop() - 4, plan.gridX() + plan.gridW(), plan.viewTop() - 3,
                 Tiles.withAlpha(Ui.HAIRLINE, 0.7f));
@@ -243,7 +257,8 @@ public final class BookLibraryScreen extends Screen {
 
         // Scrollable card body
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
-        g.enableScissor(0, plan.viewTop(), width, plan.viewBottom());
+        int[] sc = GuideUiScale.toMcScissor(0, plan.viewTop(), uiWidth, plan.viewBottom(), uiScaleRatio);
+        g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
         for (BookLibraryLayout.PlacedCategory cat : plan.categories()) {
             int cy = plan.contentOriginY() + cat.rect().y() - off;
             if (cy + cat.rect().h() <= plan.viewTop() || cy >= plan.viewBottom()) {
@@ -293,7 +308,7 @@ public final class BookLibraryScreen extends Screen {
 
         // Subtle scrollbar when content exceeds viewport
         if (maxScroll > 0) {
-            int barX = Math.min(width - 5, plan.gridX() + plan.gridW() + 4);
+            int barX = Math.min(uiWidth - 5, plan.gridX() + plan.gridW() + 4);
             int trackH = plan.viewHeight();
             int thumbH = Math.max(20, Math.round(trackH * (trackH / (float) Math.max(1, plan.contentH()))));
             int thumbY = plan.viewTop() + Math.round((trackH - thumbH) * (scroll / maxScroll));
@@ -301,6 +316,7 @@ public final class BookLibraryScreen extends Screen {
             g.fill(barX, thumbY, barX + 2, thumbY + thumbH, Tiles.withAlpha(Ui.ACCENT, 0.72f));
         }
 
+        g.pose().popPose();
         if (!overlayOpen && hoverTip != null) {
             Ui.tooltip(g, font, hoverTip, mouseX, mouseY);
         }
@@ -599,8 +615,8 @@ public final class BookLibraryScreen extends Screen {
         if (button != 0) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
-        int mx = (int) mouseX;
-        int my = (int) mouseY;
+        int mx = (int) Math.round(GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio));
+        int my = (int) Math.round(GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio));
         for (Click click : clicks) {
             if (mx >= click.x() && mx < click.x() + click.w() && my >= click.y() && my < click.y() + click.h()) {
                 click.action().run();
@@ -615,8 +631,9 @@ public final class BookLibraryScreen extends Screen {
         if (searchOverlay != null && searchOverlay.isOpen()) {
             return searchOverlay.mouseScrolled(mouseX, mouseY, deltaY);
         }
+        double ly = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
         if (lastPlan != null && lastPlan.maxScroll() > 0
-                && mouseY >= lastPlan.viewTop() && mouseY < lastPlan.viewBottom()) {
+                && ly >= lastPlan.viewTop() && ly < lastPlan.viewBottom()) {
             scrollTarget = Mth.clamp(scrollTarget - (float) deltaY * 38f, 0, lastPlan.maxScroll());
             return true;
         }

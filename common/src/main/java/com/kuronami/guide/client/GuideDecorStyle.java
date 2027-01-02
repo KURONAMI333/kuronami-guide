@@ -53,30 +53,30 @@ final class GuideDecorStyle {
                                    int doneGreen, int doneText) {
         String key = FtbText.normalizeBadgeTone(tone);
         if ("accent".equals(key)) {
-            int bg = withAlpha(accent, 0.16f);
-            int border = withAlpha(accent, 0.45f);
+            int bg = withAlpha(accent, 0.11f);
+            int border = withAlpha(accent, 0.34f);
             int effBg = compositeOver(bg, panel);
             int ink = TextContrast.readableAgainst(effBg, pageHeading);
             return new BadgeColors(bg, border, ink, true);
         }
         if ("warn".equals(key)) {
             int bg = pageCalloutWarn;
-            int border = withAlpha(calloutWarn, 0.55f);
+            int border = withAlpha(calloutWarn, 0.45f);
             int effBg = compositeOver(bg, panel);
             int ink = TextContrast.readableAgainst(effBg, calloutWarn);
             return new BadgeColors(bg, border, ink, false);
         }
         if ("ok".equals(key)) {
-            int bg = withAlpha(doneGreen, 0.16f);
-            int border = withAlpha(doneGreen, 0.48f);
+            int bg = withAlpha(doneGreen, 0.11f);
+            int border = withAlpha(doneGreen, 0.36f);
             int effBg = compositeOver(bg, panel);
             int ink = TextContrast.readableAgainst(effBg, doneText);
             return new BadgeColors(bg, border, ink, false);
         }
-        int bg = pageHeader;
+        int bg = withAlpha(pageHeader, 0.85f);
         int effBg = compositeOver(bg, panel);
         int ink = TextContrast.readableAgainst(effBg, text);
-        return new BadgeColors(bg, hairline, ink, false);
+        return new BadgeColors(bg, withAlpha(hairline, 0.78f), ink, false);
     }
 
     /** Highlighter palette for {@code accent} or {@code warn}, keeping body text legible over the translucent band. */
@@ -94,54 +94,61 @@ final class GuideDecorStyle {
         return withAlpha(pageHeading, 0.65f);
     }
 
-    /** Surface, border, left bar and header ink for a {@code :::card} block in {@code box} or {@code bar} style. */
+    /** Text ink for a quiet typographic {@code :::card} tag attribute (no pill box), with WCAG contrast enforced. */
+    static int cardTagColor(String tone, int effBg, int textMuted, int pageHeading, int calloutWarn) {
+        String t = PageDoc.normalizeCardTone(tone);
+        int preferred = "warn".equals(t) ? calloutWarn : "accent".equals(t) ? pageHeading : textMuted;
+        return TextContrast.readableAgainst(effBg, preferred);
+    }
+
+    /** Surface, border, left bar and header ink for a {@code :::card} block in {@code box}/{@code frame}/{@code section}/{@code bar}/{@code callout} style. */
     static CardColors cardColors(String tone, String style, boolean light, boolean glassSheet,
                                  int panel, int text, int hairline, int divider,
                                  int accent, int pageHeading, int pageCalloutWarn, int calloutWarn,
                                  int overlay0, int glassCalloutWarn) {
         String t = PageDoc.normalizeCardTone(tone);
         String s = PageDoc.normalizeCardStyle(style);
-        boolean box = "box".equals(s);
+        boolean framed = PageDoc.isCardFramed(s);
         int bar;
         int bg = 0;
         int border = 0;
         int rule = divider;
         if ("warn".equals(t)) {
             bar = calloutWarn;
-            if (box) {
+            if (framed) {
                 bg = glassSheet ? glassCalloutWarn : pageCalloutWarn;
-                border = withAlpha(calloutWarn, 0.48f);
+                border = withAlpha(calloutWarn, 0.42f);
             }
             rule = withAlpha(calloutWarn, 0.25f);
         } else if ("accent".equals(t)) {
             bar = accent;
-            if (box) {
+            if (framed) {
                 if (glassSheet) {
-                    bg = withAlpha(accent, 0.12f);
+                    bg = withAlpha(accent, 0.09f);
                 } else if (light) {
-                    int base = TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.04f);
-                    bg = 0xE8000000 | (TextContrast.blendRgb(base, accent, 0.07f) & 0xFFFFFF);
+                    int base = TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.03f);
+                    bg = 0xE8000000 | (TextContrast.blendRgb(base, accent, 0.055f) & 0xFFFFFF);
                 } else {
-                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), accent, 0.10f) & 0xFFFFFF);
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), accent, 0.075f) & 0xFFFFFF);
                 }
-                border = withAlpha(accent, 0.42f);
+                border = withAlpha(accent, 0.34f);
             }
             rule = withAlpha(accent, 0.24f);
         } else {
-            bar = withAlpha(pageHeading, 0.65f);
-            if (box) {
+            bar = withAlpha(pageHeading, 0.55f);
+            if (framed) {
                 if (glassSheet) {
                     bg = overlay0;
                 } else if (light) {
-                    // Warm slightly deeper ecru over paper washi so cards separate cleanly without heaviness.
-                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.045f) & 0xFFFFFF);
+                    // Subtle warm ecru over paper washi so book frames separate cleanly without UI-card heaviness.
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), text, 0.035f) & 0xFFFFFF);
                 } else {
-                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), 0xFFFFFFFF, 0.05f) & 0xFFFFFF);
+                    bg = 0xE8000000 | (TextContrast.blendRgb(0xFF000000 | (panel & 0xFFFFFF), 0xFFFFFFFF, 0.045f) & 0xFFFFFF);
                 }
-                border = hairline;
+                border = withAlpha(hairline, 0.85f);
             }
         }
-        int effBg = box ? compositeOver(bg, panel) : (0xFF000000 | (panel & 0xFFFFFF));
+        int effBg = framed ? compositeOver(bg, panel) : (0xFF000000 | (panel & 0xFFFFFF));
         int desiredHeader = "warn".equals(t) ? calloutWarn : pageHeading;
         int headerText = TextContrast.readableAgainst(effBg, desiredHeader);
         return new CardColors(bg, border, bar, headerText, rule);

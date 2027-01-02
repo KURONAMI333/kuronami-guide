@@ -106,6 +106,8 @@ public final class ClientConfig {
     public static boolean guideFromViewer = true;
     /** Screen text scale: separate from Minecraft's GUI scale (2026-10-22). */
     public static float textScale = 1f;
+    /** Independent UI scale for guide screens ({@code auto | 1x | 2x | 3x}). */
+    public static GuideUiScale.Mode guideUiScale = GuideUiScale.Mode.AUTO;
     /** White-on-black text and stronger marks over any resource pack palette (2026-10-22). */
     public static boolean highContrast = false;
     /**
@@ -165,6 +167,9 @@ public final class ClientConfig {
                 guideFromViewer = bool(o, "guide_from_viewer", guideFromViewer);
                 if (o.has("text_scale") && o.get("text_scale").isJsonPrimitive() && o.get("text_scale").getAsJsonPrimitive().isNumber()) {
                     textScale = net.minecraft.util.Mth.clamp(o.get("text_scale").getAsFloat(), 0.8f, 1.2f);
+                }
+                if (o.has("guide_ui_scale") && o.get("guide_ui_scale").isJsonPrimitive()) {
+                    guideUiScale = GuideUiScale.Mode.byId(o.get("guide_ui_scale").getAsString());
                 }
                 highContrast = bool(o, "high_contrast", highContrast);
                 if (o.has("theme") && o.get("theme").isJsonPrimitive()) {
@@ -316,6 +321,17 @@ public final class ClientConfig {
         return textScale;
     }
 
+    public static GuideUiScale.Mode guideUiScale() {
+        ensureLoaded();
+        return guideUiScale;
+    }
+
+    public static void setGuideUiScale(GuideUiScale.Mode mode) {
+        ensureLoaded();
+        guideUiScale = mode == null ? GuideUiScale.Mode.AUTO : mode;
+        write();
+    }
+
     public static boolean highContrast() {
         ensureLoaded();
         return highContrast;
@@ -415,6 +431,7 @@ public final class ClientConfig {
             o.addProperty("inventory_button", inventoryButton);
             o.addProperty("guide_from_viewer", guideFromViewer);
             o.addProperty("text_scale", textScale);
+            o.addProperty("guide_ui_scale", guideUiScale.id);
             o.addProperty("high_contrast", highContrast);
             o.addProperty("theme", theme);
             JsonArray a = new JsonArray();

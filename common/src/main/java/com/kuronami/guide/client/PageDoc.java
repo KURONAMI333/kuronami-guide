@@ -17,7 +17,22 @@ final class PageDoc {
     /** One block of the page, in source order. */
     sealed interface Block permits Heading, Bullet, Callout, Rule, Scene, Image, RecipeRow, PartRow, Paragraph, Flavor,
             Table, Toc, SubPages, Spotlight, EntityView, ItemGrid, Row, QuestCard, ActionButton, Conditional, PageType,
-            Stamp, Card {
+            Stamp, Card, PageBreak, SpreadSplit {
+    }
+
+    /** An explicit page break ({@code {page_break}}): starts a fresh page in spread mode. */
+    record PageBreak() implements Block {
+    }
+
+    /**
+     * An explicit two-page spread ({@code :::spread} with {@code :::left}/{@code :::right} or {@code ---column---}):
+     * places {@code leftBlocks} on a fresh left page and {@code rightBlocks} on its facing right page in spread mode.
+     */
+    record SpreadSplit(List<Block> leftBlocks, List<Block> rightBlocks) implements Block {
+        SpreadSplit {
+            leftBlocks = leftBlocks == null ? List.of() : List.copyOf(leftBlocks);
+            rightBlocks = rightBlocks == null ? List.of() : List.copyOf(rightBlocks);
+        }
     }
 
     /** {@code # }, {@code ## } or {@code ### } at the head of a line, with the marker removed. */
@@ -157,9 +172,9 @@ final class PageDoc {
     /**
      * A standalone {@code {item_grid:...}} token: {@code cols} slots on a 20px pitch at 1x (18px cells). {@code cols}
      * 0 (or more than fit) wraps by the room the layout has; the layout resolves the columns actually used.
-     * {@code scale} grows the cells; {@code labels} draws each cell's live item name under it.
+     * {@code scale} grows the cells; {@code labelsMode} is {@code "true"}, {@code "false"} or {@code "auto"}.
      */
-    record ItemGrid(List<ItemSlot> items, int cols, float scale, boolean labels) implements Block {
+    record ItemGrid(List<ItemSlot> items, int cols, float scale, boolean labels, String labelsMode) implements Block {
         ItemGrid {
             items = items == null ? List.of() : List.copyOf(items);
             cols = Math.max(0, cols);
@@ -167,6 +182,12 @@ final class PageDoc {
                 scale = 1.0f;
             }
             scale = Math.max(0.75f, Math.min(3.0f, scale));
+            labelsMode = normalizeItemGridLabelsMode(labelsMode, labels);
+            labels = !"false".equals(labelsMode);
+        }
+
+        ItemGrid(List<ItemSlot> items, int cols, float scale, boolean labels) {
+            this(items, cols, scale, labels, labels ? "true" : "false");
         }
 
         ItemGrid(List<ItemSlot> items, int cols) {
@@ -174,8 +195,28 @@ final class PageDoc {
         }
 
         ItemGrid(List<ItemSlot> items, int cols, float scale) {
-            this(items, cols, scale, false);
+            this(items, cols, scale, false, "false");
         }
+
+        boolean isAutoLabels() {
+            return "auto".equals(labelsMode);
+        }
+    }
+
+    static String normalizeItemGridLabelsMode(@org.jetbrains.annotations.Nullable String raw, boolean fallback) {
+        if (raw != null && !raw.isBlank()) {
+            String s = raw.strip().toLowerCase(java.util.Locale.ROOT);
+            if ("auto".equals(s)) {
+                return "auto";
+            }
+            if ("true".equals(s) || "yes".equals(s) || "1".equals(s)) {
+                return "true";
+            }
+            if ("false".equals(s) || "no".equals(s) || "0".equals(s)) {
+                return "false";
+            }
+        }
+        return fallback ? "true" : "false";
     }
 
     /**
@@ -325,12 +366,36 @@ final class PageDoc {
         return "default";
     }
 
-    /** Normalises a {@code :::card} style to {@code box} or {@code bar}. */
+    /** Normalises a {@code :::card} style to {@code section} (default), {@code frame}, {@code box}, {@code bar} or {@code callout}. */
     static String normalizeCardStyle(String raw) {
         if (raw == null || raw.isBlank()) {
-            return "box";
+            return "section";
         }
-        return "bar".equals(raw.strip().toLowerCase(java.util.Locale.ROOT)) ? "bar" : "box";
+        return switch (raw.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "box" -> "box";
+            case "bar" -> "bar";
+            case "section" -> "section";
+            case "frame" -> "frame";
+            case "callout" -> "callout";
+            default -> "section";
+        };
+    }
+
+    /** Whether a card style draws a framed container (subtle surface + 1px hairline border). */
+    static boolean isCardFramed(String style) {
+        String s = normalizeCardStyle(style);
+        return "box".equals(s) || "frame".equals(s) || "callout".equals(s);
+    }
+
+    /** Whether a card style renders as a clean book section (heading + hairline rule, no box). */
+    static boolean isCardSection(String style) {
+        String s = normalizeCardStyle(style);
+        return "bar".equals(s) || "section".equals(s);
+    }
+
+    /** Whether a card draws a left accent stripe: reserved exclusively for {@code warn} tone or {@code callout} style. */
+    static boolean hasCardLeftStripe(String style, String tone) {
+        return "callout".equals(normalizeCardStyle(style)) || "warn".equals(normalizeCardTone(tone));
     }
     record TocEntry(int level, List<FtbText.Token> tokens, String title) {
     }
@@ -412,6 +477,9 @@ final class PageDoc {
                 collectTocEntries(conditional.elseBlocks(), out);
             } else if (block instanceof Card card) {
                 collectTocEntries(card.blocks(), out);
+            } else if (block instanceof SpreadSplit spread) {
+                collectTocEntries(spread.leftBlocks(), out);
+                collectTocEntries(spread.rightBlocks(), out);
             }
         }
     }
@@ -575,6 +643,21 @@ final class PageDoc {
                     blankBefore = false;
                     continue;
                 }
+                if (isSpreadStart(trimmed)) {
+                    SpreadScan scan = scanSpread(lines, i);
+                    List<Block> leftBlocks = parseRange(scan.leftLines(), depth, ifDepth, cardDepth);
+                    List<Block> rightBlocks = parseRange(scan.rightLines(), depth, ifDepth, cardDepth);
+                    if (!leftBlocks.isEmpty() || !rightBlocks.isEmpty()) {
+                        out.add(new SpreadSplit(leftBlocks, rightBlocks));
+                    }
+                    i = scan.next();
+                    blankBefore = false;
+                    continue;
+                }
+                if (isSpreadMarker(trimmed)) {
+                    i++;
+                    continue;
+                }
                 if (isElse(trimmed)) {
                     // an else with no if open here: not content, skip it
                     i++;
@@ -725,6 +808,7 @@ final class PageDoc {
                     token.args().getOrDefault("when", ""));
             case PAGE_TYPE -> new PageType(token.target(), token.args());
             case STAMP -> stampBlock(token);
+            case PAGE_BREAK -> new PageBreak();
             default -> null;
         };
     }
@@ -864,9 +948,14 @@ final class PageDoc {
             }
         }
         int cols = intArg(token.args(), "cols", 0);
+        String rawLabels = token.args().get("labels");
+        if (rawLabels == null) {
+            rawLabels = token.args().get("label");
+        }
+        String mode = normalizeItemGridLabelsMode(rawLabels, false);
         return new ItemGrid(items, Math.max(0, Math.min(64, cols)),
                 parseItemScale(token.args(), 16, 0.75f, 3.0f),
-                boolArg(token.args(), "labels", boolArg(token.args(), "label", false)));
+                !"false".equals(mode), mode);
     }
 
     /**
@@ -1456,6 +1545,8 @@ final class PageDoc {
                 stack.add('R');
             } else if (isCardStart(trimmed)) {
                 stack.add('C');
+            } else if (isSpreadStart(trimmed)) {
+                stack.add('S');
             } else if (isElse(trimmed)) {
                 if (stack.size() == 1 && elseAt < 0) {
                     elseAt = j;
@@ -1521,6 +1612,8 @@ final class PageDoc {
                 stack.add('R');
             } else if (isCardStart(trimmed)) {
                 stack.add('C');
+            } else if (isSpreadStart(trimmed)) {
+                stack.add('S');
             } else if (isRowEnd(trimmed)) {
                 stack.remove(stack.size() - 1);
                 if (stack.isEmpty()) {
@@ -1549,6 +1642,65 @@ final class PageDoc {
             return null;
         }
         return new Card(icon, title, tag, tone, style, body);
+    }
+
+    private static boolean isSpreadStart(String trimmed) {
+        return trimmed.equals(":::spread") || trimmed.startsWith(":::spread ") || trimmed.startsWith(":::spread\t");
+    }
+
+    private static boolean isSpreadLeft(String trimmed) {
+        return trimmed.equals(":::left");
+    }
+
+    private static boolean isSpreadRight(String trimmed) {
+        return trimmed.equals(":::right") || trimmed.equals("---column---");
+    }
+
+    private static boolean isSpreadMarker(String trimmed) {
+        return isSpreadLeft(trimmed) || isSpreadRight(trimmed);
+    }
+
+    private record SpreadScan(List<FtbText.Line> leftLines, List<FtbText.Line> rightLines, int next) {
+    }
+
+    /** Collects a {@code :::spread} fence into left and right page line lists, keeping nested fences intact. */
+    private static SpreadScan scanSpread(List<FtbText.Line> lines, int start) {
+        List<FtbText.Line> left = new ArrayList<>();
+        List<FtbText.Line> right = new ArrayList<>();
+        boolean onRight = false;
+        List<Character> stack = new ArrayList<>();
+        stack.add('S');
+        int j = start + 1;
+        while (j < lines.size()) {
+            String fence = plain(lines.get(j));
+            String trimmed = fence == null ? null : fence.strip();
+            if (trimmed != null && isSpreadStart(trimmed)) {
+                stack.add('S');
+            } else if (trimmed != null && isRowStart(trimmed)) {
+                stack.add('R');
+            } else if (trimmed != null && isIfStart(trimmed)) {
+                stack.add('I');
+            } else if (trimmed != null && isCardStart(trimmed)) {
+                stack.add('C');
+            } else if (trimmed != null && stack.size() == 1 && isSpreadLeft(trimmed)) {
+                onRight = false;
+                j++;
+                continue;
+            } else if (trimmed != null && stack.size() == 1 && isSpreadRight(trimmed)) {
+                onRight = true;
+                j++;
+                continue;
+            } else if (trimmed != null && isRowEnd(trimmed)) {
+                stack.remove(stack.size() - 1);
+                if (stack.isEmpty()) {
+                    break;
+                }
+            }
+            (onRight ? right : left).add(lines.get(j));
+            j++;
+        }
+        int next = j < lines.size() ? j + 1 : j;
+        return new SpreadScan(List.copyOf(left), List.copyOf(right), next);
     }
 
     /** Whether a trimmed plain line opens a row fence ({@code :::row} optionally followed by {@code 1:2} weights). */
@@ -1611,6 +1763,8 @@ final class PageDoc {
                 stack.add('I');
             } else if (trimmed != null && isCardStart(trimmed)) {
                 stack.add('C');
+            } else if (trimmed != null && isSpreadStart(trimmed)) {
+                stack.add('S');
             } else if (trimmed != null && isRowCol(trimmed) && stack.size() == 1) {
                 columns.add(new ArrayList<>());
                 j++;
