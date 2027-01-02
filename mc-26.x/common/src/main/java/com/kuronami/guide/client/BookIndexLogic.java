@@ -45,7 +45,24 @@ final class BookIndexLogic {
     /** The index layout that opens here ({@code spread}, {@code index} or {@code book_tree}), or null for the tree. */
     static String indexLayoutOf(@Nullable ClientModel m, @Nullable String bookId) {
         ClientModel.BookMeta book = metaOf(m, bookId);
-        return indexLayoutOf(book == null ? null : book.indexLayout());
+        if (book == null) {
+            return null;
+        }
+        String layout = indexLayoutOf(book.indexLayout());
+        if (layout != null) {
+            return layout;
+        }
+        if (book.overview() != null) {
+            return book.overview();
+        }
+        if (m != null) {
+            for (ClientModel.Chapter ch : chaptersOf(m, bookId, null)) {
+                if (ch.overview != null) {
+                    return ch.overview;
+                }
+            }
+        }
+        return null;
     }
 
     /** The same from one layout name, so the routing is checked without a client model. */
@@ -55,7 +72,48 @@ final class BookIndexLogic {
 
     /** Whether an index layout opens on the spread index instead of the tree. */
     static boolean routesToIndex(@Nullable String indexLayout) {
-        return "spread".equals(indexLayout) || "index".equals(indexLayout) || isBookTree(indexLayout);
+        return "spread".equals(indexLayout) || "index".equals(indexLayout) || isBookTree(indexLayout)
+                || "gallery".equals(indexLayout) || "catalog".equals(indexLayout) || "list".equals(indexLayout);
+    }
+
+    /** Canonical screen route for opening one book from any client entry point. */
+    enum BookRoute {
+        CUSTOM_SCREEN,
+        CANVAS,
+        SCROLL,
+        SIDEBAR,
+        SPLIT,
+        SPREAD_INDEX,
+        TREE
+    }
+
+    /**
+     * Resolves which screen opens for a book in canonical priority order:
+     * custom screen → canvas → scroll → sidebar → split → spread/overview index → tree.
+     * Pure Java so all entry points share one routing policy and unit tests cover every case.
+     */
+    static BookRoute resolveBookRoute(@Nullable String customScreen, boolean isCanvas,
+                                      @Nullable String shellStyle, boolean splitLayout,
+                                      @Nullable String indexLayout) {
+        if (customScreen != null && !customScreen.isBlank()) {
+            return BookRoute.CUSTOM_SCREEN;
+        }
+        if (isCanvas) {
+            return BookRoute.CANVAS;
+        }
+        if ("scroll".equals(shellStyle)) {
+            return BookRoute.SCROLL;
+        }
+        if ("sidebar".equals(shellStyle)) {
+            return BookRoute.SIDEBAR;
+        }
+        if (splitLayout) {
+            return BookRoute.SPLIT;
+        }
+        if (indexLayout != null && !indexLayout.isBlank()) {
+            return BookRoute.SPREAD_INDEX;
+        }
+        return BookRoute.TREE;
     }
 
     /** Whether the spread index draws the book's chapters as one 2D tree map instead of rows. */
@@ -367,6 +425,43 @@ final class BookIndexLogic {
             }
         }
         return unseen;
+    }
+
+    /**
+     * Whether a node participates in soft progression: true when the node itself declares {@code reached_when} or any
+     * of its requirements declares {@code reached_when}. Pure catalog / free-browse entries return false so they stay
+     * at full brightness rather than reading as unreached future milestones.
+     */
+    static boolean hasProgressCondition(boolean hasReachedWhen,
+                                        @Nullable Collection<String> requireKeys,
+                                        @Nullable Predicate<String> nodeHasReachedWhen) {
+        if (hasReachedWhen) {
+            return true;
+        }
+        if (requireKeys == null || requireKeys.isEmpty() || nodeHasReachedWhen == null) {
+            return false;
+        }
+        for (String req : requireKeys) {
+            if (req != null && nodeHasReachedWhen.test(req)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Soft-progress tile mark for {@link Tiles#bookTile}: {@code 2} for the current recommended stop, {@code 1} for a
+     * reached stop, {@code -1} for an unreached stop that actually has a progress condition, and {@code 0} (full
+     * brightness plain tile) for catalog / free-browse entries with no progress gate.
+     */
+    static int softNodeMark(boolean isCurrent, boolean isReached, boolean hasProgressCondition) {
+        if (isCurrent) {
+            return 2;
+        }
+        if (isReached) {
+            return 1;
+        }
+        return hasProgressCondition ? -1 : 0;
     }
 
     // ------------------------------------------------------------------ soft guide

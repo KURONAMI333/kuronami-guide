@@ -1,6 +1,8 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.api.client.EntityPreviewContext;
+import com.kuronami.guide.api.client.GuideClientApi;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -126,6 +128,7 @@ final class GuideEntityPreview {
         FAILED.clear();
         WARNED.clear();
         level = null;
+        GuideModelStage.clear();
     }
 
     /**
@@ -149,6 +152,18 @@ final class GuideEntityPreview {
     static boolean render(GuiGraphics g, Entity entity, String id, int x, int y, int w, int h,
                           float scale, float rotationDeg, float offset, @Nullable int[] scissor,
                           @Nullable String style, @Nullable Integer tint) {
+        return render(g, entity, id, x, y, w, h, scale, rotationDeg, offset, scissor, style, tint, null);
+    }
+
+    /**
+     * Draws {@code entity} with AABB-based automatic bounding fit (filling ~78% of the stage regardless of tiny or
+     * boss size), optional {@code style}/{@code tint}, and optional {@link EntityPreviewContext} passed to any
+     * registered {@link GuideClientApi#registerEntityPreviewCustomizer} callback before rendering.
+     */
+    static boolean render(GuiGraphics g, Entity entity, String id, int x, int y, int w, int h,
+                          float scale, float rotationDeg, float offset, @Nullable int[] scissor,
+                          @Nullable String style, @Nullable Integer tint,
+                          @Nullable EntityPreviewContext context) {
         if (entity == null || w <= 0 || h <= 0) {
             return false;
         }
@@ -156,19 +171,25 @@ final class GuideEntityPreview {
         if (mc == null) {
             return false;
         }
+        String baseEntityId = id != null && id.contains("#") ? id.substring(0, id.indexOf('#')) : id;
+        if (baseEntityId != null && !baseEntityId.isBlank()) {
+            GuideClientApi.applyEntityPreviewCustomizer(baseEntityId, entity, context);
+        }
         String mode = PageDoc.normalizeEntityStyle(style, false);
         boolean customRender = !"normal".equals(mode) || tint != null;
         int resolvedTint = tint != null ? tint
                 : "silhouette".equals(mode) ? DEFAULT_SILHOUETTE_TINT
                 : "ink".equals(mode) ? DEFAULT_INK_TINT : 0xFFFFFFFF;
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-        float bbW = Math.max(0.1f, entity.getBbWidth());
-        float bbH = Math.max(0.1f, entity.getBbHeight());
-        float fit = Math.min(w / (bbW * 2.2f), h / (bbH * 1.15f));
-        float size = Math.max(1f, fit * Math.max(0.1f, scale));
+        net.minecraft.world.phys.AABB box = entity.getBoundingBox();
+        double aabbW = box != null && box.getXsize() > 0.05 ? box.getXsize() : Math.max(0.1, entity.getBbWidth());
+        double aabbH = box != null && box.getYsize() > 0.05 ? box.getYsize() : Math.max(0.1, entity.getBbHeight());
+        double aabbD = box != null && box.getZsize() > 0.05 ? box.getZsize() : aabbW;
+        ModelStageMath.EntityFit fit = ModelStageMath.fitEntityAabb(aabbW, aabbH, aabbD, x, y, w, h, scale, offset);
+        float size = fit.size();
         float cx = x + w / 2f;
-        float drawnH = bbH * size;
-        float anchorY = y + (h + drawnH) / 2f - offset * size;
+        float anchorY = fit.anchorY();
+        float pitchDeg = fit.pitchDeg();
 
         float savedYRot = entity.getYRot();
         float savedXRot = entity.getXRot();
@@ -199,7 +220,6 @@ final class GuideEntityPreview {
             }
             entity.setYRot(0f);
             entity.setXRot(0f);
-            float pitchDeg = bbH < bbW * 0.85f ? 32f : 14f;
             Quaternionf quat = new Quaternionf().rotateZ((float) Math.PI)
                     .rotateX(Mth.DEG_TO_RAD * (-pitchDeg))
                     .rotateY(Mth.DEG_TO_RAD * rotationDeg);
@@ -250,7 +270,7 @@ final class GuideEntityPreview {
     }
 
     /** Wraps every {@link RenderType} consumer with vertex colour tinting for silhouette, ink and tinted previews. */
-    private static final class TintedBufferSource implements MultiBufferSource {
+    static final class TintedBufferSource implements MultiBufferSource {
         private final MultiBufferSource delegate;
         private final String mode;
         private final int tint;

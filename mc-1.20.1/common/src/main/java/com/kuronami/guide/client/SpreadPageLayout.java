@@ -19,6 +19,9 @@ import java.util.Map;
 final class SpreadPageLayout {
 
     private static final int UTIL_H = 18;
+    /** Quiet running header height on Page 3+ left pages (14px utility row + 1px divider + 8px breathing room). */
+    static final int RUNNING_HEADER_H = 14;
+    private static final int RUNNING_HEADER_GAP = 8;
     /** A header button's width; on an 18px pitch with its neighbour, so the breadcrumb keeps as much room as it can. */
     private static final int BTN = 16;
     private static final int BTN_GAP = 2;
@@ -55,13 +58,24 @@ final class SpreadPageLayout {
     private SpreadPageLayout() {
     }
 
-    /** The first page's fixed head: the breadcrumb and buttons on one line, the hero icon, title and subtitle. */
+    /** The first page's fixed head: back at the left, breadcrumb in the middle, and up to 3 quiet actions at the right. */
     record Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
                   GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
                   GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
                   int titleX, int titleY, int titleW, int titleH, float titleScale,
                   int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
-                  GuidePageLayout.Rect settings, GuidePageLayout.Rect library) {
+                  GuidePageLayout.Rect settings, GuidePageLayout.Rect library,
+                  GuidePageLayout.Rect search) {
+        Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
+               GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
+               GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
+               int titleX, int titleY, int titleW, int titleH, float titleScale,
+               int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
+               GuidePageLayout.Rect settings, GuidePageLayout.Rect library) {
+            this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, settings, library, null);
+        }
+
         Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
                GuidePageLayout.Rect ponder, GuidePageLayout.Rect tree, GuidePageLayout.Rect index,
                GuidePageLayout.Rect back, GuidePageLayout.Rect heroIcon,
@@ -69,7 +83,7 @@ final class SpreadPageLayout {
                int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY,
                GuidePageLayout.Rect settings) {
             this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
-                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, settings, null);
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, settings, null, null);
         }
 
         Header(GuidePageLayout.Rect breadcrumb, GuidePageLayout.Rect recipe, GuidePageLayout.Rect uses,
@@ -78,8 +92,16 @@ final class SpreadPageLayout {
                int titleX, int titleY, int titleW, int titleH, float titleScale,
                int subtitleX, int subtitleY, int subtitleW, int subtitleH, int dividerY) {
             this(breadcrumb, recipe, uses, ponder, tree, index, back, heroIcon, titleX, titleY, titleW, titleH,
-                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null);
+                    titleScale, subtitleX, subtitleY, subtitleW, subtitleH, dividerY, null, null, null);
         }
+    }
+
+    /**
+     * Persistent quiet running header on Page 3+ left pages so multi-spread readers always have one-click
+     * orientation and navigation ({@code [< Index]} + {@code Chapter / Entry} + {@code Search} / {@code Settings}).
+     */
+    record RunningHeader(GuidePageLayout.Rect back, GuidePageLayout.Rect crumb, GuidePageLayout.Rect search,
+                         GuidePageLayout.Rect settings, int dividerY) {
     }
 
     /** The one-line band at the top of a later spread's left page: the item's title (and its state beside it). */
@@ -124,11 +146,20 @@ final class SpreadPageLayout {
     record PageSide(int pageNumber, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
                     GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand,
                     GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related,
-                    GuidePageLayout.Rect goalRect) {
+                    GuidePageLayout.Rect goalRect, RunningHeader runningHeader) {
+        PageSide(int pageNumber, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
+                 GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand,
+                 GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related,
+                 GuidePageLayout.Rect goalRect) {
+            this(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect, blocks, related,
+                    goalRect, null);
+        }
+
         PageSide(int pageNumber, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
                  GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand,
                  GuidePageLayout.Rect stripRect, List<GuidePageLayout.Placed> blocks, RelatedBlock related) {
-            this(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect, blocks, related, null);
+            this(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect, blocks, related,
+                    null, null);
         }
     }
 
@@ -148,6 +179,7 @@ final class SpreadPageLayout {
         final GuidePageLayout.Rect contentRect;
         final GuidePageLayout.Rect footerRect;
         final Header header;
+        final RunningHeader runningHeader;
         final MiniBand miniBand;
         final GuidePageLayout.Rect goalRect;
         final GuidePageLayout.Rect stripRect;
@@ -161,14 +193,16 @@ final class SpreadPageLayout {
         boolean hasContent;
 
         PageB(boolean left, int spreadIndex, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
-              GuidePageLayout.Rect footerRect, Header header, MiniBand miniBand, GuidePageLayout.Rect goalRect,
-              GuidePageLayout.Rect stripRect, int contentX, int contentW, int bodyTop) {
+              GuidePageLayout.Rect footerRect, Header header, RunningHeader runningHeader, MiniBand miniBand,
+              GuidePageLayout.Rect goalRect, GuidePageLayout.Rect stripRect, int contentX, int contentW,
+              int bodyTop) {
             this.left = left;
             this.spreadIndex = spreadIndex;
             this.pageRect = pageRect;
             this.contentRect = contentRect;
             this.footerRect = footerRect;
             this.header = header;
+            this.runningHeader = runningHeader;
             this.miniBand = miniBand;
             this.goalRect = goalRect;
             this.stripRect = stripRect;
@@ -185,7 +219,7 @@ final class SpreadPageLayout {
 
         PageSide build(int pageNumber) {
             return new PageSide(pageNumber, pageRect, contentRect, footerRect, header, miniBand, stripRect,
-                    List.copyOf(blocks), related, goalRect);
+                    List.copyOf(blocks), related, goalRect, runningHeader);
         }
     }
 
@@ -209,58 +243,7 @@ final class SpreadPageLayout {
         List<PageB> pages = new ArrayList<>();
         PageB cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
 
-        for (int i = 0; i < blocks.size(); i++) {
-            PageDoc.Block block = blocks.get(i);
-            PageDoc.Block following = i + 1 < blocks.size()
-                    ? nextRenderable(blocks, i + 1, measurer, scale, cur.contentW) : null;
-            if (block instanceof PageDoc.Heading h) {
-                cur = placeHeading(cur, pages, m, measurer, input, scale, bookX, bookY, h, following);
-            } else if (block instanceof PageDoc.Paragraph p) {
-                cur = placeParagraph(cur, pages, m, measurer, input, scale, bookX, bookY, p);
-            } else if (block instanceof PageDoc.Bullet b) {
-                cur = placeBullet(cur, pages, m, measurer, input, scale, bookX, bookY, b);
-            } else if (block instanceof PageDoc.Callout c) {
-                cur = placeCallout(cur, pages, m, measurer, input, scale, bookX, bookY, c);
-            } else if (block instanceof PageDoc.Rule ignored) {
-                cur = placeRule(cur, pages, m, measurer, input, scale, bookX, bookY);
-            } else if (block instanceof PageDoc.Scene s) {
-                cur = placeScene(cur, pages, m, measurer, input, scale, bookX, bookY, s);
-            } else if (block instanceof PageDoc.Image img) {
-                cur = placeImage(cur, pages, m, measurer, input, scale, bookX, bookY, img);
-            } else if (block instanceof PageDoc.RecipeRow r) {
-                cur = placeRecipe(cur, pages, m, measurer, input, scale, bookX, bookY, r);
-            } else if (block instanceof PageDoc.PartRow p) {
-                cur = placePart(cur, pages, m, measurer, input, scale, bookX, bookY, p);
-            } else if (block instanceof PageDoc.Flavor f) {
-                cur = placeFlavor(cur, pages, m, measurer, input, scale, bookX, bookY, f.lines(), f.attribution(), 12, 0);
-            } else if (block instanceof PageDoc.Table t) {
-                cur = placeTable(cur, pages, m, measurer, input, scale, bookX, bookY, t);
-            } else if (block instanceof PageDoc.Toc ignored) {
-                cur = placeToc(cur, pages, m, measurer, input, scale, bookX, bookY, tocEntries);
-            } else if (block instanceof PageDoc.SubPages s) {
-                cur = placeSubPages(cur, pages, m, measurer, input, scale, bookX, bookY, measurer.subPages(s.chapterId()));
-            } else if (block instanceof PageDoc.Spotlight s) {
-                cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
-            } else if (block instanceof PageDoc.EntityView e) {
-                cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
-            } else if (block instanceof PageDoc.Stamp st) {
-                cur = placeStamp(cur, pages, m, measurer, input, scale, bookX, bookY, st);
-            } else if (block instanceof PageDoc.ItemGrid g) {
-                cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g);
-            } else if (block instanceof PageDoc.Row r) {
-                cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
-            } else if (block instanceof PageDoc.Card c) {
-                cur = placeCard(cur, pages, m, measurer, input, scale, bookX, bookY, c, tocEntries);
-            } else if (block instanceof PageDoc.QuestCard q) {
-                cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
-            } else if (block instanceof PageDoc.ActionButton b) {
-                cur = placeActionButton(cur, pages, m, measurer, input, scale, bookX, bookY, b);
-            } else if (block instanceof PageDoc.Conditional ignored) {
-                // no row: resolved elsewhere
-            } else if (block instanceof PageDoc.PageType ignored) {
-                // no row: resolved elsewhere
-            }
-        }
+        cur = placeBlocks(blocks, cur, pages, m, measurer, input, scale, bookX, bookY, tocEntries);
         if (input.flavorText() != null && !input.flavorText().isBlank()) {
             List<List<FtbText.Token>> lines = new ArrayList<>();
             for (String line : input.flavorText().strip().split("\\r?\\n")) {
@@ -289,6 +272,105 @@ final class SpreadPageLayout {
         return new Document(bookX, bookY, m.bookW(), m.bookH(), List.copyOf(spreads), pages.size());
     }
 
+    private static PageB placeBlocks(List<PageDoc.Block> blocks, PageB cur, List<PageB> pages,
+                                     BookAppearance.Metrics m, GuidePageLayout.Measurer measurer, Input input,
+                                     float scale, int bookX, int bookY, List<PageDoc.TocEntry> tocEntries) {
+        for (int i = 0; i < blocks.size(); i++) {
+            PageDoc.Block block = blocks.get(i);
+            PageDoc.Block following = i + 1 < blocks.size()
+                    ? nextRenderable(blocks, i + 1, measurer, scale, cur.contentW) : null;
+            if (block instanceof PageDoc.Heading h) {
+                cur = placeHeading(cur, pages, m, measurer, input, scale, bookX, bookY, h, following);
+            } else if (block instanceof PageDoc.Paragraph p) {
+                cur = placeParagraph(cur, pages, m, measurer, input, scale, bookX, bookY, p);
+            } else if (block instanceof PageDoc.Bullet b) {
+                cur = placeBullet(cur, pages, m, measurer, input, scale, bookX, bookY, b);
+            } else if (block instanceof PageDoc.Callout c) {
+                cur = placeCallout(cur, pages, m, measurer, input, scale, bookX, bookY, c);
+            } else if (block instanceof PageDoc.Rule ignored) {
+                cur = placeRule(cur, pages, m, measurer, input, scale, bookX, bookY);
+            } else if (block instanceof PageDoc.Scene s) {
+                cur = placeScene(cur, pages, m, measurer, input, scale, bookX, bookY, s);
+            } else if (block instanceof PageDoc.Image img) {
+                cur = placeImage(cur, pages, m, measurer, input, scale, bookX, bookY, img);
+            } else if (block instanceof PageDoc.RecipeRow r) {
+                cur = placeRecipe(cur, pages, m, measurer, input, scale, bookX, bookY, r);
+            } else if (block instanceof PageDoc.PartRow p) {
+                cur = placePart(cur, pages, m, measurer, input, scale, bookX, bookY, p);
+            } else if (block instanceof PageDoc.Flavor f) {
+                cur = placeFlavor(cur, pages, m, measurer, input, scale, bookX, bookY,
+                        f.lines(), f.attribution(), 12, 0);
+            } else if (block instanceof PageDoc.Table t) {
+                cur = placeTable(cur, pages, m, measurer, input, scale, bookX, bookY, t);
+            } else if (block instanceof PageDoc.Toc ignored) {
+                cur = placeToc(cur, pages, m, measurer, input, scale, bookX, bookY,
+                        tocEntries);
+            } else if (block instanceof PageDoc.SubPages s) {
+                cur = placeSubPages(cur, pages, m, measurer, input, scale, bookX, bookY,
+                        measurer.subPages(s.chapterId()));
+            } else if (block instanceof PageDoc.Spotlight s) {
+                cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
+            } else if (block instanceof PageDoc.EntityView e) {
+                cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
+            } else if (block instanceof PageDoc.ModelView mv) {
+                cur = placeModelView(cur, pages, m, measurer, input, scale, bookX, bookY, mv);
+            } else if (block instanceof PageDoc.Drops dr) {
+                cur = placeDrops(cur, pages, m, measurer, input, scale, bookX, bookY, dr);
+            } else if (block instanceof PageDoc.Stamp st) {
+                cur = placeStamp(cur, pages, m, measurer, input, scale, bookX, bookY, st);
+            } else if (block instanceof PageDoc.ItemGrid g) {
+                cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g, following);
+            } else if (block instanceof PageDoc.Row r) {
+                cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
+            } else if (block instanceof PageDoc.Card c) {
+                cur = placeCard(cur, pages, m, measurer, input, scale, bookX, bookY, c, tocEntries);
+            } else if (block instanceof PageDoc.QuestCard q) {
+                cur = placeQuestCard(cur, pages, m, measurer, input, scale, bookX, bookY, q);
+            } else if (block instanceof PageDoc.ActionButton b) {
+                cur = placeActionButton(cur, pages, m, measurer, input, scale, bookX, bookY, b);
+            } else if (block instanceof PageDoc.PageBreak ignored) {
+                if (cur.hasContent) {
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                }
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                cur = placeSpreadSplit(cur, pages, m, measurer, input, scale,
+                        bookX, bookY, spread, tocEntries);
+            } else if (block instanceof PageDoc.Conditional ignored) {
+                // resolved at the entry by expandConditionals; nothing lands here
+            } else if (block instanceof PageDoc.PageType ignored) {
+                // the whole-page declaration: it takes no row in the body
+            }
+        }
+        return cur;
+    }
+
+    /** Places {@code :::spread} so left blocks occupy a fresh left page and right blocks occupy its facing right page. */
+    private static PageB placeSpreadSplit(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                          GuidePageLayout.Measurer measurer, Input input, float scale,
+                                          int bookX, int bookY, PageDoc.SpreadSplit spread,
+                                          List<PageDoc.TocEntry> tocEntries) {
+        if (!cur.left) {
+            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+        } else if (cur.hasContent) {
+            // Skip past the facing right page to begin on the next spread's left page.
+            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+        }
+        int startSpread = cur.spreadIndex;
+        if (!spread.leftBlocks().isEmpty()) {
+            cur = placeBlocks(spread.leftBlocks(), cur, pages, m, measurer, input, scale, bookX, bookY, tocEntries);
+        }
+        if (!spread.rightBlocks().isEmpty()) {
+            if (cur.left && cur.spreadIndex == startSpread) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            } else if (!cur.left && cur.hasContent) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+            cur = placeBlocks(spread.rightBlocks(), cur, pages, m, measurer, input, scale, bookX, bookY, tocEntries);
+        }
+        return cur;
+    }
+
     // ------------------------------------------------------------------------------------------------ page geometry
 
     /** The next page in reading order: the facing page, or the left page of the next spread. */
@@ -310,6 +392,7 @@ final class SpreadPageLayout {
         GuidePageLayout.Rect footerRect = new GuidePageLayout.Rect(contentX, footerY, contentW, FOOTER_H);
 
         Header header = null;
+        RunningHeader runningHeader = null;
         MiniBand miniBand = null;
         GuidePageLayout.Rect goalRect = null;
         GuidePageLayout.Rect stripRect = null;
@@ -327,34 +410,68 @@ final class SpreadPageLayout {
                 cursorY += input.stripH() + DIVIDER_GAP;
             }
             bodyTop = cursorY;
-        } else if (left && spreadIndex >= 1 && input.hasQuest()) {
-            int bandH = Math.max(0, input.miniStripH());
-            miniBand = new MiniBand(new GuidePageLayout.Rect(contentX, contentTop, contentW, bandH), input.title());
-            bodyTop = contentTop + bandH + (bandH > 0 ? 6 : 0);
+        } else if (left && spreadIndex >= 1) {
+            runningHeader = makeRunningHeader(input, contentX, contentW, contentTop);
+            int cursorY = runningHeader.dividerY() + 1 + RUNNING_HEADER_GAP;
+            if (input.hasQuest()) {
+                int bandH = Math.max(0, input.miniStripH());
+                miniBand = new MiniBand(new GuidePageLayout.Rect(contentX, cursorY, contentW, bandH), input.title());
+                cursorY += bandH + (bandH > 0 ? 6 : 0);
+            }
+            bodyTop = cursorY;
         }
         PageB created = new PageB(left, spreadIndex, new GuidePageLayout.Rect(pageX, pageY, page.w(), page.h()),
-                contentRect, footerRect, header, miniBand, goalRect, stripRect, contentX, contentW, bodyTop);
+                contentRect, footerRect, header, runningHeader, miniBand, goalRect, stripRect, contentX, contentW,
+                bodyTop);
         pages.add(created);
         return created;
+    }
+
+    private static RunningHeader makeRunningHeader(Input input, int contentX, int contentW, int contentTop) {
+        BookShell.ChromeSpec chrome = input.chrome();
+        int h = RUNNING_HEADER_H;
+        int right = contentX + contentW;
+        int btnW = 14;
+        int gap = 2;
+        boolean settingsOn = chrome.settingsButton() == null || chrome.settingsButton();
+        GuidePageLayout.Rect back = new GuidePageLayout.Rect(contentX, contentTop, btnW, h);
+        GuidePageLayout.Rect settings = null;
+        GuidePageLayout.Rect search = null;
+        int cursorRight = right;
+        if (settingsOn && cursorRight - btnW > back.right() + 20) {
+            settings = new GuidePageLayout.Rect(cursorRight - btnW, contentTop, btnW, h);
+            cursorRight = settings.x() - gap;
+        }
+        if (cursorRight - btnW > back.right() + 18) {
+            search = new GuidePageLayout.Rect(cursorRight - btnW, contentTop, btnW, h);
+            cursorRight = search.x() - gap;
+        }
+        int crumbX = back.right() + 4;
+        int crumbW = Math.max(0, cursorRight - 4 - crumbX);
+        GuidePageLayout.Rect crumb = new GuidePageLayout.Rect(crumbX, contentTop, crumbW, h);
+        return new RunningHeader(back, crumb, search, settings, contentTop + h + 1);
     }
 
     private static Header makeHeader(GuidePageLayout.Measurer measurer, Input input, float scale,
                                      int contentX, int contentW, int contentTop) {
         int right = contentX + contentW;
         BookShell.ChromeSpec chrome = input.chrome();
-        boolean viewerOn = chrome.viewerButtons() == null || chrome.viewerButtons();
-        boolean viewer = viewerOn && input.hasRecipeViewer() && input.hasIcon();
         boolean treeOn = chrome.treeButton() == null || chrome.treeButton();
         boolean settingsOn = chrome.settingsButton() == null || chrome.settingsButton();
         boolean libraryOn = (chrome.libraryButton() == null || chrome.libraryButton()) && input.hasLibrary();
-        // the buttons on one line at the right, in reading order: viewer, ponder, tree, index, library, settings, back
-        boolean[] present = {viewer, viewer, viewerOn && input.hasPonder(), treeOn && input.hasTree(),
-                input.hasIndex(), libraryOn, settingsOn, true};
-        String[] slots = {"recipe", "uses", "ponder", "tree", "index", "library", "settings", "back"};
-        GuidePageLayout.Rect[] rects = new GuidePageLayout.Rect[slots.length];
-        // On a narrow page the row would cross the column's left edge: drop the lowest-priority buttons first
-        // (settings, tree, ponder, uses, recipe, index, then library); back never drops.
-        int[] dropOrder = {6, 3, 2, 1, 0, 4, 5};
+        // Unified navigation convention:
+        // Left: [<] back button + chapter breadcrumb.
+        // Right: at most 3 quiet actions: search, view toggle (library / tree / index — collapsed to 1), settings.
+        GuidePageLayout.Rect back = new GuidePageLayout.Rect(contentX, contentTop, BTN, UTIL_H);
+        boolean showTree = treeOn && input.hasTree() && !libraryOn;
+        boolean showIndex = input.hasIndex() && !libraryOn && !showTree;
+        boolean showSearch = true;
+        // Right-side slots in visual left-to-right order: [search, viewToggle(library|tree|index), settings]
+        boolean[] present = {showSearch, libraryOn, showTree, showIndex, settingsOn};
+        GuidePageLayout.Rect[] rects = new GuidePageLayout.Rect[present.length];
+        // Drop lowest priority first if narrow: settings, index, tree, library, search.
+        int[] dropOrder = {4, 3, 2, 1, 0};
+        int minButtonsLeft = back.right() + 4;
         int count = 0;
         for (boolean p : present) {
             count += p ? 1 : 0;
@@ -362,7 +479,7 @@ final class SpreadPageLayout {
         int buttonsW = count * BTN + Math.max(0, count - 1) * BTN_GAP;
         int buttonsStart = right - buttonsW;
         for (int slot : dropOrder) {
-            if (buttonsStart >= contentX) {
+            if (buttonsStart >= minButtonsLeft) {
                 break;
             }
             if (present[slot]) {
@@ -373,17 +490,18 @@ final class SpreadPageLayout {
             }
         }
         int bx = buttonsStart;
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < present.length; i++) {
             if (present[i]) {
                 rects[i] = new GuidePageLayout.Rect(bx, contentTop, BTN, UTIL_H);
                 bx += BTN + BTN_GAP;
             }
         }
-        int crumbRoom = Math.max(0, buttonsStart - 4 - contentX);
+        int crumbX = back.right() + 4;
+        int crumbRoom = Math.max(0, (count > 0 ? buttonsStart - 4 : right) - crumbX);
         boolean breadcrumbOn = chrome.breadcrumb() == null || chrome.breadcrumb();
         int crumbW = !breadcrumbOn || input.chapterTitle() == null || input.chapterTitle().isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(input.chapterTitle(), scale));
-        GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(contentX, contentTop, crumbW, UTIL_H);
+        GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(crumbX, contentTop, crumbW, UTIL_H);
 
         int heroY = contentTop + UTIL_H + HERO_TOP_GAP;
         int titleX = contentX + (input.hasIcon() ? HERO_ICON + HERO_GAP : 0);
@@ -408,9 +526,10 @@ final class SpreadPageLayout {
         int dividerY = heroY + heroH + HERO_BOTTOM_GAP;
         GuidePageLayout.Rect heroIcon = input.hasIcon()
                 ? new GuidePageLayout.Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
-        return new Header(breadcrumb, rects[0], rects[1], rects[2], rects[3], rects[4], rects[7], heroIcon,
+        return new Header(breadcrumb, null, null, null, rects[2], rects[3], back, heroIcon,
                 titleX, titleY, titleW, titleH, titleScale,
-                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY, rects[6], rects[5]);
+                titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY,
+                rects[4], rects[1], rects[0]);
     }
 
     // ------------------------------------------------------------------------------------------------ block placement
@@ -453,9 +572,9 @@ final class SpreadPageLayout {
         if (lines.isEmpty()) {
             return cur;
         }
-        if (cur.hasContent && lines.size() <= 3) {
-            // A short paragraph is one thought: if it does not fit what is left of this page but fits a fresh page
-            // whole, it moves there unsplit instead of leaving one stray line at the foot.
+        if (cur.hasContent && lines.size() <= 4) {
+            // A short paragraph (<= 4 lines) is one thought: if it does not fit what is left of this page but fits a
+            // fresh page whole, move it unsplit instead of stranding a broken tail at the foot.
             int wholeGap = gapBefore(cur, paragraph.paragraphBreak() ? 6 : 4);
             int wholeH = heightOf(lines, lines.get(0).y());
             if (cur.cursor + wholeGap + wholeH > cur.contentBottom) {
@@ -689,7 +808,7 @@ final class SpreadPageLayout {
         if (block instanceof PageDoc.Paragraph p) {
             List<GuidePageLayout.Line> pLines = flow(p.tokens(), 0, contentW, scale, 0, 4, measurer);
             int gap = p.paragraphBreak() ? 6 : 4;
-            if (!pLines.isEmpty() && pLines.size() <= 3) {
+            if (!pLines.isEmpty() && pLines.size() <= 4) {
                 return gap + heightOf(pLines, pLines.get(0).y());
             }
             return (p.paragraphBreak() ? 10 : 4) + measurer.lineHeight(scale);
@@ -706,25 +825,25 @@ final class SpreadPageLayout {
         } else if (block instanceof PageDoc.Rule ignored) {
             return 10 + 1;
         } else if (block instanceof PageDoc.Scene s) {
-                    int h = measurer.sceneHeight(s.target(), contentW);
-                    return h <= 0 ? 0 : SCENE_GAP + h;
+            int h = measurer.sceneHeight(s.target(), contentW);
+            return h <= 0 ? 0 : SCENE_GAP + h;
         } else if (block instanceof PageDoc.Image img) {
-                    GuidePageLayout.Size size = measurer.imageSize(img.target(), img.width(), img.height(), contentW);
-                    if (size.w() <= 0 || size.h() <= 0) {
-                        return 0;
-                    }
-                    if (img.targets().size() > 1 || !img.caption().isBlank()) {
-                        return SCENE_GAP + GuidePageLayout.layoutImageAt(img, 0, 0, contentW, measurer, scale).h();
-                    }
-                    return SCENE_GAP + imageH(size, contentW);
+            GuidePageLayout.Size size = measurer.imageSize(img.target(), img.width(), img.height(), contentW);
+            if (size.w() <= 0 || size.h() <= 0) {
+                return 0;
+            }
+            if (img.targets().size() > 1 || !img.caption().isBlank()) {
+                return SCENE_GAP + GuidePageLayout.layoutImageAt(img, 0, 0, contentW, measurer, scale).h();
+            }
+            return SCENE_GAP + imageH(size, contentW);
         } else if (block instanceof PageDoc.RecipeRow r) {
-                    GuidePageLayout.EmbedLayout natural = measurer.embedLayout(r.target());
-                    return natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0 ? 0
-                            : SCENE_GAP + Math.max(1, Math.round(natural.h() * GuidePageLayout.embedScale(natural.w(), contentW)))
-                                    + (natural.count() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0);
+            GuidePageLayout.EmbedLayout natural = measurer.embedLayout(r.target());
+            return natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0 ? 0
+                    : SCENE_GAP + Math.max(1, Math.round(natural.h() * GuidePageLayout.embedScale(natural.w(), contentW)))
+                            + (natural.count() >= 2 ? GuidePageLayout.EMBED_PAGER_H : 0);
         } else if (block instanceof PageDoc.PartRow p) {
-                    int h = measurer.partHeight(p.target(), p.args(), contentW);
-                    return h <= 0 ? 0 : SCENE_GAP + h;
+            int h = measurer.partHeight(p.target(), p.args(), contentW);
+            return h <= 0 ? 0 : SCENE_GAP + h;
         } else if (block instanceof PageDoc.Flavor ignored) {
             return 12 + measurer.lineHeight(scale);
         } else if (block instanceof PageDoc.Table ignored) {
@@ -734,32 +853,48 @@ final class SpreadPageLayout {
         } else if (block instanceof PageDoc.SubPages ignored) {
             return 8 + Math.max(14, measurer.lineHeight(scale) + 6);
         } else if (block instanceof PageDoc.Spotlight s) {
-            return SCENE_GAP + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
+            return SCENE_GAP
+                    + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
         } else if (block instanceof PageDoc.EntityView e) {
-            return SCENE_GAP + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+            return SCENE_GAP
+                    + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+        } else if (block instanceof PageDoc.ModelView mv) {
+            return SCENE_GAP
+                    + GuidePageLayout.layoutModelViewAt(mv, 0, 0, contentW, measurer, scale).h();
+        } else if (block instanceof PageDoc.Drops dr) {
+            return dr.entries().isEmpty() ? 0
+                    : SCENE_GAP + GuidePageLayout.layoutDropsAt(dr, 0, 0, contentW, measurer, scale).h();
         } else if (block instanceof PageDoc.Stamp st) {
             return st.texture().isBlank() ? 0 : 4 + st.size();
         } else if (block instanceof PageDoc.ItemGrid g) {
-            return g.items().isEmpty() ? 0
-                    : SCENE_GAP + (g.labels()
-                            ? GuidePageLayout.layoutItemGridAt(g, 0, 0, contentW, measurer, scale).rowH()
-                            : GuidePageLayout.itemGridCell(g.scale()));
+            if (g.items().isEmpty()) {
+                return 0;
+            }
+            GuidePageLayout.PlacedItemGrid grid = GuidePageLayout.layoutItemGridAt(g, 0, 0, contentW, measurer, scale);
+            // Keep a compact figure grid whole with its heading; for multi-row grids keep at least the first row.
+            int gridNeed = grid.h() <= grid.rowH() * 2 + 8 ? grid.h() : grid.rowH();
+            return SCENE_GAP + gridNeed;
         } else if (block instanceof PageDoc.QuestCard q) {
-                    int h = measurer.questCardHeight(q.target(), q.title(), contentW);
-                    return h <= 0 ? 0 : SCENE_GAP + h;
+            int h = measurer.questCardHeight(q.target(), q.title(), contentW);
+            return h <= 0 ? 0 : SCENE_GAP + h;
         } else if (block instanceof PageDoc.ActionButton ignored) {
             return SCENE_GAP + GuidePageLayout.BUTTON_H;
         } else if (block instanceof PageDoc.Conditional ignored) {
             return 0;
         } else if (block instanceof PageDoc.PageType ignored) {
             return 0;
+        } else if (block instanceof PageDoc.PageBreak ignored) {
+            return 0;
+        } else if (block instanceof PageDoc.SpreadSplit ignored) {
+            return 0;
         } else if (block instanceof PageDoc.Row r) {
             return 8 + GuidePageLayout.layoutRow(r, 0, 0, contentW, measurer, scale).h();
         } else if (block instanceof PageDoc.Card c) {
             int cardH = GuidePageLayout.layoutCard(c, 0, 0, contentW, measurer, scale).h();
             return cardH <= 0 ? 0 : 6 + cardH;
+        } else {
+            throw new IllegalStateException("unexpected block " + block);
         }
-        return 0;
     }
 
     private static PageDoc.Block nextRenderable(List<PageDoc.Block> blocks, int from,
@@ -803,6 +938,10 @@ final class SpreadPageLayout {
             return !s.items().isEmpty();
         } else if (block instanceof PageDoc.EntityView e) {
             return !e.entityId().isBlank();
+        } else if (block instanceof PageDoc.ModelView mv) {
+            return true;
+        } else if (block instanceof PageDoc.Drops dr) {
+            return !dr.entries().isEmpty();
         } else if (block instanceof PageDoc.Stamp st) {
             return !st.texture().isBlank();
         } else if (block instanceof PageDoc.ItemGrid g) {
@@ -815,13 +954,18 @@ final class SpreadPageLayout {
             return false;
         } else if (block instanceof PageDoc.PageType ignored) {
             return false;
+        } else if (block instanceof PageDoc.PageBreak ignored) {
+            return false;
+        } else if (block instanceof PageDoc.SpreadSplit spread) {
+            return !spread.leftBlocks().isEmpty() || !spread.rightBlocks().isEmpty();
         } else if (block instanceof PageDoc.Row r) {
             return r.columns().stream().anyMatch(column -> !column.isEmpty());
         } else if (block instanceof PageDoc.Card c) {
             return !c.icon().isEmpty() || !c.title().isEmpty() || !c.tag().isEmpty()
                     || c.blocks().stream().anyMatch(b -> renders(b, measurer, scale, contentW));
+        } else {
+            throw new IllegalStateException("unexpected block " + block);
         }
-        return false;
     }
 
     /**
@@ -1238,6 +1382,25 @@ final class SpreadPageLayout {
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
     }
 
+    private static PageB placeModelView(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                        GuidePageLayout.Measurer measurer, Input input, float scale,
+                                        int bookX, int bookY, PageDoc.ModelView view) {
+        GuidePageLayout.PlacedModelView rel =
+                GuidePageLayout.layoutModelViewAt(view, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeDrops(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, PageDoc.Drops drops) {
+        if (drops.entries().isEmpty()) {
+            return cur;
+        }
+        GuidePageLayout.PlacedDrops rel =
+                GuidePageLayout.layoutDropsAt(drops, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
     private static PageB placeStamp(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                     GuidePageLayout.Measurer measurer, Input input, float scale,
                                     int bookX, int bookY, PageDoc.Stamp stamp) {
@@ -1249,17 +1412,33 @@ final class SpreadPageLayout {
     }
 
     /**
-     * An item grid across pages: whole rows at a time, as many as the page holds, the rest on the next page —
-     * a spread page may split a grid between rows but never through one.
+     * An item grid across pages: keeps compact grids whole (and together with an immediately following explanation
+     * block when that keeps the figure from being stranded at a page foot), and splits large grids only between rows.
      */
     private static PageB placeItemGrid(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
                                        GuidePageLayout.Measurer measurer, Input input, float scale,
-                                       int bookX, int bookY, PageDoc.ItemGrid grid) {
+                                       int bookX, int bookY, PageDoc.ItemGrid grid, PageDoc.Block following) {
         if (grid.items().isEmpty()) {
             return cur;
         }
         GuidePageLayout.PlacedItemGrid rel =
                 GuidePageLayout.layoutItemGridAt(grid, 0, 0, cur.contentW, measurer, scale);
+        // Keep-together: if this grid fits whole on a fresh page alongside the opening of its following explanation
+        // block, move it whole rather than leaving the figure stranded at the page foot.
+        if (cur.hasContent && following != null
+                && (following instanceof PageDoc.Paragraph || following instanceof PageDoc.Bullet
+                        || following instanceof PageDoc.Card)) {
+            int gap = gapBefore(cur, SCENE_GAP);
+            int followNeed = Math.min(48, firstLineNeed(following, measurer, scale, cur.contentW));
+            if (cur.cursor + gap + rel.h() + 6 + followNeed > cur.contentBottom) {
+                PageB peek = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                if (rel.h() + 6 + followNeed <= peek.emptyBodyH()) {
+                    cur = peek;
+                } else {
+                    pages.remove(pages.size() - 1);
+                }
+            }
+        }
         int cols = rel.cols();
         int w = rel.w();
         int cell = rel.cell();
@@ -1339,6 +1518,7 @@ final class SpreadPageLayout {
                 peek.cursor = peek.bodyTop + rel.h() + 2;
                 return peek;
             }
+            // Oversized card: drop peek and fall back to safe splitting starting from cur (or fresh page if needed).
             pages.remove(pages.size() - 1);
         } else if (rel.h() <= cur.emptyBodyH()) {
             cur.blocks.add(GuidePageLayout.shiftPlaced(rel, cur.contentX, cur.bodyTop));
@@ -1370,6 +1550,8 @@ final class SpreadPageLayout {
                     tocEntries);
             return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, 6, 2);
         }
+        // Flatten any single paragraph child taller than an empty page into smaller line chunks so even a
+        // single giant paragraph inside a card splits cleanly without overflowing the footer.
         List<PageDoc.Block> units = splitGiantCardParagraphs(children, card, cur.contentW,
                 Math.max(40, cur.contentRect.h()), measurer, scale);
         int idx = 0;
@@ -1403,6 +1585,7 @@ final class SpreadPageLayout {
                     cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
                     continue;
                 }
+                // Force at least one unit on an empty page so progress is always guaranteed.
                 PageDoc.Card single = new PageDoc.Card(chunkIcon, chunkTitle, chunkTag, card.tone(), card.style(),
                         List.of(units.get(idx)));
                 best = GuidePageLayout.layoutCard(single, 0, 0, cur.contentW, measurer, scale, tocEntries);

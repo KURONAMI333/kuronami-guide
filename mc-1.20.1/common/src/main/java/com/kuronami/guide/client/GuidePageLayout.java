@@ -175,6 +175,11 @@ final class GuidePageLayout {
                 out.add(expanded != card.blocks()
                         ? new PageDoc.Card(card.icon(), card.title(), card.tag(), card.tone(), card.style(), expanded)
                         : card);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                List<PageDoc.Block> leftExp = expandConditionals(spread.leftBlocks(), measurer);
+                List<PageDoc.Block> rightExp = expandConditionals(spread.rightBlocks(), measurer);
+                out.add(leftExp != spread.leftBlocks() || rightExp != spread.rightBlocks()
+                        ? new PageDoc.SpreadSplit(leftExp, rightExp) : spread);
             } else {
                 out.add(block);
             }
@@ -253,7 +258,7 @@ final class GuidePageLayout {
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
             PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow, PlacedQuestCard,
-            PlacedActionButton, PlacedStamp, PlacedCard {
+            PlacedActionButton, PlacedStamp, PlacedCard, PlacedModelView, PlacedDrops {
         int x();
 
         int y();
@@ -367,6 +372,24 @@ final class GuidePageLayout {
                          int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) {
             this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
                     boxX, boxY, boxW, boxH, nameLines, nbt, "normal", null);
+        }
+    }
+
+    /** A universal 3D model stage ({@code {model_view:...}}) placed in the page column. */
+    record PlacedModelView(PageDoc.ModelView spec, int x, int y, int w, int h,
+                           int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) implements Placed {
+        PlacedModelView {
+            nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
+        }
+    }
+
+    /** A placed loot/drops block ({@code {drops:...}}): optional title + compact wrapped item/chance chips. */
+    record PlacedDrops(List<PageDoc.DropEntry> entries, String title, int x, int y, int w, int h,
+                       int titleH, int cols, int chipW, int chipH, int gap) implements Placed {
+        PlacedDrops {
+            entries = entries == null ? List.of() : List.copyOf(entries);
+            title = title == null ? "" : title;
+            cols = Math.max(1, cols);
         }
     }
 
@@ -1038,210 +1061,242 @@ final class GuidePageLayout {
         boolean first = true;
         for (PageDoc.Block block : blocks) {
             if (block instanceof PageDoc.Heading h) {
-                        y += first ? 0 : 14;
-                        float scale = h.level() >= 3 ? 1f : 1.25f;
-                        List<Line> lines = flow(h.tokens(), contentX, contentW, scale, y, 2, measurer);
-                        int blockH = heightOf(lines, y);
-                        placed.add(new PlacedHeading(h.level(), contentX, y, contentW, blockH, lines));
-                        y += blockH + (h.level() <= 2 ? 9 : 6);
+                y += first ? 0 : 14;
+                float scale = h.level() >= 3 ? 1f : 1.25f;
+                List<Line> lines = flow(h.tokens(), contentX, contentW, scale, y, 2, measurer);
+                int blockH = heightOf(lines, y);
+                placed.add(new PlacedHeading(h.level(), contentX, y, contentW, blockH, lines));
+                y += blockH + (h.level() <= 2 ? 9 : 6);
             } else if (block instanceof PageDoc.Paragraph p) {
-                        y += first ? 0 : (p.paragraphBreak() ? 10 : 4);
-                        List<Line> lines = flow(p.tokens(), contentX, contentW, 1f, y, 4, measurer);
-                        int blockH = heightOf(lines, y);
-                        placed.add(new PlacedParagraph(contentX, y, contentW, blockH, lines));
-                        y += blockH;
+                y += first ? 0 : (p.paragraphBreak() ? 10 : 4);
+                List<Line> lines = flow(p.tokens(), contentX, contentW, 1f, y, 4, measurer);
+                int blockH = heightOf(lines, y);
+                placed.add(new PlacedParagraph(contentX, y, contentW, blockH, lines));
+                y += blockH;
             } else if (block instanceof PageDoc.Bullet b) {
-                        y += first ? 0 : 4;
-                        int textX = contentX + 10;
-                        List<Line> lines = flow(b.tokens(), textX, Math.max(40, contentW - 10), 1f, y, 4, measurer);
-                        int blockH = heightOf(lines, y);
-                        int lineH = measurer.lineHeight(1f);
-                        int dotY = y + Math.max(0, lineH / 2 - 1);
-                        placed.add(new PlacedBullet(textX, y, contentW - 10, blockH, contentX + 3, dotY, lines));
-                        y += blockH;
+                y += first ? 0 : 4;
+                int textX = contentX + 10;
+                List<Line> lines = flow(b.tokens(), textX, Math.max(40, contentW - 10), 1f, y, 4, measurer);
+                int blockH = heightOf(lines, y);
+                int lineH = measurer.lineHeight(1f);
+                int dotY = y + Math.max(0, lineH / 2 - 1);
+                placed.add(new PlacedBullet(textX, y, contentW - 10, blockH, contentX + 3, dotY, lines));
+                y += blockH;
             } else if (block instanceof PageDoc.Callout c) {
-                        y += first ? 0 : 12;
-                        int leftInset = c.warning() ? 22 : 8;
-                        int rightPad = 8;
-                        int textX = contentX + leftInset;
-                        int textW = Math.max(40, contentW - leftInset - rightPad);
-                        int lineH = measurer.lineHeight(1f);
-                        int advance = lineH + 4;
-                        int cursor = y + 8;
-                        List<List<FtbText.Token>> source = c.lines();
-                        List<Line> lines = new ArrayList<>();
-                        for (int i = 0; i < source.size(); i++) {
-                            List<Line> one = flow(source.get(i), textX, textW, 1f, cursor, 4, measurer);
-                            lines.addAll(one);
-                            cursor = i + 1 < source.size()
-                                    ? (one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance)
-                                    : cursor;
-                        }
-                        int textH = heightOf(lines, y + 8);
-                        int blockH = Math.max(lineH, textH) + 16;
-                        placed.add(new PlacedCallout(c.warning(), contentX, y, contentW, blockH, textX, contentX, lines));
-                        y += blockH + 2;
+                y += first ? 0 : 12;
+                int leftInset = c.warning() ? 22 : 8;
+                int rightPad = 8;
+                int textX = contentX + leftInset;
+                int textW = Math.max(40, contentW - leftInset - rightPad);
+                int lineH = measurer.lineHeight(1f);
+                int advance = lineH + 4;
+                int cursor = y + 8;
+                List<List<FtbText.Token>> source = c.lines();
+                List<Line> lines = new ArrayList<>();
+                for (int i = 0; i < source.size(); i++) {
+                    List<Line> one = flow(source.get(i), textX, textW, 1f, cursor, 4, measurer);
+                    lines.addAll(one);
+                    cursor = i + 1 < source.size()
+                            ? (one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance)
+                            : cursor;
+                }
+                int textH = heightOf(lines, y + 8);
+                int blockH = Math.max(lineH, textH) + 16;
+                placed.add(new PlacedCallout(c.warning(), contentX, y, contentW, blockH, textX, contentX, lines));
+                y += blockH + 2;
             } else if (block instanceof PageDoc.Rule ignored) {
-                        y += first ? 0 : 10;
-                        placed.add(new PlacedRule(contentX, y, contentW, 1));
-                        y += 1 + 10;
+                y += first ? 0 : 10;
+                placed.add(new PlacedRule(contentX, y, contentW, 1));
+                y += 1 + 10;
             } else if (block instanceof PageDoc.Scene s) {
-                        int h = measurer.sceneHeight(s.target(), contentW);
-                        if (h <= 0) {
-                            continue;
-                        }
-                        y += first ? 0 : SCENE_GAP;
-                        placed.add(new PlacedScene(s.target(), contentX, y, contentW, h));
-                        y += h + SCENE_GAP;
+                int h = measurer.sceneHeight(s.target(), contentW);
+                if (h <= 0) {
+                    continue;
+                }
+                y += first ? 0 : SCENE_GAP;
+                placed.add(new PlacedScene(s.target(), contentX, y, contentW, h));
+                y += h + SCENE_GAP;
             } else if (block instanceof PageDoc.Image img) {
-                        y += first ? 0 : SCENE_GAP;
-                        PlacedImage image = layoutImageAt(img, contentX, y, contentW, measurer, 1f);
-                        if (image.h() <= 0) {
-                            continue;
-                        }
-                        placed.add(image);
-                        y += image.h() + SCENE_GAP;
+                y += first ? 0 : SCENE_GAP;
+                PlacedImage image = layoutImageAt(img, contentX, y, contentW, measurer, 1f);
+                if (image.h() <= 0) {
+                    continue;
+                }
+                placed.add(image);
+                y += image.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.Spotlight s) {
-                        y += first ? 0 : SCENE_GAP;
-                        PlacedSpotlight spot = layoutSpotlightAt(s, contentX, y, contentW, measurer, 1f);
-                        placed.add(spot);
-                        y += spot.h() + SCENE_GAP;
+                y += first ? 0 : SCENE_GAP;
+                PlacedSpotlight spot = layoutSpotlightAt(s, contentX, y, contentW, measurer, 1f);
+                placed.add(spot);
+                y += spot.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.EntityView e) {
-                        y += first ? 0 : SCENE_GAP;
-                        PlacedEntityView view = layoutEntityViewAt(e, contentX, y, contentW, measurer, 1f);
-                        placed.add(view);
-                        y += view.h() + SCENE_GAP;
+                y += first ? 0 : SCENE_GAP;
+                PlacedEntityView view = layoutEntityViewAt(e, contentX, y, contentW, measurer, 1f);
+                placed.add(view);
+                y += view.h() + SCENE_GAP;
+            } else if (block instanceof PageDoc.ModelView mv) {
+                y += first ? 0 : SCENE_GAP;
+                PlacedModelView view = layoutModelViewAt(mv, contentX, y, contentW, measurer, 1f);
+                placed.add(view);
+                y += view.h() + SCENE_GAP;
+            } else if (block instanceof PageDoc.Drops dr) {
+                if (dr.entries().isEmpty()) {
+                    continue;
+                }
+                y += first ? 0 : SCENE_GAP;
+                PlacedDrops drops = layoutDropsAt(dr, contentX, y, contentW, measurer, 1f);
+                placed.add(drops);
+                y += drops.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.Stamp st) {
-                        if (st.texture().isBlank()) {
-                            continue;
-                        }
-                        y += first ? 0 : 4;
-                        PlacedStamp stamp = layoutStampAt(st, contentX, y, contentW);
-                        placed.add(stamp);
-                        y += stamp.h() + 4;
+                if (st.texture().isBlank()) {
+                    continue;
+                }
+                y += first ? 0 : 4;
+                PlacedStamp stamp = layoutStampAt(st, contentX, y, contentW);
+                placed.add(stamp);
+                y += stamp.h() + 4;
             } else if (block instanceof PageDoc.ItemGrid g) {
-                        if (g.items().isEmpty()) {
-                            continue;
-                        }
-                        y += first ? 0 : SCENE_GAP;
-                        PlacedItemGrid grid = layoutItemGridAt(g, contentX, y, contentW, measurer, 1f);
-                        placed.add(grid);
-                        y += grid.h() + SCENE_GAP;
+                if (g.items().isEmpty()) {
+                    continue;
+                }
+                y += first ? 0 : SCENE_GAP;
+                PlacedItemGrid grid = layoutItemGridAt(g, contentX, y, contentW, measurer, 1f);
+                placed.add(grid);
+                y += grid.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.Row r) {
-                        y += first ? 0 : 8;
-                        PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f, tocEntries);
-                        placed.add(row);
-                        y += row.h() + 8;
+                y += first ? 0 : 8;
+                PlacedRow row = layoutRow(r, contentX, y, contentW, measurer, 1f, tocEntries);
+                placed.add(row);
+                y += row.h() + 8;
             } else if (block instanceof PageDoc.Card c) {
-                        PlacedCard card = layoutCard(c, contentX, y + (first ? 0 : 6), contentW, measurer, 1f,
-                                tocEntries);
-                        if (card.h() <= 0) {
-                            continue;
-                        }
-                        placed.add(card);
-                        y = card.y() + card.h() + 2;
+                PlacedCard card = layoutCard(c, contentX, y + (first ? 0 : 6), contentW, measurer, 1f,
+                        tocEntries);
+                if (card.h() <= 0) {
+                    continue;
+                }
+                placed.add(card);
+                y = card.y() + card.h() + 2;
             } else if (block instanceof PageDoc.RecipeRow r) {
-                        EmbedLayout natural = measurer.embedLayout(r.target());
-                        if (natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0) {
-                            continue;
-                        }
-                        float scale = embedScale(natural.w(), contentW);
-                        int drawnW = Math.max(1, Math.round(natural.w() * scale));
-                        int drawnH = Math.max(1, Math.round(natural.h() * scale));
-                        y += first ? 0 : SCENE_GAP;
-                        Rect[] pager = embedPagerButtons(contentX, y + drawnH, contentW, natural.count(),
-                                measurer, 1f);
-                        int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
-                        placed.add(new PlacedRecipeEmbed(r.target(), contentX, y, contentW, blockH,
-                                contentX + (contentW - drawnW) / 2, scale, natural.count(), pager[0], pager[1]));
-                        y += blockH + SCENE_GAP;
+                EmbedLayout natural = measurer.embedLayout(r.target());
+                if (natural.w() <= 0 || natural.h() <= 0 || natural.count() <= 0) {
+                    continue;
+                }
+                float scale = embedScale(natural.w(), contentW);
+                int drawnW = Math.max(1, Math.round(natural.w() * scale));
+                int drawnH = Math.max(1, Math.round(natural.h() * scale));
+                y += first ? 0 : SCENE_GAP;
+                Rect[] pager = embedPagerButtons(contentX, y + drawnH, contentW, natural.count(),
+                        measurer, 1f);
+                int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
+                placed.add(new PlacedRecipeEmbed(r.target(), contentX, y, contentW, blockH,
+                        contentX + (contentW - drawnW) / 2, scale, natural.count(), pager[0], pager[1]));
+                y += blockH + SCENE_GAP;
             } else if (block instanceof PageDoc.PartRow p) {
-                        int h = measurer.partHeight(p.target(), p.args(), contentW);
-                        if (h <= 0) {
-                            continue;
-                        }
-                        y += first ? 0 : SCENE_GAP;
-                        placed.add(new PlacedPart(p.target(), p.args(), contentX, y, contentW, h));
-                        y += h + SCENE_GAP;
+                int h = measurer.partHeight(p.target(), p.args(), contentW);
+                if (h <= 0) {
+                    continue;
+                }
+                y += first ? 0 : SCENE_GAP;
+                placed.add(new PlacedPart(p.target(), p.args(), contentX, y, contentW, h));
+                y += h + SCENE_GAP;
             } else if (block instanceof PageDoc.Flavor f) {
-                        y += first ? 0 : 12;
-                        int lineH = measurer.lineHeight(1f);
-                        int advance = lineH + 4;
-                        int ruleW = Math.min(48, Math.max(20, contentW / 3));
-                        int ruleX = contentX + (contentW - ruleW) / 2;
-                        int topRuleY = y;
-                        int inset = Math.min(10, contentW / 12);
-                        int textX = contentX + inset;
-                        int textW = Math.max(40, contentW - 2 * inset);
-                        int cursor = y + 10;
-                        List<Line> flavorLines = new ArrayList<>();
-                        for (int i = 0; i < f.lines().size(); i++) {
-                            List<Line> one = flow(f.lines().get(i), textX, textW, 1f, cursor, 4, measurer);
-                            flavorLines.addAll(one);
-                            if (i + 1 < f.lines().size()) {
-                                cursor = one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance;
-                            }
-                        }
-                        if (flavorLines.size() <= 2) {
-                            flavorLines = centeredLines(flavorLines, textX, textW);
-                        }
-                        int textBottom = y + 10 + heightOf(flavorLines, y + 10);
-                        List<Line> attributionLines = List.of();
-                        int bottomRuleY;
-                        int blockBottom;
-                        if (f.attribution() != null) {
-                            int attrY = (flavorLines.isEmpty() ? cursor : textBottom) + 5;
-                            attributionLines = rightAlignedLines(
-                                    flow(signedAttribution(f.attribution()), textX, textW, 1f, attrY, 4, measurer),
-                                    textX, textW);
-                            int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
-                            bottomRuleY = attrBottom + 8;
-                            blockBottom = bottomRuleY + 1;
-                        } else {
-                            bottomRuleY = textBottom + 8;
-                            blockBottom = bottomRuleY + 1;
-                        }
-                        int blockH = blockBottom - y;
-                        placed.add(new PlacedFlavor(contentX, y, contentW, blockH,
-                                List.copyOf(flavorLines), List.copyOf(attributionLines), ruleX, ruleW, topRuleY,
-                                bottomRuleY));
-                        y += blockH + 2;
+                y += first ? 0 : 12;
+                int lineH = measurer.lineHeight(1f);
+                int advance = lineH + 4;
+                int ruleW = Math.min(48, Math.max(20, contentW / 3));
+                int ruleX = contentX + (contentW - ruleW) / 2;
+                int topRuleY = y;
+                int inset = Math.min(10, contentW / 12);
+                int textX = contentX + inset;
+                int textW = Math.max(40, contentW - 2 * inset);
+                int cursor = y + 10;
+                List<Line> flavorLines = new ArrayList<>();
+                for (int i = 0; i < f.lines().size(); i++) {
+                    List<Line> one = flow(f.lines().get(i), textX, textW, 1f, cursor, 4, measurer);
+                    flavorLines.addAll(one);
+                    if (i + 1 < f.lines().size()) {
+                        cursor = one.isEmpty() ? cursor + advance : one.get(one.size() - 1).y() + advance;
+                    }
+                }
+                if (flavorLines.size() <= 2) {
+                    flavorLines = centeredLines(flavorLines, textX, textW);
+                }
+                int textBottom = y + 10 + heightOf(flavorLines, y + 10);
+                List<Line> attributionLines = List.of();
+                int bottomRuleY;
+                int blockBottom;
+                if (f.attribution() != null) {
+                    int attrY = (flavorLines.isEmpty() ? cursor : textBottom) + 5;
+                    attributionLines = rightAlignedLines(
+                            flow(signedAttribution(f.attribution()), textX, textW, 1f, attrY, 4, measurer),
+                            textX, textW);
+                    int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
+                    bottomRuleY = attrBottom + 8;
+                    blockBottom = bottomRuleY + 1;
+                } else {
+                    bottomRuleY = textBottom + 8;
+                    blockBottom = bottomRuleY + 1;
+                }
+                int blockH = blockBottom - y;
+                placed.add(new PlacedFlavor(contentX, y, contentW, blockH,
+                        List.copyOf(flavorLines), List.copyOf(attributionLines), ruleX, ruleW, topRuleY,
+                        bottomRuleY));
+                y += blockH + 2;
             } else if (block instanceof PageDoc.Table t) {
-                        y += first ? 0 : 8;
-                        PlacedTable table = layoutTable(t, contentX, y, contentW, measurer, 1f);
-                        placed.add(table);
-                        y += table.h();
+                y += first ? 0 : 8;
+                PlacedTable table = layoutTable(t, contentX, y, contentW, measurer, 1f);
+                placed.add(table);
+                y += table.h();
             } else if (block instanceof PageDoc.Toc ignored) {
-                        y += first ? 0 : 8;
-                        PlacedToc toc = layoutToc(tocEntries, contentX, y, contentW, measurer, 1f);
-                        placed.add(toc);
-                        y += toc.h();
+                y += first ? 0 : 8;
+                PlacedToc toc = layoutToc(tocEntries, contentX, y, contentW, measurer, 1f);
+                placed.add(toc);
+                y += toc.h();
             } else if (block instanceof PageDoc.SubPages s) {
-                        y += first ? 0 : 8;
-                        PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
-                                contentX, y, contentW, measurer, 1f);
-                        placed.add(subpages);
-                        y += subpages.h();
+                y += first ? 0 : 8;
+                PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
+                        contentX, y, contentW, measurer, 1f);
+                placed.add(subpages);
+                y += subpages.h();
             } else if (block instanceof PageDoc.QuestCard q) {
-                        int h = measurer.questCardHeight(q.target(), q.title(), contentW);
-                        if (h <= 0) {
-                            continue;
-                        }
-                        y += first ? 0 : SCENE_GAP;
-                        placed.add(new PlacedQuestCard(q.target(), q.title(), contentX, y, contentW, h));
-                        y += h + SCENE_GAP;
+                int h = measurer.questCardHeight(q.target(), q.title(), contentW);
+                if (h <= 0) {
+                    continue;
+                }
+                y += first ? 0 : SCENE_GAP;
+                placed.add(new PlacedQuestCard(q.target(), q.title(), contentX, y, contentW, h));
+                y += h + SCENE_GAP;
             } else if (block instanceof PageDoc.ActionButton b) {
-                        boolean done = measurer.buttonDone(b.eventId(), b.when());
-                        String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
-                        int bw = buttonWidth(shown, contentW, measurer);
-                        y += first ? 0 : 6;
-                        placed.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
-                                contentX, y, bw, BUTTON_H));
-                        y += BUTTON_H + 6;
+                boolean done = measurer.buttonDone(b.eventId(), b.when());
+                String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
+                int bw = buttonWidth(shown, contentW, measurer);
+                y += first ? 0 : 6;
+                placed.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
+                        contentX, y, bw, BUTTON_H));
+                y += BUTTON_H + 6;
             } else if (block instanceof PageDoc.Conditional ignored) {
-                        // resolved at the entry by expandConditionals; nothing lands here
+                // resolved at the entry by expandConditionals; nothing lands here
             } else if (block instanceof PageDoc.PageType ignored) {
-                        // the whole-page declaration: it takes no row in the body
+                // the whole-page declaration: it takes no row in the body
+            } else if (block instanceof PageDoc.PageBreak ignored) {
+                if (!first) {
+                    y += 8;
+                }
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                List<List<PageDoc.Block>> cols = new ArrayList<>(2);
+                if (!spread.leftBlocks().isEmpty()) {
+                    cols.add(spread.leftBlocks());
+                }
+                if (!spread.rightBlocks().isEmpty()) {
+                    cols.add(spread.rightBlocks());
+                }
+                if (!cols.isEmpty()) {
+                    y += first ? 0 : 8;
+                    PlacedRow row = layoutRow(new PageDoc.Row(cols, List.of(1, 1)), contentX, y, contentW,
+                            measurer, 1f, tocEntries);
+                    placed.add(row);
+                    y += row.h() + 8;
+                }
             }
             first = false;
         }
@@ -1795,6 +1850,41 @@ final class GuidePageLayout {
                 view.nbt(), view.style(), view.tint());
     }
 
+    /** Layouts a {@code {model_view:...}} 3D stage centred in {@code availW} with optional caption line. */
+    static PlacedModelView layoutModelViewAt(PageDoc.ModelView view, int x, int y, int availW,
+                                             Measurer measurer, float scale) {
+        int boxH = Math.max(44, Math.min(240, view.height()));
+        int boxW = Math.max(1, Math.min(availW, Math.max(96, Math.round(148 * Math.min(1.5f, Math.max(0.75f, view.scale()))))));
+        int boxX = x + Math.max(0, (availW - boxW) / 2);
+        List<Line> nameLines = List.of();
+        int h = boxH;
+        if (!view.name().isBlank()) {
+            int labelY = y + boxH + 3;
+            nameLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(view.name())), boxX, boxW, scale, labelY, 2, measurer),
+                    boxX, boxW);
+            if (!nameLines.isEmpty()) {
+                Line last = nameLines.get(nameLines.size() - 1);
+                h = Math.max(boxH, (last.y() + last.h()) - y);
+            }
+        }
+        return new PlacedModelView(view, x, y, availW, h, boxX, y, boxW, boxH, nameLines);
+    }
+
+    /** Layouts a {@code {drops:...}} block as a compact wrapped grid of framed item+chance chips. */
+    static PlacedDrops layoutDropsAt(PageDoc.Drops drops, int x, int y, int availW,
+                                     Measurer measurer, float scale) {
+        boolean hasChance = drops.entries().stream().anyMatch(e -> !e.chance().isEmpty());
+        int chipW = hasChance ? 42 : 24;
+        int chipH = hasChance ? 35 : 22;
+        int gap = 4;
+        int cols = Math.max(1, Math.min(drops.entries().size(), (Math.max(chipW, availW) + gap) / (chipW + gap)));
+        int rows = (drops.entries().size() + cols - 1) / cols;
+        int titleH = drops.title().isEmpty() ? 0 : measurer.lineHeight(scale) + 4;
+        int h = titleH + rows * chipH + Math.max(0, rows - 1) * gap;
+        return new PlacedDrops(drops.entries(), drops.title(), x, y, availW, h, titleH, cols, chipW, chipH, gap);
+    }
+
     static PlacedStamp layoutStampAt(PageDoc.Stamp stamp, int x, int y, int availW) {
         int size = Math.max(12, Math.min(Math.max(12, availW), stamp.size()));
         int drawX = switch (stamp.align()) {
@@ -1855,14 +1945,30 @@ final class GuidePageLayout {
 
     /**
      * The lines drawn under a labelled grid cell: the name at {@link #ITEM_GRID_LABEL_SCALE}, wrapped to
-     * {@code width}, at most two lines, the second ended with {@code …} when the name ran longer.
+     * {@code width}, at most two lines, balanced so the second line does not strand a single katakana/kanji orphan,
+     * and ended with {@code …} when the name ran longer.
      */
     static List<String> itemGridLabelLines(String label, int width, ToIntFunction<String> measure) {
         if (label == null || label.isEmpty() || width <= 0) {
             return List.of();
         }
         List<String> wrapped = wrapLines(label, width, width, measure);
-        if (wrapped.size() <= 2) {
+        if (wrapped.size() <= 1) {
+            return wrapped;
+        }
+        if (wrapped.size() == 2) {
+            String first = wrapped.get(0);
+            String second = wrapped.get(1);
+            int firstCount = first.codePointCount(0, first.length());
+            int secondCount = second.codePointCount(0, second.length());
+            if (secondCount == 1 && firstCount >= 3) {
+                int cut = first.offsetByCodePoints(first.length(), -1);
+                String candFirst = first.substring(0, cut).stripTrailing();
+                String candSecond = first.substring(cut) + second;
+                if (!candFirst.isEmpty() && measure.applyAsInt(candSecond) <= width) {
+                    return List.of(candFirst, candSecond);
+                }
+            }
             return wrapped;
         }
         String second = wrapped.get(1);
@@ -1880,13 +1986,18 @@ final class GuidePageLayout {
     /**
      * An item grid centred in {@code availW} at {@code x}/{@code y}. A labelled grid trades columns for room
      * under each cell (two text lines at {@link #ITEM_GRID_LABEL_SCALE}), so its slot and row measures differ
-     * from a plain grid's; without labels every measure is the cell and pitch it always was.
+     * from a plain grid's; without labels (or when {@code labels=auto} detects a cramped column) every measure is
+     * the compact icon-only cell and pitch.
      */
     static PlacedItemGrid layoutItemGridAt(PageDoc.ItemGrid grid, int x, int y, int availW, Measurer measurer,
                                            float scale) {
         int cell = itemGridCell(grid.scale());
         int pitch = itemGridPitch(grid.scale());
-        if (!grid.labels()) {
+        boolean showLabels = grid.labels();
+        if (grid.isAutoLabels()) {
+            showLabels = availW >= 110 && (grid.items().size() <= 6 || (grid.cols() > 0 && grid.cols() <= 3));
+        }
+        if (!showLabels) {
             int cols = itemGridCols(grid, availW);
             int w = Math.min(availW, itemGridWidth(cols, cell, pitch));
             int h = itemGridHeight(grid.items().size(), cols, cell, pitch);
@@ -1897,8 +2008,8 @@ final class GuidePageLayout {
         int labelH = labelLineH * 2 + 1;
         int rowH = cell + 3 + labelH;
         int rowPitch = rowH + 5;
-        int colGap = 2;
-        int minSlotW = Math.min(availW, Math.max(cell + 10, 44));
+        int colGap = 4;
+        int minSlotW = Math.min(availW, Math.max(cell + 12, 54));
         int minColPitch = minSlotW + colGap;
         int fit = Math.max(1, (availW + colGap) / minColPitch);
         int cols = grid.cols() > 0 ? Math.min(grid.cols(), fit) : fit;
@@ -1906,7 +2017,7 @@ final class GuidePageLayout {
             cols = Math.min(cols, grid.items().size());
         }
         cols = Math.max(1, cols);
-        int maxSlotW = Math.max(minSlotW, 64);
+        int maxSlotW = Math.max(minSlotW, 76);
         int slotW = Math.min(maxSlotW, Math.max(minSlotW, (availW - colGap * (cols - 1)) / cols));
         slotW = Math.min(availW, slotW);
         int colPitch = slotW + colGap;
@@ -1984,11 +2095,12 @@ final class GuidePageLayout {
 
     static PlacedCard layoutCard(PageDoc.Card card, int x, int y, int availW, Measurer measurer, float scale,
                                  List<PageDoc.TocEntry> tocEntries) {
-        boolean box = "box".equals(card.style());
-        int padLeft = box ? 10 : 8;
-        int padRight = box ? 8 : 0;
-        int padTop = box ? 6 : 2;
-        int padBottom = box ? 6 : 2;
+        boolean framed = PageDoc.isCardFramed(card.style());
+        boolean leftStripe = PageDoc.hasCardLeftStripe(card.style(), card.tone());
+        int padLeft = framed ? (leftStripe ? 10 : 8) : (leftStripe ? 8 : 2);
+        int padRight = framed ? 8 : 2;
+        int padTop = framed ? 6 : 3;
+        int padBottom = framed ? 6 : 3;
         int innerX = x + padLeft;
         int innerW = Math.max(40, availW - padLeft - padRight);
         int lineH = measurer.lineHeight(scale);
@@ -2016,15 +2128,31 @@ final class GuidePageLayout {
                 iconRect = new Rect(innerX, cursor, iconSize, iconSize);
             }
             int titleX = hasIcon ? innerX + iconSize + 4 : innerX;
+            int fullTitleW = Math.max(24, innerX + innerW - titleX);
             int rightEdge = innerX + innerW;
+            boolean tagBelow = false;
+            int tagW = 0;
+            int tagH = lineH;
             if (hasTag) {
-                boolean accentTag = "accent".equals(card.tone());
-                int rawTagW = measurer.width(accentTag ? "§l" + card.tag() : card.tag(), scale) + 8;
-                int maxTagW = hasTitle ? Math.max(24, innerW / 2) : innerW;
-                int tagW = Math.min(maxTagW, rawTagW);
-                int tagH = Math.max(lineH, 9);
-                tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
-                rightEdge = tagRect.x() - 4;
+                int rawTagW = measurer.width(card.tag(), scale);
+                if (hasTitle) {
+                    String boldTitle = resolvedTitle.startsWith("§l") ? resolvedTitle : "§l" + resolvedTitle;
+                    int singleTitleW = measurer.width(boldTitle, scale);
+                    if (singleTitleW + 8 + rawTagW <= fullTitleW) {
+                        tagW = rawTagW;
+                        tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
+                        rightEdge = tagRect.x() - 6;
+                    } else {
+                        // Narrow column or long title (e.g. English/German): give the title the full row and place
+                        // the tag cleanly underneath as a quiet attribute line so the title never shatters vertically.
+                        tagBelow = true;
+                        tagW = Math.min(fullTitleW, rawTagW);
+                    }
+                } else {
+                    tagW = Math.min(innerW, rawTagW);
+                    tagRect = new Rect(rightEdge - tagW, headerTextY, tagW, tagH);
+                    rightEdge = tagRect.x() - 6;
+                }
             }
             int titleH = 0;
             if (hasTitle) {
@@ -2033,6 +2161,10 @@ final class GuidePageLayout {
                 titleLines = flow(List.of(FtbText.Token.text(boldTitle)), titleX, titleW, scale, headerTextY, 2,
                         measurer);
                 titleH = heightOf(titleLines, headerTextY);
+            }
+            if (tagBelow) {
+                int tagY = Math.max(headerTextY + titleH + 2, iconRect != null ? iconRect.bottom() + 2 : headerTextY + 2);
+                tagRect = new Rect(titleX, tagY, tagW, tagH);
             }
             int headerBottom = cursor;
             if (iconRect != null) {
@@ -2051,12 +2183,8 @@ final class GuidePageLayout {
         List<Placed> childBlocks = List.of();
         if (!expandedChildren.isEmpty()) {
             if (hasHeader) {
-                if (box) {
-                    headerRuleY = cursor + 3;
-                    cursor = headerRuleY + 4;
-                } else {
-                    cursor += 3;
-                }
+                headerRuleY = cursor + 3;
+                cursor = headerRuleY + 4;
             }
             childBlocks = flowBlocks(expandedChildren, innerX, cursor, innerW, measurer, scale, tocEntries);
             cursor = blocksBottom(childBlocks, cursor);
@@ -2100,196 +2228,227 @@ final class GuidePageLayout {
         boolean first = true;
         for (PageDoc.Block block : blocks) {
             if (block instanceof PageDoc.Heading h) {
-                        cursor += first ? 0 : 14;
-                        float hs = (h.level() >= 3 ? 1f : 1.25f) * scale;
-                        List<Line> lines = flow(h.tokens(), x, availW, hs, cursor, 2, measurer);
-                        int blockH = heightOf(lines, cursor);
-                        out.add(new PlacedHeading(h.level(), x, cursor, availW, blockH, lines));
-                        cursor += blockH + (h.level() <= 2 ? 9 : 6);
+                cursor += first ? 0 : 14;
+                float hs = (h.level() >= 3 ? 1f : 1.25f) * scale;
+                List<Line> lines = flow(h.tokens(), x, availW, hs, cursor, 2, measurer);
+                int blockH = heightOf(lines, cursor);
+                out.add(new PlacedHeading(h.level(), x, cursor, availW, blockH, lines));
+                cursor += blockH + (h.level() <= 2 ? 9 : 6);
             } else if (block instanceof PageDoc.Paragraph p) {
-                        cursor += first ? 0 : (p.paragraphBreak() ? 10 : 4);
-                        List<Line> lines = flow(p.tokens(), x, availW, scale, cursor, 4, measurer);
-                        int blockH = heightOf(lines, cursor);
-                        out.add(new PlacedParagraph(x, cursor, availW, blockH, lines));
-                        cursor += blockH;
+                cursor += first ? 0 : (p.paragraphBreak() ? 10 : 4);
+                List<Line> lines = flow(p.tokens(), x, availW, scale, cursor, 4, measurer);
+                int blockH = heightOf(lines, cursor);
+                out.add(new PlacedParagraph(x, cursor, availW, blockH, lines));
+                cursor += blockH;
             } else if (block instanceof PageDoc.Bullet b) {
-                        cursor += first ? 0 : 4;
-                        int textX = x + 10;
-                        List<Line> lines = flow(b.tokens(), textX, Math.max(40, availW - 10), scale, cursor, 4, measurer);
-                        int blockH = heightOf(lines, cursor);
-                        int lineH = measurer.lineHeight(scale);
-                        int dotY = cursor + Math.max(0, lineH / 2 - 1);
-                        out.add(new PlacedBullet(textX, cursor, Math.max(0, availW - 10), blockH, x + 3, dotY, lines));
-                        cursor += blockH;
+                cursor += first ? 0 : 4;
+                int textX = x + 10;
+                List<Line> lines = flow(b.tokens(), textX, Math.max(40, availW - 10), scale, cursor, 4, measurer);
+                int blockH = heightOf(lines, cursor);
+                int lineH = measurer.lineHeight(scale);
+                int dotY = cursor + Math.max(0, lineH / 2 - 1);
+                out.add(new PlacedBullet(textX, cursor, Math.max(0, availW - 10), blockH, x + 3, dotY, lines));
+                cursor += blockH;
             } else if (block instanceof PageDoc.Callout c) {
-                        cursor += first ? 0 : 12;
-                        int leftInset = c.warning() ? 22 : 8;
-                        int textX = x + leftInset;
-                        int textW = Math.max(40, availW - leftInset - 8);
-                        int lineH = measurer.lineHeight(scale);
-                        int advance = lineH + 4;
-                        int inner = cursor + 8;
-                        List<Line> lines = new ArrayList<>();
-                        for (int i = 0; i < c.lines().size(); i++) {
-                            List<Line> one = flow(c.lines().get(i), textX, textW, scale, inner, 4, measurer);
-                            lines.addAll(one);
-                            if (i + 1 < c.lines().size()) {
-                                inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
-                            }
-                        }
-                        int blockH = Math.max(lineH, heightOf(lines, cursor + 8)) + 16;
-                        out.add(new PlacedCallout(c.warning(), x, cursor, availW, blockH, textX, x, lines));
-                        cursor += blockH + 2;
+                cursor += first ? 0 : 12;
+                int leftInset = c.warning() ? 22 : 8;
+                int textX = x + leftInset;
+                int textW = Math.max(40, availW - leftInset - 8);
+                int lineH = measurer.lineHeight(scale);
+                int advance = lineH + 4;
+                int inner = cursor + 8;
+                List<Line> lines = new ArrayList<>();
+                for (int i = 0; i < c.lines().size(); i++) {
+                    List<Line> one = flow(c.lines().get(i), textX, textW, scale, inner, 4, measurer);
+                    lines.addAll(one);
+                    if (i + 1 < c.lines().size()) {
+                        inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
+                    }
+                }
+                int blockH = Math.max(lineH, heightOf(lines, cursor + 8)) + 16;
+                out.add(new PlacedCallout(c.warning(), x, cursor, availW, blockH, textX, x, lines));
+                cursor += blockH + 2;
             } else if (block instanceof PageDoc.Rule ignored) {
-                        cursor += first ? 0 : 10;
-                        out.add(new PlacedRule(x, cursor, availW, 1));
-                        cursor += 1 + 10;
+                cursor += first ? 0 : 10;
+                out.add(new PlacedRule(x, cursor, availW, 1));
+                cursor += 1 + 10;
             } else if (block instanceof PageDoc.Scene s) {
-                        int h = measurer.sceneHeight(s.target(), availW);
-                        if (h > 0) {
-                            cursor += first ? 0 : SCENE_GAP;
-                            out.add(new PlacedScene(s.target(), x, cursor, availW, h));
-                            cursor += h + SCENE_GAP;
-                        }
+                int h = measurer.sceneHeight(s.target(), availW);
+                if (h > 0) {
+                    cursor += first ? 0 : SCENE_GAP;
+                    out.add(new PlacedScene(s.target(), x, cursor, availW, h));
+                    cursor += h + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.Image img) {
-                        PlacedImage image = layoutImageAt(img, x, cursor + (first ? 0 : SCENE_GAP), availW, measurer, scale);
-                        if (image.h() > 0) {
-                            out.add(image);
-                            cursor = image.y() + image.h() + SCENE_GAP;
-                        }
+                PlacedImage image = layoutImageAt(img, x, cursor + (first ? 0 : SCENE_GAP), availW, measurer, scale);
+                if (image.h() > 0) {
+                    out.add(image);
+                    cursor = image.y() + image.h() + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.RecipeRow r) {
-                        EmbedLayout natural = measurer.embedLayout(r.target());
-                        if (natural.w() > 0 && natural.h() > 0 && natural.count() > 0) {
-                            float embed = embedScale(natural.w(), availW);
-                            int drawnW = Math.max(1, Math.round(natural.w() * embed));
-                            int drawnH = Math.max(1, Math.round(natural.h() * embed));
-                            cursor += first ? 0 : SCENE_GAP;
-                            Rect[] pager = embedPagerButtons(x, cursor + drawnH, availW, natural.count(),
-                                    measurer, scale);
-                            int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
-                            out.add(new PlacedRecipeEmbed(r.target(), x, cursor, availW, blockH,
-                                    x + Math.max(0, (availW - drawnW) / 2), embed, natural.count(),
-                                    pager[0], pager[1]));
-                            cursor += blockH + SCENE_GAP;
-                        }
+                EmbedLayout natural = measurer.embedLayout(r.target());
+                if (natural.w() > 0 && natural.h() > 0 && natural.count() > 0) {
+                    float embed = embedScale(natural.w(), availW);
+                    int drawnW = Math.max(1, Math.round(natural.w() * embed));
+                    int drawnH = Math.max(1, Math.round(natural.h() * embed));
+                    cursor += first ? 0 : SCENE_GAP;
+                    Rect[] pager = embedPagerButtons(x, cursor + drawnH, availW, natural.count(),
+                            measurer, scale);
+                    int blockH = drawnH + (natural.count() >= 2 ? EMBED_PAGER_H : 0);
+                    out.add(new PlacedRecipeEmbed(r.target(), x, cursor, availW, blockH,
+                            x + Math.max(0, (availW - drawnW) / 2), embed, natural.count(),
+                            pager[0], pager[1]));
+                    cursor += blockH + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.PartRow p) {
-                        int h = measurer.partHeight(p.target(), p.args(), availW);
-                        if (h > 0) {
-                            cursor += first ? 0 : SCENE_GAP;
-                            out.add(new PlacedPart(p.target(), p.args(), x, cursor, availW, h));
-                            cursor += h + SCENE_GAP;
-                        }
+                int h = measurer.partHeight(p.target(), p.args(), availW);
+                if (h > 0) {
+                    cursor += first ? 0 : SCENE_GAP;
+                    out.add(new PlacedPart(p.target(), p.args(), x, cursor, availW, h));
+                    cursor += h + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.Flavor f) {
-                        cursor += first ? 0 : 12;
-                        int lineH = measurer.lineHeight(scale);
-                        int advance = lineH + 4;
-                        int ruleW = Math.min(48, Math.max(20, availW / 3));
-                        int ruleX = x + (availW - ruleW) / 2;
-                        int inset = Math.min(10, availW / 12);
-                        int textX = x + inset;
-                        int textW = Math.max(40, availW - 2 * inset);
-                        int inner = cursor + 10;
-                        List<Line> flavorLines = new ArrayList<>();
-                        for (int i = 0; i < f.lines().size(); i++) {
-                            List<Line> one = flow(f.lines().get(i), textX, textW, scale, inner, 4, measurer);
-                            flavorLines.addAll(one);
-                            if (i + 1 < f.lines().size()) {
-                                inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
-                            }
-                        }
-                        if (flavorLines.size() <= 2) {
-                            flavorLines = centeredLines(flavorLines, textX, textW);
-                        }
-                        int textBottom = cursor + 10 + heightOf(flavorLines, cursor + 10);
-                        List<Line> attributionLines = List.of();
-                        int bottomRuleY;
-                        int blockBottom;
-                        if (f.attribution() != null) {
-                            int attrY = (flavorLines.isEmpty() ? inner : textBottom) + 5;
-                            attributionLines = rightAlignedLines(
-                                    flow(signedAttribution(f.attribution()), textX, textW, scale, attrY, 4, measurer),
-                                    textX, textW);
-                            int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
-                            bottomRuleY = attrBottom + 8;
-                            blockBottom = bottomRuleY + 1;
-                        } else {
-                            bottomRuleY = textBottom + 8;
-                            blockBottom = bottomRuleY + 1;
-                        }
-                        int blockH = blockBottom - cursor;
-                        out.add(new PlacedFlavor(x, cursor, availW, blockH, List.copyOf(flavorLines),
-                                List.copyOf(attributionLines), ruleX, ruleW, cursor, bottomRuleY));
-                        cursor += blockH + 2;
+                cursor += first ? 0 : 12;
+                int lineH = measurer.lineHeight(scale);
+                int advance = lineH + 4;
+                int ruleW = Math.min(48, Math.max(20, availW / 3));
+                int ruleX = x + (availW - ruleW) / 2;
+                int inset = Math.min(10, availW / 12);
+                int textX = x + inset;
+                int textW = Math.max(40, availW - 2 * inset);
+                int inner = cursor + 10;
+                List<Line> flavorLines = new ArrayList<>();
+                for (int i = 0; i < f.lines().size(); i++) {
+                    List<Line> one = flow(f.lines().get(i), textX, textW, scale, inner, 4, measurer);
+                    flavorLines.addAll(one);
+                    if (i + 1 < f.lines().size()) {
+                        inner = one.isEmpty() ? inner + advance : one.get(one.size() - 1).y() + advance;
+                    }
+                }
+                if (flavorLines.size() <= 2) {
+                    flavorLines = centeredLines(flavorLines, textX, textW);
+                }
+                int textBottom = cursor + 10 + heightOf(flavorLines, cursor + 10);
+                List<Line> attributionLines = List.of();
+                int bottomRuleY;
+                int blockBottom;
+                if (f.attribution() != null) {
+                    int attrY = (flavorLines.isEmpty() ? inner : textBottom) + 5;
+                    attributionLines = rightAlignedLines(
+                            flow(signedAttribution(f.attribution()), textX, textW, scale, attrY, 4, measurer),
+                            textX, textW);
+                    int attrBottom = attributionLines.isEmpty() ? attrY : attrY + heightOf(attributionLines, attrY);
+                    bottomRuleY = attrBottom + 8;
+                    blockBottom = bottomRuleY + 1;
+                } else {
+                    bottomRuleY = textBottom + 8;
+                    blockBottom = bottomRuleY + 1;
+                }
+                int blockH = blockBottom - cursor;
+                out.add(new PlacedFlavor(x, cursor, availW, blockH, List.copyOf(flavorLines),
+                        List.copyOf(attributionLines), ruleX, ruleW, cursor, bottomRuleY));
+                cursor += blockH + 2;
             } else if (block instanceof PageDoc.Table t) {
-                        cursor += first ? 0 : 8;
-                        PlacedTable table = layoutTable(t, x, cursor, availW, measurer, scale);
-                        out.add(table);
-                        cursor += table.h();
+                cursor += first ? 0 : 8;
+                PlacedTable table = layoutTable(t, x, cursor, availW, measurer, scale);
+                out.add(table);
+                cursor += table.h();
             } else if (block instanceof PageDoc.Toc ignored) {
-                        cursor += first ? 0 : 8;
-                        PlacedToc toc = layoutToc(tocEntries, x, cursor, availW, measurer, scale);
-                        out.add(toc);
-                        cursor += toc.h();
+                cursor += first ? 0 : 8;
+                PlacedToc toc = layoutToc(tocEntries, x, cursor, availW, measurer, scale);
+                out.add(toc);
+                cursor += toc.h();
             } else if (block instanceof PageDoc.SubPages s) {
-                        cursor += first ? 0 : 8;
-                        PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
-                                x, cursor, availW, measurer, scale);
-                        out.add(subpages);
-                        cursor += subpages.h();
+                cursor += first ? 0 : 8;
+                PlacedSubPages subpages = layoutSubPages(measurer.subPages(s.chapterId()),
+                        x, cursor, availW, measurer, scale);
+                out.add(subpages);
+                cursor += subpages.h();
             } else if (block instanceof PageDoc.Spotlight s) {
-                        cursor += first ? 0 : SCENE_GAP;
-                        PlacedSpotlight spot = layoutSpotlightAt(s, x, cursor, availW, measurer, scale);
-                        out.add(spot);
-                        cursor += spot.h() + SCENE_GAP;
+                cursor += first ? 0 : SCENE_GAP;
+                PlacedSpotlight spot = layoutSpotlightAt(s, x, cursor, availW, measurer, scale);
+                out.add(spot);
+                cursor += spot.h() + SCENE_GAP;
             } else if (block instanceof PageDoc.EntityView e) {
-                        cursor += first ? 0 : SCENE_GAP;
-                        PlacedEntityView view = layoutEntityViewAt(e, x, cursor, availW, measurer, scale);
-                        out.add(view);
-                        cursor += view.h() + SCENE_GAP;
+                cursor += first ? 0 : SCENE_GAP;
+                PlacedEntityView view = layoutEntityViewAt(e, x, cursor, availW, measurer, scale);
+                out.add(view);
+                cursor += view.h() + SCENE_GAP;
+            } else if (block instanceof PageDoc.ModelView mv) {
+                cursor += first ? 0 : SCENE_GAP;
+                PlacedModelView view = layoutModelViewAt(mv, x, cursor, availW, measurer, scale);
+                out.add(view);
+                cursor += view.h() + SCENE_GAP;
+            } else if (block instanceof PageDoc.Drops dr) {
+                if (!dr.entries().isEmpty()) {
+                    cursor += first ? 0 : SCENE_GAP;
+                    PlacedDrops drops = layoutDropsAt(dr, x, cursor, availW, measurer, scale);
+                    out.add(drops);
+                    cursor += drops.h() + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.Stamp st) {
-                        if (!st.texture().isBlank()) {
-                            cursor += first ? 0 : 4;
-                            PlacedStamp stamp = layoutStampAt(st, x, cursor, availW);
-                            out.add(stamp);
-                            cursor += stamp.h() + 4;
-                        }
+                if (!st.texture().isBlank()) {
+                    cursor += first ? 0 : 4;
+                    PlacedStamp stamp = layoutStampAt(st, x, cursor, availW);
+                    out.add(stamp);
+                    cursor += stamp.h() + 4;
+                }
             } else if (block instanceof PageDoc.ItemGrid g) {
-                        if (!g.items().isEmpty()) {
-                            cursor += first ? 0 : SCENE_GAP;
-                            PlacedItemGrid grid = layoutItemGridAt(g, x, cursor, availW, measurer, scale);
-                            out.add(grid);
-                            cursor += grid.h() + SCENE_GAP;
-                        }
+                if (!g.items().isEmpty()) {
+                    cursor += first ? 0 : SCENE_GAP;
+                    PlacedItemGrid grid = layoutItemGridAt(g, x, cursor, availW, measurer, scale);
+                    out.add(grid);
+                    cursor += grid.h() + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.Row r) {
-                        cursor += first ? 0 : 8;
-                        PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale, tocEntries);
-                        out.add(row);
-                        cursor += row.h() + 8;
+                cursor += first ? 0 : 8;
+                PlacedRow row = layoutRow(r, x, cursor, availW, measurer, scale, tocEntries);
+                out.add(row);
+                cursor += row.h() + 8;
             } else if (block instanceof PageDoc.Card c) {
-                        PlacedCard card = layoutCard(c, x, cursor + (first ? 0 : 6), availW, measurer, scale, tocEntries);
-                        if (card.h() > 0) {
-                            out.add(card);
-                            cursor = card.y() + card.h() + 2;
-                        }
+                PlacedCard card = layoutCard(c, x, cursor + (first ? 0 : 6), availW, measurer, scale, tocEntries);
+                if (card.h() > 0) {
+                    out.add(card);
+                    cursor = card.y() + card.h() + 2;
+                }
             } else if (block instanceof PageDoc.QuestCard q) {
-                        int h = measurer.questCardHeight(q.target(), q.title(), availW);
-                        if (h > 0) {
-                            cursor += first ? 0 : SCENE_GAP;
-                            out.add(new PlacedQuestCard(q.target(), q.title(), x, cursor, availW, h));
-                            cursor += h + SCENE_GAP;
-                        }
+                int h = measurer.questCardHeight(q.target(), q.title(), availW);
+                if (h > 0) {
+                    cursor += first ? 0 : SCENE_GAP;
+                    out.add(new PlacedQuestCard(q.target(), q.title(), x, cursor, availW, h));
+                    cursor += h + SCENE_GAP;
+                }
             } else if (block instanceof PageDoc.ActionButton b) {
-                        boolean done = measurer.buttonDone(b.eventId(), b.when());
-                        String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
-                        int bw = buttonWidth(shown, availW, measurer);
-                        cursor += first ? 0 : 6;
-                        out.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
-                                x, cursor, bw, BUTTON_H));
-                        cursor += BUTTON_H + 6;
+                boolean done = measurer.buttonDone(b.eventId(), b.when());
+                String shown = done && !b.doneLabel().isEmpty() ? b.doneLabel() : b.label();
+                int bw = buttonWidth(shown, availW, measurer);
+                cursor += first ? 0 : 6;
+                out.add(new PlacedActionButton(b.eventId(), b.label(), b.doneLabel(), b.when(), done,
+                        x, cursor, bw, BUTTON_H));
+                cursor += BUTTON_H + 6;
             } else if (block instanceof PageDoc.Conditional ignored) {
-                        // resolved at the entry by expandConditionals; nothing lands here
+                // resolved at the entry by expandConditionals; nothing lands here
             } else if (block instanceof PageDoc.PageType ignored) {
-                        // the whole-page declaration: it takes no row in the body
+                // the whole-page declaration: it takes no row in the body
+            } else if (block instanceof PageDoc.PageBreak ignored) {
+                if (!first) {
+                    cursor += 8;
+                }
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                List<List<PageDoc.Block>> cols = new ArrayList<>(2);
+                if (!spread.leftBlocks().isEmpty()) {
+                    cols.add(spread.leftBlocks());
+                }
+                if (!spread.rightBlocks().isEmpty()) {
+                    cols.add(spread.rightBlocks());
+                }
+                if (!cols.isEmpty()) {
+                    cursor += first ? 0 : 8;
+                    PlacedRow row = layoutRow(new PageDoc.Row(cols, List.of(1, 1)), x, cursor, availW,
+                            measurer, scale, tocEntries);
+                    out.add(row);
+                    cursor += row.h() + 8;
+                }
             }
             first = false;
         }
@@ -2320,25 +2479,36 @@ final class GuidePageLayout {
             return placed;
         }
         if (placed instanceof PlacedHeading p) {
-            return new PlacedHeading(p.level(), p.x() + dx, p.y() + dy, p.w(), p.h(), shiftLines(p.lines(), dx, dy));
+            return new PlacedHeading(p.level(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy));
         } else if (placed instanceof PlacedParagraph p) {
-            return new PlacedParagraph(p.x() + dx, p.y() + dy, p.w(), p.h(), shiftLines(p.lines(), dx, dy));
+            return new PlacedParagraph(p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy));
         } else if (placed instanceof PlacedBullet p) {
-            return new PlacedBullet(p.x() + dx, p.y() + dy, p.w(), p.h(), p.dotX() + dx, p.dotY() + dy, shiftLines(p.lines(), dx, dy));
+            return new PlacedBullet(p.x() + dx, p.y() + dy, p.w(), p.h(), p.dotX() + dx,
+                    p.dotY() + dy, shiftLines(p.lines(), dx, dy));
         } else if (placed instanceof PlacedCallout p) {
-            return new PlacedCallout(p.warning(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.textX() + dx, p.barX() + dx, shiftLines(p.lines(), dx, dy));
+            return new PlacedCallout(p.warning(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.textX() + dx, p.barX() + dx, shiftLines(p.lines(), dx, dy));
         } else if (placed instanceof PlacedRule p) {
             return new PlacedRule(p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedScene p) {
             return new PlacedScene(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedImage p) {
-            return new PlacedImage(p.targets(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.imageX() + dx, p.imageY() + dy, p.imageW(), p.imageH(), p.caption(), p.border(), p.zoomable(), shiftLines(p.captionLines(), dx, dy), shiftRect(p.prevButton(), dx, dy), shiftRect(p.nextButton(), dx, dy));
+            return new PlacedImage(p.targets(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.imageX() + dx, p.imageY() + dy, p.imageW(), p.imageH(), p.caption(), p.border(),
+                    p.zoomable(), shiftLines(p.captionLines(), dx, dy),
+                    shiftRect(p.prevButton(), dx, dy), shiftRect(p.nextButton(), dx, dy));
         } else if (placed instanceof PlacedRecipeEmbed p) {
-            return new PlacedRecipeEmbed(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.embedX() + dx, p.scale(), p.count(), shiftRect(p.prevButton(), dx, dy), shiftRect(p.nextButton(), dx, dy));
+            return new PlacedRecipeEmbed(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.embedX() + dx, p.scale(), p.count(), shiftRect(p.prevButton(), dx, dy),
+                    shiftRect(p.nextButton(), dx, dy));
         } else if (placed instanceof PlacedPart p) {
             return new PlacedPart(p.target(), p.args(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedFlavor p) {
-            return new PlacedFlavor(p.x() + dx, p.y() + dy, p.w(), p.h(), shiftLines(p.lines(), dx, dy), shiftLines(p.attributionLines(), dx, dy), p.ruleX() + dx, p.ruleW(), p.topRuleY() + dy, p.bottomRuleY() + dy);
+            return new PlacedFlavor(p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    shiftLines(p.lines(), dx, dy), shiftLines(p.attributionLines(), dx, dy),
+                    p.ruleX() + dx, p.ruleW(), p.topRuleY() + dy, p.bottomRuleY() + dy);
         } else if (placed instanceof PlacedTable p) {
             return p.shifted(dx, dy);
         } else if (placed instanceof PlacedToc p) {
@@ -2346,24 +2516,38 @@ final class GuidePageLayout {
         } else if (placed instanceof PlacedSubPages p) {
             return p.shifted(dx, dy);
         } else if (placed instanceof PlacedSpotlight p) {
-            return new PlacedSpotlight(p.items(), p.title(), p.caption(), p.linkRecipe(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
+            return new PlacedSpotlight(p.items(), p.title(), p.caption(), p.linkRecipe(),
+                    p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(),
+                    shiftLines(p.titleLines(), dx, dy), shiftLines(p.captionLines(), dx, dy), p.titleRotates());
         } else if (placed instanceof PlacedEntityView p) {
-            return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(), p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt(), p.style(), p.tint());
+            return new PlacedEntityView(p.entityId(), p.scale(), p.offset(), p.rotate(),
+                    p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt(),
+                    p.style(), p.tint());
+        } else if (placed instanceof PlacedModelView p) {
+            return new PlacedModelView(p.spec(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
+        } else if (placed instanceof PlacedDrops p) {
+            return new PlacedDrops(p.entries(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.titleH(), p.cols(), p.chipW(), p.chipH(), p.gap());
         } else if (placed instanceof PlacedStamp p) {
-            return new PlacedStamp(p.texture(), p.x() + dx, p.y() + dy, p.w(), p.h(), p.drawX() + dx, p.drawY() + dy, p.size());
+            return new PlacedStamp(p.texture(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.drawX() + dx, p.drawY() + dy, p.size());
         } else if (placed instanceof PlacedItemGrid p) {
             return new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.cell(), p.pitch(), p.slotW(), p.colPitch(), p.rowH(), p.rowPitch(), p.labels());
         } else if (placed instanceof PlacedQuestCard p) {
             return new PlacedQuestCard(p.target(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedActionButton p) {
-            return new PlacedActionButton(p.eventId(), p.label(), p.doneLabel(), p.when(), p.done(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            return new PlacedActionButton(p.eventId(), p.label(), p.doneLabel(), p.when(),
+                    p.done(), p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedRow p) {
             return shiftedRow(p, dx, dy);
         } else if (placed instanceof PlacedCard p) {
             return shiftedCard(p, dx, dy);
+        } else {
+            throw new IllegalStateException("unknown placed " + placed);
         }
-        throw new IllegalArgumentException("unknown placed block: " + placed);
     }
 
     private static PlacedCard shiftedCard(PlacedCard card, int dx, int dy) {
@@ -2458,21 +2642,51 @@ final class GuidePageLayout {
                         continue;
                     }
                     boolean bold = "accent".equals(token.badgeTone());
-                    int textW = measurer.width(bold ? "§l" + label : label, scale);
-                    int w = Math.min(Math.max(16, width), textW + 8);
-                    if (cx > x && cx + w > right) {
-                        out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
-                        pieces.clear();
-                        y = Math.max(y + advance, lineBottom + 2);
-                        lineBottom = y + lineH;
-                        cx = x;
+                    String styled = bold ? "§l" + label : label;
+                    int textW = measurer.width(styled, scale);
+                    int glue = trailingGlueWidth(tokens, ti, measurer, scale);
+                    if (textW + 8 <= Math.max(16, width)) {
+                        int w = textW + 8;
+                        if (cx > x && cx + w + glue > right) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y = Math.max(y + advance, lineBottom + 2);
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        pieces.add(new Piece(token, label, cx, y, w, lineH, false));
+                        cx += w + 2;
+                    } else {
+                        // Long badge wider than the line: wrap cleanly across multiple pieces instead of clipping.
+                        if (cx > x) {
+                            out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                            pieces.clear();
+                            y = Math.max(y + advance, lineBottom + 2);
+                            lineBottom = y + lineH;
+                            cx = x;
+                        }
+                        int innerMax = Math.max(12, width - 8);
+                        List<String> wrappedBadge = measurer.wrap(label, innerMax, innerMax, scale);
+                        for (int wi = 0; wi < wrappedBadge.size(); wi++) {
+                            if (wi > 0) {
+                                out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
+                                pieces.clear();
+                                y = Math.max(y + advance, lineBottom + 2);
+                                lineBottom = y + lineH;
+                                cx = x;
+                            }
+                            String part = wrappedBadge.get(wi);
+                            int pw = Math.min(Math.max(16, width),
+                                    measurer.width(bold ? "§l" + part : part, scale) + 8);
+                            pieces.add(new Piece(token, part, cx, y, pw, lineH, false));
+                            cx += pw + 2;
+                        }
                     }
-                    pieces.add(new Piece(token, label, cx, y, w, lineH, false));
-                    cx += w + 2;
                 }
                 case ITEM, ENTITY -> {
                     // Inline {item:} / {entity:} renders the 12px icon alone so authors' prose next to it never duplicates names.
                     int icon = 12;
+                    int glue = trailingGlueWidth(tokens, ti, measurer, scale);
                     if (token.kind() == FtbText.Token.Kind.ITEM && token.hasItemBadge()) {
                         // {item:... badge [tone=neutral|accent]}: 12px icon + live name in one rounded chip
                         String label = itemLabel(token, measurer);
@@ -2480,7 +2694,7 @@ final class GuidePageLayout {
                         int textW = measurer.width(bold ? "§l" + label : label, scale);
                         int chipW = Math.min(Math.max(24, width), 3 + icon + 2 + textW + 4);
                         int chipH = Math.max(lineH, icon);
-                        if (cx > x && cx + chipW > right) {
+                        if (cx > x && cx + chipW + glue > right) {
                             out.add(new Line(y, lineBottom - y, List.copyOf(pieces)));
                             pieces.clear();
                             y = Math.max(y + advance, lineBottom + 2);
@@ -2838,8 +3052,43 @@ final class GuidePageLayout {
         return keep > right - cx;
     }
 
-    private static final String NO_LINE_START = "、。，．！？）」』】〉》〕］｝・：；ー〜,.!?)]}";
-    private static final String NO_LINE_END = "（「『【〈《〔［｛([{";
+    /**
+     * Full CJK line-start kinsoku set (consolidated from EmakiProseLayout): closing brackets, punctuation,
+     * iteration marks and small kana never start a wrapped line.
+     */
+    private static final String NO_LINE_START =
+            "、。，．！？）」』】〉》〕］｝・：；ー〜―…"
+            + "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〆ヽヾゝゞ"
+            + ",.!?)]}:;";
+    /** Opening brackets and currency prefixes never end a wrapped line. */
+    private static final String NO_LINE_END = "（「『【〈《〔［｛([{￥$";
+    /** Short Japanese particles that stay glued to a preceding inline item/badge instead of starting the next line. */
+    private static final String TRAILING_PARTICLES = "のをにでがはとへやも";
+    /** Single-character binary symbols that should not strand alone at line start or line end. */
+    private static final String ISOLATED_SYMBOLS = "+/×=→⇒";
+
+    /**
+     * Width of a leading punctuation/particle character in the immediately following TEXT token that must stay on the
+     * same line as an inline item or badge so particles/commas never orphan at the start of the next line.
+     */
+    private static int trailingGlueWidth(List<FtbText.Token> tokens, int index, Measurer measurer, float scale) {
+        if (index + 1 >= tokens.size()) {
+            return 0;
+        }
+        FtbText.Token next = tokens.get(index + 1);
+        if (next.kind() != FtbText.Token.Kind.TEXT || next.text() == null || next.text().isEmpty()) {
+            return 0;
+        }
+        int[] vis = visibleStarts(next.text());
+        if (vis.length == 0) {
+            return 0;
+        }
+        int cp = next.text().codePointAt(vis[0]);
+        if (isNoLineStart(cp) || (cp <= 0xFFFF && TRAILING_PARTICLES.indexOf((char) cp) >= 0)) {
+            return measurer.width(next.text().substring(0, visibleEnd(next.text(), vis, 1)), scale);
+        }
+        return 0;
+    }
 
     /**
      * Wraps {@code text} (which may carry {@code §} formatting codes) into lines that stay within {@code firstWidth}
@@ -2935,7 +3184,7 @@ final class GuidePageLayout {
         for (int step = 0; step < 3 && c > 1; step++) {
             int nextCp = s.codePointAt(vis[c]);
             int prevCp = s.codePointAt(vis[c - 1]);
-            if (isNoLineStart(nextCp)) {
+            if (isNoLineStart(nextCp) || isIsolatedSymbol(nextCp)) {
                 c--;
                 if (c > 1 && isAsciiWord(s.codePointAt(vis[c])) && isAsciiWord(s.codePointAt(vis[c - 1]))) {
                     int wordStart = c;
@@ -2946,7 +3195,7 @@ final class GuidePageLayout {
                         c = wordStart;
                     }
                 }
-            } else if (isNoLineEnd(prevCp)) {
+            } else if (isNoLineEnd(prevCp) || isIsolatedSymbol(prevCp)) {
                 c--;
             } else {
                 break;
@@ -2956,6 +3205,10 @@ final class GuidePageLayout {
             c--;
         }
         return c;
+    }
+
+    private static boolean isIsolatedSymbol(int cp) {
+        return cp <= 0xFFFF && ISOLATED_SYMBOLS.indexOf((char) cp) >= 0;
     }
 
     private static boolean isAsciiWord(int cp) {

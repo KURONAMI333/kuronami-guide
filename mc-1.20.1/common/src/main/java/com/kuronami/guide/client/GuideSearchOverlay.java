@@ -126,11 +126,19 @@ final class GuideSearchOverlay {
             String chapterTitle = chapter.title.getString();
             StringBuilder extra = new StringBuilder();
             if (unknown) {
+                appendFolded(extra, title);
                 appendFolded(extra, chapterTitle);
-                out.add(new GuideSearchModal.Entry(node.key, title, chapterTitle, extra.toString(), ""));
+                out.add(new GuideSearchModal.Entry(node.key, title, chapterTitle, extra.toString(), "", ""));
                 continue;
             }
+            StringBuilder itemNames = new StringBuilder();
+            if (!node.icon.isEmpty()) {
+                appendFolded(itemNames, node.icon.getHoverName().getString());
+            }
             extra.append(node.searchText());
+            if (!itemNames.isEmpty()) {
+                appendFolded(extra, itemNames.toString());
+            }
             appendFolded(extra, chapterTitle);
             if (node.subtitle != null) {
                 appendFolded(extra, node.subtitle.getString());
@@ -138,13 +146,15 @@ final class GuideSearchOverlay {
             for (ClientModel.Task task : node.tasks) {
                 if (!task.skipped) {
                     appendFolded(extra, task.itemSpec());
+                    appendFolded(itemNames, task.itemSpec());
                 }
             }
             String body = GuideSearch.plain(node.descriptionText);
             if (body.isEmpty() && node.subtitle != null) {
                 body = node.subtitle.getString();
             }
-            out.add(new GuideSearchModal.Entry(node.key, title, chapterTitle, extra.toString(), body));
+            out.add(new GuideSearchModal.Entry(node.key, title, chapterTitle, extra.toString(), body,
+                    itemNames.toString()));
         }
         return out;
     }

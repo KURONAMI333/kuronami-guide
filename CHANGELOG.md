@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.0.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- **Book typography, readability & spread composition**:
+  - Expanded open-book spread page widths and refined typographic hierarchy across paper, dark, and custom themes, adding a persistent running header (chapter and entry title) on Page 3+.
+  - Refreshed `:::card` to default to a clean borderless `section` layout (with explicit `frame`, `box`, `bar`, and `callout` variants), replacing pill-boxed `tag=` badges with theme-contrasted plain subtitle typography and automatic 2-line wrapping for long titles.
+  - Added explicit `{page_break}` and `:::spread` controls for deliberate two-page spread composition.
+  - Harmonized embedded recipe panels (`{embed:...}`) with active book themes (`paper`, `dark`, `forge`, `arcane`, `verdant`, and custom palettes) and raised WCAG contrast and unreached-node luminance across dark built-in themes.
+  - Added automatic staggered label placement in `book_tree` and per-book UI scale (`GuideUiScale`) applied consistently across every guide, search, library, and settings screen, with live locale switching on open books and inventory buttons.
+- **Two-tier `overview` pattern system & new book shells (`scroll` / `sidebar`)**:
+  - Added per-book and per-chapter `overview` configuration (`tree`, `gallery`, `catalog`, `list`) so a single book can mix progression trees, visual galleries, two-column catalogs, and compact lists across chapters while keeping full `v2.x` compatibility.
+  - Added `shell.style: "scroll"` (`ScrollBookScreen`) with unrolling scroll geometry, rod/band/paper textures, ambient particle atmosphere (`GuideAtmosphere`), ink seal silhouettes for unknown entries, and stamp reveal effects (`GuideStampEffect`).
+  - Added `shell.style: "sidebar"` (`SidebarBookScreen`) with a collapsible technical-manual navigation sidebar that folds cleanly on compact viewports (`427×240`).
+  - Upgraded full-text search (`GuideSearch`) with CJK / N-gram tokenization so Japanese, Chinese, Korean, and partial-word queries match accurately across titles, headings, and body prose.
+  - Replaced the shared library button icon with a dedicated bookshelf glyph (`textures/gui/icon/library.png`).
+- **Universal 3D model exhibition, loot drops & spatial 3D scene annotations**:
+  - Added `{model_view:...}` (`mode=item|armor_set|block|entity`) and the headless `GuideModelWidget` API with interactive orbit rotation, AABB-based auto-fit framing (`ModelStageMath`), and `EntityPreviewCustomizer` / `EntityPreviewContext` hooks for mod-specific entity preview customization.
+  - Added `{drops:...}` for compact theme-aware drop chips with stack counts, chance labels, hover tooltips, and recipe-viewer lookup.
+  - Added 3D spatial `annotations` to `{scene:...}` (`box`, `line`, `diamond` with `pos` / `from`+`to`, `color`, `label`, `text`, and pack language lookup), rendering depth-aware wireframes and interactive hover tooltips in both embedded and fullscreen scene views.
+  - Added real pixel silhouettes for unknown item-backed cards in `OverviewCardRenderer`.
+  - Extended `GuideApi` to v5 with one-line helper methods (`GuideApi.useGuideBook`, `GuideClientApi.openBook(bookId, chapterId)`, `GuideClientApi.openBookFromItem`) and added a headless multi-language / narrow-viewport layout audit utility (`GuideLayoutAudit`).
+
 ## 2.7.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

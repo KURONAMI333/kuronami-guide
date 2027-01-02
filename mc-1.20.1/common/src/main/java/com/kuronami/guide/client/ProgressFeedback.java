@@ -371,6 +371,16 @@ final class ProgressFeedback {
         play(net.minecraft.sounds.SoundEvents.BOOK_PAGE_TURN, pitch, 0.7f);
     }
 
+    /** Crisp impact sound when an entry's reached/completed stamp slams onto the page. */
+    static void stampSlam(@Nullable String soundId) {
+        SoundEvent sound = soundOf(soundId);
+        if (sound != null) {
+            play(sound, 1f, 0.9f);
+            return;
+        }
+        play(net.minecraft.sounds.SoundEvents.BOOK_PUT, 0.88f, 0.85f);
+    }
+
     /** A book's own sound by id, or null when it names none or the id cannot be read: the caller falls back. */
     private static SoundEvent soundOf(String soundId) {
         if (soundId == null || soundId.isBlank()) {

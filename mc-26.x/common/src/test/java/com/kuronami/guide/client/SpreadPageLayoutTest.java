@@ -367,11 +367,16 @@ class SpreadPageLayoutTest {
                 List.of(), List.of(), 1f);
         SpreadPageLayout.Header header = layout(MEASURER, input).spreads().get(0).left().header();
 
+        // Unified nav: left back + right [search, viewToggle(tree), settings] on tight 18px pitch
+        assertNotNull(header.back());
+        assertNotNull(header.search());
         assertNotNull(header.tree());
-        assertNotNull(header.index());
+        assertNotNull(header.settings());
+        assertNull(header.index(), "tree and index collapse to a single view-toggle slot");
+        assertEquals(16, header.search().w());
         assertEquals(16, header.tree().w());
-        assertEquals(16, header.index().w());
-        assertEquals(2, header.index().x() - (header.tree().x() + header.tree().w()));
+        assertEquals(2, header.tree().x() - (header.search().x() + header.search().w()));
+        assertEquals(2, header.settings().x() - (header.tree().x() + header.tree().w()));
     }
 
     @Test
@@ -386,13 +391,16 @@ class SpreadPageLayoutTest {
         SpreadPageLayout.PageSide left = doc.spreads().get(0).left();
         SpreadPageLayout.Header header = left.header();
         assertNotNull(header.back(), "back never drops");
-        assertNull(header.settings(), "settings is the first button a narrow page gives up");
-        assertNull(header.tree());
-        assertNotNull(header.ponder());
+        assertNull(header.recipe(), "cluttered viewer icons are removed from spread header");
+        assertNull(header.uses());
+        assertNull(header.ponder());
         List<GuidePageLayout.Rect> util = new ArrayList<>();
-        util.add(header.breadcrumb());
-        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.recipe(), header.uses(),
-                header.ponder(), header.tree(), header.index(), header.settings(), header.back()}) {
+        util.add(header.back());
+        if (header.breadcrumb().w() > 0) {
+            util.add(header.breadcrumb());
+        }
+        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.search(),
+                header.tree(), header.index(), header.library(), header.settings()}) {
             if (rect != null) {
                 util.add(rect);
             }
@@ -470,8 +478,8 @@ class SpreadPageLayoutTest {
     void theEnlargedBookFitsFarMoreOnOneSpread() {
         BookAppearance.Metrics big = BookAppearance.responsive(854, 480,
                 BookAppearance.Metrics.DEFAULT, false);
-        assertEquals(640, big.bookW());
-        assertEquals(416, big.bookH());
+        assertEquals(680, big.bookW());
+        assertEquals(436, big.bookH());
 
         SpreadPageLayout.Document small = layout(MEASURER, input(List.of(lines(20))));
         SpreadPageLayout.Document doc = SpreadPageLayout.layout(big, MEASURER, 854, 480,
@@ -497,25 +505,22 @@ class SpreadPageLayoutTest {
                         false, 0, 0, List.of(lines(2)), null, null, List.of(), List.of(), 1f, chrome);
         SpreadPageLayout.Header on = layout(MEASURER, make.apply(BookShell.ChromeSpec.EMPTY))
                 .spreads().get(0).left().header();
-        assertNotNull(on.recipe());
-        assertNotNull(on.uses());
-        assertNotNull(on.ponder());
+        assertNull(on.recipe());
+        assertNull(on.uses());
+        assertNull(on.ponder());
+        assertNotNull(on.search());
         assertNotNull(on.tree());
         assertNotNull(on.settings());
-        assertNotNull(on.index());
         assertTrue(on.breadcrumb().w() > 0);
 
         BookShell.ChromeSpec allOff = new BookShell.ChromeSpec(null, null, null, null, null, null, null, null,
                 false, false, false, false);
         SpreadPageLayout.Header off = layout(MEASURER, make.apply(allOff)).spreads().get(0).left().header();
-        assertNull(off.recipe(), "viewer_buttons off drops the recipe button");
-        assertNull(off.uses());
-        assertNull(off.ponder());
         assertNull(off.tree());
         assertNull(off.settings());
-        assertNotNull(off.index(), "the index button is separate from tree_button and stays");
+        assertNotNull(off.index(), "when tree is off, index takes the single view-toggle slot");
         assertEquals(0, off.breadcrumb().w(), "breadcrumb off leaves no crumb width");
-        assertEquals(on.back().x(), off.back().x(), "back stays anchored at the right edge");
+        assertEquals(on.back().x(), off.back().x(), "back stays anchored at the left edge");
     }
 
     @Test
@@ -558,10 +563,10 @@ class SpreadPageLayoutTest {
     void noTreeButtonGivesTheBreadcrumbItsRoom() {
         String chapter = "C".repeat(120);
         SpreadPageLayout.Input withTree = new SpreadPageLayout.Input(chapter, "Title", null,
-                false, false, false, true, true, false, 0, 0, List.of(), null, null,
+                false, false, false, true, false, false, 0, 0, List.of(), null, null,
                 List.of(), List.of(), 1f);
         SpreadPageLayout.Input withoutTree = new SpreadPageLayout.Input(chapter, "Title", null,
-                false, false, false, false, true, false, 0, 0, List.of(), null, null,
+                false, false, false, false, false, false, 0, 0, List.of(), null, null,
                 List.of(), List.of(), 1f);
         int narrow = layout(MEASURER, withTree).spreads().get(0).left().header().breadcrumb().w();
         int wide = layout(MEASURER, withoutTree).spreads().get(0).left().header().breadcrumb().w();
@@ -577,14 +582,16 @@ class SpreadPageLayoutTest {
         SpreadPageLayout.Header header = layout(MEASURER, input).spreads().get(0).left().header();
 
         int buttonsStart = Integer.MAX_VALUE;
-        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.recipe(), header.uses(),
-                header.ponder(), header.tree(), header.index(), header.settings(), header.back()}) {
+        for (GuidePageLayout.Rect rect : new GuidePageLayout.Rect[] {header.search(),
+                header.tree(), header.index(), header.library(), header.settings()}) {
             if (rect != null) {
                 buttonsStart = Math.min(buttonsStart, rect.x());
             }
         }
+        assertEquals(header.back().right() + 4, header.breadcrumb().x(),
+                "the crumb starts 4px after the left-anchored back button");
         assertEquals(buttonsStart - 4, header.breadcrumb().x() + header.breadcrumb().w(),
-                "the crumb room ends 4px before the first button, with no double subtraction");
+                "the crumb room ends 4px before the first right-side button");
     }
 
     @Test
@@ -652,8 +659,9 @@ class SpreadPageLayoutTest {
         assertNull(header.settings());
         assertNull(header.index(), "no index icon while the chapter crumb already opens the index");
         assertNotNull(header.back());
-        assertEquals(left.contentRect().w() - 16 - 4, header.breadcrumb().w(),
-                "the chapter name gets the whole row less the back button and its gap");
+        assertNotNull(header.search());
+        assertEquals(left.contentRect().w() - 16 - 4 - 16 - 4, header.breadcrumb().w(),
+                "the chapter name gets the row between left back and right search");
 
         SpreadPageLayout.Input full = new SpreadPageLayout.Input(chapter, "Title", null, true, true, true,
                 true, true, false, 0, 0, List.of(), null, null, List.of(), List.of(), 1f);
@@ -676,7 +684,7 @@ class SpreadPageLayoutTest {
                 if (placed instanceof GuidePageLayout.PlacedItemGrid grid) {
                     assertTrue(grid.labels());
                     assertTrue(grid.rowH() > grid.cell(), "a labelled row makes room under the cell: " + grid);
-                    assertEquals(grid.slotW() + 2, grid.colPitch());
+                    assertEquals(grid.slotW() + 4, grid.colPitch());
                     assertTrue(grid.y() + grid.h() <= side.footerRect().y(),
                             "a grid chunk reaches into the footer: " + grid);
                     total += grid.items().size();

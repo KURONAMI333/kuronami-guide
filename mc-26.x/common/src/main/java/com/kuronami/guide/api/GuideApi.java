@@ -102,7 +102,9 @@ public final class GuideApi {
         /** Whole custom pages: {@code GuideClientApi.registerPageRenderer} on the client. */
         CUSTOM_PAGES,
         /** Codex and world-immersion hooks (v2.4.0): advancement sync, entity styles/widget, unknown/stamps, strip nav. */
-        CODEX_HOOKS
+        CODEX_HOOKS,
+        /** Universal 3D model stage ({@code {model_view}} / {@code GuideModelWidget}), entity customizers, drops block (v3.0.0). */
+        MODEL_STAGE
     }
 
     private static final Map<String, GuideTaskType> TASKS = new ConcurrentHashMap<>();
@@ -122,12 +124,32 @@ public final class GuideApi {
 
     /** The API version of this build. A method on purpose (see the class doc): callers must not bake it in. */
     public static int apiVersion() {
-        return 4;
+        return 5;
     }
 
     /** Whether this build carries {@code feature}. An addon that needs one it lacks should stand down, not crash. */
     public static boolean supports(Feature feature) {
         return feature != null;
+    }
+
+    /**
+     * One-line {@code Item#use} helper for mod-provided guide book items: opens {@code bookId} on the client side
+     * (respecting {@code features.book_item}) and returns {@code InteractionResult.SUCCESS} safely on
+     * both physical client and dedicated server without any loader-specific boilerplate.
+     */
+    public static net.minecraft.world.InteractionResult useGuideBook(
+            net.minecraft.world.level.Level level,
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.world.InteractionHand hand,
+            @org.jetbrains.annotations.Nullable String bookId) {
+        net.minecraft.world.item.ItemStack stack = player.getItemInHand(hand);
+        if (level != null && level.isClientSide()) {
+            String id = bookId == null || bookId.isBlank() ? null : bookId.strip();
+            if (com.kuronami.guide.item.GuideBookItem.allowsItemOpen(id)) {
+                com.kuronami.guide.platform.Services.PLATFORM.openBookScreen(id);
+            }
+        }
+        return net.minecraft.world.InteractionResult.SUCCESS;
     }
 
     // ------------------------------------------------------------------ tasks and rewards

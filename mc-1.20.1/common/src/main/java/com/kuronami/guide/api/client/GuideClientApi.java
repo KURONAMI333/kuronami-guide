@@ -680,6 +680,9 @@ public final class GuideClientApi {
     /** The book ids whose factory is running on this thread, so one factory can open another book but not itself. */
     private static final ThreadLocal<Set<String>> BOOK_SCREEN_DISPATCH =
             ThreadLocal.withInitial(java.util.HashSet::new);
+    /** Remembers which book id created each custom book screen so widgets like GuideRecipeWidget inherit its theme. */
+    private static final Map<Screen, String> CUSTOM_SCREEN_BOOKS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * Registers the screen one book asks for by id ({@code "screen"} in its settings). Registering an id again
@@ -718,6 +721,27 @@ public final class GuideClientApi {
         return BOOK_SCREENS.get(key);
     }
 
+    /** Whether the registered custom book screen handles its own {@code open_sound} (defaults to {@code true}). */
+    public static boolean bookScreenHandlesOpenSound(String id) {
+        BookScreenFactory factory = bookScreenFactoryOf(id);
+        if (factory == null) {
+            return false;
+        }
+        try {
+            return factory.handlesOpenSound();
+        } catch (VirtualMachineError ex) {
+            throw ex;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    /** Returns the book id associated with a custom {@link BookScreenFactory} screen, or null if unrelated. */
+    public static @org.jetbrains.annotations.Nullable String bookIdOfScreen(
+            @org.jetbrains.annotations.Nullable Screen screen) {
+        return screen == null ? null : CUSTOM_SCREEN_BOOKS.get(screen);
+    }
+
     /**
      * Builds the screen a book's id names, or empty when none is registered (the caller opens the standard
      * screen), the factory failed already, or it returned null. A throwing factory is logged once and dropped for
@@ -735,7 +759,11 @@ public final class GuideClientApi {
             return java.util.Optional.empty();
         }
         try {
-            return java.util.Optional.ofNullable(factory.create(context));
+            Screen created = factory.create(context);
+            if (created != null && context.bookId() != null && !context.bookId().isBlank()) {
+                CUSTOM_SCREEN_BOOKS.put(created, context.bookId());
+            }
+            return java.util.Optional.ofNullable(created);
         } catch (VirtualMachineError ex) {
             throw ex;
         } catch (Throwable ex) {
@@ -781,6 +809,89 @@ public final class GuideClientApi {
     /** Opens one book at its first chapter (null or blank: the library, or the only book). */
     public static void openBook(String bookId) {
         ProgressScreen.openBook(bookId == null || bookId.isBlank() ? null : bookId);
+    }
+
+    /** Opens one book at a specific chapter id (null chapter opens the remembered or first chapter). */
+    public static void openBook(@org.jetbrains.annotations.Nullable String bookId,
+                                @org.jetbrains.annotations.Nullable String chapterId) {
+        if (chapterId == null || chapterId.isBlank()) {
+            openBook(bookId);
+            return;
+        }
+        ProgressScreen.openBookAtChapter(bookId, chapterId.strip());
+    }
+
+    /**
+     * One-line client helper for book item right-click: opens {@code bookId} only on the client side and returns
+     * whether the client handled the open. Safe to call from common {@code Item#use} guarded by {@code level.isClientSide}.
+     */
+    public static boolean openBookFromItem(@org.jetbrains.annotations.Nullable net.minecraft.world.level.Level level,
+                                           @org.jetbrains.annotations.Nullable String bookId) {
+        if (level == null || !level.isClientSide) {
+            return false;
+        }
+        openBook(bookId);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ entity preview customizers
+
+    private static final Map<String, java.util.function.BiConsumer<net.minecraft.world.entity.Entity, EntityPreviewContext>>
+            ENTITY_CUSTOMIZERS = new ConcurrentHashMap<>();
+    private static final Set<String> ENTITY_CUSTOMIZER_FAILURES = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Registers a client-side customizer run before rendering preview entities of {@code entityTypeId} inside
+     * {@code {entity_view}}, {@code {model_view mode=entity}}, {@link GuideEntityWidget}, and {@link GuideModelWidget}.
+     * Mods can inspect {@link EntityPreviewContext} (book/chapter/node/style/unlocked) and configure entity state or
+     * {@code SynchedEntityData} (e.g. revealing a two-form mob's awakened appearance once unlocked).
+     */
+    public static void registerEntityPreviewCustomizer(
+            ResourceLocation entityTypeId,
+            java.util.function.BiConsumer<net.minecraft.world.entity.Entity, EntityPreviewContext> customizer) {
+        String k = entityTypeId == null ? null : entityTypeId.toString();
+        if (k == null || customizer == null) {
+            Constants.LOG.warn("Entity preview customizer registration needs an entityTypeId and callback (id {}, cb {})",
+                    entityTypeId, customizer);
+            return;
+        }
+        ENTITY_CUSTOMIZERS.put(k, customizer);
+        ENTITY_CUSTOMIZER_FAILURES.remove(k);
+    }
+
+    /** Removes a previously registered entity preview customizer; returns whether one was present. */
+    public static boolean unregisterEntityPreviewCustomizer(ResourceLocation entityTypeId) {
+        String k = entityTypeId == null ? null : entityTypeId.toString();
+        if (k == null) {
+            return false;
+        }
+        ENTITY_CUSTOMIZER_FAILURES.remove(k);
+        return ENTITY_CUSTOMIZERS.remove(k) != null;
+    }
+
+    /** Applies the registered customizer for {@code entityTypeId}, if any; failures log once and never crash UI. */
+    public static void applyEntityPreviewCustomizer(@org.jetbrains.annotations.Nullable String entityTypeId,
+                                                    @org.jetbrains.annotations.Nullable net.minecraft.world.entity.Entity entity,
+                                                    @org.jetbrains.annotations.Nullable EntityPreviewContext context) {
+        if (ENTITY_CUSTOMIZERS.isEmpty() || entity == null) {
+            return;
+        }
+        String k = key(entityTypeId);
+        if (k == null || ENTITY_CUSTOMIZER_FAILURES.contains(k)) {
+            return;
+        }
+        var customizer = ENTITY_CUSTOMIZERS.get(k);
+        if (customizer == null) {
+            return;
+        }
+        try {
+            customizer.accept(entity, context == null ? EntityPreviewContext.EMPTY : context);
+        } catch (RuntimeException | LinkageError ex) {
+            if (ENTITY_CUSTOMIZER_FAILURES.add(k)) {
+                Constants.LOG.warn("Entity preview customizer for '{}' failed; skipping for this session: {}",
+                        k, ex.toString());
+            }
+        }
     }
 
     /** Opens one entry as a page; a null or blank key opens nothing. */

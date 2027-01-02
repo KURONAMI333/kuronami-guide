@@ -105,6 +105,7 @@ public final class GuideSceneScreen extends Screen {
         viewY = areaY + (areaH - viewH) / 2;
         g.enableScissor(viewX, HEADER_H, viewX + viewW, height - FOOTER_H);
         try {
+            GuideScene.setThemeAccent(Ui.ACCENT);
             scene.renderFullscreen(g, font, viewX, viewY, viewW, viewH, partialTick);
         } finally {
             g.disableScissor();
@@ -147,9 +148,9 @@ public final class GuideSceneScreen extends Screen {
         if (!options.tooltip()) {
             return;
         }
-        String annotation = scene.hoverAnnotation(mouseX, mouseY);
-        if (annotation != null && !annotation.isEmpty()) {
-            hoverTip = List.of(Component.literal(annotation));
+        List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
+        if (!annotation.isEmpty()) {
+            hoverTip = annotation;
             return;
         }
         if (hovered != null && !hovered.isAir()) {
@@ -180,7 +181,8 @@ public final class GuideSceneScreen extends Screen {
 
     private void drawHeader(GuiGraphics g, int mouseX, int mouseY, GuideDecorStyle.SceneChromeColors chrome) {
         if (!heading.isBlank()) {
-            Ui.text(g, font, QuestBand.trim(font, heading, Math.max(10, width / 2)), 10, (HEADER_H - 8) / 2,
+            String shownHeading = GuideScene.translateKey(heading);
+            Ui.text(g, font, QuestBand.trim(font, shownHeading, Math.max(10, width / 2)), 10, (HEADER_H - 8) / 2,
                     chrome.bright());
         }
         String back = Component.translatable("screen.kuronami_guide.page.scene_back").getString();

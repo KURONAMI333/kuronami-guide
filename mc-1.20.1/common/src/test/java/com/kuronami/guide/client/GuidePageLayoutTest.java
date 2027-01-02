@@ -995,13 +995,13 @@ class GuidePageLayoutTest {
                 new PageDoc.ItemGrid(slots, 0, 1f, true), 0, 0, 200, MEASURER, 1f);
         assertTrue(grid.labels());
         assertEquals(18, grid.cell());
-        // two 10px name lines at 1x: a row is 18 + 3 + 21 = 42 tall on a 47 pitch
+        // two 10px name lines at 1x: a row is 18 + 3 + 21 = 42 tall on a 47 pitch; roomy 54px+ slots with 4px gap
         assertEquals(42, grid.rowH());
         assertEquals(47, grid.rowPitch());
-        assertEquals(4, grid.cols());
-        assertEquals(48, grid.slotW());
-        assertEquals(50, grid.colPitch());
-        assertEquals(198, grid.w());
+        assertEquals(3, grid.cols());
+        assertEquals(64, grid.slotW());
+        assertEquals(68, grid.colPitch());
+        assertEquals(200, grid.w());
         assertEquals(89, grid.h());
 
         GuidePageLayout.PlacedItemGrid plain = GuidePageLayout.layoutItemGridAt(
@@ -1131,7 +1131,7 @@ class GuidePageLayoutTest {
 
         GuidePageLayout.PlacedCard bar = (GuidePageLayout.PlacedCard) page.blocks().get(1);
         assertEquals("bar", bar.style());
-        assertEquals(-1, bar.headerRuleY(), "bar card omits the heavy horizontal divider");
+        assertTrue(bar.headerRuleY() > bar.y(), "section/bar card draws a quiet hairline rule under its heading");
         assertTrue(bar.y() >= box.y() + box.h(), "cards stack without overlapping");
     }
 

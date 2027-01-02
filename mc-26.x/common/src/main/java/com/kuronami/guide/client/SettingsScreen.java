@@ -25,7 +25,7 @@ public final class SettingsScreen extends GuideScreen {
     private static final float[] TEXT_SCALES = {0.85f, 1f, 1.15f};
     /** The rows a reading-only book keeps, in the order it shows them. */
     private static final List<String> READING_ONLY_KEYS = List.of(
-            "text_size", "sounds", "high_contrast", "theme", "keys", "wiki", "guide");
+            "text_size", "ui_scale", "book_size", "sounds", "high_contrast", "theme", "keys", "wiki", "guide");
 
     private final Screen parent;
     /** The book this was opened from, or null when it was opened from a quest screen: a book keeps its binding. */
@@ -52,6 +52,9 @@ public final class SettingsScreen extends GuideScreen {
     /** The inside of the book's two pages, in book coordinates: where the header and the list are drawn. */
     @Nullable
     private GuidePageLayout.Rect bookInner;
+    private float uiScaleRatio = 1f;
+    private int uiWidth;
+    private int uiHeight;
 
     private interface Row {
         Component label();
@@ -280,6 +283,42 @@ public final class SettingsScreen extends GuideScreen {
                 Ui.textScale = 1f;
             }
         });
+        addRow("ui_scale", new Row() {
+            @Override
+            public Component label() {
+                return Component.translatable("screen.kuronami_guide.settings.ui_scale");
+            }
+
+            @Override
+            public Component value() {
+                return Component.translatable("screen.kuronami_guide.settings.ui_scale."
+                        + ClientConfig.guideUiScale().id);
+            }
+
+            @Override
+            public void click() {
+                ClientConfig.setGuideUiScale(ClientConfig.guideUiScale().next());
+                refreshBook();
+            }
+        });
+        addRow("book_size", new Row() {
+            @Override
+            public Component label() {
+                return Component.translatable("screen.kuronami_guide.settings.book_size");
+            }
+
+            @Override
+            public Component value() {
+                return Component.translatable("screen.kuronami_guide.settings.book_size."
+                        + (BookAppearance.compact(bookId) ? "compact" : "standard"));
+            }
+
+            @Override
+            public void click() {
+                BookAppearance.toggleCompact(bookId);
+                refreshBook();
+            }
+        });
         addRow("high_contrast", new Row() {
             @Override
             public Component label() {
@@ -453,10 +492,32 @@ public final class SettingsScreen extends GuideScreen {
         return rows.size() * rowHeight() + 8;
     }
 
+    private void syncUiScale() {
+        float nextRatio = Ui.guideUiScaleRatio();
+        int nextW = GuideUiScale.logicalExtent(width, nextRatio);
+        int nextH = GuideUiScale.logicalExtent(height, nextRatio);
+        boolean changed = nextRatio != uiScaleRatio || nextW != uiWidth || nextH != uiHeight;
+        uiScaleRatio = nextRatio;
+        uiWidth = nextW;
+        uiHeight = nextH;
+        if (changed && bookId != null && width > 0 && height > 0) {
+            refreshBook();
+        }
+    }
+
+    private int logicalWidth() {
+        return uiWidth > 0 ? uiWidth : width;
+    }
+
+    private int logicalHeight() {
+        return uiHeight > 0 ? uiHeight : height;
+    }
+
     /** The title stays at its usual place while the list fits; a short screen moves it up to leave room to scroll. */
     private int titleY() {
-        int natural = Math.max(24, height / 2 - (contentHeight() + 30) / 2);
-        int room = height - (natural + 22) - 8;
+        int h = logicalHeight();
+        int natural = Math.max(24, h / 2 - (contentHeight() + 30) / 2);
+        int room = h - (natural + 22) - 8;
         return contentHeight() <= room ? natural : 8;
     }
 
@@ -465,7 +526,7 @@ public final class SettingsScreen extends GuideScreen {
     }
 
     private int panelHeight() {
-        return Math.min(contentHeight(), Math.max(rowHeight() + 8, height - panelTop() - 8));
+        return Math.min(contentHeight(), Math.max(rowHeight() + 8, logicalHeight() - panelTop() - 8));
     }
 
     private float maxScroll() {
@@ -502,15 +563,19 @@ public final class SettingsScreen extends GuideScreen {
         return new GuidePageLayout.Rect(bookInner.x() + 2, bookInner.y() + 5, 16, 16);
     }
 
-    /** The pointer in the book's own coordinates: the fit scale turned back around the screen centre. */
+    /** The pointer in the book's own coordinates: uiScale and the fit scale turned back around the screen centre. */
     private int toBookX(double mouseX) {
-        return bookScale == 1f ? (int) mouseX
-                : Math.round(width / 2f + ((float) mouseX - width / 2f) / bookScale);
+        double lx = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
+        int uw = logicalWidth();
+        return bookScale == 1f ? (int) Math.round(lx)
+                : Math.round(uw / 2f + ((float) lx - uw / 2f) / bookScale);
     }
 
     private int toBookY(double mouseY) {
-        return bookScale == 1f ? (int) mouseY
-                : Math.round(height / 2f + ((float) mouseY - height / 2f) / bookScale);
+        double ly = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        int uh = logicalHeight();
+        return bookScale == 1f ? (int) Math.round(ly)
+                : Math.round(uh / 2f + ((float) ly - uh / 2f) / bookScale);
     }
 
     /**
@@ -518,6 +583,9 @@ public final class SettingsScreen extends GuideScreen {
      * fit scale and inside pages as the spread page, so the settings sit in the book they came from.
      */
     private void refreshBook() {
+        uiScaleRatio = Ui.guideUiScaleRatio();
+        uiWidth = GuideUiScale.logicalExtent(width, uiScaleRatio);
+        uiHeight = GuideUiScale.logicalExtent(height, uiScaleRatio);
         bookMeta = bookId == null ? null : metaOfBook();
         Ui.applyBookLook(bookId != null ? bookMeta : null);
         if (bookId == null) {
@@ -534,12 +602,14 @@ public final class SettingsScreen extends GuideScreen {
         bookAppearance = BookAppearance.resolve(bookMeta == null ? null : bookMeta.bookTexture(),
                 BookIndexLogic.effectiveTheme(bookMeta));
         BookAppearance.Metrics baseMt = bookAppearance.metrics();
-        BookAppearance.Metrics mt = BookAppearance.responsive(width, height, baseMt,
+        int uw = logicalWidth();
+        int uh = logicalHeight();
+        BookAppearance.Metrics mt = BookAppearance.responsive(uw, uh, baseMt,
                 BookAppearance.compact(bookId));
         bookMetrics = mt;
-        bookScale = BookAppearance.spreadScale(width, height, baseMt, BookAppearance.compact(bookId));
-        bookX = (width - mt.bookW()) / 2;
-        bookY = (height - mt.bookH()) / 2;
+        bookScale = BookAppearance.spreadScale(uw, uh, baseMt, BookAppearance.compact(bookId));
+        bookX = (uw - mt.bookW()) / 2;
+        bookY = (uh - mt.bookH()) / 2;
         GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(bookX + mt.leftPage().x(),
                 bookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
         GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(bookX + mt.rightPage().x(),
@@ -552,6 +622,7 @@ public final class SettingsScreen extends GuideScreen {
     @Override
     public void renderScreen(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         Ui.textScale = ClientConfig.textScale();
+        syncUiScale();
         if (usesBookLook()) {
             renderInBook(g, mouseX, mouseY, partialTick);
             return;
@@ -582,6 +653,7 @@ public final class SettingsScreen extends GuideScreen {
             Ui.surface(g, x + PANEL_W - 4, listTop, 2, track, Ui.CORNER, Ui.OVERLAY_2);
             Ui.surface(g, x + PANEL_W - 4, knobY, 2, knobH, Ui.CORNER, Ui.MUTED);
         }
+        g.pose().popMatrix();
     }
 
     /** The book itself stays: its board, the header with the way back, and the rows on its open pages. */
@@ -593,16 +665,21 @@ public final class SettingsScreen extends GuideScreen {
         if (bookAppearance == null || bookMetrics == null) {
             return;
         }
+        int uw = logicalWidth();
+        int uh = logicalHeight();
         int umx = toBookX(mouseX);
         int umy = toBookY(mouseY);
         scrollTarget = Math.clamp(scrollTarget, 0, maxScroll());
         scroll += (scrollTarget - scroll) * 0.35f;
         scroll = Math.clamp(scroll, 0, maxScroll());
         g.pose().pushMatrix();
+        if (uiScaleRatio != 1f) {
+            g.pose().scale(uiScaleRatio, uiScaleRatio);
+        }
         if (bookScale != 1f) {
-            g.pose().translate(width / 2f, height / 2f);
+            g.pose().translate(uw / 2f, uh / 2f);
             g.pose().scale(bookScale, bookScale);
-            g.pose().translate(-width / 2f, -height / 2f);
+            g.pose().translate(-uw / 2f, -uh / 2f);
         }
         BookAppearance.drawBoard(g, bookAppearance, bookX, bookY, bookMetrics);
         drawBookHeader(g, umx, umy);
@@ -612,7 +689,8 @@ public final class SettingsScreen extends GuideScreen {
         int listBottom = bookListBottom();
         if (listBottom > listTop) {
             GuidePageLayout.Rect clip = new GuidePageLayout.Rect(x, listTop, w, listBottom - listTop);
-            int[] sc = BookTreeLayout.toScreenScissor(clip, width, height, bookScale);
+            int[] sc = BookTreeLayout.toScreenScissor(clip, uw, uh, bookScale);
+            sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
             drawRows(g, x, listTop, w, listBottom, umx, umy, sc);
             if (maxScroll() > 0) {
                 int track = listBottom - listTop;
@@ -680,20 +758,23 @@ public final class SettingsScreen extends GuideScreen {
         if (button != 0) {
             return super.mouseClicked(mx, my, button);
         }
-        int x = (width - PANEL_W) / 2;
+        double lx = GuideUiScale.toLogicalMouse(mx, uiScaleRatio);
+        double ly = GuideUiScale.toLogicalMouse(my, uiScaleRatio);
+        int x = (logicalWidth() - PANEL_W) / 2;
         int top = panelTop();
         int listTop = top + 4;
         int listBottom = top + panelHeight() - 4;
-        if (mx < x || mx >= x + PANEL_W || my < listTop || my >= listBottom) {
+        if (lx < x || lx >= x + PANEL_W || ly < listTop || ly >= listBottom) {
             return super.mouseClicked(mx, my, button);
         }
         int off = Math.round(scroll);
         int rowH = rowHeight();
         for (int i = 0; i < rows.size(); i++) {
             int ry = listTop + i * rowH - off;
-            if (mx >= x + 4 && mx < x + PANEL_W - 4 && my >= ry && my < ry + rowH) {
+            if (lx >= x + 4 && lx < x + PANEL_W - 4 && ly >= ry && ly < ry + rowH) {
                 rows.get(i).click();
                 ClientConfig.save();
+                syncUiScale();
                 ProgressFeedback.click();
                 return true;
             }
@@ -724,6 +805,7 @@ public final class SettingsScreen extends GuideScreen {
                 if (my >= ry && my < ry + rowH && ry + rowH > listTop && ry < listBottom) {
                     rows.get(i).click();
                     ClientConfig.save();
+                    refreshBook();
                     ProgressFeedback.click();
                     return true;
                 }

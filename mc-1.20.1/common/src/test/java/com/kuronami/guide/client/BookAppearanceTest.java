@@ -132,28 +132,30 @@ class BookAppearanceTest {
         BookAppearance.Metrics base = BookAppearance.Metrics.DEFAULT;
 
         BookAppearance.Metrics big = BookAppearance.responsive(960, 540, base, false);
-        assertEquals(640, big.bookW());
-        assertEquals(416, big.bookH());
-        // 854x480 reaches the same cap: the height margin is what is left of the screen there
+        assertEquals(680, big.bookW());
+        assertEquals(436, big.bookH());
+        // 854x480 reaches the roomy cap while keeping comfortable vertical margin
         BookAppearance.Metrics wide = BookAppearance.responsive(854, 480, base, false);
-        assertEquals(640, wide.bookW());
-        assertEquals(416, wide.bookH());
+        assertEquals(680, wide.bookW());
+        assertEquals(436, wide.bookH());
 
-        BookAppearance.Metrics mid = BookAppearance.responsive(640, 360, base, false);
-        assertEquals(480, mid.bookW());
-        assertEquals(312, mid.bookH());
+        // 480x270 (1080p at guiScale=4): expanded geometry guarantees >= 145px per-page content width
+        BookAppearance.Metrics scale4 = BookAppearance.responsive(480, 270, base, false);
+        int scale4ContentW = scale4.leftPage().w() - scale4.padOuter() - scale4.padInner();
+        assertTrue(scale4ContentW >= 145, "480x270 contentW should be >= 145, got " + scale4ContentW);
+        assertTrue(scale4.bookW() + 2 * 24 + base.bookmarks().w() <= 480 + 24);
 
-        // the smallest screens keep the aspect and stay inside on the width the tabs need
+        // 427x240 narrow fallback stays inside screen bounds with zero overflow
         BookAppearance.Metrics small = BookAppearance.responsive(427, 240, base, false);
-        assertEquals(332, small.bookW());
-        assertEquals(216, small.bookH());
-        assertTrue(small.bookW() + 48 + base.bookmarks().w() <= 427);
+        assertTrue(small.bookW() + 24 + base.bookmarks().w() <= 427,
+                "small book + bookmarks must fit inside 427: " + small.bookW());
+        assertTrue(small.bookH() <= 240 - 12);
     }
 
     @Test
     void responsivePagesKeepTheFrameAtNaturalPixels() {
         BookAppearance.Metrics base = BookAppearance.Metrics.DEFAULT;
-        for (int[] screen : new int[][] {{960, 540}, {854, 480}, {640, 360}, {427, 240}}) {
+        for (int[] screen : new int[][] {{960, 540}, {854, 480}, {640, 360}, {480, 270}, {427, 240}}) {
             BookAppearance.Metrics m = BookAppearance.responsive(screen[0], screen[1], base, false);
             String where = screen[0] + "x" + screen[1];
             assertEquals(m.leftPage().w(), m.rightPage().w(), where);
@@ -164,8 +166,9 @@ class BookAppearanceTest {
             assertEquals(m.bookW() - 2, m.bookmarkX(), where);
             assertEquals(512, m.sheetW(), where);
             assertEquals(256, m.sheetH(), where);
-            assertTrue(m.bookW() <= 640 && m.bookH() <= 416, where);
-            assertTrue(Math.abs(m.bookW() / (float) m.bookH() - 1.54f) < 0.03f, where);
+            assertTrue(m.bookW() <= 680 && m.bookH() <= 436, where);
+            float aspect = m.bookW() / (float) m.bookH();
+            assertTrue(aspect >= 1.50f && aspect <= 1.76f, where + " aspect=" + aspect);
         }
     }
 

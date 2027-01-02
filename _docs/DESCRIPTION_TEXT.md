@@ -6,6 +6,7 @@ A quest description goes in the node JSON's `description` or in the language fil
 
 - `\n` starts a new line. Imported FTB Quests descriptions (an array of lines) are also treated as one line each.
 - `{@pagebreak}` is a paragraph break, with space before and after.
+- `{page_break}` forces a page break to the next spread page, and `:::spread` ... `:::` anchors paired content across a two-page spread.
 - `&0` to `&f` set the colour; `&l` `&o` `&n` `&m` `&k` `&r` set formatting. Write `\&` for a literal `&`.
 - Colour and formatting carry over to wrapped lines. A word longer than the width is broken mid-word.
 - Markdown decoration also works: `**bold**`, `*italic*` and `_italic_`, `~~struck~~`, `` `badge` `` (neutral inline chip), `==highlight==` (translucent lower-half marker), and `__underline__` (subtle heading-ink underline; ASCII identifiers like `foo__bar` or `a_b_c` are left literal).
@@ -107,19 +108,22 @@ These take a whole line of their own, and may not be nested inside a sentence.
 - `{template:<namespace>:<path> key=value ...}` inserts the text file `assets/<namespace>/kuronami_guide/templates/<path>.md` (then `.txt`), with `{{key}}` replaced by the given value and `{{key|fallback}}` falling back when the key is absent. Templates may include templates, up to 4 deep.
 - `{spotlight:<item>,<item>... title="..." text="..." link_recipe=true scale=1.0}` shows the items turning over once a second under a title, with `text` below (items may be `#tag`s). `scale` (0.5 to 3) or `size=small|medium|large|xlarge|<px>` sets the item size.
 - `{entity_view:<entity> scale=1.0 offset=0 rotate=true rotation=-45 name="..." height=100 style=normal|silhouette|ink tint=#RRGGBB}` draws the entity standing in the page. `name` labels it; when `name` is omitted, `style=silhouette` defaults to `"???"` so undiscovered mobs never leak their display name, while `normal` and `ink` show the entity's display name.
+- `{model_view:<target> mode=item|armor_set|block|entity rotate=true height=110 style=normal|silhouette|ink tint=#RRGGBB name="..."}` displays an interactive 3D exhibition stage with automatic AABB framing and drag-to-orbit rotation for items, full armor sets (comma-separated equipment slots), blocks/blockstates, or entities.
+- `{drops:<item>[*count][@chance%],... title="..."}` renders compact loot-drop chips with item icons, optional stack counts, chance percentages, item tooltips, and click-to-recipes.
 - `{item_grid:<id>*count,<id>... cols=N scale=1.0}` lays items in a grid (at most 64 cells); `cols` sets the column count. `scale` (0.75 to 3) or `size=small|medium|large|xlarge|<px>` sets the cell size. `labels=true` (alias `label=true`) draws each item's live name under its cell, two lines at most.
 - `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
 - `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
 - `{page_type:<ns:id> key=value ...}` at the head of a page hands the whole page to another mod's renderer. The rest of the description is ignored.
-- `{scene:<ns:id>}` draws a 3D scene. Scene JSONs are declared in the data (see DATA_MODEL.md); `"projection": "isometric"` opens at the isometric angle, and annotations (`box` with `from`/`to`, `line` with `from`/`to`, `diamond` with `pos`, each with optional `color`, `tooltip`, `text`) mark them up.
+- `{scene:<ns:id>}` draws a 3D scene. Scene JSONs are declared in the data (see DATA_MODEL.md); `"projection": "isometric"` opens at the isometric angle, and spatial `annotations` (`box` with `from`/`to`, `line` with `from`/`to`, `diamond` with `pos`, each with optional `color`, `label`, `tooltip`, `text`) render interactive 3D callout wireframes and hover tooltips in both embedded and fullscreen views.
 
 ```json
 "description": "{toc}\n# Materials\n{spotlight:minecraft:iron_ingot,minecraft:coal title=\"Needed\"}"
 ```
 
-Three fences group lines instead:
+Four fences group lines instead:
 
-- `:::card [icon=<item_id|#tag>] [title="..."] [tag="..."] [tone=default|accent|warn] [style=box|bar]` ... `:::` groups a heading and body blocks into an atomic item card that moves whole to the next page instead of splitting mid-card across spreads (falling back to safe chunking only when taller than a full page). When `title` is omitted and `icon` is set, the item's live name is used.
+- `:::card [icon=<item_id|#tag>] [title="..."] [tag="..."] [tone=default|accent|warn] [style=section|frame|box|bar|callout]` ... `:::` groups a heading and body blocks into an atomic item card that moves whole to the next page instead of splitting mid-card across spreads (falling back to safe chunking only when taller than a full page). `style` defaults to clean borderless `section` formatting, `tag` renders as theme-contrasted subtitle text (never boxed pills), and when `title` is omitted with `icon` set, the item's live name is used.
+- `:::spread` ... `:::` groups content for two-page spread composition (pairs cleanly with `{page_break}`).
 - `:::row 1:2` ... `:::col` ... `:::` lays the columns side by side (the numbers are widths; a plain `:::row` divides evenly).
 - `:::if <expression>` ... `:::else` ... `:::` shows one branch only. An expression is atoms joined by `&&`, `||` and `not:`; an atom is `done:`, `claimed:`, `unlocked:` or `read:` before a chapter/node key (or a bare node name in this chapter, or `self`), or `stage:<node>>=<n>`. A malformed expression is false, so the block hides instead of breaking the page. An unclosed `:::if` runs to the end of the page.
 

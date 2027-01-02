@@ -44,7 +44,9 @@ public final class InventoryQuestButton extends ImageButton {
     private final int libraryBookCount;
     private final int index;
     private final boolean ftbSidebarLoaded;
-    private final Tooltip activeTooltip;
+    private Tooltip activeTooltip;
+    private String lastLocale = "";
+    private long lastModelRevision = Long.MIN_VALUE;
 
     private InventoryQuestButton(AbstractContainerScreen<?> screen, @Nullable BookIndexLogic.VisibleBook book,
                                  boolean libraryButton, int libraryBookCount,
@@ -60,7 +62,7 @@ public final class InventoryQuestButton extends ImageButton {
                     }
                 },
                 libraryButton ? libraryLabel(ClientProgress.model())
-                        : book != null ? Component.literal(book.title())
+                        : book != null ? Component.literal(liveBookTitle(ClientProgress.model(), book))
                         : Component.translatable("item.kuronami_guide.guide_book"));
         this.screen = screen;
         this.book = book;
@@ -68,8 +70,7 @@ public final class InventoryQuestButton extends ImageButton {
         this.libraryBookCount = libraryBookCount;
         this.index = index;
         this.ftbSidebarLoaded = ftbSidebarLoaded;
-        this.activeTooltip = Tooltip.create(libraryButton
-                ? libraryTooltip(ClientProgress.model(), libraryBookCount) : tooltip(book));
+        refreshLocaleIfNeeded();
         followPanel();
     }
 
@@ -147,11 +148,28 @@ public final class InventoryQuestButton extends ImageButton {
         return Component.empty().append(head).append(Component.literal("\n")).append(second);
     }
 
-    private static Component tooltip(@Nullable BookIndexLogic.VisibleBook book) {
+    /** Pure-Java helper resolving the latest book title, preferring live meta over constructor fallback. */
+    static String resolvedBookTitle(@Nullable String metaTitle, @Nullable String fallbackTitle,
+                                    @Nullable String bookId) {
+        if (metaTitle != null && !metaTitle.isBlank()) {
+            return metaTitle;
+        }
+        if (fallbackTitle != null && !fallbackTitle.isBlank()) {
+            return fallbackTitle;
+        }
+        return bookId == null ? "" : bookId;
+    }
+
+    private static String liveBookTitle(@Nullable ClientModel model, BookIndexLogic.VisibleBook book) {
+        String metaTitle = model == null ? null : model.bookMeta(book.bookId()).title();
+        return resolvedBookTitle(metaTitle, book.title(), book.bookId());
+    }
+
+    private static Component tooltip(@Nullable ClientModel model, @Nullable BookIndexLogic.VisibleBook book) {
         if (book == null) {
             return Component.translatable("item.kuronami_guide.guide_book");
         }
-        Component title = Component.literal(book.title());
+        Component title = Component.literal(liveBookTitle(model, book));
         String modName = InventoryBookNames.modName(book.bookId(), Services.PLATFORM::modDisplayName);
         if (modName == null) {
             return title;
@@ -159,6 +177,34 @@ public final class InventoryQuestButton extends ImageButton {
         return Component.empty().append(title)
                 .append(Component.literal("\n"))
                 .append(Component.literal(modName).withStyle(ChatFormatting.BLUE));
+    }
+
+    /** Re-resolves label and tooltip whenever Minecraft's active language or the synced model changes. */
+    private void refreshLocaleIfNeeded() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        String locale = (mc != null && mc.getLanguageManager() != null && mc.getLanguageManager().getSelected() != null)
+                ? mc.getLanguageManager().getSelected() : "";
+        long rev = ClientProgress.revision();
+        if (activeTooltip != null && locale.equals(lastLocale) && rev == lastModelRevision) {
+            return;
+        }
+        lastLocale = locale;
+        lastModelRevision = rev;
+        ClientModel model = ClientProgress.model();
+        if (model != null) {
+            model.ensureLocaleCurrent();
+        }
+        if (libraryButton) {
+            setMessage(libraryLabel(model));
+            activeTooltip = Tooltip.create(libraryTooltip(model, libraryBookCount));
+        } else if (book != null) {
+            setMessage(Component.literal(liveBookTitle(model, book)));
+            activeTooltip = Tooltip.create(tooltip(model, book));
+        } else {
+            Component fallback = Component.translatable("item.kuronami_guide.guide_book");
+            setMessage(fallback);
+            activeTooltip = Tooltip.create(fallback);
+        }
     }
 
     private boolean shelfFits() {
@@ -169,6 +215,7 @@ public final class InventoryQuestButton extends ImageButton {
     }
 
     private boolean followPanel() {
+        refreshLocaleIfNeeded();
         int x = InventoryButtonLayout.shelfX(index);
         setX(x);
         setY(InventoryButtonLayout.shelfY(index, ftbSidebarLoaded));

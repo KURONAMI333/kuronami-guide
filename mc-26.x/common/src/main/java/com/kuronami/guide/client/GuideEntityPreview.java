@@ -1,6 +1,8 @@
 package com.kuronami.guide.client;
 
 import com.kuronami.guide.Constants;
+import com.kuronami.guide.api.client.EntityPreviewContext;
+import com.kuronami.guide.api.client.GuideClientApi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -140,6 +142,7 @@ final class GuideEntityPreview {
         FAILED.clear();
         WARNED.clear();
         level = null;
+        GuideModelStage.clear();
     }
 
     /**
@@ -166,12 +169,28 @@ final class GuideEntityPreview {
     static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
                           float scale, float rotationDeg, float offset, @Nullable int[] scissor,
                           @Nullable String style, @Nullable Integer tint) {
+        return render(g, entity, id, x, y, w, h, scale, rotationDeg, offset, scissor, style, tint, null);
+    }
+
+    /**
+     * Draws {@code entity} with AABB-based automatic bounding fit (filling ~78% of the stage regardless of tiny or
+     * boss size), optional {@code style}/{@code tint}, and optional {@link EntityPreviewContext} passed to any
+     * registered {@link GuideClientApi#registerEntityPreviewCustomizer} callback before rendering.
+     */
+    static boolean render(GuiGraphicsExtractor g, Entity entity, String id, int x, int y, int w, int h,
+                          float scale, float rotationDeg, float offset, @Nullable int[] scissor,
+                          @Nullable String style, @Nullable Integer tint,
+                          @Nullable EntityPreviewContext context) {
         if (entity == null || w <= 0 || h <= 0) {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {
             return false;
+        }
+        String baseEntityId = id != null && id.contains("#") ? id.substring(0, id.indexOf('#')) : id;
+        if (baseEntityId != null && !baseEntityId.isBlank()) {
+            GuideClientApi.applyEntityPreviewCustomizer(baseEntityId, entity, context);
         }
         String mode = PageDoc.normalizeEntityStyle(style, false);
         float bbW = Math.max(0.1f, entity.getBbWidth());

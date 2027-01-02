@@ -182,18 +182,29 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
 
     /**
      * A coloured frame around the box from {@code from} to {@code to}. {@code color} is {@code #RRGGBB} (default
-     * {@link #DEFAULT_ANNOTATION_COLOR}); {@code tooltip} (preferred) or {@code text} shows on hover.
+     * {@link #DEFAULT_ANNOTATION_COLOR}; when {@code useThemeColor} is true the renderer uses the active theme accent);
+     * {@code label} shows as bold heading above {@code tooltip}/{@code text} on hover.
      */
-    public record BoxAnnotation(Pt from, Pt to, String color, String tooltip, String text) implements Annotation {
+    public record BoxAnnotation(Pt from, Pt to, String color, String tooltip, String text, String label,
+                                boolean useThemeColor) implements Annotation {
         public BoxAnnotation {
             color = color == null || color.isBlank() ? DEFAULT_ANNOTATION_COLOR : color;
             tooltip = tooltip == null ? "" : tooltip;
             text = text == null ? "" : text;
+            label = label == null ? "" : label;
         }
 
-        /** The hover words: the tooltip when written, else the text, else nothing. */
+        public BoxAnnotation(Pt from, Pt to, String color, String tooltip, String text) {
+            this(from, to, color, tooltip, text, "", false);
+        }
+
+        /** The hover words: combines {@code label} and {@code tooltip}/{@code text} with a newline when both exist. */
         public String hoverText() {
-            return !tooltip.isEmpty() ? tooltip : text;
+            String body = !tooltip.isEmpty() ? tooltip : text;
+            if (!label.isEmpty() && !body.isEmpty()) {
+                return label + "\n" + body;
+            }
+            return !label.isEmpty() ? label : body;
         }
     }
 
@@ -448,19 +459,31 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
     }
 
     private static Annotation annotation(JsonObject a, String where, List<String> errors) {
-        String type = string(a, "type", "").toLowerCase(Locale.ROOT);
-        String color = string(a, "color", DEFAULT_ANNOTATION_COLOR);
-        if (!validColor(color)) {
+        String rawType = string(a, "type", "").strip().toLowerCase(Locale.ROOT);
+        String type = rawType.isEmpty() && (a.has("pos") || (a.has("from") && a.has("to"))) ? "box" : rawType;
+        boolean hasExplicitColor = a.has("color") && !string(a, "color", "").isBlank();
+        String color = hasExplicitColor ? string(a, "color", DEFAULT_ANNOTATION_COLOR) : DEFAULT_ANNOTATION_COLOR;
+        if (hasExplicitColor && !validColor(color)) {
             errors.add(where + ": color must be #RRGGBB or #AARRGGBB");
             return null;
         }
+        String label = string(a, "label", "");
         String tooltip = string(a, "tooltip", "");
         String text = string(a, "text", "");
         switch (type) {
             case "box": {
+                if (a.has("pos") && !a.has("from") && !a.has("to")) {
+                    Pt p = pt(a.get("pos"), where + ".pos", errors);
+                    if (p == null) {
+                        return null;
+                    }
+                    Pt to = new Pt(p.x() + 1.0, p.y() + 1.0, p.z() + 1.0);
+                    return new BoxAnnotation(p, to, color, tooltip, text, label, !hasExplicitColor);
+                }
                 Pt from = pt(a.get("from"), where + ".from", errors);
                 Pt to = pt(a.get("to"), where + ".to", errors);
-                return from == null || to == null ? null : new BoxAnnotation(from, to, color, tooltip, text);
+                return from == null || to == null ? null
+                        : new BoxAnnotation(from, to, color, tooltip, text, label, !hasExplicitColor);
             }
             case "line": {
                 Pt from = pt(a.get("from"), where + ".from", errors);

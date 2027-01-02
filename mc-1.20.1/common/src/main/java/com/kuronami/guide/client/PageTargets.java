@@ -50,6 +50,13 @@ public final class PageTargets {
                              String nbt, String style, @Nullable Integer tint) {
     }
 
+    /** Parsed {@code {model_view:...}} view specification handed to {@code GuideModelWidget}. */
+    public record ModelSpec(String target, String mode, boolean autoScale, float scale, boolean rotate,
+                            float yaw, float pitch, String style, @Nullable Integer tint,
+                            String head, String chest, String legs, String feet, String mainhand, String offhand,
+                            String blockState, String nbt) {
+    }
+
     /** Every active {@code {entity_view:...}} block of an entry's page, in drawing order. */
     public static List<EntitySpec> entitySpecs(@Nullable String nodeKey) {
         List<EntitySpec> out = new ArrayList<>();
@@ -57,9 +64,49 @@ public final class PageTargets {
             if (block instanceof PageDoc.EntityView ev && !ev.entityId().isBlank()) {
                 out.add(new EntitySpec(ev.entityId(), ev.scale(), ev.offset(), ev.rotate(),
                         ev.defaultRotation(), ev.nbt(), ev.style(), ev.tint()));
+            } else if (block instanceof PageDoc.ModelView mv && "entity".equals(mv.mode()) && !mv.target().isBlank()) {
+                out.add(new EntitySpec(mv.target(), mv.scale(), 0f, mv.rotate(),
+                        mv.yaw(), mv.nbt(), mv.style(), mv.tint()));
             }
         });
         return List.copyOf(out);
+    }
+
+    /** Every active {@code {model_view:...}} block of an entry's page, in drawing order. */
+    public static List<ModelSpec> modelSpecs(@Nullable String nodeKey) {
+        List<ModelSpec> out = new ArrayList<>();
+        walk(nodeKey, block -> {
+            if (block instanceof PageDoc.ModelView mv) {
+                out.add(toModelSpec(mv));
+            }
+        });
+        return List.copyOf(out);
+    }
+
+    /** Parses a {@code {model_view:...}} spec string for {@code GuideModelWidget.forTarget}. */
+    @Nullable
+    public static ModelSpec parseModelSpec(@Nullable String spec) {
+        PageDoc.ModelView mv = PageDoc.parseModelViewSpec(spec);
+        return mv == null ? null : toModelSpec(mv);
+    }
+
+    private static ModelSpec toModelSpec(PageDoc.ModelView mv) {
+        return new ModelSpec(mv.target(), mv.mode(), mv.autoScale(), mv.scale(), mv.rotate(),
+                mv.yaw(), mv.pitch(), mv.style(), mv.tint(), mv.head(), mv.chest(), mv.legs(),
+                mv.feet(), mv.mainhand(), mv.offhand(), mv.blockState(), mv.nbt());
+    }
+
+    /** Whether a {@link ModelSpec} resolves to a renderable 3D target in active client registries. */
+    public static boolean modelAvailable(@Nullable ModelSpec spec) {
+        return GuideModelStage.isAvailable(spec);
+    }
+
+    /** Renders one {@link ModelSpec} into {@code x, y, w, h}. */
+    public static boolean renderModel(net.minecraft.client.gui.GuiGraphics g, @Nullable ModelSpec spec,
+                                      int x, int y, int w, int h, float yawDeg, float pitchDeg,
+                                      @Nullable int[] scissor,
+                                      @Nullable com.kuronami.guide.api.client.EntityPreviewContext context) {
+        return GuideModelStage.render(g, spec, x, y, w, h, yawDeg, pitchDeg, scissor, context);
     }
 
     /** Parses an entity spec ({@code id [key=value ...]}) for {@code GuideEntityWidget.forTarget}. */
@@ -76,6 +123,16 @@ public final class PageTargets {
     /** Normalises an entity preview style ({@code "normal"}, {@code "silhouette"}, {@code "ink"}). */
     public static String normalizeEntityStyle(@Nullable String style, boolean silhouetteFlag) {
         return PageDoc.normalizeEntityStyle(style, silhouetteFlag);
+    }
+
+    /** Normalises a {@code {model_view}} mode alias ({@code item}, {@code armor_set}, {@code block}, {@code entity}). */
+    public static String normalizeModelMode(@Nullable String mode) {
+        return ModelStageMath.normalizeMode(mode, false, false);
+    }
+
+    /** Syncs the active GUI theme accent colour into {@link GuideScene} before standalone widget rendering. */
+    public static void syncSceneThemeAccent() {
+        GuideScene.setThemeAccent(Ui.ACCENT);
     }
 
     /** Parses a hex colour string into ARGB, or null when absent/invalid. */
@@ -95,6 +152,24 @@ public final class PageTargets {
                                        @Nullable String nbt, int x, int y, int w, int h, float scale,
                                        float rotationDeg, float offset, @Nullable String style,
                                        @Nullable Integer tint) {
+        return renderEntity(g, entityId, nbt, x, y, w, h, scale, rotationDeg, offset, style, tint, null);
+    }
+
+    /** Renders one preview entity with an optional {@code EntityPreviewContext} and explicit MC scissor rect. */
+    public static boolean renderEntity(net.minecraft.client.gui.GuiGraphics g, @Nullable String entityId,
+                                       @Nullable String nbt, int x, int y, int w, int h, float scale,
+                                       float rotationDeg, float offset, @Nullable String style,
+                                       @Nullable Integer tint,
+                                       @Nullable com.kuronami.guide.api.client.EntityPreviewContext context) {
+        return renderEntity(g, entityId, nbt, x, y, w, h, scale, rotationDeg, offset, null, style, tint, context);
+    }
+
+    /** Renders one preview entity with an optional explicit MC-space scissor and {@code EntityPreviewContext}. */
+    public static boolean renderEntity(net.minecraft.client.gui.GuiGraphics g, @Nullable String entityId,
+                                       @Nullable String nbt, int x, int y, int w, int h, float scale,
+                                       float rotationDeg, float offset, @Nullable int[] scissor,
+                                       @Nullable String style, @Nullable Integer tint,
+                                       @Nullable com.kuronami.guide.api.client.EntityPreviewContext context) {
         if (entityId == null || entityId.isBlank()) {
             return false;
         }
@@ -103,7 +178,7 @@ public final class PageTargets {
             return false;
         }
         return GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(entityId, nbt),
-                x, y, w, h, scale, rotationDeg, offset, null, style, tint);
+                x, y, w, h, scale, rotationDeg, offset, scissor, style, tint, context);
     }
 
     /** Loads one scene from the client's resources, falling back to the JSON the server synced with the bundle. */
@@ -154,6 +229,9 @@ public final class PageTargets {
                         ? conditional.thenBlocks() : conditional.elseBlocks(), nodeKey, out);
             } else if (block instanceof PageDoc.Card card) {
                 walkBlocks(card.blocks(), nodeKey, out);
+            } else if (block instanceof PageDoc.SpreadSplit spread) {
+                walkBlocks(spread.leftBlocks(), nodeKey, out);
+                walkBlocks(spread.rightBlocks(), nodeKey, out);
             } else {
                 out.accept(block);
             }

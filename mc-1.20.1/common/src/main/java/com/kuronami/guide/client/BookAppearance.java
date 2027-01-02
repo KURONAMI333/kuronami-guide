@@ -293,28 +293,32 @@ final class BookAppearance {
     }
 
     /**
-     * The book size for this screen: for the standard sheet the book grows to fill the screen (24px to spare on
-     * every side, the bookmark tabs included) between 360x216 and 640x416 at a fixed 1.54 aspect, its pages
-     * widening while every frame part keeps its natural pixels. Compact mode and any other sheet keep
-     * {@code base} as it is, so a one-picture sheet is never re-cut.
+     * The book size for this screen: for the standard sheet the book grows to fill the screen cleanly (24px total
+     * margin on compact screens, 28px on larger screens, bookmark tabs included) between 360x216 and 680x436 with a
+     * flexible aspect ratio from 1.54 up to 1.72 so high-guiScale wide monitors keep roomy page widths (~145–175px
+     * per page at 480x270) while 427x240 never overflows. Compact mode and custom sheets keep {@code base}.
      */
     static Metrics responsive(int screenW, int screenH, Metrics base, boolean compact) {
         if (base == null || compact || !sliceable(base)) {
             return base;
         }
         int bookmarkW = base.bookmarks() == null ? 0 : base.bookmarks().w();
-        int maxW = Math.min(640, Math.max(360, screenW - 48 - bookmarkW));
-        int maxH = Math.min(416, Math.max(216, screenH - 48));
-        int bookH = Math.min(maxH, Math.round(maxW / 1.54f));
-        int bookW = Math.min(maxW, Math.round(bookH * 1.54f));
+        int outerMargin = (screenW <= 540 || screenH <= 300) ? 24 : 28;
+        int maxW = Math.min(680, Math.max(332, screenW - outerMargin - bookmarkW));
+        int maxH = Math.min(436, Math.max(216, screenH - outerMargin));
+        float targetAspect = Math.max(1.54f, Math.min(1.72f, maxW / (float) Math.max(1, maxH)));
+        int bookH = Math.min(maxH, Math.round(maxW / targetAspect));
+        int bookW = Math.min(maxW, Math.round(bookH * targetAspect));
         bookW &= ~1;
         bookH &= ~1;
         int pageW = (bookW - 16 - 16 - 16) / 2;
         int pageH = bookH - 14 - 18;
+        int padOuter = Math.min(base.padOuter(), 6);
+        int padInner = Math.min(base.padInner(), 6);
         GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(16, 14, pageW, pageH);
         GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(16 + pageW + 16, 14, pageW, pageH);
         return new Metrics(base.sheetW(), base.sheetH(), bookW, bookH, leftPage, rightPage,
-                base.padTop(), base.padBottom(), base.padOuter(), base.padInner(),
+                base.padTop(), base.padBottom(), padOuter, padInner,
                 bookW - 2, base.bookmarkY(), base.bookmarkGap(),
                 base.arrowLeft(), base.arrowRight(), base.bookmarks(), base.separator());
     }

@@ -110,7 +110,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
     }
 
     /** Whether a book draws itself from a canvas: its layout is {@code "canvas"} and its frame places slots. */
-    private static boolean isCanvas(@Nullable ClientModel.BookMeta meta, BookShell shell) {
+    static boolean isCanvas(@Nullable ClientModel.BookMeta meta, BookShell shell) {
         BookShell.FrameSpec frame = shell == null ? BookShell.FrameSpec.EMPTY : shell.frame();
         boolean canvas = "canvas".equals(frame.layout()) || (meta != null && "canvas".equals(meta.pageLayout()));
         return canvas && !frame.slots().isEmpty();
@@ -358,6 +358,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         GuideSceneWidget scene;
         GuideRecipeWidget recipe;
         GuideEntityWidget entity;
+        com.kuronami.guide.api.client.GuideModelWidget modelView;
         int scroll;
         int maxScroll;
         final List<Hit> hits = new ArrayList<>();
@@ -450,6 +451,12 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                             ? GuideEntityWidget.forTarget(spec.target())
                             : GuideEntityWidget.forEntry(nodeKey, spec.index());
                     applyEntityProps(slot.entity, spec);
+                }
+                case "model_view" -> {
+                    slot.modelView = spec.target() != null
+                            ? com.kuronami.guide.api.client.GuideModelWidget.forTarget(spec.target())
+                            : com.kuronami.guide.api.client.GuideModelWidget.forEntry(nodeKey, spec.index());
+                    applyModelProps(slot.modelView, spec);
                 }
                 default -> {
                 }
@@ -589,6 +596,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                 }
                 case "scene" -> {
                     if (slot.scene != null) {
+                        com.kuronami.guide.scene.GuideScene.setThemeAccent(Ui.ACCENT);
                         slot.scene.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
                                 partialTick);
                     }
@@ -596,6 +604,12 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
                 case "entity" -> {
                     if (slot.entity != null) {
                         slot.entity.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
+                                partialTick);
+                    }
+                }
+                case "model_view" -> {
+                    if (slot.modelView != null) {
+                        slot.modelView.render(g, inner.x(), inner.y(), inner.w(), inner.h(), mouseX, mouseY,
                                 partialTick);
                     }
                 }
@@ -634,6 +648,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         return switch (slot.spec.kind()) {
             case "scene" -> slot.scene == null || !slot.scene.isAvailable();
             case "entity" -> slot.entity == null || !slot.entity.isAvailable();
+            case "model_view" -> slot.modelView == null || !slot.modelView.isAvailable();
             case "recipe" -> slot.recipe == null || !slot.recipe.isAvailable();
             case "tasks" -> node == null || (node.tasks.isEmpty() && node.rewards.isEmpty());
             case "related" -> relatedNext().isEmpty() && relatedRequires().isEmpty();
@@ -664,6 +679,46 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         if (nbt != null && !nbt.isBlank()) {
             widget.setNbt(nbt);
         }
+    }
+
+    private void applyModelProps(com.kuronami.guide.api.client.GuideModelWidget widget, BookShell.SlotSpec spec) {
+        Map<String, String> p = spec.props();
+        if (p.containsKey("mode")) {
+            widget.setMode(p.get("mode"));
+        }
+        String style = p.get("style");
+        boolean sil = propBool(spec, "silhouette", false);
+        String effectiveStyle = (style != null && !style.isBlank()) || sil
+                ? PageTargets.normalizeEntityStyle(style, sil) : "normal";
+        widget.setStyle(effectiveStyle);
+        Integer tint = PageTargets.parseColor(p.get("tint"));
+        if (tint != null) {
+            widget.setTint(tint);
+        }
+        if (p.containsKey("scale") && !ModelStageMath.isAutoScale(p.get("scale"))) {
+            widget.setScale(propFloat(spec, "scale", 1.0f));
+        }
+        if (p.containsKey("rotate")) {
+            widget.setAutoRotate(propBool(spec, "rotate", true));
+        }
+        if (p.containsKey("yaw")) {
+            widget.setYaw(propFloat(spec, "yaw", -35f));
+        }
+        if (p.containsKey("pitch")) {
+            widget.setPitch(propFloat(spec, "pitch", 18f));
+        }
+        if (p.containsKey("block_state")) {
+            widget.setBlockState(p.get("block_state"));
+        }
+        if (p.containsKey("nbt")) {
+            widget.setNbt(p.get("nbt"));
+        }
+        widget.setEquipment(p.get("head"), p.get("chest"), p.get("legs"), p.get("feet"),
+                p.get("mainhand"), p.get("offhand"));
+        boolean unlocked = nodeKey == null || ClientProgress.isGuideReached(nodeKey)
+                || !ClientProgress.isUnknownActive(node);
+        widget.setContext(new com.kuronami.guide.api.client.EntityPreviewContext(
+                bookId, chapterId, nodeKey, effectiveStyle, unlocked));
     }
 
     private void drawRecipe(GuiGraphics g, Slot slot, int mouseX, int mouseY, float partialTick) {
@@ -1713,6 +1768,9 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             case "entity" -> {
                 return slot.entity != null && slot.entity.mouseClicked(mouseX, mouseY, button);
             }
+            case "model_view" -> {
+                return slot.modelView != null && slot.modelView.mouseClicked(mouseX, mouseY, button);
+            }
             case "nav" -> {
                 if ("strip".equalsIgnoreCase(slot.spec.mode()) && button == 0) {
                     int mx = (int) mouseX;
@@ -1783,6 +1841,9 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             if (slot.entity != null) {
                 handled |= slot.entity.mouseDragged(mouseX, mouseY, button, dragX, dragY);
             }
+            if (slot.modelView != null) {
+                handled |= slot.modelView.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+            }
             if (slot.stripDragging && button == 0) {
                 double dx = mouseX - slot.stripDragStartX;
                 if (Math.abs(dx) > 3.5) {
@@ -1814,6 +1875,9 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
             }
             if (slot.entity != null) {
                 handled |= slot.entity.mouseReleased(mouseX, mouseY, button);
+            }
+            if (slot.modelView != null) {
+                handled |= slot.modelView.mouseReleased(mouseX, mouseY, button);
             }
             if (slot.stripDragging && button == 0) {
                 boolean wasMoved = slot.stripDragMoved || Math.abs(mouseX - slot.stripDragStartX) > 3.5;

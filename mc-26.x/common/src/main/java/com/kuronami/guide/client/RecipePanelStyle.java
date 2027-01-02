@@ -4,10 +4,12 @@ import com.kuronami.guide.Constants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -39,10 +41,83 @@ public final class RecipePanelStyle {
     /** Resolved panel textures by candidate id, cleared on a resource reload: the pack lookup runs once, not per frame. */
     private static final Map<String, Optional<Identifier>> TEXTURES = new HashMap<>();
 
+    /** Explicit per-widget style override pushed by {@link com.kuronami.guide.api.client.GuideRecipeWidget}. */
+    public record PanelOverride(@Nullable String themeId, @Nullable Integer bg, @Nullable Integer edge) {
+    }
+
     private static final ThreadLocal<List<ClientModel.BookMeta>> BOOKS =
+            ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<List<PanelOverride>> OVERRIDES =
             ThreadLocal.withInitial(ArrayList::new);
 
     private RecipePanelStyle() {
+    }
+
+    /** Pushes an explicit theme and/or panel/edge colour override; pair every call with {@link #popOverride()}. */
+    public static void pushOverride(@Nullable String themeId, @Nullable Integer bg, @Nullable Integer edge) {
+        OVERRIDES.get().add(new PanelOverride(themeId, bg, edge));
+    }
+
+    /** Pops the override pushed by {@link #pushOverride}; an unmatched call is ignored. */
+    public static void popOverride() {
+        List<PanelOverride> stack = OVERRIDES.get();
+        if (!stack.isEmpty()) {
+            stack.remove(stack.size() - 1);
+        }
+        if (stack.isEmpty()) {
+            OVERRIDES.remove();
+        }
+    }
+
+    /** The active widget override, or null outside a push/pop. */
+    static @Nullable PanelOverride currentOverride() {
+        List<PanelOverride> stack = OVERRIDES.get();
+        return stack.isEmpty() ? null : stack.get(stack.size() - 1);
+    }
+
+    /** Built-in panel fill and edge defaults for known themes so custom screens inherit paper/dark palettes cleanly. */
+    static int[] themeDefaultColors(@Nullable String themeId) {
+        if (themeId == null || themeId.isBlank()) {
+            return new int[]{DEFAULT_PANEL, DEFAULT_EDGE};
+        }
+        return switch (themeId.trim().toLowerCase(Locale.ROOT)) {
+            case "paper" -> new int[]{0xFFEDE3CD, 0x403A2E22};
+            case "forge" -> new int[]{0xFF2E2723, 0x38EC9649};
+            case "arcane" -> new int[]{0xFF272B40, 0x38B088F0};
+            case "verdant" -> new int[]{0xFF233129, 0x3878C290};
+            case "dark" -> new int[]{0xFF272C34, 0x38FFFFFF};
+            default -> new int[]{DEFAULT_PANEL, DEFAULT_EDGE};
+        };
+    }
+
+    /** Resolves effective theme id from an explicit override first, then the active book, else null. */
+    static @Nullable String resolveEffectiveTheme(@Nullable ClientModel.BookMeta book, @Nullable PanelOverride ov) {
+        if (ov != null && ov.themeId() != null && !ov.themeId().isBlank()) {
+            return ov.themeId().trim().toLowerCase(Locale.ROOT);
+        }
+        if (book != null && Themes.isKnown(book.theme())) {
+            return book.theme().trim().toLowerCase(Locale.ROOT);
+        }
+        return null;
+    }
+
+    /** Resolves final {@code {fill, edge}} colours with override > book > theme default > active UI palette priority. */
+    static int[] resolveColors(@Nullable ClientModel.BookMeta book, @Nullable PanelOverride ov,
+                               int uiPanel, int uiEdge) {
+        String effectiveTheme = resolveEffectiveTheme(book, ov);
+        int[] base = effectiveTheme != null ? themeDefaultColors(effectiveTheme) : new int[]{uiPanel, uiEdge};
+        String panel = book == null ? null : book.recipePanel();
+        int fill = panelColor(panel, base[0]);
+        int edge = edgeColor(panel, book == null ? null : book.recipePanelEdge(), base[1]);
+        if (ov != null) {
+            if (ov.bg() != null) {
+                fill = ov.bg();
+            }
+            if (ov.edge() != null) {
+                edge = ov.edge();
+            }
+        }
+        return new int[]{fill, edge};
     }
 
     /** Pushes the book whose recipe embeds are about to be drawn; pair every call with {@link #popBook()}. */

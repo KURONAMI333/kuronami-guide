@@ -27,14 +27,14 @@ final class Ui {
      * quiet ink-slate with a cyan accent, warm gold for rewards and a muted green for what is done: a reference book
      * read at night, not a chat app.
      */
-    static int TEXT = 0xFFDCDCDC;
-    static int MUTED = 0xFF969696;
-    static int DIM = 0xFF6C6C6C;
+    static int TEXT = 0xFFE6EAF0;
+    static int MUTED = 0xFFB0B8C4;
+    static int DIM = 0xFF9098A6;
     /** Text on a selected row, one step brighter than {@link #TEXT}. */
-    static int BRIGHT = 0xFFF4F4F4;
+    static int BRIGHT = 0xFFF7F9FC;
 
     /** The map's ground: neutral dark charcoal. */
-    static int GROUND = 0xFF141414;
+    static int GROUND = 0xFF1A1D22;
     /**
      * The map's ground as it is drawn: the same tone, but see-through, so the world shows behind the book (2026-11-02,
      * the player: the map area read as its own app, not as something laid over where they were standing). 0xA6 is 65%
@@ -42,15 +42,15 @@ final class Ui {
      * worked out from {@link #GROUND} when the palette is read, so a theme or pack that only recolours the ground keeps
      * its own hue.
      */
-    static int GROUND_SCRIM = 0xA6101010;
+    static int GROUND_SCRIM = 0xA615181C;
     /** Sidebars and the detail sheet sit on neutral charcoal. */
-    static int PANEL = 0xF21C1C1C;
+    static int PANEL = 0xF522262C;
     /** Nearly opaque: the world behind only tints the panel, it must not show through as texture. */
-    static int PANEL_TRANSLUCENT = 0xE61C1C1C;
+    static int PANEL_TRANSLUCENT = 0xEB22262C;
     /** The closed icon rail: the darkest layer. */
-    static int RAIL_CLOSED = 0xF2161616;
+    static int RAIL_CLOSED = 0xF51D2026;
     /** Floating surfaces (tooltips) go darkest, so they read over anything they land on. */
-    static int FLOATING = 0xF5161616;
+    static int FLOATING = 0xF71A1D22;
     /** Restrained interactive link colour. */
     static int ACCENT = 0xFF7EB4CF;
     /**
@@ -1464,4 +1464,16 @@ final class Ui {
         }
     }
 
+
+    /** Effective pose scale ratio for guide screens relative to Minecraft's current GUI scale (1.0 when unchanged). */
+    static float guideUiScaleRatio() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) {
+            return 1f;
+        }
+        int fbW = Math.max(1, mc.getWindow().getWidth());
+        int fbH = Math.max(1, mc.getWindow().getHeight());
+        int mcScale = Math.max(1, (int) Math.round(mc.getWindow().getGuiScale()));
+        return GuideUiScale.ratio(ClientConfig.guideUiScale(), fbW, fbH, mcScale);
+    }
 }

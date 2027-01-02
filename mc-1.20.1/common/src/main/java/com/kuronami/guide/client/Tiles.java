@@ -795,13 +795,12 @@ final class Tiles {
         float pulse = Math.max(0f, Math.min(1f, softPulse));
         boolean softFuture = softMark == -1 && !hovered;
         int fill = lightTheme ? (hovered ? 0xFFEFE2C8 : 0xFFE3D4B7)
-                : (hovered ? 0xFF362D25 : 0xFF28221D);
+                : (hovered ? 0xFF423830 : 0xFF332C26);
         int rim = lightTheme ? (hovered ? Ui.ACCENT : 0xFF735B42)
-                : (hovered ? Ui.ACCENT : mix(0xFF886E50, Ui.ACCENT, 0.16f));
+                : (hovered ? Ui.ACCENT : mix(0xFF9C8264, Ui.ACCENT, 0.18f));
         if (softFuture) {
-            int bg = lightTheme ? 0xFFE5D7BC : 0xFF1A1613;
-            rim = mix(rim, bg, 0.38f);
-            fill = mix(fill, bg, 0.32f);
+            // Distinguish upcoming nodes softly via rim saturation only; keep plate & item icon full brightness.
+            rim = mix(rim, lightTheme ? 0xFFB8A88C : 0xFF5A524A, 0.38f);
         } else if (softMark == 2) {
             rim = mix(rim, Ui.ACCENT, 0.85f);
         } else if (softMark == 1) {
@@ -881,14 +880,7 @@ final class Tiles {
                 g.pose().popPose();
             }
         }
-        if (softFuture) {
-            // future stop in soft-progress: gentle ambient veil (brighter than locked, no lock icon), clears on hover
-            g.pose().pushPose();
-            g.pose().translate(0, 0, OVERLAY_Z);
-            tinted(g, m.face, x, y, s, s, 0, 1,
-                    withAlpha(lightTheme ? 0xFFE5D7BC : 0xFF1A1613, lightTheme ? 0.24f : 0.28f));
-            g.pose().popPose();
-        } else if (locked) {
+        if (locked) {
             // the closed node keeps its icon readable but settles it into the plate
             g.pose().pushPose();
             g.pose().translate(0, 0, OVERLAY_Z);

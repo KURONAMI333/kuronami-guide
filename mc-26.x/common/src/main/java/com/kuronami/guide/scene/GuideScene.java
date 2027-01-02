@@ -717,7 +717,7 @@ public final class GuideScene {
             if (ScenePicker.boxHit(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.min(a.z(), b.z()),
                     Math.max(a.x(), b.x()), Math.max(a.y(), b.y()), Math.max(a.z(), b.z()),
                     mouseX, mouseY, view)) {
-                return resolveTip(box.hoverText());
+                return resolveMultiTip(box.hoverText());
             }
         }
         for (SceneSpec.Annotation annotation : spec.annotations()) {
@@ -743,10 +743,103 @@ public final class GuideScene {
         return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     }
 
-    /** A hover tip as written, translated when it is a translation key the language knows. */
+    /**
+     * Rich multi-line tooltip components for the annotation under {@code (mouseX, mouseY)}, or an empty list when
+     * none is hovered: when a {@link SceneSpec.BoxAnnotation} carries an explicit {@code label}, line 0 renders bold
+     * and the body renders in muted grey; multi-line plain tooltips without a {@code label} keep normal styling.
+     */
+    public List<net.minecraft.network.chat.Component> hoverAnnotationLines(int mouseX, int mouseY) {
+        if (lastW <= 0 || lastH <= 0 || annotationsEmpty()) {
+            return List.of();
+        }
+        ScenePicker.View view = pickerView(lastX, lastY, lastW, lastH, lastScale);
+        for (SceneSpec.BoxAnnotation box : boxes()) {
+            if (box.hoverText().isEmpty()) {
+                continue;
+            }
+            SceneSpec.Pt a = box.from();
+            SceneSpec.Pt b = box.to();
+            if (ScenePicker.boxHit(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.min(a.z(), b.z()),
+                    Math.max(a.x(), b.x()), Math.max(a.y(), b.y()), Math.max(a.z(), b.z()),
+                    mouseX, mouseY, view)) {
+                List<net.minecraft.network.chat.Component> out = new ArrayList<>();
+                boolean hasLabel = !box.label().isEmpty();
+                if (hasLabel) {
+                    out.add(net.minecraft.network.chat.Component.literal(resolveTip(box.label()))
+                            .withStyle(net.minecraft.ChatFormatting.BOLD));
+                }
+                String body = !box.tooltip().isEmpty() ? box.tooltip() : box.text();
+                if (!body.isEmpty()) {
+                    for (String line : resolveMultiTip(body).split("\n")) {
+                        if (!line.isBlank()) {
+                            var comp = net.minecraft.network.chat.Component.literal(line.strip());
+                            out.add(hasLabel ? comp.withStyle(net.minecraft.ChatFormatting.GRAY) : comp);
+                        }
+                    }
+                }
+                if (!out.isEmpty()) {
+                    return out;
+                }
+            }
+        }
+        String raw = hoverAnnotation(mouseX, mouseY);
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<net.minecraft.network.chat.Component> out = new ArrayList<>();
+        for (String part : raw.split("\n")) {
+            if (!part.isBlank()) {
+                out.add(net.minecraft.network.chat.Component.literal(part.strip()));
+            }
+        }
+        return out;
+    }
+
+    private static volatile java.util.function.Function<String, String> packTranslator;
+
+    /** Registers the client model's pack translation lookup so scene titles and annotations read pack lang JSONs. */
+    public static void setPackTranslator(@org.jetbrains.annotations.Nullable java.util.function.Function<String, String> fn) {
+        packTranslator = fn;
+    }
+
+    /** Translates a scene title or annotation string via the synced guide lang map first, then Minecraft Language. */
+    public static String translateKey(String tip) {
+        return resolveTip(tip);
+    }
+
+    /** Translates each newline-separated piece independently so {@code label} and {@code text} keys both resolve. */
+    private static String resolveMultiTip(String tip) {
+        if (tip == null || tip.isEmpty()) {
+            return "";
+        }
+        if (!tip.contains("\n")) {
+            return resolveTip(tip);
+        }
+        String[] parts = tip.split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(resolveTip(parts[i]));
+        }
+        return sb.toString();
+    }
+
+    /** A hover tip as written, translated via synced pack lang JSON first, else Minecraft Language. */
     private static String resolveTip(String tip) {
         if (tip == null || tip.isEmpty()) {
             return "";
+        }
+        var fn = packTranslator;
+        if (fn != null) {
+            try {
+                String tr = fn.apply(tip);
+                if (tr != null && !tr.isEmpty() && !tr.equals(tip)) {
+                    return tr;
+                }
+            } catch (RuntimeException ignored) {
+            }
         }
         try {
             if (net.minecraft.locale.Language.getInstance().has(tip)) {
@@ -756,6 +849,15 @@ public final class GuideScene {
             // no language loaded (tests): the words as written stand
         }
         return tip;
+    }
+
+    private static volatile int themeAccentColor = 0xFF5EC4FF;
+
+    /** Sets the active book theme accent colour used by box annotations that omit an explicit {@code color}. */
+    public static void setThemeAccent(int argb) {
+        if ((argb >>> 24) > 0) {
+            themeAccentColor = argb;
+        }
     }
 
     /** {@code #RRGGBB} / {@code #AARRGGBB}, a named outline colour, or the annotation default. */
@@ -842,10 +944,19 @@ public final class GuideScene {
             double cz = (i & 4) == 0 ? minZ : maxZ;
             corner[i] = ScenePicker.forwardProject(cx, cy, cz, view);
         }
-        int color = colorOf(box.color());
+        int color = box.useThemeColor()
+                ? themeAccentColor
+                : colorOf(box.color());
         int[][] edges = {{0, 1}, {0, 2}, {0, 4}, {1, 3}, {1, 5}, {2, 3}, {2, 6}, {3, 7}, {4, 5}, {4, 6}, {5, 7}, {6, 7}};
         for (int[] edge : edges) {
             drawScreenLine(g, corner[edge[0]][0], corner[edge[0]][1], corner[edge[1]][0], corner[edge[1]][1], color);
+        }
+        // Subtle crisp corner dots so delicate wireframe boxes read clearly against bright or busy blocks
+        int accent = 0xCC000000 | (color & 0xFFFFFF);
+        for (int i = 0; i < 8; i++) {
+            int cx = (int) Math.round(corner[i][0]);
+            int cy = (int) Math.round(corner[i][1]);
+            g.fill(cx - 1, cy - 1, cx + 2, cy + 2, accent);
         }
     }
 

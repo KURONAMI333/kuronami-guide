@@ -32,4 +32,13 @@ public interface BookScreenFactory {
     /** The screen to open, or null to keep the standard one. */
     @Nullable
     Screen create(Context context);
+
+    /**
+     * Whether the returned screen plays its own book-opening sound. Defaults to {@code true} so Kuronami's Guide
+     * does not play a duplicate {@code open_sound} when handing off to a custom book screen; override to return
+     * {@code false} if the custom screen wants Kuronami's Guide to play the book's {@code open_sound} for it.
+     */
+    default boolean handlesOpenSound() {
+        return true;
+    }
 }

@@ -31,7 +31,7 @@ import java.util.TreeMap;
  * winning over the file. The read is cached for one resource reload; {@link #onResourceReload()} drops it.
  */
 public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame,
-                        @Nullable String screen) {
+                        @Nullable String screen, StyleSpec styleSpec) {
 
     /** The most layers one frame may stack. */
     public static final int MAX_LAYERS = 16;
@@ -40,11 +40,17 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     public static final int MAX_SLOTS = 32;
 
     public static final BookShell EMPTY = new BookShell(PaletteSpec.EMPTY, BackdropSpec.EMPTY,
-            SoundSpec.EMPTY, FrameSpec.EMPTY, null);
+            SoundSpec.EMPTY, FrameSpec.EMPTY, null, StyleSpec.EMPTY);
 
     /** A vessel written before books could name their own screen. */
     public BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame) {
-        this(palette, backdrop, sounds, frame, null);
+        this(palette, backdrop, sounds, frame, null, StyleSpec.EMPTY);
+    }
+
+    /** A vessel written before v3.0.0 shell style / atmosphere / stamp animation options existed. */
+    public BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec sounds, FrameSpec frame,
+                     @Nullable String screen) {
+        this(palette, backdrop, sounds, frame, screen, StyleSpec.EMPTY);
     }
 
     /** One reload's worth of external JSON, by resource id. */
@@ -56,6 +62,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         sounds = sounds == null ? SoundSpec.EMPTY : sounds;
         frame = frame == null ? FrameSpec.EMPTY : frame;
         screen = resourceId(screen);
+        styleSpec = styleSpec == null ? StyleSpec.EMPTY : styleSpec;
     }
 
     /** Reads every vessel key from a book's settings object; a missing or malformed entry falls back to a default. */
@@ -64,14 +71,28 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             return EMPTY;
         }
         JsonObject settings = obj(bookSettings, "settings");
+        StyleSpec style = StyleSpec.parse(pick(bookSettings, settings, "shell"));
+        SoundSpec sound = SoundSpec.parse(pick(bookSettings, settings, "sounds"),
+                str(pick(bookSettings, settings, "open_sound")),
+                str(pick(bookSettings, settings, "flip_sound")),
+                style.stampSound());
         return new BookShell(
                 PaletteSpec.parse(pick(bookSettings, settings, "palette")),
                 BackdropSpec.parse(pick(bookSettings, settings, "backdrop")),
-                SoundSpec.parse(pick(bookSettings, settings, "sounds"),
-                        str(pick(bookSettings, settings, "open_sound")),
-                        str(pick(bookSettings, settings, "flip_sound"))),
+                sound,
                 FrameSpec.parse(pick(bookSettings, settings, "frame")),
-                str(pick(bookSettings, settings, "screen")));
+                str(pick(bookSettings, settings, "screen")),
+                style);
+    }
+
+    /** Normalized shell style ({@code book}, {@code scroll}, {@code board}, {@code sidebar} or {@code canvas}). */
+    public String style() {
+        return styleSpec.style();
+    }
+
+    /** Normalized ambient particle preset ({@code none}, {@code petals}, {@code embers}, {@code dust} or {@code stars}). */
+    public String atmosphere() {
+        return styleSpec.atmosphere();
     }
 
     /** This shell with its external palette and frame files read and merged under the inline values. */
@@ -84,7 +105,8 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
      * lookup, so the merging is checked without the game on the classpath.
      */
     public BookShell resolvedFrom(@Nullable JsonReader reader) {
-        return new BookShell(palette.resolvedFrom(reader), backdrop, sounds, frame.resolvedFrom(reader), screen);
+        return new BookShell(palette.resolvedFrom(reader), backdrop, sounds, frame.resolvedFrom(reader), screen,
+                styleSpec);
     }
 
     /** Reads one JSON file by resource id; null when it is absent or not an object. */
@@ -97,7 +119,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     /** A deterministic key over everything the shell changes, for memo tables that must not collide. */
     public String signature() {
         return digest(palette.signature() + "|" + backdrop.signature() + "|" + sounds.signature()
-                + "|" + frame.signature() + "|sc=" + screen);
+                + "|" + frame.signature() + "|sc=" + screen + "|" + styleSpec.signature());
     }
 
     /** Client resource reload: external palette and frame files may have changed, so forget them. */
@@ -429,23 +451,89 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         }
     }
 
+    /**
+     * Book shell style, scroll surface overrides, background atmosphere preset and stamp slam options read from
+     * {@code "shell": { ... }} (or a plain style string {@code "shell": "scroll"}).
+     */
+    public record StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                            @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                            @Nullable String stampSound) {
+
+        private static final Set<String> STYLES = Set.of("book", "scroll", "board", "sidebar", "canvas");
+
+        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null);
+
+        public StyleSpec {
+            String s = style == null ? "book" : style.trim().toLowerCase(java.util.Locale.ROOT);
+            style = STYLES.contains(s) ? s : "book";
+            scrollTexture = trimmed(scrollTexture);
+            rodTexture = trimmed(rodTexture);
+            bandTexture = trimmed(bandTexture);
+            atmosphere = GuideAtmosphere.normalize(atmosphere);
+            stampSound = trimmed(stampSound);
+        }
+
+        @Nullable
+        private static String trimmed(@Nullable String s) {
+            return s == null || s.isBlank() ? null : s.trim();
+        }
+
+        static StyleSpec parse(@Nullable JsonElement e) {
+            if (e == null || e.isJsonNull()) {
+                return EMPTY;
+            }
+            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
+                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null);
+            }
+            if (!e.isJsonObject()) {
+                return EMPTY;
+            }
+            JsonObject o = e.getAsJsonObject();
+            Boolean anim = bool(o, "stamp_anim");
+            return new StyleSpec(
+                    str(o, "style"),
+                    str(o, "scroll_texture"),
+                    str(o, "rod_texture"),
+                    str(o, "band_texture"),
+                    str(o, "atmosphere"),
+                    anim == null || anim,
+                    str(o, "stamp_sound"));
+        }
+
+        public String signature() {
+            return digest("style|st=" + style + "|sc=" + scrollTexture + "|rd=" + rodTexture
+                    + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound);
+        }
+    }
+
     // ------------------------------------------------------------------ sounds
 
     /** The book's own sounds; the old top-level {@code open_sound}/{@code flip_sound} fold in, {@code sounds.*} winning. */
     public record SoundSpec(@Nullable String open, @Nullable String close, @Nullable String flip,
-                            @Nullable String click) {
+                            @Nullable String click, @Nullable String stamp) {
 
-        public static final SoundSpec EMPTY = new SoundSpec(null, null, null, null);
+        public static final SoundSpec EMPTY = new SoundSpec(null, null, null, null, null);
+
+        public SoundSpec(@Nullable String open, @Nullable String close, @Nullable String flip, @Nullable String click) {
+            this(open, close, flip, click, null);
+        }
 
         static SoundSpec parse(@Nullable JsonElement e, @Nullable String legacyOpen, @Nullable String legacyFlip) {
+            return parse(e, legacyOpen, legacyFlip, null);
+        }
+
+        static SoundSpec parse(@Nullable JsonElement e, @Nullable String legacyOpen, @Nullable String legacyFlip,
+                               @Nullable String shellStamp) {
             JsonObject o = e != null && e.isJsonObject() ? e.getAsJsonObject() : new JsonObject();
             String open = nonBlank(str(o, "open"));
             String flip = nonBlank(str(o, "flip"));
+            String stamp = nonBlank(str(o, "stamp"));
             return new SoundSpec(
                     open != null ? open : nonBlank(legacyOpen),
                     nonBlank(str(o, "close")),
                     flip != null ? flip : nonBlank(legacyFlip),
-                    nonBlank(str(o, "click")));
+                    nonBlank(str(o, "click")),
+                    stamp != null ? stamp : nonBlank(shellStamp));
         }
 
         @Nullable
@@ -454,7 +542,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         }
 
         public String signature() {
-            return digest("sounds|o=" + open + "|c=" + close + "|f=" + flip + "|k=" + click);
+            return digest("sounds|o=" + open + "|c=" + close + "|f=" + flip + "|k=" + click + "|st=" + stamp);
         }
     }
 
@@ -810,7 +898,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                            @Nullable String when) {
 
         public static final Set<String> KINDS = Set.of("body", "scene", "recipe", "title", "nav", "tasks",
-                "related", "search", "controls", "image", "text", "part", "entity");
+                "related", "search", "controls", "image", "text", "part", "entity", "model_view");
 
         /** The form before conditional {@code when} expressions existed on canvas slots. */
         public SlotSpec(@Nullable String id, String kind, Coord x, Coord y, Coord w, Coord h,

@@ -50,6 +50,7 @@ public final class GuideSceneWidget {
     private int h;
     private boolean dragging;
     private boolean deferTooltips;
+    private float uiScaleRatio = 1f;
     private List<Component> pendingTip;
     private int pendingMouseX;
     private int pendingMouseY;
@@ -223,7 +224,12 @@ public final class GuideSceneWidget {
         int frameH = scene.frameHeight();
         int totalH = frameH + controls;
         int drawY = this.y + Math.max(0, (this.h - totalH) / 2);
-        scene.renderView(g, font, this.x, drawY, this.w, partialTick, true);
+        PageTargets.syncSceneThemeAccent();
+        int[] sceneScissor = uiScaleRatio != 1f
+                ? com.kuronami.guide.client.GuideUiScale.toMcScissor(
+                        this.x + 1, drawY + 1, this.x + this.w - 1, drawY + frameH - 1, uiScaleRatio)
+                : null;
+        scene.renderView(g, font, this.x, drawY, this.w, partialTick, true, sceneScissor);
         SceneControlsDraw.MaterialsLayout card = null;
         if (options.materials() && scene.materialsVisible()) {
             card = SceneControlsDraw.materialsLayout(scene.blockCounts().size(), this.x, drawY, this.w, frameH);
@@ -245,9 +251,9 @@ public final class GuideSceneWidget {
         boolean overCard = cardShown && SceneControlsDraw.contains(mouseX, mouseY, cardX, cardY, cardW, cardH);
         if (!overCard && !overCornerChip && options.tooltip()
                 && mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
-            String annotation = scene.hoverAnnotation(mouseX, mouseY);
-            if (annotation != null && !annotation.isEmpty()) {
-                List<Component> tip = List.of(Component.literal(annotation));
+            List<Component> annTip = scene.hoverAnnotationLines(mouseX, mouseY);
+            if (!annTip.isEmpty()) {
+                List<Component> tip = annTip;
                 if (deferTooltips) {
                     pendingTip = tip;
                     pendingMouseX = mouseX;
@@ -277,14 +283,20 @@ public final class GuideSceneWidget {
         return this;
     }
 
+    /** Sets the host screen's active {@code GuideUiScale} ratio so internal 3D scissor stays aligned. */
+    public GuideSceneWidget setUiScaleRatio(float ratio) {
+        this.uiScaleRatio = (Float.isFinite(ratio) && ratio > 0f) ? ratio : 1f;
+        return this;
+    }
+
     /** Draws the tooltip the last {@link #render} held back, above the host's scissor. */
     public void renderTooltips(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         if (g == null) {
             return;
         }
         Font font = Minecraft.getInstance().font;
-        int tx = pendingMouseX == 0 && pendingMouseY == 0 ? mouseX : pendingMouseX;
-        int ty = pendingMouseX == 0 && pendingMouseY == 0 ? mouseY : pendingMouseY;
+        int tx = uiScaleRatio != 1f ? mouseX : (pendingMouseX == 0 && pendingMouseY == 0 ? mouseX : pendingMouseX);
+        int ty = uiScaleRatio != 1f ? mouseY : (pendingMouseX == 0 && pendingMouseY == 0 ? mouseY : pendingMouseY);
         if (pendingTip != null && !pendingTip.isEmpty()) {
             g.setTooltipForNextFrame(font, pendingTip, java.util.Optional.empty(), tx, ty);
         }

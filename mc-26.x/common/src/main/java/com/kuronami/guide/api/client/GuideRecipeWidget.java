@@ -34,6 +34,16 @@ public final class GuideRecipeWidget {
     private static final long TICK_MS = 50;
 
     private final Supplier<String> spec;
+    @Nullable
+    private final String entryNodeKey;
+    @Nullable
+    private String explicitBookId;
+    @Nullable
+    private String explicitThemeId;
+    @Nullable
+    private Integer explicitPanelBg;
+    @Nullable
+    private Integer explicitPanelEdge;
     private String loadedSpec;
     private long loadedRevision = Long.MIN_VALUE;
     private com.kuronami.guide.client.RecipeViewer loadedViewer;
@@ -67,14 +77,15 @@ public final class GuideRecipeWidget {
     private int[] prevRect;
     private int[] nextRect;
 
-    private GuideRecipeWidget(Supplier<String> spec) {
+    private GuideRecipeWidget(Supplier<String> spec, @Nullable String entryNodeKey) {
         this.spec = spec;
+        this.entryNodeKey = entryNodeKey;
     }
 
     /** A widget for one embed spec, as a {@code {embed:...}} token writes it. */
     public static GuideRecipeWidget forSpec(@Nullable String embedSpec) {
         String fixed = embedSpec;
-        return new GuideRecipeWidget(() -> fixed);
+        return new GuideRecipeWidget(() -> fixed, null);
     }
 
     /** A widget for the {@code index}-th embed of one entry's page; empty while the page has no such embed. */
@@ -83,7 +94,26 @@ public final class GuideRecipeWidget {
         return new GuideRecipeWidget(() -> {
             List<String> specs = PageTargets.embedSpecs(nodeKey);
             return wanted < specs.size() ? specs.get(wanted) : null;
-        });
+        }, nodeKey);
+    }
+
+    /** Binds this widget to a specific book's theme and recipe panel settings. */
+    public GuideRecipeWidget forBook(@Nullable String bookId) {
+        this.explicitBookId = (bookId == null || bookId.isBlank()) ? null : bookId.trim();
+        return this;
+    }
+
+    /** Applies a named theme ({@code "paper"}, {@code "dark"}, {@code "forge"}, etc.) to the recipe panel. */
+    public GuideRecipeWidget setTheme(@Nullable String themeId) {
+        this.explicitThemeId = (themeId == null || themeId.isBlank()) ? null : themeId.trim();
+        return this;
+    }
+
+    /** Explicitly overrides the recipe panel's background and hairline border ARGB colours. */
+    public GuideRecipeWidget setPanelColors(int bgArgb, int edgeArgb) {
+        this.explicitPanelBg = bgArgb;
+        this.explicitPanelEdge = edgeArgb;
+        return this;
     }
 
     private List<EmbeddedRecipe> recipes() {
@@ -217,6 +247,25 @@ public final class GuideRecipeWidget {
                 nextRect = pager[1];
             }
         }
+    }
+
+    /** Resolves which book's theme/panel style applies: explicit bookId, entry's book, or active custom screen's book. */
+    @Nullable
+    private String resolveBookId(@Nullable com.kuronami.guide.client.ClientModel model) {
+        if (explicitBookId != null) {
+            return explicitBookId;
+        }
+        if (entryNodeKey != null && model != null) {
+            com.kuronami.guide.client.ClientModel.Chapter ch = model.chapterOf.get(entryNodeKey);
+            if (ch != null) {
+                String bid = ch.bookId != null ? ch.bookId : ch.group;
+                if (bid != null && !bid.isBlank()) {
+                    return bid;
+                }
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc == null ? null : GuideClientApi.bookIdOfScreen(com.kuronami.guide.client.GuiCompat.screen(mc));
     }
 
     /** Whether tooltips are held for {@link #renderTooltips} (a host drawing under a scissor) instead of drawn now. */

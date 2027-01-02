@@ -41,10 +41,10 @@ final class BookTreeGuideTest {
         assertEquals("search", treeRibbons.get(1).kind());
         assertEquals("toggle", treeRibbons.get(2).kind());
 
-        // Strict vertical ordering above the size toggle (sizeY = bookY + bookH - 22)
-        int sizeY = bookY + bookH - 22;
-        assertEquals(sizeY - 4 - BookTreeLayout.RIBBON_H, treeRibbons.get(0).y());
-        assertTrue(treeRibbons.get(0).y() + treeRibbons.get(0).h() <= sizeY - 4);
+        // Strict vertical ordering above the lower fore-edge margin (bookY + bookH - 14)
+        int bottomEdge = bookY + bookH - 14;
+        assertEquals(bottomEdge - BookTreeLayout.RIBBON_H, treeRibbons.get(0).y());
+        assertTrue(treeRibbons.get(0).y() + treeRibbons.get(0).h() <= bottomEdge);
         assertEquals(treeRibbons.get(0).y() - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H,
                 treeRibbons.get(1).y());
         assertEquals(treeRibbons.get(1).y() - BookTreeLayout.RIBBON_GAP - BookTreeLayout.RIBBON_H,

@@ -24,9 +24,13 @@ final class GuideSearchModal {
 
     /**
      * One searchable page: {@code haystack} is already folded (lower case, width, markup removed); {@code body} keeps
-     * the readable text for the row.
+     * the readable text for the row; {@code itemText} carries folded display names of associated items (always empty
+     * for unknown entries so spoilers never leak).
      */
-    record Entry(String key, String title, String chapter, String haystack, String body) {
+    record Entry(String key, String title, String chapter, String haystack, String body, String itemText) {
+        Entry(String key, String title, String chapter, String haystack, String body) {
+            this(key, title, chapter, haystack, body, "");
+        }
     }
 
     /** A page to show: the title and chapter, plus the body line that carries the query. */
@@ -45,9 +49,10 @@ final class GuideSearchModal {
     }
 
     /**
-     * The query language of {@link GuideSearch#parseQuery} matches against {@code haystack}; hits whose title
-     * matches come before body-only hits while keeping chapter order inside each tier. A query with nothing to
-     * look for (blank, or exclusions only) finds nothing here, even though the bare matcher would match all.
+     * The query language of {@link GuideSearch#parseQuery} matches against {@code haystack}, plus CJK 2-gram partial
+     * matching for multi-character CJK queries. Scoring priority:
+     * title exact &gt; title prefix &gt; title substring &gt; title multi-term &gt; item name &gt; chapter &gt; body &gt; N-gram partial.
+     * A query with nothing to look for (blank, or exclusions only) finds nothing here.
      */
     static Result searchResult(List<Entry> entries, String rawQuery, int limit) {
         GuideSearch.Query query = GuideSearch.parseQuery(rawQuery);
@@ -57,13 +62,20 @@ final class GuideSearchModal {
         record Scored(Entry entry, int rank, int order) {
         }
         List<Scored> matched = new ArrayList<>();
+        String normRaw = query.normalised();
+        boolean allowNgram = query.groups().size() == 1
+                && query.groups().get(0).negative().isEmpty()
+                && query.groups().get(0).positive().size() == 1
+                && !query.groups().get(0).positive().get(0).phrase();
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
             String haystack = entry.haystack() == null ? "" : entry.haystack();
-            if (!query.matches(haystack)) {
+            boolean direct = query.matches(haystack);
+            boolean ngram = !direct && allowNgram && GuideSearch.matchesNgram(haystack, normRaw);
+            if (!direct && !ngram) {
                 continue;
             }
-            matched.add(new Scored(entry, rank(entry.title(), query), i));
+            matched.add(new Scored(entry, rank(entry, query, direct), i));
         }
         matched.sort(Comparator.comparingInt(Scored::rank).reversed().thenComparingInt(Scored::order));
         int cap = Math.min(limit, matched.size());
@@ -75,22 +87,42 @@ final class GuideSearchModal {
         return new Result(hits, matched.size());
     }
 
-    private static int rank(String rawTitle, GuideSearch.Query query) {
-        String title = GuideSearch.normalizeQuery(rawTitle);
+    private static int rank(Entry entry, GuideSearch.Query query, boolean direct) {
+        String title = GuideSearch.normalizeQuery(entry.title());
+        String items = GuideSearch.normalizeQuery(entry.itemText());
+        String chapter = GuideSearch.normalizeQuery(entry.chapter());
         String raw = query.normalised();
         if (title.equals(raw)) {
-            return 300;
+            return 400;
         }
         if (!raw.isEmpty() && title.startsWith(raw)) {
-            return 220;
+            return 300;
         }
         if (!raw.isEmpty() && title.contains(raw)) {
-            return 160;
+            return 220;
         }
         if (query.positiveMatches(title)) {
+            return 180;
+        }
+        if (!items.isEmpty() && ((!raw.isEmpty() && items.contains(raw)) || query.positiveMatches(items))) {
             return 140;
         }
-        return 60;
+        if (!chapter.isEmpty() && ((!raw.isEmpty() && chapter.contains(raw)) || query.positiveMatches(chapter))) {
+            return 100;
+        }
+        if (direct) {
+            return 65;
+        }
+        // N-gram partial match: boost title/item bigram overlap above body bigram overlap
+        double titleCov = GuideSearch.bigramCoverage(raw, title);
+        double itemCov = GuideSearch.bigramCoverage(raw, items);
+        if (titleCov >= 0.5) {
+            return 58;
+        }
+        if (itemCov >= 0.5) {
+            return 50;
+        }
+        return 40;
     }
 
     /** The body around the first match, collapsed to one line; the start when the query is only in the title. */

@@ -348,4 +348,84 @@ final class GuideSearch {
         }
         return word;
     }
+
+    /** True when the text contains any CJK ideograph, Hiragana, Katakana or Hangul character. */
+    static boolean containsCjk(String text) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            Character.UnicodeBlock block = Character.UnicodeBlock.of(text.charAt(i));
+            if (block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
+                    || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
+                    || block == Character.UnicodeBlock.HIRAGANA
+                    || block == Character.UnicodeBlock.KATAKANA
+                    || block == Character.UnicodeBlock.HANGUL_SYLLABLES) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Extracts distinct whitespace-free character 2-grams from already-normalised text. */
+    static List<String> bigrams(String normalised) {
+        if (normalised == null || normalised.length() < 2) {
+            return List.of();
+        }
+        String compact = normalised.replaceAll("\\s+", "");
+        if (compact.length() < 2) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>(compact.length());
+        for (int i = 0; i + 1 < compact.length(); i++) {
+            set.add(compact.substring(i, i + 2));
+        }
+        return List.copyOf(set);
+    }
+
+    /** Share of {@code query}'s character 2-grams present in {@code target} ({@code 0.0..1.0}). */
+    static double bigramCoverage(String query, String target) {
+        if (query == null || target == null || query.length() < 2 || target.length() < 2) {
+            return 0.0;
+        }
+        List<String> grams = bigrams(normalizeQuery(query));
+        if (grams.isEmpty()) {
+            return 0.0;
+        }
+        String normTarget = normalizeQuery(target).replaceAll("\\s+", "");
+        int hit = 0;
+        for (String gram : grams) {
+            if (normTarget.contains(gram)) {
+                hit++;
+            }
+        }
+        return hit / (double) grams.size();
+    }
+
+    /**
+     * CJK-aware 2-gram fallback match for compound / particle-omitted queries (e.g. {@code "高熱溶鉱炉構造"} matching
+     * {@code "高熱溶鉱炉の構造"}). Requires at least 3 non-space characters containing CJK and &gt;= 60% bigram coverage
+     * (minimum 2 matching bigrams) so short queries never produce noisy false positives.
+     */
+    static boolean matchesNgram(String normalisedHaystack, String normalisedQuery) {
+        if (normalisedHaystack == null || normalisedQuery == null || normalisedHaystack.isEmpty() || normalisedQuery.isEmpty()) {
+            return false;
+        }
+        String compactQ = normalisedQuery.replaceAll("\\s+", "");
+        if (compactQ.length() < 3 || !containsCjk(compactQ)) {
+            return false;
+        }
+        List<String> grams = bigrams(compactQ);
+        if (grams.size() < 2) {
+            return false;
+        }
+        String compactH = normalisedHaystack.replaceAll("\\s+", "");
+        int hits = 0;
+        for (String g : grams) {
+            if (compactH.contains(g)) {
+                hits++;
+            }
+        }
+        return hits >= 2 && (hits / (double) grams.size()) >= 0.6;
+    }
 }

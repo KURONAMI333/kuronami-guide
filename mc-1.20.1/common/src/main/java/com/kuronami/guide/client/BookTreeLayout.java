@@ -216,10 +216,15 @@ final class BookTreeLayout {
 
     /**
      * A page of the left chapter ribbons: the ribbons drawn, the paging arrows (null when every chapter fits), the
-     * page in force and how many ribbons one page holds.
+     * page in force, how many ribbons one page holds, and optional section divider Y positions between groups.
      */
     record RibbonBar(List<Ribbon> ribbons, GuidePageLayout.Rect upArrow, GuidePageLayout.Rect downArrow,
-                     int page, int pages, int perPage) {
+                     int page, int pages, int perPage, List<Integer> dividerYs) {
+        RibbonBar(List<Ribbon> ribbons, GuidePageLayout.Rect upArrow, GuidePageLayout.Rect downArrow,
+                  int page, int pages, int perPage) {
+            this(ribbons, upArrow, downArrow, page, pages, perPage, List.of());
+        }
+
         boolean paged() {
             return upArrow != null;
         }
@@ -228,6 +233,7 @@ final class BookTreeLayout {
     /** Ribbon bookmark sizes on the book's left edge: height, gap, resting width, selected width, arrow height. */
     static final int RIBBON_H = 18;
     static final int RIBBON_GAP = 3;
+    static final int RIBBON_SECTION_EXTRA = 5;
     static final int RIBBON_W = 22;
     static final int RIBBON_SELECTED_W = 26;
     static final int RIBBON_ARROW_H = 12;
@@ -242,25 +248,48 @@ final class BookTreeLayout {
      */
     static RibbonBar leftChapterRibbons(int bookX, int bookY, int bookH, int chapterCount, int page,
                                        int selectedIndex) {
+        return leftChapterRibbons(bookX, bookY, bookH, chapterCount, page, selectedIndex, null);
+    }
+
+    /**
+     * Same as {@link #leftChapterRibbons(int, int, int, int, int, int)} with optional visual section breaks before
+     * marked chapters ({@code dividerBefore[i] == true} inserts an extra {@value #RIBBON_SECTION_EXTRA}px breathing gap
+     * and records a divider tick Y coordinate between the preceding ribbon and ribbon {@code i}).
+     */
+    static RibbonBar leftChapterRibbons(int bookX, int bookY, int bookH, int chapterCount, int page,
+                                       int selectedIndex, @Nullable boolean[] dividerBefore) {
         if (chapterCount <= 0 || bookH <= 0) {
-            return new RibbonBar(List.of(), null, null, 0, 0, 0);
+            return new RibbonBar(List.of(), null, null, 0, 0, 0, List.of());
         }
         int top = bookY + 16;
         int bottom = bookY + bookH - 16;
         int room = Math.max(0, bottom - top);
         if (room < RIBBON_H) {
-            return new RibbonBar(List.of(), null, null, 0, 0, 0);
+            return new RibbonBar(List.of(), null, null, 0, 0, 0, List.of());
         }
-        int full = chapterCount * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP;
+        int extraDividers = 0;
+        if (dividerBefore != null) {
+            for (int i = 1; i < Math.min(chapterCount, dividerBefore.length); i++) {
+                if (dividerBefore[i]) {
+                    extraDividers++;
+                }
+            }
+        }
+        int full = chapterCount * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP + extraDividers * RIBBON_SECTION_EXTRA;
         if (full <= room) {
             List<Ribbon> ribbons = new ArrayList<>(chapterCount);
+            List<Integer> dividerYs = new ArrayList<>(extraDividers);
             int y = top + (room - full) / 2;
             for (int i = 0; i < chapterCount; i++) {
+                if (i > 0 && dividerBefore != null && i < dividerBefore.length && dividerBefore[i]) {
+                    dividerYs.add(y + (RIBBON_SECTION_EXTRA - RIBBON_GAP) / 2);
+                    y += RIBBON_SECTION_EXTRA;
+                }
                 int w = i == selectedIndex ? RIBBON_SELECTED_W : RIBBON_W;
                 ribbons.add(new Ribbon(i, bookX - w + RIBBON_OVERLAP, y, w, RIBBON_H));
                 y += RIBBON_H + RIBBON_GAP;
             }
-            return new RibbonBar(List.copyOf(ribbons), null, null, 0, 1, chapterCount);
+            return new RibbonBar(List.copyOf(ribbons), null, null, 0, 1, chapterCount, List.copyOf(dividerYs));
         }
         int inner = room - 2 * (RIBBON_ARROW_H + RIBBON_GAP);
         boolean arrows = inner >= RIBBON_H;
@@ -271,12 +300,40 @@ final class BookTreeLayout {
         int per = Math.max(1, (inner + RIBBON_GAP) / (RIBBON_H + RIBBON_GAP));
         int pages = (chapterCount + per - 1) / per;
         int p = Math.max(0, Math.min(page, pages - 1));
-        int shown = Math.min(per, chapterCount - p * per);
-        int groupH = shown * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP;
+        int start = p * per;
+        int shown = Math.min(per, chapterCount - start);
+        int pageDividers = 0;
+        if (dividerBefore != null) {
+            for (int i = 1; i < shown; i++) {
+                int idx = start + i;
+                if (idx < dividerBefore.length && dividerBefore[idx]) {
+                    pageDividers++;
+                }
+            }
+        }
+        int groupH = shown * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP + pageDividers * RIBBON_SECTION_EXTRA;
+        while (shown > 1 && groupH > inner) {
+            shown--;
+            pageDividers = 0;
+            if (dividerBefore != null) {
+                for (int i = 1; i < shown; i++) {
+                    int idx = start + i;
+                    if (idx < dividerBefore.length && dividerBefore[idx]) {
+                        pageDividers++;
+                    }
+                }
+            }
+            groupH = shown * (RIBBON_H + RIBBON_GAP) - RIBBON_GAP + pageDividers * RIBBON_SECTION_EXTRA;
+        }
         int y = top + (arrows ? RIBBON_ARROW_H + RIBBON_GAP : 0) + Math.max(0, (inner - groupH) / 2);
         List<Ribbon> ribbons = new ArrayList<>(shown);
+        List<Integer> dividerYs = new ArrayList<>(pageDividers);
         for (int i = 0; i < shown; i++) {
-            int index = p * per + i;
+            int index = start + i;
+            if (i > 0 && dividerBefore != null && index < dividerBefore.length && dividerBefore[index]) {
+                dividerYs.add(y + (RIBBON_SECTION_EXTRA - RIBBON_GAP) / 2);
+                y += RIBBON_SECTION_EXTRA;
+            }
             int w = index == selectedIndex ? RIBBON_SELECTED_W : RIBBON_W;
             ribbons.add(new Ribbon(index, bookX - w + RIBBON_OVERLAP, y, w, RIBBON_H));
             y += RIBBON_H + RIBBON_GAP;
@@ -285,7 +342,7 @@ final class BookTreeLayout {
                 arrows ? new GuidePageLayout.Rect(bookX - RIBBON_W + RIBBON_OVERLAP, top, RIBBON_W, RIBBON_ARROW_H) : null,
                 arrows ? new GuidePageLayout.Rect(bookX - RIBBON_W + RIBBON_OVERLAP, bottom - RIBBON_ARROW_H, RIBBON_W,
                         RIBBON_ARROW_H) : null,
-                p, pages, per);
+                p, pages, per, List.copyOf(dividerYs));
     }
 
     /** One right-edge utility ribbon ({@code "settings"}, {@code "search"}, {@code "toggle"}) and its box. */
@@ -293,17 +350,14 @@ final class BookTreeLayout {
     }
 
     /**
-     * Lays out the right-edge utility ribbons from bottom to top above the size switch ({@code bookY + bookH - 22}):
-     * {@code settings}, then {@code search}, then {@code toggle}. Passing the same {@code showSettings}/{@code showSearch}
-     * flags in both {@code book_tree} and {@code spread} modes pins the {@code toggle} ribbon to the exact same
-     * coordinate for one-click round-trip toggling.
+     * Lays out the right-edge utility ribbons from bottom to top near the lower fore-edge:
+     * {@code settings}, then {@code search}, then {@code toggle}.
      */
     static List<RightRibbon> rightEdgeRibbons(int bookX, int bookY, int bookW, int bookH,
                                               boolean showSettings, boolean showSearch, boolean showToggle) {
         List<RightRibbon> out = new ArrayList<>(3);
         int rx = bookX + bookW - RIBBON_OVERLAP;
-        int sizeY = bookY + bookH - 16 - 6;
-        int cursorBottom = sizeY - 4;
+        int cursorBottom = bookY + bookH - 14;
         if (showSettings) {
             int y = cursorBottom - RIBBON_H;
             out.add(new RightRibbon("settings", rx, y, RIBBON_W, RIBBON_H));

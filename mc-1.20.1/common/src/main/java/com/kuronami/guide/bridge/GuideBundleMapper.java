@@ -116,9 +116,8 @@ public final class GuideBundleMapper {
                     perBook.addProperty(key, meta);
                 }
             }
-            // the book's vessel travels whole: palette, backdrop, sounds and frame may be an object or a
-            // resource id string, so the element is copied as written instead of flattened to text
-            for (String key : List.of("palette", "backdrop", "sounds", "frame", "screen")) {
+            // the book's vessel, shell style, overview mode and gallery preset travel whole as written
+            for (String key : List.of("palette", "backdrop", "sounds", "frame", "screen", "shell", "overview", "gallery")) {
                 JsonElement vessel = book.raw().get(key);
                 if (vessel != null && !vessel.isJsonNull()) {
                     perBook.add(key, vessel.deepCopy());

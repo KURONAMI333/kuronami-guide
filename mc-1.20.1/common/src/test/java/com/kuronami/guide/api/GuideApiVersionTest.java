@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GuideApiVersionTest {
 
     @Test
-    void apiVersionIsFour() {
-        assertEquals(4, GuideApi.apiVersion());
+    void apiVersionIsFive() {
+        assertEquals(5, GuideApi.apiVersion());
     }
 
     @Test
@@ -25,6 +25,7 @@ class GuideApiVersionTest {
         assertTrue(GuideApi.supports(GuideApi.Feature.PARTS));
         assertTrue(GuideApi.supports(GuideApi.Feature.CUSTOM_PAGES));
         assertTrue(GuideApi.supports(GuideApi.Feature.CODEX_HOOKS));
+        assertTrue(GuideApi.supports(GuideApi.Feature.MODEL_STAGE));
         assertFalse(GuideApi.supports(null));
     }
 }
