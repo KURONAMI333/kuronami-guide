@@ -790,5 +790,9 @@
   "screen.kuronami_guide.sidebar.forward": "Вперёд",
   "screen.kuronami_guide.page.close_tip": "Закрыть",
   "screen.kuronami_guide.page.prev_tip": "Предыдущая запись",
-  "screen.kuronami_guide.page.next_tip": "Следующая запись"
+  "screen.kuronami_guide.page.next_tip": "Следующая запись",
+  "screen.kuronami_guide.library_search_hint": "Поиск по всем книгам… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "Продолжить",
+  "screen.kuronami_guide.smart_focus_tip": "Фокус на активных заданиях (Space)",
+  "screen.kuronami_guide.progress_claim_next": "Забрать: %s"
 }

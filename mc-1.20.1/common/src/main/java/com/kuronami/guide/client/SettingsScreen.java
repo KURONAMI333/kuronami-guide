@@ -252,7 +252,7 @@ public final class SettingsScreen extends Screen {
 
             @Override
             public void click() {
-                ClientConfig.keepRailOpen = !ClientConfig.keepRailOpen;
+                ClientConfig.setKeepRailOpenExplicit(!ClientConfig.keepRailOpen());
             }
         });
         addRow("text_size", new Row() {

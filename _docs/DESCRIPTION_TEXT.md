@@ -114,7 +114,7 @@ These take a whole line of their own, and may not be nested inside a sentence.
 - `{quest_card:<chapter/node> title="..."}` draws a card for one quest.
 - `{button:event=<ns:event_id> label="..." done_label="..." when="..."}` draws a button that fires the named event. While the `when` condition holds, the button shows `done_label` instead of `label` and does not fire.
 - `{page_type:<ns:id> key=value ...}` at the head of a page hands the whole page to another mod's renderer. The rest of the description is ignored.
-- `{scene:<ns:id>}` draws a 3D scene. Scene JSONs are declared in the data (see DATA_MODEL.md); `"projection": "isometric"` opens at the isometric angle, and spatial `annotations` (`box` with `from`/`to`, `line` with `from`/`to`, `diamond` with `pos`, each with optional `color`, `label`, `tooltip`, `text`) render interactive 3D callout wireframes and hover tooltips in both embedded and fullscreen views.
+- `{scene:<ns:id>}` draws an interactive 3D scene with a compact single-row playback/step toolbar (replaced in place by step captions so the 3D stage stays full height) and fullscreen viewer. Scene JSONs are declared in the data (see DATA_MODEL.md); `"projection": "isometric"` opens at the isometric angle, and spatial `annotations` (`box` with `from`/`to`, `line` with `from`/`to`, `diamond` with `pos`, each with optional `color`, `label`, `tooltip`, `text`) render numbered `13×13` callout pins with automatic separation (`annotation_style: "numbered_pin"|"wireframe"`) and interactive hover/click callouts in both embedded and fullscreen views.
 
 ```json
 "description": "{toc}\n# Materials\n{spotlight:minecraft:iron_ingot,minecraft:coal title=\"Needed\"}"

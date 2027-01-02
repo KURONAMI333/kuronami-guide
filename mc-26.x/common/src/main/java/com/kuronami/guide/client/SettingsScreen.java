@@ -255,7 +255,7 @@ public final class SettingsScreen extends GuideScreen {
 
             @Override
             public void click() {
-                ClientConfig.keepRailOpen = !ClientConfig.keepRailOpen;
+                ClientConfig.setKeepRailOpenExplicit(!ClientConfig.keepRailOpen());
             }
         });
         addRow("text_size", new Row() {

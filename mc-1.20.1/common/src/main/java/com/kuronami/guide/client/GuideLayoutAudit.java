@@ -58,6 +58,8 @@ public final class GuideLayoutAudit {
         ORPHAN_HEADING_OR_GRID_SPLIT,
         TRAILING_BLANK_PAGE,
         THEME_CONTRAST_OR_LUMINANCE,
+        NAV_OVERLAP_OR_OVERFLOW,
+        ANNOTATION_PIN_OVERLAP_OR_OVERFLOW,
         PARSE_ERROR
     }
 
@@ -128,6 +130,11 @@ public final class GuideLayoutAudit {
         @Override
         public int sceneHeight(String target, int width) {
             return 130;
+        }
+
+        @Override
+        public int sceneControlsHeight(String target) {
+            return com.kuronami.guide.scene.GuideScene.CONTROLS;
         }
 
         @Override
@@ -205,6 +212,14 @@ public final class GuideLayoutAudit {
         List<PageDoc.Block> blocks = PageDoc.parse(parsedLines);
 
         for (Viewport vp : MATRIX_VIEWPORTS) {
+            BookAppearance.Metrics responsive = BookAppearance.responsive(
+                    vp.width(), vp.height(), BookAppearance.Metrics.DEFAULT, false);
+            ScrollUnrollMath.ScrollFrame scrollFrame = ScrollUnrollMath.computeFrame(vp.width(), vp.height());
+            if (scrollFrame.innerW() <= 0 || scrollFrame.innerH() <= 0) {
+                findings.add(new Finding(CheckKind.NAV_OVERLAP_OR_OVERFLOW, "FAIL", entryKey, locale, vp.id(),
+                        "ScrollUnrollMath.computeFrame produced non-positive inner area: "
+                                + scrollFrame.innerW() + "x" + scrollFrame.innerH()));
+            }
             SpreadPageLayout.Input input = new SpreadPageLayout.Input(
                     effChapter == null ? "" : effChapter,
                     effTitle == null ? "" : effTitle,
@@ -212,7 +227,7 @@ public final class GuideLayoutAudit {
                     true, true, false, true, true, false, 0, 0,
                     blocks, null, null, List.of(), List.of(), 1f);
             SpreadPageLayout.Document doc = SpreadPageLayout.layout(
-                    BookAppearance.Metrics.DEFAULT, HEADLESS_MEASURER, vp.width(), vp.height(), input);
+                    responsive, HEADLESS_MEASURER, vp.width(), vp.height(), input);
 
             // Check (1) Entry title wrap >= 3 lines or extreme single-line truncation risk
             if (!doc.spreads().isEmpty() && doc.spreads().get(0).left().header() != null) {
@@ -467,6 +482,7 @@ public final class GuideLayoutAudit {
         }
 
         Path scenesDir = guideDir.resolve("scenes");
+        List<Map.Entry<String, SceneSpec>> parsedScenes = new ArrayList<>();
         if (Files.isDirectory(scenesDir)) {
             try (Stream<Path> stream = Files.list(scenesDir)) {
                 for (Path p : stream.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
@@ -476,6 +492,8 @@ public final class GuideLayoutAudit {
                         if (!res.ok()) {
                             findings.add(new Finding(CheckKind.PARSE_ERROR, "FAIL", p.getFileName().toString(),
                                     "all", "all", "scene parse errors: " + res.errors()));
+                        } else if (res.spec() != null) {
+                            parsedScenes.add(Map.entry(p.getFileName().toString(), res.spec()));
                         }
                     } catch (Exception ex) {
                         crashes++;
@@ -485,9 +503,11 @@ public final class GuideLayoutAudit {
                 }
             }
         }
+        findings.addAll(auditSceneAnnotationPins(parsedScenes));
 
         String namespace = guideDir.getParent() != null ? guideDir.getParent().getFileName().toString() : "";
         Path chaptersDir = guideDir.resolve("chapters");
+        Map<String, List<JsonObject>> bookChapterMeta = new LinkedHashMap<>();
         if (Files.isDirectory(chaptersDir)) {
             try (Stream<Path> stream = Files.list(chaptersDir)) {
                 for (Path p : stream.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
@@ -496,6 +516,12 @@ public final class GuideLayoutAudit {
                     try {
                         JsonObject ch = JsonParser.parseString(Files.readString(p, StandardCharsets.UTF_8))
                                 .getAsJsonObject();
+                        String bookKey = str(ch, "book", namespace + ":default");
+                        JsonObject metaRec = new JsonObject();
+                        metaRec.addProperty("id", chId);
+                        metaRec.addProperty("title", str(ch, "title", ""));
+                        metaRec.addProperty("section", str(ch, "section", ""));
+                        bookChapterMeta.computeIfAbsent(bookKey, k -> new ArrayList<>()).add(metaRec);
                         String chTitleRaw = str(ch, "title", "");
                         JsonElement itemsEl = ch.has("nodes") ? ch.get("nodes") : ch.get("items");
                         if (itemsEl == null || !itemsEl.isJsonObject()) {
@@ -545,8 +571,122 @@ public final class GuideLayoutAudit {
             }
         }
 
+        findings.addAll(auditBookNavLayouts(bookChapterMeta, namespace, jaLang, enLang));
         findings.addAll(auditBuiltInThemes());
         return new AuditReport(sourceName, books, chapters, entries, scenes, crashes, List.copyOf(findings));
+    }
+
+    /** Audits {@link BookNavLayout} across every discovered book, locale, and viewport for overlap or screen overflow. */
+    static List<Finding> auditBookNavLayouts(Map<String, List<JsonObject>> bookChapterMeta, String namespace,
+                                             Map<String, String> jaLang, Map<String, String> enLang) {
+        List<Finding> out = new ArrayList<>();
+        for (Map.Entry<String, List<JsonObject>> entry : bookChapterMeta.entrySet()) {
+            String bookKey = entry.getKey();
+            List<JsonObject> rawChapters = entry.getValue();
+            if (rawChapters.isEmpty()) {
+                continue;
+            }
+            for (String locale : MATRIX_LOCALES) {
+                Map<String, String> dict = "ja_jp".equals(locale) ? jaLang : enLang;
+                List<BookNavLayout.ChapterItem> items = new ArrayList<>(rawChapters.size());
+                for (JsonObject ch : rawChapters) {
+                    String chId = str(ch, "id", "");
+                    String titleRaw = str(ch, "title", "");
+                    String secRaw = str(ch, "section", "");
+                    String trTitle = !titleRaw.isEmpty() ? translate(titleRaw, dict)
+                            : firstPresent(dict, chId,
+                            "progression." + namespace + "." + chId + ".title",
+                            "chapter." + chId + ".title");
+                    String trSec = secRaw.isEmpty() ? null : translate(secRaw, dict);
+                    if ("pseudo_140".equals(locale)) {
+                        trTitle = expandPseudo140(trTitle);
+                        trSec = trSec == null ? null : expandPseudo140(trSec);
+                    }
+                    items.add(new BookNavLayout.ChapterItem(chId, trTitle, trSec, false));
+                }
+                String indexLabel = "ja_jp".equals(locale) ? "目次" : "Index";
+                for (Viewport vp : MATRIX_VIEWPORTS) {
+                    BookAppearance.Metrics mt = BookAppearance.responsive(
+                            vp.width(), vp.height(), BookAppearance.Metrics.DEFAULT, false);
+                    int bookX = (vp.width() - mt.bookW()) / 2;
+                    int bookY = (vp.height() - mt.bookH()) / 2;
+                    int headerLeftX = bookX + mt.leftPage().x() + mt.padOuter();
+                    int headerRightX = bookX + mt.rightPage().x() + mt.rightPage().w() - mt.padOuter();
+                    int headerY = bookY + mt.leftPage().y() + mt.padTop() + 1;
+                    BookNavLayout.HeaderPlan plan = BookNavLayout.layoutHeader(
+                            "auto", items, 0, bookX, bookY, mt.bookW(), headerLeftX, headerRightX, headerY,
+                            BookAppearance.sliceable(BookAppearance.Metrics.DEFAULT), true, true, true, true, true, indexLabel,
+                            s -> HEADLESS_MEASURER.width(s, 1f));
+                    if (BookNavLayout.hasOverlap(plan)) {
+                        out.add(new Finding(CheckKind.NAV_OVERLAP_OR_OVERFLOW, "FAIL", bookKey, locale, vp.id(),
+                                "BookNavLayout header elements or top tabs overlap"));
+                    }
+                    for (BookNavLayout.TopTab tab : plan.topTabs()) {
+                        if (tab.y() < 0 || tab.x() < 0 || tab.x() + tab.w() > vp.width()) {
+                            out.add(new Finding(CheckKind.NAV_OVERLAP_OR_OVERFLOW, "FAIL", bookKey, locale, vp.id(),
+                                    "BookNavLayout top tab overflows viewport: " + tab));
+                        }
+                    }
+                    int canvasY = headerY + 20;
+                    int canvasH = Math.max(40, (bookY + mt.leftPage().y() + mt.leftPage().h() - mt.padBottom()) - canvasY);
+                    BookNavLayout.DrawerPlan drawer = BookNavLayout.layoutDrawer(
+                            items, headerLeftX, canvasY, Math.max(40, headerRightX - headerLeftX), canvasH, mt.bookW());
+                    if (drawer.x() < 0 || drawer.x() + drawer.w() > headerRightX) {
+                        out.add(new Finding(CheckKind.NAV_OVERLAP_OR_OVERFLOW, "FAIL", bookKey, locale, vp.id(),
+                                "BookNavLayout drawer exceeds board inner bounds"));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Audits {@link com.kuronami.guide.scene.AnnotationPinLayout} across every scene and viewport for overlap/overflow. */
+    static List<Finding> auditSceneAnnotationPins(List<Map.Entry<String, SceneSpec>> parsedScenes) {
+        List<Finding> out = new ArrayList<>();
+        for (Map.Entry<String, SceneSpec> entry : parsedScenes) {
+            String sceneName = entry.getKey();
+            SceneSpec spec = entry.getValue();
+            List<SceneSpec.BoxAnnotation> boxes = new ArrayList<>();
+            for (SceneSpec.Annotation ann : spec.annotations()) {
+                if (ann instanceof SceneSpec.BoxAnnotation box && !box.hoverText().isEmpty()) {
+                    boxes.add(box);
+                }
+            }
+            if (boxes.isEmpty()) {
+                continue;
+            }
+            int size = Math.max(1, spec.size());
+            double cx = size / 2.0;
+            double cy = Math.max(1.0, size / 2.0);
+            double cz = size / 2.0;
+            for (Viewport vp : MATRIX_VIEWPORTS) {
+                BookAppearance.Metrics mt = BookAppearance.responsive(
+                        vp.width(), vp.height(), BookAppearance.Metrics.DEFAULT, false);
+                int frameW = Math.max(80, mt.leftPage().w() - mt.padOuter() - mt.padInner() + 8);
+                int frameH = Math.max(80, mt.leftPage().h() - mt.padTop() - mt.padBottom() - 60);
+                double scale = Math.min(frameW, frameH) * 0.72 / Math.max(1.5, size);
+                com.kuronami.guide.scene.ScenePicker.View view = new com.kuronami.guide.scene.ScenePicker.View(
+                        cx, cy, cz, spec.initialYaw(), spec.initialPitch(), scale, 0, 0, frameW, frameH);
+                List<com.kuronami.guide.scene.AnnotationPinLayout.PinInput> inputs = new ArrayList<>(boxes.size());
+                for (int i = 0; i < boxes.size(); i++) {
+                    SceneSpec.BoxAnnotation box = boxes.get(i);
+                    double mx = (box.from().x() + box.to().x()) * 0.5;
+                    double topY = Math.max(box.from().y(), box.to().y()) + 0.15;
+                    double mz = (box.from().z() + box.to().z()) * 0.5;
+                    double[] proj = com.kuronami.guide.scene.ScenePicker.forwardProject(mx, topY, mz, view);
+                    inputs.add(new com.kuronami.guide.scene.AnnotationPinLayout.PinInput(
+                            i, proj[0], proj[1], 0xFF5EC4FF, box.useThemeColor()));
+                }
+                List<com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin> placed =
+                        com.kuronami.guide.scene.AnnotationPinLayout.resolveCollisions(inputs, 0, 0, frameW, frameH);
+                if (com.kuronami.guide.scene.AnnotationPinLayout.hasOverlapOrOverflow(placed, 0, 0, frameW, frameH)) {
+                    out.add(new Finding(CheckKind.ANNOTATION_PIN_OVERLAP_OR_OVERFLOW, "FAIL", sceneName,
+                            "all", vp.id(), "AnnotationPinLayout pins overlap or overflow frame " + frameW + "x" + frameH));
+                }
+            }
+        }
+        return out;
     }
 
     private static Map<String, String> loadLang(Path guideDir, String locale) {

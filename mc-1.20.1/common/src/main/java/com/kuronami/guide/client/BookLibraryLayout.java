@@ -23,6 +23,8 @@ final class BookLibraryLayout {
     static final int HANDBOOK_COMPACT_H = 56;
     static final int CATEGORY_H = 18;
     static final int HEADER_BTN = 18;
+    static final int SEARCH_BAR_H = 18;
+    static final int SEARCH_BAR_MAX_W = 220;
 
     private BookLibraryLayout() {
     }
@@ -58,7 +60,8 @@ final class BookLibraryLayout {
     static Plan layout(int screenW, int screenH, boolean hasParent, boolean hasSubtitle, List<BookSpec> books) {
         int sw = Math.max(200, screenW);
         int sh = Math.max(160, screenH);
-        int viewTop = hasSubtitle ? 44 : 34;
+        int searchBarY = hasSubtitle ? 36 : 26;
+        int viewTop = searchBarY + SEARCH_BAR_H + 8;
         int viewBottom = Math.max(viewTop + 48, sh - 12);
 
         List<BookSpec> safeBooks = books == null ? List.of() : books;
@@ -100,8 +103,9 @@ final class BookLibraryLayout {
         int gridX = (sw - gridW) / 2;
         GuidePageLayout.Rect backBtn = hasParent
                 ? new GuidePageLayout.Rect(Math.max(10, gridX), 10, HEADER_BTN, HEADER_BTN) : null;
-        GuidePageLayout.Rect searchBtn = new GuidePageLayout.Rect(
-                Math.min(sw - 10 - HEADER_BTN, gridX + gridW - HEADER_BTN), 10, HEADER_BTN, HEADER_BTN);
+        // Independent full-text search trigger row aligned to gridX below title/subtitle (zero center-title collision even at 427x240)
+        int searchBarW = Math.min(gridW, SEARCH_BAR_MAX_W);
+        GuidePageLayout.Rect searchBtn = new GuidePageLayout.Rect(gridX, searchBarY, searchBarW, SEARCH_BAR_H);
 
         List<PlacedCard> placedCards = new ArrayList<>(safeBooks.size());
         List<PlacedCategory> placedCategories = new ArrayList<>();

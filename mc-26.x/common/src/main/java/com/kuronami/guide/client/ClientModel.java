@@ -578,6 +578,14 @@ public final class ClientModel {
             return gallery.overlay(chapter == null ? null : chapter.gallery);
         }
 
+        /** Effective {@code tree.card_mode} for a chapter ({@code auto}, {@code cards}, or {@code nodes}). */
+        public String effectiveTreeCardMode(@Nullable Chapter chapter) {
+            if (chapter != null && chapter.treeCardMode != null) {
+                return chapter.treeCardMode;
+            }
+            return shell.treeCardMode();
+        }
+
         static @Nullable String normalizeNodeLabels(@Nullable String raw, @Nullable String fallback) {
             if (raw == null || raw.isBlank()) {
                 return fallback;
@@ -1087,6 +1095,8 @@ public final class ClientModel {
         public final int defaultDetailWidth;
         /** Optional chapter-level {@code node_labels} override ({@code current|milestones|all}), or null to inherit book. */
         public final @Nullable String nodeLabels;
+        /** Optional chapter-level {@code tree.card_mode} override ({@code auto|cards|nodes}), or null to inherit book. */
+        public final @Nullable String treeCardMode;
         /** The chapter's {@code features} over its book's switches, resolved as the server resolves them. */
         public final BookFeatures features;
 
@@ -1095,6 +1105,9 @@ public final class ClientModel {
             String book = o.has("book") && o.get("book").isJsonPrimitive() ? o.get("book").getAsString() : null;
             this.bookId = book == null || book.isBlank() ? null : book;
             this.nodeLabels = BookMeta.normalizeNodeLabels(str(o, "node_labels"), null);
+            JsonObject treeObj = o.has("tree") && o.get("tree").isJsonObject() ? o.getAsJsonObject("tree") : null;
+            String rawCardMode = treeObj != null ? str(treeObj, "card_mode") : null;
+            this.treeCardMode = rawCardMode == null ? null : BookFlowCardLayout.normalizeCardMode(rawCardMode);
             JsonObject chapterFeatures = o.has("features") && o.get("features").isJsonObject()
                     ? o.getAsJsonObject("features") : null;
             this.features = m.bookFeatures(this.bookId).overlay(chapterFeatures);
@@ -1629,11 +1642,15 @@ public final class ClientModel {
                         rewards.stream().map(r -> r.getHoverName().getString()).toList(),
                         choice.stream().map(r -> r.getHoverName().getString()).toList(),
                         descriptionText);
+                String liveDesc = GuideSearch.flatten(descriptionText, PageTargets::resolveLiveItemName);
+                if (!liveDesc.isEmpty()) {
+                    searchText = searchText + " " + liveDesc;
+                }
                 if (flavor != null) {
-                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString());
+                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString(), PageTargets::resolveLiveItemName);
                 }
                 if (flavorBy != null) {
-                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString());
+                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString(), PageTargets::resolveLiveItemName);
                 }
                 searchLanguage = language;
             }

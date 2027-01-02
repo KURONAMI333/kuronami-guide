@@ -790,5 +790,9 @@
   "screen.kuronami_guide.sidebar.forward": "Adelante",
   "screen.kuronami_guide.page.close_tip": "Cerrar",
   "screen.kuronami_guide.page.prev_tip": "Entrada anterior",
-  "screen.kuronami_guide.page.next_tip": "Siguiente entrada"
+  "screen.kuronami_guide.page.next_tip": "Siguiente entrada",
+  "screen.kuronami_guide.library_search_hint": "Buscar en todas las guías… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "Continuar",
+  "screen.kuronami_guide.smart_focus_tip": "Enfocar progreso activo (Space)",
+  "screen.kuronami_guide.progress_claim_next": "Reclamar: %s"
 }

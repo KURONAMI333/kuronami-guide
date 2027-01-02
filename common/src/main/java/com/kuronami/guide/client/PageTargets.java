@@ -76,7 +76,7 @@ public final class PageTargets {
 
     /**
      * Resolves an item id ({@code ns:item}) or item tag ({@code #ns:tag}) to its localized live display name for
-     * search excerpts, card summaries, and search haystacks (Molta R19d fix A). Returns {@code ""} when registries
+     * search excerpts, card summaries, and search haystacks. Returns {@code ""} when registries
      * are unavailable or the id does not match a known item.
      */
     public static String resolveLiveItemName(@Nullable String spec) {

@@ -790,5 +790,9 @@
   "screen.kuronami_guide.sidebar.forward": "前进",
   "screen.kuronami_guide.page.close_tip": "关闭",
   "screen.kuronami_guide.page.prev_tip": "上一条目",
-  "screen.kuronami_guide.page.next_tip": "下一条目"
+  "screen.kuronami_guide.page.next_tip": "下一条目",
+  "screen.kuronami_guide.library_search_hint": "搜索全部指南… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "继续",
+  "screen.kuronami_guide.smart_focus_tip": "聚焦当前进度 (Space)",
+  "screen.kuronami_guide.progress_claim_next": "可领取：%s"
 }

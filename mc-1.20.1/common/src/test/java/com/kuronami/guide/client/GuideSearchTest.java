@@ -164,4 +164,28 @@ class GuideSearchTest {
         assertFalse(GuideSearch.descriptionMatches(raw, "style=box"));
         assertFalse(GuideSearch.descriptionMatches(raw, "tone=warn"));
     }
+
+    @Test
+    void itemNameAndLabelledTokensExpandCleanlyWithoutSpuriousSpacesInJapanese() {
+        java.util.Map<String, String> names = java.util.Map.of(
+                "example:pressure_drum", "圧力ドラム",
+                "example:steam_valve", "蒸気弁",
+                "#example:copper_ores", "銅鉱石"
+        );
+        java.util.function.Function<String, String> resolver = names::get;
+
+        String jp = "ボイラーや{item_name:example:pressure_drum}で充填して使います。";
+        assertEquals("ボイラーや圧力ドラムで充填して使います。", GuideSearch.plain(jp, resolver));
+        assertTrue(GuideSearch.flatten(jp, resolver).contains("ボイラーや圧力ドラムで充填して"));
+
+        String labelled = "{item:example:steam_valve label}と{tag:example:copper_ores badge}を組み合わせます。";
+        assertEquals("蒸気弁と銅鉱石を組み合わせます。", GuideSearch.plain(labelled, resolver));
+        assertFalse(GuideSearch.plain(labelled, resolver).contains("{item:"));
+        assertFalse(GuideSearch.plain(labelled, resolver).contains("{tag:"));
+
+        // Null resolver or unknown item drops token cleanly without leaking raw syntax
+        String fallback = GuideSearch.plain("装置は{item_name:example:unknown_part}で動きます。", null);
+        assertFalse(fallback.contains("item_name"), fallback);
+        assertFalse(fallback.contains("{"), fallback);
+    }
 }

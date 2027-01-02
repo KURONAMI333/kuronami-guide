@@ -57,6 +57,63 @@ public final class PageTargets {
                             String blockState, String nbt) {
     }
 
+    private static long entitySpecCacheRevision = Long.MIN_VALUE;
+    private static final java.util.Map<String, List<EntitySpec>> ENTITY_SPEC_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Cached {@link #entitySpecs(String)} per guide revision, avoiding per-frame PageDoc parsing in gallery cards. */
+    public static List<EntitySpec> cachedEntitySpecs(@Nullable String nodeKey) {
+        if (nodeKey == null || nodeKey.isBlank()) {
+            return List.of();
+        }
+        long rev = ClientProgress.revision();
+        if (rev != entitySpecCacheRevision) {
+            ENTITY_SPEC_CACHE.clear();
+            entitySpecCacheRevision = rev;
+        }
+        return ENTITY_SPEC_CACHE.computeIfAbsent(nodeKey, PageTargets::entitySpecs);
+    }
+
+    /**
+     * Resolves an item id ({@code ns:item}) or item tag ({@code #ns:tag}) to its localized live display name for
+     * search excerpts, card summaries, and search haystacks. Returns {@code ""} when registries
+     * are unavailable or the id does not match a known item.
+     */
+    public static String resolveLiveItemName(@Nullable String spec) {
+        if (spec == null || spec.isBlank()) {
+            return "";
+        }
+        String trimmed = spec.strip();
+        try {
+            if (trimmed.startsWith("#")) {
+                net.minecraft.resources.ResourceLocation tagId =
+                        net.minecraft.resources.ResourceLocation.tryParse(trimmed.substring(1));
+                if (tagId == null) {
+                    return "";
+                }
+                var tagKey = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, tagId);
+                for (var holder : net.minecraft.core.registries.BuiltInRegistries.ITEM.getTagOrEmpty(tagKey)) {
+                    net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(holder.value());
+                    if (!stack.isEmpty()) {
+                        return stack.getHoverName().getString();
+                    }
+                }
+                return "";
+            }
+            net.minecraft.resources.ResourceLocation rl = net.minecraft.resources.ResourceLocation.tryParse(trimmed);
+            if (rl == null) {
+                return "";
+            }
+            var itemOpt = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(rl);
+            if (itemOpt.isPresent() && itemOpt.get() != net.minecraft.world.item.Items.AIR) {
+                return new net.minecraft.world.item.ItemStack(itemOpt.get()).getHoverName().getString();
+            }
+        } catch (RuntimeException ignored) {
+            // Headless unit test environment without Minecraft registries
+        }
+        return "";
+    }
+
     /** Every active {@code {entity_view:...}} block of an entry's page, in drawing order. */
     public static List<EntitySpec> entitySpecs(@Nullable String nodeKey) {
         List<EntitySpec> out = new ArrayList<>();

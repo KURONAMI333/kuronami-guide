@@ -1379,7 +1379,15 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 spreadDoc.bookW(), spreadDoc.bookH());
         page = new GuidePageLayout.Page(book, 0, c.y() - spreadDoc.bookY(), c.x(), c.w(), c.y(),
                 c.y() + c.h(), 0, null, null, List.of(), null, null, 0, 0, null);
-        int[] sc = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, c.x(), c.y(), c.x() + c.w(),
+        int clipX0 = c.x();
+        int clipX1 = c.x() + c.w();
+        for (GuidePageLayout.Placed placed : side.blocks()) {
+            if (placed instanceof GuidePageLayout.PlacedScene ps) {
+                clipX0 = Math.min(clipX0, Math.max(side.pageRect().x() + 1, ps.x()));
+                clipX1 = Math.max(clipX1, Math.min(side.pageRect().right() - 1, ps.x() + ps.w()));
+            }
+        }
+        int[] sc = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, clipX0, c.y(), clipX1,
                 c.y() + c.h());
         sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
@@ -2583,8 +2591,13 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
     }
 
     private void drawTable(GuiGraphicsExtractor g, GuidePageLayout.PlacedTable table, int off, int mouseX, int mouseY) {
-        int top = table.y() + off;
-        int bottom = top + table.h();
+        if (table.rows().isEmpty()) {
+            return;
+        }
+        int bottom = table.y() + off + table.h();
+        int headerRule = Tiles.withAlpha(Ui.HAIRLINE, 0.90f);
+        int rowRule = Tiles.withAlpha(Ui.HAIRLINE, 0.32f);
+        int zebraTint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0A000000;
         int dataRow = 0;
         for (GuidePageLayout.TableRow row : table.rows()) {
             int ry = row.y() + off;
@@ -2594,32 +2607,28 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 }
             } else {
                 if ((dataRow & 1) == 1) {
-                    int tint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0D000000;
-                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), tint);
+                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), zebraTint);
                 }
                 dataRow++;
             }
         }
         for (GuidePageLayout.TableRow row : table.rows()) {
-            int ry = row.y() + off;
             int color = row.header() ? Ui.PAGE_HEADING : Ui.TEXT;
             for (GuidePageLayout.TableCell cell : row.cells()) {
                 drawLines(g, cell.lines(), off, 1f, color, mouseX, mouseY);
             }
         }
-        for (GuidePageLayout.TableRow row : table.rows()) {
+        // Lightweight book typography: solid header underline + subtle horizontal row rules, zero vertical gridlines.
+        for (int i = 0; i < table.rows().size(); i++) {
+            GuidePageLayout.TableRow row = table.rows().get(i);
             int ry = row.y() + off;
-            g.fill(table.x(), ry, table.x() + table.w(), ry + 1, Ui.HAIRLINE);
+            if (row.header()) {
+                g.fill(table.x(), ry + row.h(), table.x() + table.w(), ry + row.h() + 1, headerRule);
+            } else if (i > 1) {
+                g.fill(table.x(), ry - 1, table.x() + table.w(), ry, rowRule);
+            }
         }
-        if (!table.rows().isEmpty()) {
-            g.fill(table.x(), bottom - 1, table.x() + table.w(), bottom, Ui.HAIRLINE);
-        }
-        int colX = table.x();
-        for (int i = 0; i < table.colWidths().size(); i++) {
-            colX += table.colWidths().get(i);
-            int lineX = i + 1 < table.colWidths().size() ? colX : table.x() + table.w() - 1;
-            g.fill(lineX, top, lineX + 1, bottom, Ui.HAIRLINE);
-        }
+        g.fill(table.x(), bottom, table.x() + table.w(), bottom + 1, rowRule);
     }
 
     private void drawToc(GuiGraphicsExtractor g, GuidePageLayout.PlacedToc toc, int off, int mouseX, int mouseY) {
@@ -3520,26 +3529,12 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         }
         GuideScene scene = loaded.get();
         com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
-        int[] scissor = null;
-        if (spreadMode && (spreadScale != 1f || uiScaleRatio != 1f)) {
-            scissor = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, s.x(), y, s.x() + s.w(),
-                    y + scene.frameHeight());
-            scissor = GuideUiScale.toMcScissor(scissor[0], scissor[1], scissor[2], scissor[3], uiScaleRatio);
-        } else if (!spreadMode && uiScaleRatio != 1f) {
-            int y0 = page != null ? Math.max(y + 1, page.contentTop()) : y + 1;
-            int y1 = page != null ? Math.min(y + scene.frameHeight() - 1, page.contentBottom()) : y + scene.frameHeight() - 1;
-            scissor = GuideUiScale.toMcScissor(s.x() + 1, y0, s.x() + s.w() - 1, Math.max(y0, y1), uiScaleRatio);
-        }
-        GuideScene.setThemeAccent(Ui.ACCENT);
-        scene.renderView(g, font, s.x(), y, s.w(), partialTick, shown, scissor);
-        int fh = scene.frameHeight();
-        if (page != null) {
-            int top = Math.max(y, page.contentTop());
-            int bottom = Math.min(y + fh, page.contentBottom());
-            if (bottom > top) {
-                sceneHits.add(new SceneHit(scene, new GuidePageLayout.Rect(s.x(), top, s.w(), bottom - top)));
-            }
-        }
+        boolean showBar = s.showControls()
+                || options.unifiedBarShown(scene.hasLayers(), scene.hasInteractiveAnnotations(), true);
+        int fh = s.frameH() > 0 ? s.frameH() : Math.max(1, s.h() - (showBar ? GuideScene.CONTROLS : 0));
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        GuideScene.setThemeStyle(Ui.ACCENT, light);
+
         SceneControlsDraw.MaterialsLayout card = null;
         if (options.materials() && shown && scene.materialsVisible()) {
             SceneControlsDraw.MaterialsLayout laid = SceneControlsDraw.materialsLayout(
@@ -3549,63 +3544,161 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
             }
         }
         boolean overCard = card != null && hit(mouseX, mouseY, card.cardX(), card.cardY(), card.cardW(), card.cardH());
+        // Update 3D pin/box hover before rendering so the single-box translucent highlight reacts with zero frame lag.
+        if (scene.usesAnnotationPins()) {
+            if (!overCard && shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
+                scene.updateAnnotationHover(mouseX, mouseY);
+            } else {
+                scene.clearAnnotationHover();
+            }
+        }
+
+        int[] scissor = null;
+        if (spreadMode && (spreadScale != 1f || uiScaleRatio != 1f)) {
+            scissor = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, s.x(), y, s.x() + s.w(),
+                    y + fh);
+            scissor = GuideUiScale.toMcScissor(scissor[0], scissor[1], scissor[2], scissor[3], uiScaleRatio);
+        } else if (!spreadMode && uiScaleRatio != 1f) {
+            int y0 = page != null ? Math.max(y + 1, page.contentTop()) : y + 1;
+            int y1 = page != null ? Math.min(y + fh - 1, page.contentBottom()) : y + fh - 1;
+            scissor = GuideUiScale.toMcScissor(s.x() + 1, y0, s.x() + s.w() - 1, Math.max(y0, y1), uiScaleRatio);
+        }
+        scene.renderView(g, font, s.x(), y, s.w(), fh, partialTick, shown, scissor);
+        if (page != null) {
+            int top = Math.max(y, page.contentTop());
+            int bottom = Math.min(y + fh, page.contentBottom());
+            if (bottom > top) {
+                sceneHits.add(new SceneHit(scene, new GuidePageLayout.Rect(s.x(), top, s.w(), bottom - top)));
+            }
+        }
+
+        GuideScene.AnnotationCaption activeCaption = scene.usesAnnotationPins() ? scene.activeAnnotationCaption() : null;
         if (!overCard && shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
-            List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
-            if (!annotation.isEmpty()) {
-                if (options.tooltip()) {
-                    hoverTip = annotation;
-                }
+            if (scene.usesAnnotationPins()) {
+                // In pins mode, annotation explanations render in the calm bottom caption card rather than a cursor tooltip.
                 BlockState hovered = scene.pick(mouseX, mouseY);
                 if (hovered != null && !hovered.isAir()) {
                     sceneHoverStack = sceneStackFor(scene, hovered);
-                }
-            } else {
-                BlockState hovered = scene.pick(mouseX, mouseY);
-                if (hovered != null && !hovered.isAir()) {
-                    if (options.tooltip()) {
+                    if (activeCaption == null && options.tooltip()) {
                         hoverTip = sceneHoverTip(scene, hovered, options.materials());
                     }
-                    sceneHoverStack = sceneStackFor(scene, hovered);
+                }
+            } else {
+                List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
+                if (!annotation.isEmpty()) {
+                    if (options.tooltip()) {
+                        hoverTip = annotation;
+                    }
+                    BlockState hovered = scene.pick(mouseX, mouseY);
+                    if (hovered != null && !hovered.isAir()) {
+                        sceneHoverStack = sceneStackFor(scene, hovered);
+                    }
+                } else {
+                    BlockState hovered = scene.pick(mouseX, mouseY);
+                    if (hovered != null && !hovered.isAir()) {
+                        if (options.tooltip()) {
+                            hoverTip = sceneHoverTip(scene, hovered, options.materials());
+                        }
+                        sceneHoverStack = sceneStackFor(scene, hovered);
+                    }
                 }
             }
         }
         if (card != null) {
             drawMaterialsCard(g, scene, card);
         }
-        drawSceneCornerChips(g, scene, options, s.x(), y, s.w(), mouseX, mouseY);
-        if (options.controlsRowShown(scene.hasLayers())) {
+        // Pillar 2 & 3: floating corner chips are removed; control bar (or active annotation caption) occupies y + fh.
+        if (activeCaption != null && shown) {
+            int barBottom = y + fh + (showBar ? GuideScene.CONTROLS : 0);
+            drawAnnotationCaptionBar(g, scene, activeCaption, s.x(), y, barBottom, s.w(), light, mouseX, mouseY);
+        } else if (showBar) {
             drawLayerRow(g, scene, s.x(), y + fh, s.w(), mouseX, mouseY);
+        } else {
+            scene.setExternalAnnotationHover(-1);
         }
     }
 
-    /** Corner chips over the frame: the expand opener, and the reset when the control row has no room for it. */
-    private void drawSceneCornerChips(GuiGraphicsExtractor g, GuideScene scene,
-                                      com.kuronami.guide.scene.SceneOptions options, int x, int y, int w,
-                                      int mouseX, int mouseY) {
-        int chip = 18;
-        int cx = x + w - chip - 4;
-        int cy = y + 4;
-        if (options.expand()) {
-            boolean over = hit(mouseX, mouseY, cx, cy, chip, chip);
-            Ui.surface(g, cx, cy, chip, chip, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-            Ui.outline(g, cx, cy, chip, chip, Ui.R2, Ui.HAIRLINE);
-            Tiles.icon(g, "plus", cx + (chip - 11) / 2f, cy + (chip - 11) / 2f, 11,
-                    over ? Ui.BRIGHT : Ui.MUTED);
-            if (over) {
-                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.scene_expand"));
+    /**
+     * Replaces the scene's bottom control bar with a calm, fully opaque, 1px-bordered caption card clamped strictly
+     * inside the scene's column (zero gutter crossing, zero 3D shrink, no decorative left vertical bar).
+     */
+    private void drawAnnotationCaptionBar(GuiGraphicsExtractor g, GuideScene scene, GuideScene.AnnotationCaption caption,
+                                          int x, int frameTop, int barBottom, int w, boolean light,
+                                          int mouseX, int mouseY) {
+        int padX = 5;
+        int padY = 4;
+        int badgeSz = 11;
+        int closeReserve = caption.pinned() ? 14 : 0;
+        int textX = x + padX + badgeSz + 4;
+        int titleRoom = Math.max(20, x + w - padX - closeReserve - textX);
+        int bodyRoom = Math.max(24, w - padX * 2);
+
+        String titleStr = caption.label() == null ? "" : caption.label().strip();
+        String bodyStr = caption.text() == null ? "" : caption.text().strip();
+        List<String> bodyLines = new ArrayList<>();
+        if (!bodyStr.isEmpty()) {
+            for (String para : bodyStr.split("\\r?\\n")) {
+                if (para.isBlank()) {
+                    continue;
+                }
+                for (String ln : GuidePageLayout.wrapLines(para.strip(), bodyRoom, bodyRoom,
+                        s -> Ui.textWidth(font, s))) {
+                    bodyLines.add(ln);
+                    if (bodyLines.size() >= 3) {
+                        break;
+                    }
+                }
+                if (bodyLines.size() >= 3) {
+                    break;
+                }
             }
-            bodyClick(cx, cy, chip, chip, () -> openSceneExpanded(scene));
-            cy += chip + 4;
         }
-        if (options.resetEscapesToCorner(scene.hasLayers())) {
-            boolean over = hit(mouseX, mouseY, cx, cy, chip, chip);
-            Ui.surface(g, cx, cy, chip, chip, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-            Ui.outline(g, cx, cy, chip, chip, Ui.R2, Ui.HAIRLINE);
-            Tiles.icon(g, "scene_replay", cx + (chip - 11) / 2f, cy + (chip - 11) / 2f, 11,
-                    over ? Ui.BRIGHT : Ui.MUTED);
-            bodyClick(cx, cy, chip, chip, () -> {
+        int lineH = 10;
+        int headerH = titleStr.isEmpty() ? 0 : 12;
+        int bodyH = bodyLines.isEmpty() ? 0 : bodyLines.size() * lineH;
+        int gap = (headerH > 0 && bodyH > 0) ? 2 : 0;
+        int cardH = Math.max(GuideScene.CONTROLS, padY * 2 + headerH + gap + bodyH);
+        int cardY = Math.max(frameTop + 2, barBottom - cardH);
+
+        int bg = light ? 0xFAF6ECDC : 0xFA221D18;
+        int rim = light ? 0xCC8C7458 : Ui.HAIRLINE;
+        Ui.surface(g, x, cardY, w, cardH, Ui.R2, bg);
+        Ui.outline(g, x, cardY, w, cardH, Ui.R2, rim);
+
+        // Numbered badge [n]
+        int bx = x + padX;
+        int by = cardY + padY;
+        int accent = 0xFF000000 | (Ui.ACCENT & 0xFFFFFF);
+        g.fill(bx + 1, by, bx + badgeSz - 1, by + badgeSz, accent);
+        g.fill(bx, by + 1, bx + badgeSz, by + badgeSz - 1, accent);
+        String num = String.valueOf(caption.number());
+        int nw = font.width(num);
+        int numCol = (((accent >> 16) & 0xFF) * 0.2126 + ((accent >> 8) & 0xFF) * 0.7152
+                + (accent & 0xFF) * 0.0722) / 255.0 > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
+        g.text(font, num, bx + (badgeSz - nw + 1) / 2, by + 2, numCol, false);
+
+        int curY = cardY + padY;
+        if (!titleStr.isEmpty()) {
+            String boldTitle = "§l" + QuestBand.trim(font, titleStr, titleRoom);
+            Ui.text(g, font, boldTitle, textX, curY + 1, Ui.BRIGHT);
+            curY += headerH + gap;
+        }
+        for (int i = 0; i < bodyLines.size(); i++) {
+            int tx = titleStr.isEmpty() && i == 0 ? textX : x + padX;
+            Ui.text(g, font, bodyLines.get(i), tx, curY + i * lineH, Ui.TEXT);
+        }
+
+        if (caption.pinned()) {
+            int cx = x + w - 14;
+            int cy = cardY + 3;
+            boolean overClose = hit(mouseX, mouseY, cx, cy, 12, 12);
+            if (overClose) {
+                Ui.surface(g, cx, cy, 12, 12, Ui.R2, Ui.OVERLAY_1);
+            }
+            Tiles.icon(g, "cross", cx + 2, cy + 2, 8, overClose ? Ui.BRIGHT : Ui.MUTED);
+            bodyClick(cx, cy, 12, 12, () -> {
                 ProgressFeedback.click();
-                scene.resetView();
+                scene.clearPinnedAnnotation();
             });
         }
     }
@@ -3669,16 +3762,17 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         bodyClick(cardX, cardY, layout.cardW(), layout.cardH(), () -> scene.setMaterialsVisible(false));
     }
 
-    /** The row under a scene: the layer stepper and the single/cumulative switch for a layered scene, and at the
-     *  far end the materials card toggle and the view reset. Every chip sits on the shared chip fill and hairline.
-     *  The two groups never overlap: as the width runs out the mode chip goes first, then the all-layers words
-     *  shorten to {@code Y: N/N}, then the materials chip, the reset and last the layer words. */
+    /**
+     * Unified single-row control bar under the 3D diorama (v4.0.0 Pillar 2):
+     * left: layer stepper + single/stack toggle; center: subtle annotation pips {@code [1][2][3]} when room permits;
+     * right: materials toggle + reset + fullscreen expand (replacing the legacy floating corner chips).
+     */
     private void drawLayerRow(GuiGraphicsExtractor g, GuideScene scene, int x, int rowY, int w, int mouseX, int mouseY) {
         com.kuronami.guide.scene.SceneOptions options = sceneOptionsFor(scene);
         int h = GuideScene.CONTROLS;
         int textY = rowY + (h - 8) / 2;
-        int gap = 4;
-        int btnW = Math.min(18, Math.max(0, w));
+        int gap = 3;
+        int btnW = Math.min(16, Math.max(0, w));
         boolean layered = scene.hasLayers() && options.layers();
         int totalLayers = scene.maxY() - scene.minY() + 1;
         boolean allCumulative = layered && !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY();
@@ -3687,46 +3781,48 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         if (layered) {
             label = allCumulative
                     ? Component.translatable("screen.kuronami_guide.page.layers_all").getString()
-                    : "Y: " + (scene.visibleMaxY() - scene.minY() + 1) + "/" + totalLayers;
+                    : "Y:" + (scene.visibleMaxY() - scene.minY() + 1) + "/" + totalLayers;
             labelW = Ui.textWidth(font, label);
         }
         String mode = layered ? Component.translatable(scene.singleLayer()
                 ? "screen.kuronami_guide.page.scene_single"
                 : "screen.kuronami_guide.page.scene_stack").getString() : "";
-        int modeW = layered ? Ui.textWidth(font, mode) + 10 : 0;
+        int modeW = layered ? Ui.textWidth(font, mode) + 8 : 0;
         String blocks = Component.translatable("screen.kuronami_guide.page.scene_blocks").getString();
-        int blocksW = Ui.textWidth(font, blocks) + 10;
+        int blocksW = Ui.textWidth(font, blocks) + 8;
 
         boolean showLabel = layered;
         boolean showPlus = layered;
         boolean showMode = layered;
         boolean showBlocks = options.materials();
         boolean showReset = options.reset();
-        String shortLabel = allCumulative ? "Y: " + totalLayers + "/" + totalLayers : label;
+        boolean showExpand = options.expand();
+        String shortLabel = allCumulative ? "Y:" + totalLayers + "/" + totalLayers : label;
         int shortLabelW = Ui.textWidth(font, shortLabel);
-        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showMode) {
+
+        while (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && showMode) {
             showMode = false;
         }
-        if (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && allCumulative && shortLabelW < labelW) {
+        if (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && allCumulative && shortLabelW < labelW) {
             label = shortLabel;
             labelW = shortLabelW;
         }
-        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showBlocks) {
+        while (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && showBlocks) {
             showBlocks = false;
         }
-        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showReset) {
+        while (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && showReset) {
             showReset = false;
         }
-        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showLabel) {
+        while (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && showLabel) {
             showLabel = false;
         }
-        while (sceneRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showPlus) {
+        while (unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, showExpand, gap) > w && showPlus) {
             showPlus = false;
         }
 
@@ -3777,22 +3873,37 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         }
 
         int rightCursor = x + w;
+        if (showExpand) {
+            rightCursor -= btnW;
+            int ex = rightCursor;
+            boolean overEx = btnW > 0 && hit(mouseX, mouseY, ex, rowY, btnW, h) && inBody(rowY, h);
+            Ui.surface(g, ex, rowY, btnW, h, Ui.R2, overEx ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, ex, rowY, btnW, h, Ui.R2, Ui.HAIRLINE);
+            Tiles.icon(g, "plus", ex + (btnW - 10) / 2f, rowY + (h - 10) / 2f, 10,
+                    overEx ? Ui.BRIGHT : Ui.MUTED);
+            if (overEx) {
+                hoverTip = List.of(Component.translatable("screen.kuronami_guide.page.scene_expand"));
+            }
+            bodyClick(ex, rowY, btnW, h, () -> openSceneExpanded(scene));
+        }
         if (showReset) {
+            if (showExpand) {
+                rightCursor -= gap;
+            }
             rightCursor -= btnW;
             int resetX = rightCursor;
-            int resetW = btnW;
-            boolean overReset = resetW > 0 && hit(mouseX, mouseY, resetX, rowY, resetW, h) && inBody(rowY, h);
-            Ui.surface(g, resetX, rowY, resetW, h, Ui.R2, overReset ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
-            Ui.outline(g, resetX, rowY, resetW, h, Ui.R2, Ui.HAIRLINE);
-            Tiles.icon(g, "scene_replay", resetX + (resetW - 11) / 2f, rowY + (h - 11) / 2, 11,
+            boolean overReset = btnW > 0 && hit(mouseX, mouseY, resetX, rowY, btnW, h) && inBody(rowY, h);
+            Ui.surface(g, resetX, rowY, btnW, h, Ui.R2, overReset ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, resetX, rowY, btnW, h, Ui.R2, Ui.HAIRLINE);
+            Tiles.icon(g, "scene_replay", resetX + (btnW - 10) / 2f, rowY + (h - 10) / 2f, 10,
                     overReset ? Ui.BRIGHT : Ui.MUTED);
-            bodyClick(resetX, rowY, resetW, h, () -> {
+            bodyClick(resetX, rowY, btnW, h, () -> {
                 ProgressFeedback.click();
                 scene.resetView();
             });
         }
         if (showBlocks) {
-            if (showReset) {
+            if (showExpand || showReset) {
                 rightCursor -= gap;
             }
             rightCursor -= blocksW;
@@ -3802,12 +3913,52 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 scene.toggleMaterialsVisible();
             });
         }
+
+        // Center subtle annotation pips [1][2][3] when room permits; omitted cleanly on narrow widths.
+        int extHover = -1;
+        if (scene.usesAnnotationPins()) {
+            List<com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin> pins = scene.placedAnnotationPins();
+            int freeLeft = layered ? cursor + gap + 2 : x;
+            int freeRight = rightCursor - gap - 2;
+            int freeW = freeRight - freeLeft;
+            if (!pins.isEmpty() && freeW >= 14) {
+                int pipSz = 13;
+                int pipGap = 2;
+                int maxPips = Math.min(pins.size(), (freeW + pipGap) / (pipSz + pipGap));
+                if (maxPips > 0) {
+                    int pipsW = maxPips * pipSz + (maxPips - 1) * pipGap;
+                    int px = freeLeft + Math.max(0, (freeW - pipsW) / 2);
+                    int py = rowY + (h - pipSz) / 2;
+                    for (int i = 0; i < maxPips; i++) {
+                        com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin pin = pins.get(i);
+                        boolean overPip = hit(mouseX, mouseY, px, py, pipSz, pipSz) && inBody(rowY, h);
+                        if (overPip) {
+                            extHover = pin.index();
+                        }
+                        Ui.surface(g, px, py, pipSz, pipSz, Ui.R2, overPip ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+                        Ui.outline(g, px, py, pipSz, pipSz, Ui.R2,
+                                overPip ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.55f));
+                        String num = String.valueOf(pin.number());
+                        int nw = font.width(num);
+                        g.text(font, num, px + (pipSz - nw + 1) / 2, py + 3,
+                                overPip ? Ui.BRIGHT : Ui.MUTED, false);
+                        int idx = pin.index();
+                        bodyClick(px, py, pipSz, pipSz, () -> {
+                            ProgressFeedback.click();
+                            scene.togglePinnedAnnotation(idx);
+                        });
+                        px += pipSz + pipGap;
+                    }
+                }
+            }
+        }
+        scene.setExternalAnnotationHover(extHover);
     }
 
-    /** The scene row's full width with the given pieces shown, gaps included. */
-    private static int sceneRowWidth(boolean layered, int btnW, boolean showLabel, int labelW, boolean showPlus,
-                                     boolean showMode, int modeW, boolean showBlocks, int blocksW,
-                                     boolean showReset, int gap) {
+    /** The unified scene row's full width with the given pieces shown, gaps included. */
+    private static int unifiedRowWidth(boolean layered, int btnW, boolean showLabel, int labelW, boolean showPlus,
+                                       boolean showMode, int modeW, boolean showBlocks, int blocksW,
+                                       boolean showReset, boolean showExpand, int gap) {
         int leftW = 0;
         if (layered) {
             leftW = btnW;
@@ -3821,8 +3972,18 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 leftW += gap + modeW;
             }
         }
-        int rightW = (showReset ? btnW : 0) + (showBlocks ? blocksW + (showReset ? gap : 0) : 0);
+        int rightCount = (showBlocks ? 1 : 0) + (showReset ? 1 : 0) + (showExpand ? 1 : 0);
+        int rightW = (showBlocks ? blocksW : 0) + (showReset ? btnW : 0) + (showExpand ? btnW : 0)
+                + Math.max(0, rightCount - 1) * gap;
         return leftW + rightW + (leftW > 0 && rightW > 0 ? gap : 0);
+    }
+
+    /** Kept for compatibility with any caller measuring the legacy row width. */
+    private static int sceneRowWidth(boolean layered, int btnW, boolean showLabel, int labelW, boolean showPlus,
+                                     boolean showMode, int modeW, boolean showBlocks, int blocksW,
+                                     boolean showReset, int gap) {
+        return unifiedRowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
+                showReset, false, gap);
     }
 
     /** A labelled chip in the scene row: shared fill and hairline, brighter on hover, selected while its card is open. */
@@ -3985,8 +4146,19 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                 return 0;
             }
             GuideScene scene = loaded.get();
-            boolean row = sceneOptionsFor(scene).controlsRowShown(scene.hasLayers());
-            return scene.frameHeight() + (row ? GuideScene.CONTROLS : 0);
+            return scene.frameHeight() + sceneControlsHeight(target);
+        }
+
+        @Override
+        public int sceneControlsHeight(String target) {
+            Optional<GuideScene> loaded = scene(target);
+            if (loaded.isEmpty()) {
+                return 0;
+            }
+            GuideScene scene = loaded.get();
+            boolean row = sceneOptionsFor(scene).unifiedBarShown(
+                    scene.hasLayers(), scene.hasInteractiveAnnotations(), true);
+            return row ? GuideScene.CONTROLS : 0;
         }
 
         @Override
@@ -4672,6 +4844,14 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
         if (released != null && button == 0) {
             double moved = Math.hypot(mouseX - scenePressX, mouseY - scenePressY);
             if (moved < 4) {
+                if (released.usesAnnotationPins()) {
+                    int hitAnn = released.hitAnnotationAt((int) mouseX, (int) mouseY);
+                    if (hitAnn >= 0) {
+                        released.togglePinnedAnnotation(hitAnn);
+                        ProgressFeedback.click();
+                        return super.mouseReleased(rawMouseX, rawMouseY, button);
+                    }
+                }
                 BlockState hit = released.pick((int) mouseX, (int) mouseY);
                 if (hit != null && !hit.isAir() && hit.getBlock().asItem() != Items.AIR) {
                     ItemStack stack = new ItemStack(hit.getBlock().asItem());
@@ -4683,6 +4863,8 @@ public final class GuidePageScreen extends GuideScreen implements com.kuronami.g
                         ProgressFeedback.click();
                         showRecipes(stack);
                     }
+                } else if (released.pinnedAnnotationIndex() >= 0) {
+                    released.clearPinnedAnnotation();
                 }
             }
         }

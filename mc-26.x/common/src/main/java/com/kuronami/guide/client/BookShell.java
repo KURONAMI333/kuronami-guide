@@ -71,7 +71,12 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             return EMPTY;
         }
         JsonObject settings = obj(bookSettings, "settings");
-        StyleSpec style = StyleSpec.parse(pick(bookSettings, settings, "shell"));
+        JsonObject treeObj = obj(bookSettings, "tree");
+        if (treeObj == null && settings != null) {
+            treeObj = obj(settings, "tree");
+        }
+        String treeCardMode = treeObj != null ? str(treeObj, "card_mode") : null;
+        StyleSpec style = StyleSpec.parse(pick(bookSettings, settings, "shell"), treeCardMode);
         SoundSpec sound = SoundSpec.parse(pick(bookSettings, settings, "sounds"),
                 str(pick(bookSettings, settings, "open_sound")),
                 str(pick(bookSettings, settings, "flip_sound")),
@@ -93,6 +98,21 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
     /** Normalized ambient particle preset ({@code none}, {@code petals}, {@code embers}, {@code dust} or {@code stars}). */
     public String atmosphere() {
         return styleSpec.atmosphere();
+    }
+
+    /** Normalized chapter navigation mode ({@code auto}, {@code top_tabs}, {@code drawer}, or {@code ribbon}). */
+    public String chapterNav() {
+        return styleSpec.chapterNav();
+    }
+
+    /** Normalized scroll detail layout mode ({@code auto}, {@code two_column}, or {@code single}). */
+    public String detailLayout() {
+        return styleSpec.detailLayout();
+    }
+
+    /** Normalized {@code book_tree} card mode ({@code auto}, {@code cards}, or {@code nodes}). */
+    public String treeCardMode() {
+        return styleSpec.treeCardMode();
     }
 
     /** This shell with its external palette and frame files read and merged under the inline values. */
@@ -457,11 +477,33 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
      */
     public record StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
                             @Nullable String bandTexture, String atmosphere, boolean stampAnim,
-                            @Nullable String stampSound) {
+                            @Nullable String stampSound, String chapterNav, String detailLayout,
+                            String treeCardMode) {
 
         private static final Set<String> STYLES = Set.of("book", "scroll", "board", "sidebar", "canvas");
 
-        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null);
+        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null, "auto", "auto", "auto");
+
+        /** Compatibility constructor before {@code shell.chapter_nav}, {@code shell.detail_layout}, and {@code tree.card_mode} existed. */
+        public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                         @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                         @Nullable String stampSound) {
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, "auto", "auto", "auto");
+        }
+
+        /** Compatibility constructor before {@code shell.detail_layout} and {@code tree.card_mode} existed. */
+        public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                         @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                         @Nullable String stampSound, String chapterNav) {
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, chapterNav, "auto", "auto");
+        }
+
+        /** Compatibility constructor before {@code tree.card_mode} existed. */
+        public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                         @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                         @Nullable String stampSound, String chapterNav, String detailLayout) {
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, chapterNav, detailLayout, "auto");
+        }
 
         public StyleSpec {
             String s = style == null ? "book" : style.trim().toLowerCase(java.util.Locale.ROOT);
@@ -471,6 +513,9 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             bandTexture = trimmed(bandTexture);
             atmosphere = GuideAtmosphere.normalize(atmosphere);
             stampSound = trimmed(stampSound);
+            chapterNav = BookNavLayout.normalizeChapterNav(chapterNav);
+            detailLayout = WideDetailLayout.normalizeDetailLayout(detailLayout);
+            treeCardMode = BookFlowCardLayout.normalizeCardMode(treeCardMode);
         }
 
         @Nullable
@@ -479,17 +524,24 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         }
 
         static StyleSpec parse(@Nullable JsonElement e) {
+            return parse(e, null);
+        }
+
+        static StyleSpec parse(@Nullable JsonElement e, @Nullable String treeCardMode) {
             if (e == null || e.isJsonNull()) {
-                return EMPTY;
+                return treeCardMode == null ? EMPTY
+                        : new StyleSpec("book", null, null, null, "none", true, null, "auto", "auto", treeCardMode);
             }
             if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
-                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null);
+                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null, "auto", "auto", treeCardMode);
             }
             if (!e.isJsonObject()) {
-                return EMPTY;
+                return treeCardMode == null ? EMPTY
+                        : new StyleSpec("book", null, null, null, "none", true, null, "auto", "auto", treeCardMode);
             }
             JsonObject o = e.getAsJsonObject();
             Boolean anim = bool(o, "stamp_anim");
+            String mode = treeCardMode != null ? treeCardMode : str(o, "tree_card_mode");
             return new StyleSpec(
                     str(o, "style"),
                     str(o, "scroll_texture"),
@@ -497,12 +549,16 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     str(o, "band_texture"),
                     str(o, "atmosphere"),
                     anim == null || anim,
-                    str(o, "stamp_sound"));
+                    str(o, "stamp_sound"),
+                    str(o, "chapter_nav"),
+                    str(o, "detail_layout"),
+                    mode);
         }
 
         public String signature() {
             return digest("style|st=" + style + "|sc=" + scrollTexture + "|rd=" + rodTexture
-                    + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound);
+                    + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound
+                    + "|cn=" + chapterNav + "|dl=" + detailLayout + "|tc=" + treeCardMode);
         }
     }
 

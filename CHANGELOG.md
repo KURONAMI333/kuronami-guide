@@ -1,5 +1,28 @@
 # Changelog
 
+## 4.0.0
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4 (JEI recipe-slot hover expansion applies to 1.20.1 and 1.21.1 where JEI integration is present).
+
+- **Adaptive chapter navigation (`BookNavLayout` / `shell.chapter_nav`)**:
+  - Replaced side-ribbon chapter overflow with a three-mode adaptive navigation system: outer-top protruding tabs above the top book edge for compact chapter counts, an inline chapter switcher with a collapsible (and wide-screen pinnable) full-chapter drawer for larger books, and explicit opt-in legacy side ribbons (`chapter_nav: "auto"|"top_tabs"|"drawer"|"ribbon"`).
+- **Large-stage 3D scenes & numbered spatial callout pins (`AnnotationPinLayout`)**:
+  - Expanded embedded `{scene:...}` stages in spreads and fullscreen views, added crisp rounded `13×13` numbered callout pins with automatic force-directed anti-overlap separation (`annotation_style: "numbered_pin"|"wireframe"`), consolidated playback/step/fullscreen controls into a single compact toolbar, and replaced the toolbar row in place with step captions so the 3D stage never shrinks.
+  - Refined `GuideSceneScreen` with single-annotation hover/click highlight, interactive footer pips, and dimmed non-active callouts.
+- **Adaptive gallery cards & wide scroll detail (`OverviewAdaptiveLayout` / `WideDetailLayout`)**:
+  - Upgraded `overview: "gallery"` to automatically choose between full-width `ROW` cards (comfortable `62px` rows for compact 1–6 entry chapters, 2-column rows for larger lists, with live `{item_name:...}` summaries and guaranteed ellipsis truncation) and `SPECIMEN` portrait cards when a strict majority of entries showcase 3D entities/models (`overview.gallery_mode: "auto"|"row"|"specimen"`).
+  - Upgraded `ScrollBookScreen` detail pages to a two-column split layout (42% pinned 3D hero stage + 58% scrolling prose/drops) on wide viewports (`>= 520px`), with framed single-column hero cards on narrower screens.
+- **Reading typography, search live names & JEI slot hover polish**:
+  - Removed vertical grid lines from Markdown tables for cleaner horizontal-rule book tables, distinguished H1/H2/H3 heading treatments, resolved `{item_name:...}` / `{item:...}` / `{tag:...}` tokens to live localized item names across full-text search haystacks, excerpts, card summaries, and node hover tooltips, and expanded JEI recipe-slot hover hitboxes to include outer slot margins (such as 26×26 crafting output frames).
+- **Flow step cards & blueprint canvas for `book_tree` (`BookFlowCardLayout`)**:
+  - Added automatic horizontal `48px` step cards for simple 2–4 node `book_tree` chapters (with 18px icons, live 1-line summaries, directional arrows, and soft-progress states; configurable via `tree.card_mode: "auto"|"cards"|"nodes"`).
+  - Raised `BookTreeLayout.MAX_FIT_ZOOM` to `1.65`, added a two-tier blueprint grid (`24px` minor / `48px` major + corner reticles), 2-line wrapped permanent node labels, and full prerequisite-chain edge highlighting on hover.
+- **Quest tree docking, smart focus & quick-card yield (`TreeSmartFocus`)**:
+  - Upgraded `keep_rail_open` in `ProgressScreen` to a width-reserving docked chapter rail (auto-docked at `>= 640px` when unset, automatically scrolling the active chapter into view, drawing `2px` per-chapter progress bars, shifting the chapter header cleanly beside the rail, and temporarily yielding to its `24px` icon column whenever `NodeQuickCard` opens below `720px`).
+  - Added `Space` / `[◎]` smart-focus toggle cycling between the `CLAIM → OPEN → ROOT` centroid (`zoom 0.90–1.35`) and full chapter fit across both quest and skill chapters, full `PathFinder` prerequisite-chain edge highlighting on hover, and a compact bottom-center `▸ Claimable` / `▸ Next` action chip.
+- **Multi-book library hub refinement (`BookLibraryScreen` / `BookLibraryLayout`)**:
+  - Removed left vertical accent bars across featured and handbook cards, promoted `24px` book icons inside `28×28` pedestals with subtle `2px` top-edge highlights reserved for books declaring an explicit `theme` or `accent`, placed the cross-book search trigger on its own `gridX`-aligned row below the header, and added a `"Continue"` bookmark tag for the most recently opened book.
+
 ## 3.0.2
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

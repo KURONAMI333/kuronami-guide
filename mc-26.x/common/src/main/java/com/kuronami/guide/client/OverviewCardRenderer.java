@@ -7,11 +7,16 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
- * Shared card renderer for the v3.0.0 two-tier {@code gallery} and {@code catalog} overview patterns. Supports all
- * four card presets ({@code parchment}, {@code framed}, {@code seal}, {@code blueprint}), all three unknown states
- * ({@code silhouette}, {@code seal}, {@code muted}), corner stamps/progress marks, and 1-line summaries across both
- * {@link BookSpreadIndexScreen} and {@link ScrollBookScreen}.
+ * Shared card renderer for the two-tier {@code gallery} and {@code catalog} overview patterns, upgraded in v4.0.0
+ * Pillar 4 with chapter-level mode caching ({@link OverviewAdaptiveLayout.CardMode#SPECIMEN} vs
+ * {@link OverviewAdaptiveLayout.CardMode#ROW}), dynamic specimen scaling (28–42px), spacious 2–3 line horizontal
+ * menu cards on small chapters (1–6 entries), and live item-name expansion in summaries.
  */
 final class OverviewCardRenderer {
 
@@ -20,7 +25,187 @@ final class OverviewCardRenderer {
     static final Identifier TEX_STAMP_DEFAULT =
             Identifier.fromNamespaceAndPath("kuronami_guide", "textures/gui/scroll_stamp_default.png");
 
+    private static long chapterModeCacheRevision = Long.MIN_VALUE;
+    private static final Map<String, OverviewAdaptiveLayout.CardMode> CHAPTER_MODE_CACHE = new ConcurrentHashMap<>();
+
     private OverviewCardRenderer() {
+    }
+
+    /**
+     * Resolves and caches a gallery chapter's {@link OverviewAdaptiveLayout.CardMode} once per guide revision
+     * (unifying {@code nodes} and {@code items} chapters with zero per-frame {@code PageDoc.parse}).
+     */
+    static OverviewAdaptiveLayout.CardMode resolveChapterMode(@Nullable String chapterId,
+                                                              List<ClientModel.Node> nodes,
+                                                              @Nullable OverviewConfig.GallerySpec spec) {
+        OverviewConfig.GallerySpec safe = spec == null ? OverviewConfig.GallerySpec.DEFAULT : spec;
+        String requested = safe.galleryMode();
+        if ("specimen".equals(requested)) {
+            return OverviewAdaptiveLayout.CardMode.SPECIMEN;
+        }
+        if ("row".equals(requested)) {
+            return OverviewAdaptiveLayout.CardMode.ROW;
+        }
+        long rev = ClientProgress.revision();
+        if (rev != chapterModeCacheRevision) {
+            CHAPTER_MODE_CACHE.clear();
+            chapterModeCacheRevision = rev;
+        }
+        String cacheKey = (chapterId == null ? "" : chapterId) + "#" + (nodes == null ? 0 : nodes.size());
+        return CHAPTER_MODE_CACHE.computeIfAbsent(cacheKey, k -> {
+            if (nodes == null || nodes.isEmpty()) {
+                return OverviewAdaptiveLayout.CardMode.ROW;
+            }
+            List<OverviewAdaptiveLayout.EntrySignal> signals = new ArrayList<>(nodes.size());
+            for (ClientModel.Node n : nodes) {
+                boolean unkSil = (n.unknownWhen != null && !n.unknownWhen.isBlank())
+                        && "silhouette".equals(safe.unknownStyle());
+                boolean largeTex = false;
+                if (n.iconTexture != null) {
+                    int[] sz = Tiles.textureSize(n.iconTexture);
+                    largeTex = sz != null && sz.length >= 2 && (sz[0] >= 32 || sz[1] >= 32);
+                }
+                signals.add(OverviewAdaptiveLayout.inspectEntry(n.key, n.descriptionText, unkSil, largeTex));
+            }
+            return OverviewAdaptiveLayout.resolveCardMode("auto", signals);
+        });
+    }
+
+    /** Draws one adaptive gallery card using the layout plan from {@link OverviewAdaptiveLayout#layout}. */
+    static void drawAdaptiveGalleryCard(GuiGraphicsExtractor g, Font font, ClientModel.Node node,
+                                        int x, int y, int w, int h,
+                                        OverviewConfig.GallerySpec spec,
+                                        OverviewAdaptiveLayout.AdaptivePlan plan,
+                                        boolean light, boolean softProgress,
+                                        boolean isCurrent, boolean isReached,
+                                        boolean hovered) {
+        OverviewConfig.GallerySpec safe = spec == null ? OverviewConfig.GallerySpec.DEFAULT : spec;
+        boolean unknown = ClientProgress.isUnknownActive(node);
+        boolean locked = !softProgress && ProgressScreen.refusesDetails(node);
+        drawCardShell(g, x, y, w, h, safe.cardStyle(), light, isCurrent, hovered,
+                unknown && "muted".equals(safe.unknownStyle()));
+
+        if (plan.mode() == OverviewAdaptiveLayout.CardMode.SPECIMEN) {
+            int iconSz = Math.max(16, Math.min(plan.iconSize(), Math.min(w - 14, h - 18)));
+            int ix = x + (w - iconSz) / 2;
+            int iy = y + Math.max(4, (h - iconSz - 14) / 2);
+            // Calm subtle specimen frame behind enlarged silhouette/icon for crisp figure-ground contrast
+            int framePad = 2;
+            int fx = Math.max(x + 3, ix - framePad);
+            int fy = Math.max(y + 3, iy - framePad);
+            int fw = Math.min(w - 6, iconSz + framePad * 2);
+            int fh = Math.min(h - 17, iconSz + framePad * 2);
+            if (unknown && "silhouette".equals(safe.unknownStyle())) {
+                Ui.surface(g, fx, fy, fw, fh, Ui.R2, light ? 0x164A3820 : 0x20FFFFFF);
+                Ui.outline(g, fx, fy, fw, fh, Ui.R2, Tiles.withAlpha(Ui.HAIRLINE, 0.45f));
+            }
+            drawCardIcon(g, node, ix, iy, iconSz, unknown, safe.unknownStyle(), light);
+            String title = ClientProgress.displayTitle(node).getString();
+            int tw = Math.max(16, w - 8);
+            String shown = Ui.trimStyled(font, title, tw, hovered || isCurrent, 1f);
+            int labelY = y + h - 12;
+            int labelInk = locked ? Ui.DIM : (unknown ? Ui.MUTED : (hovered || isCurrent ? Ui.BRIGHT : Ui.TEXT));
+            Ui.textCenter(g, font, shown, x + w / 2, labelY, labelInk);
+            drawCornerMark(g, node, x, y, w, h, light, softProgress, isCurrent, isReached, unknown);
+            return;
+        }
+
+        // CardMode.ROW: horizontal card with quiet 1px icon pedestal left + bold title + 1-3 lines live summary right
+        int padSz = plan.spaciousRow() ? OverviewAdaptiveLayout.ROW_FEW_ICON_PAD : OverviewAdaptiveLayout.ROW_MANY_ICON_PAD;
+        int glyphSz = plan.spaciousRow() ? 20 : 16;
+        int px = x + 7;
+        int py = y + (h - padSz) / 2;
+        int pedBg = light ? 0x185A4632 : 0x1AFFFFFF;
+        int pedRim = Tiles.withAlpha(Ui.HAIRLINE, 0.5f);
+        Ui.surface(g, px, py, padSz, padSz, Ui.R2, pedBg);
+        Ui.outline(g, px, py, padSz, padSz, Ui.R2, pedRim);
+        drawCardIcon(g, node, px + (padSz - glyphSz) / 2, py + (padSz - glyphSz) / 2,
+                glyphSz, unknown, safe.unknownStyle(), light);
+
+        int tx = px + padSz + 7;
+        int titleRightReserve = 16;
+        int titleW = Math.max(20, x + w - tx - titleRightReserve);
+        int summaryW = Math.max(24, x + w - tx - 8);
+        String title = ClientProgress.displayTitle(node).getString();
+        String shownTitle = Ui.trimStyled(font, title, titleW, true, 1f);
+        int titleInk = locked ? Ui.DIM : (unknown ? Ui.MUTED : (hovered || isCurrent ? Ui.BRIGHT : Ui.TEXT));
+        String summary = liveSummaryForCard(node, unknown, plan.spaciousRow());
+
+        if (plan.spaciousRow()) {
+            int titleY = y + 7;
+            Ui.text(g, font, shownTitle, tx, titleY, titleInk);
+            if (!summary.isEmpty()) {
+                List<String> lines = GuidePageLayout.wrapLines(summary, summaryW, summaryW,
+                        s -> Ui.textWidth(font, s));
+                int maxLines = Math.min(3, Math.max(1, (h - 22) / 11));
+                int sy = titleY + 13;
+                for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
+                    String ln = lines.get(i);
+                    if (i == maxLines - 1 && lines.size() > maxLines) {
+                        ln = withGuaranteedEllipsis(font, ln, summaryW);
+                    }
+                    Ui.text(g, font, ln, tx, sy + i * 11, Ui.MUTED);
+                }
+            }
+        } else {
+            if (!summary.isEmpty() && h >= 38) {
+                int titleY = y + 8;
+                Ui.text(g, font, shownTitle, tx, titleY, titleInk);
+                List<String> lines = GuidePageLayout.wrapLines(summary, summaryW, summaryW,
+                        s -> Ui.textWidth(font, s));
+                int maxLines = h >= 44 && lines.size() >= 2 ? 2 : 1;
+                for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
+                    String ln = lines.get(i);
+                    if (i == maxLines - 1 && lines.size() > maxLines) {
+                        ln = withGuaranteedEllipsis(font, ln, summaryW);
+                    }
+                    Ui.text(g, font, ln, tx, titleY + 12 + i * 10, Ui.MUTED);
+                }
+            } else {
+                Ui.text(g, font, shownTitle, tx, y + (h - 9) / 2, titleInk);
+            }
+        }
+        drawCornerMark(g, node, x, y, w, h, light, softProgress, isCurrent, isReached, unknown);
+    }
+
+    /** Ensures the final truncated line of a multi-line card summary always ends with an ellipsis within {@code maxW}. */
+    private static String withGuaranteedEllipsis(Font font, String line, int maxW) {
+        if (line == null || line.isEmpty()) {
+            return "\u2026";
+        }
+        String trimmed = line.stripTrailing();
+        if (trimmed.endsWith("\u2026")) {
+            return Ui.trimStyled(font, trimmed, maxW, false, 1f);
+        }
+        int ellW = Ui.textWidth(font, "\u2026");
+        if (Ui.textWidth(font, trimmed) + ellW <= maxW) {
+            return trimmed + "\u2026";
+        }
+        String cut = trimmed;
+        while (cut.length() > 1 && Ui.textWidth(font, cut) + ellW > maxW) {
+            cut = cut.substring(0, cut.length() - 1).stripTrailing();
+        }
+        return cut + "\u2026";
+    }
+
+    /** Computes a clean summary string with live item-name expansion (empty when unknown). */
+    static String liveSummaryForCard(ClientModel.Node node, boolean unknown, boolean allowLonger) {
+        if (unknown || node == null) {
+            return "";
+        }
+        String sub = node.subtitle == null ? "" : node.subtitle.getString().replace('\n', ' ').trim();
+        String plain = GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName);
+        if (allowLonger) {
+            if (!sub.isEmpty() && !plain.isEmpty() && !plain.startsWith(sub)) {
+                String combined = sub + " — " + plain;
+                return combined.length() > 140 ? combined.substring(0, 140).trim() : combined;
+            }
+            if (!plain.isEmpty()) {
+                return plain.length() > 140 ? plain.substring(0, 140).trim() : plain;
+            }
+            return sub;
+        }
+        return OverviewGalleryLayout.oneLineSummary(sub, plain, false);
     }
 
     /** Draws one specimen card in {@code gallery} mode. */
@@ -51,7 +236,7 @@ final class OverviewCardRenderer {
             int titleInk = locked ? Ui.DIM : (hovered || isCurrent ? Ui.BRIGHT : Ui.TEXT);
             String sub = OverviewGalleryLayout.oneLineSummary(
                     node.subtitle == null ? null : node.subtitle.getString(),
-                    GuideSearch.plain(node.descriptionText), unknown);
+                    GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), unknown);
             if (!sub.isEmpty() && h >= 44) {
                 Ui.text(g, font, shownTitle, tx, y + 12, titleInk);
                 Ui.text(g, font, Ui.trimStyled(font, sub, tw + 6, false, 1f), tx, y + 25, Ui.MUTED);
@@ -101,7 +286,7 @@ final class OverviewCardRenderer {
         String title = ClientProgress.displayTitle(node).getString();
         String sub = OverviewGalleryLayout.oneLineSummary(
                 node.subtitle == null ? null : node.subtitle.getString(),
-                GuideSearch.plain(node.descriptionText), unknown);
+                GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), unknown);
         int titleInk = locked ? Ui.DIM : (hovered || isCurrent ? Ui.BRIGHT : Ui.TEXT);
         if (!sub.isEmpty() && h >= 32) {
             Ui.text(g, font, Ui.trimStyled(font, title, tw, hovered || isCurrent, 1f), tx, y + 6, titleInk);
@@ -205,7 +390,7 @@ final class OverviewCardRenderer {
                 drawScaledItem(g, node.unknownIcon, ix, iy, size);
                 return;
             }
-            java.util.List<PageTargets.EntitySpec> entities = PageTargets.entitySpecs(node.key);
+            java.util.List<PageTargets.EntitySpec> entities = PageTargets.cachedEntitySpecs(node.key);
             if (!entities.isEmpty()) {
                 PageTargets.EntitySpec es = entities.get(0);
                 int silTint = light ? 0xE026201A : 0xD8141210;

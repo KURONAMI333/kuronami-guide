@@ -79,6 +79,15 @@ final class GuidePageLayout {
         /** The full height of a scene at this width, controls included when it has playback. */
         int sceneHeight(String target, int width);
 
+        /**
+         * Height of the unified control bar under the scene ({@code GuideScene.CONTROLS} when shown, else {@code 0}).
+         * Allows {@link SpreadPageLayout} to compute the exact stretched {@code frameH} in a single pass without
+         * mutating {@code GuideScene.shownHeight}.
+         */
+        default int sceneControlsHeight(String target) {
+            return 0;
+        }
+
         /** The drawn size of an image inside {@code maxWidth}; the declared size is honoured when it fits. */
         Size imageSize(String target, int declaredWidth, int declaredHeight, int maxWidth);
 
@@ -201,7 +210,7 @@ final class GuidePageLayout {
     }
 
     /** Height a carousel adds under its recipe: the 14px button row plus its 2px top padding. */
-    static final int EMBED_PAGER_H = 16;
+    static final int EMBED_PAGER_H = 15;
 
     record Rect(int x, int y, int w, int h) {
         boolean contains(int mx, int my) {
@@ -286,7 +295,15 @@ final class GuidePageLayout {
     record PlacedRule(int x, int y, int w, int h) implements Placed {
     }
 
-    record PlacedScene(String target, int x, int y, int w, int h) implements Placed {
+    /**
+     * A 3D scene placed on the page: {@code h} is the total occupied height (3D frame + control bar when shown),
+     * while {@code frameH} is the exact 3D rendering height decided during layout so downstream draw/hit/pin code
+     * never mutates {@code GuideScene.shownHeight}.
+     */
+    record PlacedScene(String target, int x, int y, int w, int h, int frameH, boolean showControls) implements Placed {
+        PlacedScene(String target, int x, int y, int w, int h) {
+            this(target, x, y, w, h, h, false);
+        }
     }
 
     /**
@@ -1061,12 +1078,12 @@ final class GuidePageLayout {
         boolean first = true;
         for (PageDoc.Block block : blocks) {
             if (block instanceof PageDoc.Heading h) {
-                y += first ? 0 : 14;
+                y += first ? 0 : (h.level() <= 2 ? 14 : 12);
                 float scale = h.level() >= 3 ? 1f : 1.25f;
                 List<Line> lines = flow(h.tokens(), contentX, contentW, scale, y, 2, measurer);
                 int blockH = heightOf(lines, y);
                 placed.add(new PlacedHeading(h.level(), contentX, y, contentW, blockH, lines));
-                y += blockH + (h.level() <= 2 ? 9 : 6);
+                y += blockH + (h.level() <= 2 ? 5 : 4);
             } else if (block instanceof PageDoc.Paragraph p) {
                 y += first ? 0 : (p.paragraphBreak() ? 10 : 4);
                 List<Line> lines = flow(p.tokens(), contentX, contentW, 1f, y, 4, measurer);
@@ -1113,8 +1130,10 @@ final class GuidePageLayout {
                 if (h <= 0) {
                     continue;
                 }
+                int ctrlH = Math.max(0, measurer.sceneControlsHeight(s.target()));
+                int frameH = ctrlH > 0 ? Math.max(1, h - ctrlH) : h;
                 y += first ? 0 : SCENE_GAP;
-                placed.add(new PlacedScene(s.target(), contentX, y, contentW, h));
+                placed.add(new PlacedScene(s.target(), contentX, y, contentW, h, frameH, ctrlH > 0));
                 y += h + SCENE_GAP;
             } else if (block instanceof PageDoc.Image img) {
                 y += first ? 0 : SCENE_GAP;
@@ -1507,6 +1526,8 @@ final class GuidePageLayout {
 
     /** The narrowest a table column ever gets, padding included. */
     static final int TABLE_MIN_COL_W = 24;
+    /** Clean horizontal breathing gap between lightweight borderless table columns (zero vertical dividers). */
+    static final int TABLE_COL_GAP = 6;
     private static final int TABLE_PAD_X = 4;
     private static final int TABLE_PAD_Y = 2;
     private static final int TABLE_ROW_GAP = 2;
@@ -1522,14 +1543,14 @@ final class GuidePageLayout {
         if (cols == 0) {
             return new PlacedTable(originX, originY, 0, 0, List.of(), List.of(), table.aligns());
         }
-        // the columns share what is left once the 1px borders between them are paid for
-        int colBudget = Math.max(cols, availW - Math.max(0, cols - 1));
+        int colGapTotal = Math.max(0, cols - 1) * TABLE_COL_GAP;
+        int colBudget = Math.max(cols, availW - colGapTotal);
         List<Integer> colWidths = tableColumnWidths(table, colBudget, measurer, scale);
         int totalW = 0;
         for (int w : colWidths) {
             totalW += w;
         }
-        totalW += Math.max(0, cols - 1);
+        totalW += colGapTotal;
         int lineH = measurer.lineHeight(scale);
         List<TableRow> placed = new ArrayList<>();
         int cursor = originY;
@@ -1554,7 +1575,7 @@ final class GuidePageLayout {
                 }
                 cellH = Math.max(cellH, heightOf(lines, textY));
                 laid.add(new TableCell(cellX, colW, List.copyOf(lines)));
-                cellX += colW + 1;
+                cellX += colW + TABLE_COL_GAP;
             }
             int rowH = Math.max(lineH, cellH) + 2 * TABLE_PAD_Y;
             placed.add(new TableRow(header, rowY, rowH, List.copyOf(laid)));
@@ -2228,12 +2249,12 @@ final class GuidePageLayout {
         boolean first = true;
         for (PageDoc.Block block : blocks) {
             if (block instanceof PageDoc.Heading h) {
-                cursor += first ? 0 : 14;
+                cursor += first ? 0 : (h.level() <= 2 ? 14 : 12);
                 float hs = (h.level() >= 3 ? 1f : 1.25f) * scale;
                 List<Line> lines = flow(h.tokens(), x, availW, hs, cursor, 2, measurer);
                 int blockH = heightOf(lines, cursor);
                 out.add(new PlacedHeading(h.level(), x, cursor, availW, blockH, lines));
-                cursor += blockH + (h.level() <= 2 ? 9 : 6);
+                cursor += blockH + (h.level() <= 2 ? 5 : 4);
             } else if (block instanceof PageDoc.Paragraph p) {
                 cursor += first ? 0 : (p.paragraphBreak() ? 10 : 4);
                 List<Line> lines = flow(p.tokens(), x, availW, scale, cursor, 4, measurer);
@@ -2275,8 +2296,10 @@ final class GuidePageLayout {
             } else if (block instanceof PageDoc.Scene s) {
                 int h = measurer.sceneHeight(s.target(), availW);
                 if (h > 0) {
+                    int ctrlH = Math.max(0, measurer.sceneControlsHeight(s.target()));
+                    int frameH = ctrlH > 0 ? Math.max(1, h - ctrlH) : h;
                     cursor += first ? 0 : SCENE_GAP;
-                    out.add(new PlacedScene(s.target(), x, cursor, availW, h));
+                    out.add(new PlacedScene(s.target(), x, cursor, availW, h, frameH, ctrlH > 0));
                     cursor += h + SCENE_GAP;
                 }
             } else if (block instanceof PageDoc.Image img) {
@@ -2493,7 +2516,8 @@ final class GuidePageLayout {
         } else if (placed instanceof PlacedRule p) {
             return new PlacedRule(p.x() + dx, p.y() + dy, p.w(), p.h());
         } else if (placed instanceof PlacedScene p) {
-            return new PlacedScene(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h());
+            return new PlacedScene(p.target(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.frameH(), p.showControls());
         } else if (placed instanceof PlacedImage p) {
             return new PlacedImage(p.targets(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.imageX() + dx, p.imageY() + dy, p.imageW(), p.imageH(), p.caption(), p.border(),

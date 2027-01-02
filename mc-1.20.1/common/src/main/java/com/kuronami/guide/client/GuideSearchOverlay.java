@@ -136,6 +136,10 @@ final class GuideSearchOverlay {
                 appendFolded(itemNames, node.icon.getHoverName().getString());
             }
             extra.append(node.searchText());
+            String liveFlat = GuideSearch.flatten(node.descriptionText, PageTargets::resolveLiveItemName);
+            if (!liveFlat.isEmpty()) {
+                appendFolded(extra, liveFlat);
+            }
             if (!itemNames.isEmpty()) {
                 appendFolded(extra, itemNames.toString());
             }
@@ -149,7 +153,7 @@ final class GuideSearchOverlay {
                     appendFolded(itemNames, task.itemSpec());
                 }
             }
-            String body = GuideSearch.plain(node.descriptionText);
+            String body = GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName);
             if (body.isEmpty() && node.subtitle != null) {
                 body = node.subtitle.getString();
             }

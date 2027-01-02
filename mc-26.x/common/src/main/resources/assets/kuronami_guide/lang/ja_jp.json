@@ -791,5 +791,9 @@
   "screen.kuronami_guide.sidebar.forward": "進む",
   "screen.kuronami_guide.page.close_tip": "閉じる",
   "screen.kuronami_guide.page.prev_tip": "前の項目",
-  "screen.kuronami_guide.page.next_tip": "次の項目"
+  "screen.kuronami_guide.page.next_tip": "次の項目",
+  "screen.kuronami_guide.library_search_hint": "全冊から検索… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "続き",
+  "screen.kuronami_guide.smart_focus_tip": "現在地へフォーカス (Space)",
+  "screen.kuronami_guide.progress_claim_next": "受取可能：%s"
 }

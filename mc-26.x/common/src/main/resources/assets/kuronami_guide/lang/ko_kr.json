@@ -791,5 +791,9 @@
   "screen.kuronami_guide.sidebar.forward": "앞으로",
   "screen.kuronami_guide.page.close_tip": "닫기",
   "screen.kuronami_guide.page.prev_tip": "이전 항목",
-  "screen.kuronami_guide.page.next_tip": "다음 항목"
+  "screen.kuronami_guide.page.next_tip": "다음 항목",
+  "screen.kuronami_guide.library_search_hint": "모든 가이드 검색… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "이어보기",
+  "screen.kuronami_guide.smart_focus_tip": "현재 진행 위치로 이동 (Space)",
+  "screen.kuronami_guide.progress_claim_next": "수령 가능: %s"
 }

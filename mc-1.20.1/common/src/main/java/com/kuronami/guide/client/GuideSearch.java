@@ -1,9 +1,12 @@
 package com.kuronami.guide.client;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Text search for guidebook descriptions. The book's own search used to read only titles, task names and reward names;
@@ -17,11 +20,24 @@ final class GuideSearch {
 
     /** The description as one lower-cased string with markup removed and whitespace normalised. */
     static String flatten(String raw) {
-        return normalizeQuery(stripMarkup(raw));
+        return flatten(raw, null);
+    }
+
+    /** The description as one lower-cased string with markup removed and live item names expanded when resolved. */
+    static String flatten(String raw, @Nullable Function<String, String> itemNameResolver) {
+        return normalizeQuery(stripMarkup(raw, itemNameResolver));
     }
 
     /** The description's visible text with markup and Markdown markers removed and whitespace collapsed, in its own case. */
     static String plain(String raw) {
+        return plain(raw, null);
+    }
+
+    /**
+     * The description's visible text with markup and Markdown markers removed, expanding inline {@code {item_name:...}}
+     * and labelled {@code {item:...}} / {@code {tag:...}} tokens via {@code itemNameResolver} when supplied.
+     */
+    static String plain(String raw, @Nullable Function<String, String> itemNameResolver) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
@@ -51,12 +67,21 @@ final class GuideSearch {
                 lines.append(trimmed);
             }
         }
-        String stripped = stripMarkup(lines.toString());
+        String stripped = stripMarkup(lines.toString(), itemNameResolver);
         return stripped.replaceAll("\\s+", " ").strip();
     }
 
     /** Markup and colour codes removed and line breaks turned into spaces; the text keeps its own case. */
     static String stripMarkup(String raw) {
+        return stripMarkup(raw, null);
+    }
+
+    /**
+     * Markup and colour codes removed and line breaks turned into spaces, preserving natural CJK particle junctions
+     * (no forced ASCII space inserted after inline token expansion) and expanding item/tag name tokens via
+     * {@code itemNameResolver} when provided.
+     */
+    static String stripMarkup(String raw, @Nullable Function<String, String> itemNameResolver) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
@@ -88,9 +113,11 @@ final class GuideSearch {
                 int end = FtbText.tokenEnd(src, i + 1);
                 if (end > i) {
                     String body = src.substring(i + 1, end);
-                    String label = label(body);
+                    String label = label(body, itemNameResolver);
                     if (label != null && !label.isEmpty()) {
-                        out.append(label).append(' ');
+                        // Do not force a trailing space: Japanese particles (e.g. "{item_name:foo}で") must stay glued,
+                        // while English prose already carries its own spaces around tokens.
+                        out.append(label);
                     }
                     i = end;
                     continue;
@@ -116,8 +143,8 @@ final class GuideSearch {
         return Normalizer.normalize(raw == null ? "" : raw, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
     }
 
-    /** Link, tip, badge and mark tokens search by their visible label; every other token is markup, not text. */
-    private static String label(String body) {
+    /** Link, tip, badge, mark, item_name, and labelled item/tag tokens expand to their visible inline text. */
+    private static String label(String body, @Nullable Function<String, String> itemNameResolver) {
         for (String prefix : new String[]{"open_url:", "quest:", "link:", "recipe:"}) {
             if (body.startsWith(prefix)) {
                 String rest = body.substring(prefix.length()).strip();
@@ -138,7 +165,61 @@ final class GuideSearch {
             String[] parsed = FtbText.parseStyledTokenBody(body.substring("mark:".length()));
             return parsed == null ? "" : parsed[0];
         }
+        if (body.startsWith("item_name:")) {
+            String target = firstWord(body.substring("item_name:".length()).strip());
+            return resolveItemSpec(target, false, itemNameResolver);
+        }
+        if (body.startsWith("item:") || body.startsWith("tag:")) {
+            boolean isTag = body.startsWith("tag:");
+            String rest = body.substring(isTag ? 4 : 5).strip();
+            if (rest.isEmpty()) {
+                return null;
+            }
+            String[] parts = rest.split("\\s+");
+            if (parts.length < 2) {
+                return null;
+            }
+            boolean hasInlineWord = false;
+            for (int p = 1; p < parts.length; p++) {
+                String arg = parts[p].toLowerCase(Locale.ROOT);
+                if ("label".equals(arg) || "name".equals(arg) || "badge".equals(arg) || arg.startsWith("badge=")) {
+                    hasInlineWord = true;
+                    break;
+                }
+            }
+            if (!hasInlineWord) {
+                return null;
+            }
+            String target = parts[0];
+            if (isTag && !target.startsWith("#")) {
+                target = "#" + target;
+            }
+            return resolveItemSpec(target, isTag, itemNameResolver);
+        }
         return null;
+    }
+
+    private static String firstWord(String s) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        int sp = s.indexOf(' ');
+        return sp < 0 ? s : s.substring(0, sp);
+    }
+
+    private static String resolveItemSpec(String target, boolean isTag,
+                                          @Nullable Function<String, String> itemNameResolver) {
+        if (target == null || target.isBlank()) {
+            return "";
+        }
+        if (itemNameResolver != null) {
+            String resolved = itemNameResolver.apply(target);
+            if (resolved != null && !resolved.isBlank()) {
+                return resolved.strip();
+            }
+        }
+        // Without a client resolver (pure headless tests), avoid leaking raw namespace ids into prose
+        return "";
     }
 
     /** Whether the query is a substring of the description's visible text, folding width and case on both sides. */

@@ -45,6 +45,8 @@ public final class GuideSceneScreen extends Screen {
     private boolean cardShown;
 
     private boolean dragging;
+    private double pressX;
+    private double pressY;
     private int viewX;
     private int viewY;
     private int viewW;
@@ -103,9 +105,21 @@ public final class GuideSceneScreen extends Screen {
         viewH = Math.max(1, areaH * 94 / 100);
         viewX = (width - viewW) / 2;
         viewY = areaY + (areaH - viewH) / 2;
+
+        // Pre-update pin/box hover before 3D render for zero-lag single-box highlight
+        GuideScene.setThemeStyle(Ui.ACCENT, false);
+        boolean overCard = cardShown && mouseX >= cardX && mouseX < cardX + cardW
+                && mouseY >= cardY && mouseY < cardY + cardH;
+        if (scene.usesAnnotationPins()) {
+            if (!overCard && inView(mouseX, mouseY)) {
+                scene.updateAnnotationHover(mouseX, mouseY);
+            } else {
+                scene.clearAnnotationHover();
+            }
+        }
+
         g.enableScissor(viewX, HEADER_H, viewX + viewW, height - FOOTER_H);
         try {
-            GuideScene.setThemeAccent(Ui.ACCENT);
             scene.renderFullscreen(g, font, viewX, viewY, viewW, viewH, partialTick);
         } finally {
             g.disableScissor();
@@ -120,6 +134,11 @@ public final class GuideSceneScreen extends Screen {
                 Ui.OVERLAY_0, Ui.OVERLAY_1, Ui.OVERLAY_2, Ui.HAIRLINE);
         Ui.onSurface(scrimSurface, () -> {
             drawHeader(g, mouseX, mouseY, chrome);
+            GuideScene.AnnotationCaption activeCaption = scene.usesAnnotationPins()
+                    ? scene.activeAnnotationCaption() : null;
+            if (activeCaption != null) {
+                drawCaptionBand(g, activeCaption, mouseX, mouseY, chrome);
+            }
             if (options.controls()) {
                 drawFooter(g, mouseX, mouseY, chrome);
             }
@@ -148,13 +167,95 @@ public final class GuideSceneScreen extends Screen {
         if (!options.tooltip()) {
             return;
         }
-        List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
-        if (!annotation.isEmpty()) {
-            hoverTip = annotation;
-            return;
+        if (scene.usesAnnotationPins()) {
+            if (scene.activeAnnotationCaption() != null) {
+                return;
+            }
+        } else {
+            List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
+            if (!annotation.isEmpty()) {
+                hoverTip = annotation;
+                return;
+            }
         }
         if (hovered != null && !hovered.isAir()) {
             hoverTip = hoverTipOf(hovered);
+        }
+    }
+
+    /** Fixed opaque 1px-bordered caption band above the fullscreen footer (no left vertical bar). */
+    private void drawCaptionBand(GuiGraphics g, GuideScene.AnnotationCaption caption,
+                                 int mouseX, int mouseY, GuideDecorStyle.SceneChromeColors chrome) {
+        int bandW = Math.min(Math.max(160, width - 32), 380);
+        int padX = 8;
+        int padY = 5;
+        int badgeSz = 12;
+        int closeReserve = caption.pinned() ? 16 : 0;
+        int textX = (width - bandW) / 2 + padX + badgeSz + 5;
+        int bandX = (width - bandW) / 2;
+        int titleRoom = Math.max(24, bandX + bandW - padX - closeReserve - textX);
+        int bodyRoom = Math.max(32, bandW - padX * 2);
+
+        String titleStr = caption.label() == null ? "" : caption.label().strip();
+        String bodyStr = caption.text() == null ? "" : caption.text().strip();
+        List<String> bodyLines = new ArrayList<>();
+        if (!bodyStr.isEmpty()) {
+            for (String para : bodyStr.split("\\r?\\n")) {
+                if (para.isBlank()) {
+                    continue;
+                }
+                for (String ln : GuidePageLayout.wrapLines(para.strip(), bodyRoom, bodyRoom,
+                        s -> Ui.textWidth(font, s))) {
+                    bodyLines.add(ln);
+                    if (bodyLines.size() >= 3) {
+                        break;
+                    }
+                }
+                if (bodyLines.size() >= 3) {
+                    break;
+                }
+            }
+        }
+        int lineH = 10;
+        int headerH = titleStr.isEmpty() ? 0 : 12;
+        int bodyH = bodyLines.isEmpty() ? 0 : bodyLines.size() * lineH;
+        int gap = (headerH > 0 && bodyH > 0) ? 2 : 0;
+        int bandH = Math.max(24, padY * 2 + headerH + gap + bodyH);
+        int bandY = Math.max(HEADER_H + 4, height - FOOTER_H - bandH - 4);
+
+        Ui.surface(g, bandX, bandY, bandW, bandH, Ui.R2, 0xF51E1A16);
+        Ui.outline(g, bandX, bandY, bandW, bandH, Ui.R2, chrome.chipBorder());
+
+        int bx = bandX + padX;
+        int by = bandY + padY;
+        int accent = 0xFF000000 | (Ui.ACCENT & 0xFFFFFF);
+        g.fill(bx + 1, by, bx + badgeSz - 1, by + badgeSz, accent);
+        g.fill(bx, by + 1, bx + badgeSz, by + badgeSz - 1, accent);
+        String num = String.valueOf(caption.number());
+        int nw = font.width(num);
+        int numCol = (((accent >> 16) & 0xFF) * 0.2126 + ((accent >> 8) & 0xFF) * 0.7152
+                + (accent & 0xFF) * 0.0722) / 255.0 > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
+        g.drawString(font, num, bx + (badgeSz - nw + 1) / 2, by + 2, numCol, false);
+
+        int curY = bandY + padY;
+        if (!titleStr.isEmpty()) {
+            Ui.text(g, font, "§l" + QuestBand.trim(font, titleStr, titleRoom), textX, curY + 1, chrome.bright());
+            curY += headerH + gap;
+        }
+        for (int i = 0; i < bodyLines.size(); i++) {
+            int tx = titleStr.isEmpty() && i == 0 ? textX : bandX + padX;
+            Ui.text(g, font, bodyLines.get(i), tx, curY + i * lineH, chrome.muted());
+        }
+        if (caption.pinned()) {
+            int cx = bandX + bandW - 16;
+            int cy = bandY + 4;
+            boolean overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
+            Ui.surface(g, cx, cy, 12, 12, Ui.R2, overClose ? chrome.chipHover() : chrome.chipIdle());
+            Tiles.icon(g, "cross", cx + 2, cy + 2, 8, overClose ? chrome.bright() : chrome.muted());
+            clicks.add(new Click(cx, cy, 12, 12, () -> {
+                ProgressFeedback.click();
+                scene.clearPinnedAnnotation();
+            }));
         }
     }
 
@@ -322,8 +423,42 @@ public final class GuideSceneScreen extends Screen {
                     scene::toggleMaterialsVisible) + 4;
         }
         if (plan.reset()) {
-            iconChip(g, "scene_replay", cursor, y, mouseX, mouseY, true, chrome, scene::resetView);
+            cursor = iconChip(g, "scene_replay", cursor, y, mouseX, mouseY, true, chrome, scene::resetView) + 4;
         }
+        // Subtle annotation pips in fullscreen footer when room remains
+        int extHover = -1;
+        if (scene.usesAnnotationPins()) {
+            List<com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin> pins = scene.placedAnnotationPins();
+            int pipSz = 15;
+            int pipGap = 3;
+            int pipsW = pins.isEmpty() ? 0 : pins.size() * pipSz + (pins.size() - 1) * pipGap;
+            if (!pins.isEmpty() && cursor + pipsW + 8 <= width) {
+                int py = y + (CHIP_H - pipSz) / 2;
+                int active = scene.activeAnnotationIndex();
+                for (com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin pin : pins) {
+                    boolean isAct = pin.index() == active;
+                    boolean overPip = mouseX >= cursor && mouseX < cursor + pipSz && mouseY >= py && mouseY < py + pipSz;
+                    if (overPip) {
+                        extHover = pin.index();
+                    }
+                    Ui.surface(g, cursor, py, pipSz, pipSz, Ui.R2,
+                            isAct ? chrome.chipActive() : overPip ? chrome.chipHover() : chrome.chipIdle());
+                    Ui.outline(g, cursor, py, pipSz, pipSz, Ui.R2,
+                            isAct || overPip ? Ui.ACCENT : chrome.chipBorder());
+                    String num = String.valueOf(pin.number());
+                    int nw = font.width(num);
+                    g.drawString(font, num, cursor + (pipSz - nw + 1) / 2, py + 4,
+                            isAct || overPip ? chrome.bright() : chrome.muted(), false);
+                    int idx = pin.index();
+                    clicks.add(new Click(cursor, py, pipSz, pipSz, () -> {
+                        ProgressFeedback.click();
+                        scene.togglePinnedAnnotation(idx);
+                    }));
+                    cursor += pipSz + pipGap;
+                }
+            }
+        }
+        scene.setExternalAnnotationHover(extHover);
     }
 
     private int iconChip(GuiGraphics g, String icon, int x, int y, int mouseX, int mouseY,
@@ -424,6 +559,8 @@ public final class GuideSceneScreen extends Screen {
         }
         if (inView(mx, my)) {
             dragging = true;
+            pressX = mouseX;
+            pressY = mouseY;
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -442,7 +579,17 @@ public final class GuideSceneScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean was = dragging;
         dragging = false;
+        if (was && button == 0 && Math.hypot(mouseX - pressX, mouseY - pressY) < 4 && scene.usesAnnotationPins()) {
+            int hitAnn = scene.hitAnnotationAt((int) mouseX, (int) mouseY);
+            if (hitAnn >= 0) {
+                scene.togglePinnedAnnotation(hitAnn);
+                ProgressFeedback.click();
+            } else if (scene.pinnedAnnotationIndex() >= 0) {
+                scene.clearPinnedAnnotation();
+            }
+        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 

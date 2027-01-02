@@ -790,5 +790,9 @@
   "screen.kuronami_guide.sidebar.forward": "Vorwärts",
   "screen.kuronami_guide.page.close_tip": "Schließen",
   "screen.kuronami_guide.page.prev_tip": "Vorheriger Eintrag",
-  "screen.kuronami_guide.page.next_tip": "Nächster Eintrag"
+  "screen.kuronami_guide.page.next_tip": "Nächster Eintrag",
+  "screen.kuronami_guide.library_search_hint": "Alle Guides durchsuchen… (Ctrl+K)",
+  "screen.kuronami_guide.library_continue": "Weiter",
+  "screen.kuronami_guide.smart_focus_tip": "Aktive Quests fokussieren (Space)",
+  "screen.kuronami_guide.progress_claim_next": "Abholen: %s"
 }

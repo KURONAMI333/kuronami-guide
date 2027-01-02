@@ -244,8 +244,11 @@ public final class BookLibraryScreen extends GuideScreen {
         Ui.surface(g, sb.x(), sb.y(), sb.w(), sb.h(), Ui.R2, overSearch ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
         Ui.outline(g, sb.x(), sb.y(), sb.w(), sb.h(), Ui.R2,
                 overSearch ? Tiles.withAlpha(Ui.ACCENT, 0.85f) : Ui.HAIRLINE);
-        Tiles.icon(g, "search", sb.x() + (sb.w() - 10) / 2f, sb.y() + (sb.h() - 10) / 2f, 10,
+        Tiles.icon(g, "search", sb.x() + 5, sb.y() + (sb.h() - 10) / 2f, 10,
                 overSearch ? Ui.BRIGHT : Ui.MUTED);
+        String searchHint = Component.translatable("screen.kuronami_guide.library_search_hint").getString();
+        Ui.text(g, font, trim(searchHint, Math.max(24, sb.w() - 22)), sb.x() + 18, sb.y() + 5,
+                overSearch ? Ui.TEXT : Ui.MUTED);
         if (overSearch) {
             hoverTip = List.of(Component.translatable("screen.kuronami_guide.search_all"));
         }
@@ -324,30 +327,101 @@ public final class BookLibraryScreen extends GuideScreen {
         }
     }
 
+    @Nullable
+    private static Integer explicitCardTint(@Nullable ClientModel.BookMeta meta) {
+        if (meta == null) {
+            return null;
+        }
+        boolean hasExplicit = (meta.accent() != null && !meta.accent().isBlank())
+                || (meta.theme() != null && !meta.theme().isBlank());
+        if (!hasExplicit) {
+            return null;
+        }
+        Integer parsed = parseHexColor(meta.accent());
+        if (parsed != null) {
+            return parsed;
+        }
+        String t = meta.theme().trim().toLowerCase(java.util.Locale.ROOT);
+        if ("paper".equals(t) || "tome".equals(t) || "parchment".equals(t)) {
+            return 0xFFC2955A;
+        }
+        if ("forge".equals(t)) {
+            return 0xFFE68B3C;
+        }
+        if ("verdant".equals(t) || "botania".equals(t)) {
+            return 0xFF5D9B6E;
+        }
+        if ("arcane".equals(t) || "void".equals(t)) {
+            return 0xFF9C6FD4;
+        }
+        return Ui.ACCENT;
+    }
+
+    @Nullable
+    private static Integer parseHexColor(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String s = raw.trim();
+        if (s.startsWith("#")) {
+            s = s.substring(1);
+        }
+        if (s.length() == 6) {
+            try {
+                return 0xFF000000 | Integer.parseInt(s, 16);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     private void drawFeaturedCard(GuiGraphicsExtractor g, @Nullable ClientModel m, BookIndexLogic.VisibleBook book,
                                   @Nullable ClientModel.BookMeta meta,
                                   @Nullable BookIndexLogic.SoftGuideState sg,
                                   int cx, int cy, int cw, int ch, boolean over, boolean light) {
+        Integer explicitTint = explicitCardTint(meta);
+        int cardAccent = explicitTint != null ? explicitTint : Ui.ACCENT;
         Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
-        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.48f));
-        g.fill(cx + 1, cy + 2, cx + 3, cy + ch - 2, Ui.ACCENT);
+        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? cardAccent : Tiles.withAlpha(cardAccent, 0.48f));
+        if (explicitTint != null) {
+            g.fill(cx + 4, cy + 1, cx + cw - 4, cy + 3, Tiles.withAlpha(explicitTint, 0.72f));
+        }
 
+        // Quiet 28x28 pedestal behind 24px hero icon (zero left vertical bar)
+        int pedBg = explicitTint != null ? Tiles.withAlpha(explicitTint, light ? 0.14f : 0.16f)
+                : (light ? 0x165A4632 : 0x1AFFFFFF);
+        Ui.surface(g, cx + 10, cy + 10, 28, 28, Ui.R2, pedBg);
+        Ui.outline(g, cx + 10, cy + 10, 28, 28, Ui.R2, Tiles.withAlpha(Ui.HAIRLINE, 0.48f));
         drawBookIcon(g, m, book, cx + 12, cy + 12, 24);
 
-        // Right-side quiet "Open ▸" pill
+        boolean isLastRead = book.bookId().equals(BookOpenHistory.get().lastBookId());
+        // Right-side quiet "Open ▸" pill (with subtle "Continue" bookmark tag when this is the last-opened book)
         String openLabel = Component.translatable("screen.kuronami_guide.library_open").getString();
         int pillW = Math.max(40, Ui.textWidth(font, openLabel) + 18);
         int pillH = 16;
         int pillX = cx + cw - pillW - 10;
-        int pillY = cy + 12;
+        int pillY = cy + 10;
         Ui.surface(g, pillX, pillY, pillW, pillH, Ui.R2, over ? Ui.OVERLAY_0 : Tiles.withAlpha(Ui.OVERLAY_1, 0.8f));
         Ui.outline(g, pillX, pillY, pillW, pillH, Ui.R2,
                 over ? Ui.ACCENT : Tiles.withAlpha(Ui.ACCENT, 0.55f));
         Ui.text(g, font, openLabel, pillX + 6, pillY + 4, over ? Ui.BRIGHT : Ui.TEXT);
         drawChevron(g, pillX + pillW - 9, pillY + 5, Ui.ACCENT);
 
-        int textX = cx + 44;
-        int titleRoom = Math.max(40, pillX - textX - 8);
+        int resumeReserve = 0;
+        if (isLastRead) {
+            String resume = Component.translatable("screen.kuronami_guide.library_continue").getString();
+            int rw = Ui.textWidth(font, resume) + 8;
+            int rx = pillX - rw - 6;
+            if (rx > cx + 76) {
+                Ui.surface(g, rx, pillY + 2, rw, 12, Ui.R2, Tiles.withAlpha(cardAccent, light ? 0.16f : 0.22f));
+                Ui.text(g, font, resume, rx + 4, pillY + 4, cardAccent);
+                resumeReserve = rw + 8;
+            }
+        }
+
+        int textX = cx + 46;
+        int titleRoom = Math.max(40, pillX - resumeReserve - textX - 8);
         String rawTitle = book.title();
         String fitTitle = trim(rawTitle, titleRoom);
         Ui.text(g, font, "§l" + fitTitle, textX, cy + 10, Ui.BRIGHT);
@@ -406,31 +480,58 @@ public final class BookLibraryScreen extends GuideScreen {
                                   @Nullable ClientModel.BookMeta meta,
                                   @Nullable BookIndexLogic.SoftGuideState sg,
                                   int cx, int cy, int cw, int ch, boolean over, boolean light) {
+        Integer explicitTint = explicitCardTint(meta);
+        int cardAccent = explicitTint != null ? explicitTint : Ui.ACCENT;
         Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
-        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Ui.HAIRLINE);
+        Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? cardAccent : Ui.HAIRLINE);
+        // Subtle 2px top-edge tint only for books with explicit theme or accent (zero left vertical accent bars)
+        if (explicitTint != null) {
+            g.fill(cx + 4, cy + 1, cx + cw - 4, cy + 3, Tiles.withAlpha(explicitTint, 0.72f));
+        }
 
-        drawBookIcon(g, m, book, cx + 8, cy + 8, 16);
+        // 24px hero icon inside a quiet 28x28 pedestal
+        int pedX = cx + 8;
+        int pedY = cy + 9;
+        int pedBg = explicitTint != null ? Tiles.withAlpha(explicitTint, light ? 0.14f : 0.16f)
+                : (light ? 0x165A4632 : 0x1AFFFFFF);
+        Ui.surface(g, pedX, pedY, 28, 28, Ui.R2, pedBg);
+        Ui.outline(g, pedX, pedY, 28, 28, Ui.R2, Tiles.withAlpha(Ui.HAIRLINE, 0.48f));
+        drawBookIcon(g, m, book, pedX + 2, pedY + 2, 24);
 
-        int titleX = cx + 28;
-        int titleRoom = Math.max(24, cw - 36);
+        boolean isLastRead = book.bookId().equals(BookOpenHistory.get().lastBookId());
+        int resumeW = 0;
+        if (isLastRead) {
+            String resume = Component.translatable("screen.kuronami_guide.library_continue").getString();
+            int rw = Ui.textWidth(font, resume) + 8;
+            int rx = cx + cw - rw - 6;
+            if (rx > cx + 74) {
+                Ui.surface(g, rx, cy + 7, rw, 12, Ui.R2, Tiles.withAlpha(cardAccent, light ? 0.16f : 0.22f));
+                Ui.text(g, font, resume, rx + 4, cy + 9, cardAccent);
+                resumeW = rw + 4;
+            }
+        }
+
+        int titleX = cx + 42;
+        int titleRoom = Math.max(24, cw - 48 - resumeW);
         String rawTitle = book.title();
         String fitTitle = trim(rawTitle, titleRoom);
-        Ui.text(g, font, "§l" + fitTitle, titleX, cy + 10, Ui.BRIGHT);
+        Ui.text(g, font, "§l" + fitTitle, titleX, cy + 9, Ui.BRIGHT);
 
         String summary = meta == null ? null : meta.summary();
         if (summary != null && !summary.isBlank()) {
-            List<String> lines = wrapLines(summary, cw - 18, cw - 18, 2);
-            int sy = cy + 25;
+            int sumW = Math.max(24, cw - 50);
+            List<String> lines = wrapLines(summary, sumW, sumW, 2);
+            int sy = cy + 21;
             for (String line : lines) {
-                Ui.text(g, font, line, cx + 9, sy, Ui.MUTED);
+                Ui.text(g, font, line, titleX, sy, Ui.MUTED);
                 sy += 10;
             }
         }
 
         boolean soft = meta != null && meta.softProgress();
         boolean showBar = !soft && (meta == null || meta.progressBar());
-        int footY = showBar ? cy + ch - 24 : cy + ch - 14;
-        int metaX = (summary != null && !summary.isBlank()) ? cx + 9 : titleX;
+        int footY = showBar ? cy + ch - 23 : cy + ch - 14;
+        int metaX = titleX;
         Tiles.icon(g, "book", metaX, footY, 10, Ui.MUTED);
         Ui.text(g, font, String.valueOf(book.chapters().size()), metaX + 13, footY + 1, Ui.MUTED);
 

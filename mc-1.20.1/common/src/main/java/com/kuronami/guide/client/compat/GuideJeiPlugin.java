@@ -16,6 +16,8 @@ import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.drawable.IScalableDrawable;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
+import mezz.jei.api.gui.ingredient.IRecipeSlotView;
 import mezz.jei.api.gui.inputs.IJeiUserInput;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.IFocus;
@@ -570,6 +572,59 @@ public final class GuideJeiPlugin implements IModPlugin {
             return height;
         }
 
+        /**
+         * Rescues pointer hits on the decorative outer frame of oversized OUTPUT slots (such as crafting/machine
+         * 26x26 output bezels around a 16x16 inner item hitbox). Only consulted when JEI's native
+         * {@code getSlotUnderMouse} reports empty so adjacent input/catalyst slots are never shadowed.
+         */
+        @SuppressWarnings("removal")
+        private static IRecipeSlotDrawable findRescuedOutputSlot(IRecipeLayoutDrawable<?> active,
+                                                                 int mouseX, int mouseY) {
+            if (active.getSlotUnderMouse(mouseX, mouseY).isPresent()) {
+                return null;
+            }
+            Rect2i layoutRect = active.getRect();
+            int localX = mouseX - layoutRect.getX();
+            int localY = mouseY - layoutRect.getY();
+            var slotsView = active.getRecipeSlotsView();
+            if (slotsView == null) {
+                return null;
+            }
+            for (IRecipeSlotView view : slotsView.getSlotViews(RecipeIngredientRole.OUTPUT)) {
+                if (!(view instanceof IRecipeSlotDrawable slot) || slot.isEmpty()) {
+                    continue;
+                }
+                Rect2i inner = slot.getRect();
+                if (contains(inner, localX, localY, 4)) {
+                    return slot;
+                }
+                try {
+                    Rect2i bg = slot.getAreaIncludingBackground();
+                    if (bg != null && contains(bg, localX, localY, 0)) {
+                        return slot;
+                    }
+                } catch (NoSuchMethodError ignored) {
+                    // Older JEI runtime: the +/-4px expansion of getRect() above already covers the outer ring.
+                }
+            }
+            return null;
+        }
+
+        private static boolean contains(Rect2i r, int x, int y, int pad) {
+            return r != null && x >= r.getX() - pad && x < r.getX() + r.getWidth() + pad
+                    && y >= r.getY() - pad && y < r.getY() + r.getHeight() + pad;
+        }
+
+        @SuppressWarnings("removal")
+        private static int[] slotCenter(IRecipeLayoutDrawable<?> active, IRecipeSlotDrawable slot) {
+            Rect2i layoutRect = active.getRect();
+            Rect2i r = slot.getRect();
+            return new int[] {
+                    layoutRect.getX() + r.getX() + r.getWidth() / 2,
+                    layoutRect.getY() + r.getY() + r.getHeight() / 2
+            };
+        }
+
         @Override
         public void render(GuiGraphics g, int x, int y, int mouseX, int mouseY, float partialTick) {
             IRecipeLayoutDrawable<?> active = shown();
@@ -579,7 +634,15 @@ public final class GuideJeiPlugin implements IModPlugin {
             int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
             int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
             active.setPosition(x + offX, y + offY);
-            active.drawRecipe(g, mouseX, mouseY);
+            int drawMouseX = mouseX;
+            int drawMouseY = mouseY;
+            IRecipeSlotDrawable rescued = findRescuedOutputSlot(active, mouseX, mouseY);
+            if (rescued != null) {
+                int[] c = slotCenter(active, rescued);
+                drawMouseX = c[0];
+                drawMouseY = c[1];
+            }
+            active.drawRecipe(g, drawMouseX, drawMouseY);
         }
 
         /** JEI's tooltips and slot highlights, drawn by the host after its page scissor is lifted. */
@@ -591,6 +654,11 @@ public final class GuideJeiPlugin implements IModPlugin {
             int offX = Math.max(0, (withBorder.getWidth() - rect.getWidth()) / 2);
             int offY = Math.max(0, (withBorder.getHeight() - rect.getHeight()) / 2);
             active.setPosition(x + offX, y + offY);
+            IRecipeSlotDrawable rescued = findRescuedOutputSlot(active, mouseX, mouseY);
+            if (rescued != null) {
+                rescued.drawTooltip(g, mouseX, mouseY);
+                return;
+            }
             active.drawOverlays(g, mouseX, mouseY);
         }
 
@@ -616,6 +684,13 @@ public final class GuideJeiPlugin implements IModPlugin {
             if (active.getInputHandler().handleInput(mouseX, mouseY, input)) {
                 return true;
             }
+            IRecipeSlotDrawable rescued = findRescuedOutputSlot(active, mouseX, mouseY);
+            if (rescued != null) {
+                int[] c = slotCenter(active, rescued);
+                if (active.getInputHandler().handleInput(c[0], c[1], input)) {
+                    return true;
+                }
+            }
             if (button == 0) {
                 return openSlotLookup(mouseX, mouseY, false);
             }
@@ -633,6 +708,12 @@ public final class GuideJeiPlugin implements IModPlugin {
             IRecipeLayoutDrawable<?> active = positionedActive();
             Optional<ITypedIngredient<?>> typed = active.getSlotUnderMouse(mouseX, mouseY)
                     .flatMap(slot -> slot.slot().getDisplayedIngredient());
+            if (typed.isEmpty()) {
+                IRecipeSlotDrawable rescued = findRescuedOutputSlot(active, mouseX, mouseY);
+                if (rescued != null) {
+                    typed = rescued.getDisplayedIngredient();
+                }
+            }
             if (typed.isEmpty()) {
                 return false;
             }

@@ -34,11 +34,22 @@ import java.util.Set;
 public record SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
                         boolean staticView, float yaw, float pitch, String structure, String projection,
                         List<Annotation> annotations, Boolean controls, Boolean materials, Boolean layers,
-                        Boolean reset, Boolean tooltip, Boolean rotate, Boolean expand) {
+                        Boolean reset, Boolean tooltip, Boolean rotate, Boolean expand,
+                        String annotationStyle) {
 
     public SceneSpec {
         projection = projection == null || projection.isBlank() ? "default" : projection;
         annotations = annotations == null ? List.of() : List.copyOf(annotations);
+        annotationStyle = AnnotationPinLayout.normalizeStyle(annotationStyle);
+    }
+
+    /** A scene without an explicit {@code annotation_style} key, as every scene before v4.0.0. */
+    public SceneSpec(String title, int size, float scale, int height, List<Fill> blocks, List<Step> steps,
+                     boolean staticView, float yaw, float pitch, String structure, String projection,
+                     List<Annotation> annotations, Boolean controls, Boolean materials, Boolean layers,
+                     Boolean reset, Boolean tooltip, Boolean rotate, Boolean expand) {
+        this(title, size, scale, height, blocks, steps, staticView, yaw, pitch, structure, projection,
+                annotations, controls, materials, layers, reset, tooltip, rotate, expand, "pins");
     }
 
     /** A scene without a {@code structure} key, as every scene written before that key existed. */
@@ -365,11 +376,16 @@ public record SceneSpec(String title, int size, float scale, int height, List<Fi
                 annotations.add(parsed);
             }
         }
+        String annotationStyle = string(o, "annotation_style", "pins").strip().toLowerCase(Locale.ROOT);
+        if (!annotationStyle.equals("pins") && !annotationStyle.equals("wireframe") && !annotationStyle.equals("hidden")) {
+            errors.add("annotation_style: unknown style '" + annotationStyle + "' (pins, wireframe or hidden)");
+            annotationStyle = "pins";
+        }
         return new Result(new SceneSpec(title, size, scale, height, List.copyOf(blocks), List.copyOf(steps),
                 staticView, yaw, pitch, structure, projection, annotations,
                 boolOrNull(o, "controls"), boolOrNull(o, "materials"), boolOrNull(o, "layers"),
                 boolOrNull(o, "reset"), boolOrNull(o, "tooltip"), boolOrNull(o, "rotate"),
-                boolOrNull(o, "expand")), errors);
+                boolOrNull(o, "expand"), annotationStyle), errors);
     }
 
     /**

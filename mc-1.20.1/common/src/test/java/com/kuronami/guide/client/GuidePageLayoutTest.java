@@ -782,13 +782,17 @@ class GuidePageLayoutTest {
     @Test
     void aSecondLevelHeadingLeavesRoomForItsRule() {
         List<PageDoc.Block> blocks = List.of(
+                new PageDoc.Paragraph(List.of(FtbText.Token.text("Before.")), false),
                 new PageDoc.Heading(2, List.of(FtbText.Token.text("Heading"))),
                 new PageDoc.Paragraph(List.of(FtbText.Token.text("After.")), false));
         GuidePageLayout.Page page = layoutWithFlavor(960, 540, blocks, List.of(), null, null);
-        GuidePageLayout.PlacedHeading heading = (GuidePageLayout.PlacedHeading) page.blocks().get(0);
+        GuidePageLayout.Placed before = page.blocks().get(0);
+        GuidePageLayout.PlacedHeading heading = (GuidePageLayout.PlacedHeading) page.blocks().get(1);
+        GuidePageLayout.Placed after = page.blocks().get(2);
         assertEquals(2, heading.level());
-        // an H2 is followed by 9px (not the usual 6) for its 1px rule, then the paragraph's own 4px gap
-        assertEquals(heading.y() + heading.h() + 9 + 4, page.blocks().get(1).y());
+        // Asymmetric proximity: 14px before H2, 5px after H2 (+ paragraph's 4px gap = 9px)
+        assertEquals(before.y() + before.h() + 14, heading.y());
+        assertEquals(heading.y() + heading.h() + 5 + 4, after.y());
     }
 
     @Test
