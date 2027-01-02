@@ -118,10 +118,14 @@ final class EditPickerScreen extends Screen {
                 g.pose().popPose();
                 tx += 18;
             }
-            String name = font.plainSubstrByWidth(o.label().getString(), Ui.textRoom(pw - 40 - (tx - px - 12) - 70));
+            int rightX = px + pw - 14;
+            int idBox = Math.min(116, Math.max(60, pw / 3));
+            String id = font.plainSubstrByWidth(o.id(), Ui.textRoom(idBox));
+            int idW = Ui.textWidth(font, id);
+            int nameRoom = Math.max(24, (rightX - idW - 8) - tx);
+            String name = font.plainSubstrByWidth(o.label().getString(), Ui.textRoom(nameRoom));
             Ui.text(g, font, name, tx, ry + (ROW_H - 8) / 2, Ui.TEXT);
-            String id = font.plainSubstrByWidth(o.id(), Ui.textRoom(140));
-            Ui.textRight(g, font, id, px + pw - 14, ry + (ROW_H - 8) / 2, Ui.DIM);
+            Ui.textRight(g, font, id, rightX, ry + (ROW_H - 8) / 2, Ui.DIM);
         }
         g.disableScissor();
         if (max > 0) {

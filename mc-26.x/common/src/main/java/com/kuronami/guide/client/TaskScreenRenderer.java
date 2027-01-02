@@ -40,6 +40,7 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
         int progressColor;
         float progressFrac;
         ItemStackRenderState iconState;
+        boolean hasTask;
     }
 
     private final ItemModelResolver itemModelResolver;
@@ -60,29 +61,29 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
                                    ModelFeatureRenderer.CrumblingOverlay breakProgress) {
         BlockEntityRenderState.extractBase(screen, state, breakProgress);
         state.has = false;
-        if (screen.node().isEmpty() || Minecraft.getInstance().level == null) {
-            return;
-        }
-        ClientModel model = ClientProgress.model();
-        if (model == null) {
-            return;
-        }
-        ClientModel.Node node = model.nodesByKey.get(screen.node());
-        if (node == null || screen.taskIndex() < 0 || screen.taskIndex() >= node.tasks.size()) {
-            return;
-        }
-        ClientModel.Task task = node.tasks.get(screen.taskIndex());
-        if (!(screen.getBlockState().getBlock() instanceof TaskScreenBlock block)) {
+        state.hasTask = false;
+        if (Minecraft.getInstance().level == null
+                || !(screen.getBlockState().getBlock() instanceof TaskScreenBlock block)) {
             return;
         }
         Direction facing = screen.getBlockState().getValue(TaskScreenBlock.FACING);
         int size = block.getSize();
-        long target = Math.max(1, task.count);
-        long progress = Math.min(screen.progress(), target);
-
         state.yRot = facing.toYRot();
         state.size = size;
         state.half = size / 2;
+
+        ClientModel model = ClientProgress.model();
+        ClientModel.Node node = (model != null && !screen.node().isEmpty())
+                ? model.nodesByKey.get(screen.node()) : null;
+        ClientModel.Task task = (node != null && screen.taskIndex() >= 0 && screen.taskIndex() < node.tasks.size())
+                ? node.tasks.get(screen.taskIndex()) : null;
+
+        if (task == null) {
+            state.has = size > 1;
+            return;
+        }
+        long target = Math.max(1, task.count);
+        long progress = Math.min(screen.progress(), target);
         state.title = node.title;
         state.taskName = task.name();
         state.progressText = Component.literal(progress + " / " + target);
@@ -91,6 +92,7 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
         state.iconState = new ItemStackRenderState();
         itemModelResolver.updateForTopItem(state.iconState, task.icon(), ItemDisplayContext.GUI,
                 screen.getLevel(), null, 0);
+        state.hasTask = true;
         state.has = true;
     }
 
@@ -122,21 +124,27 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
         collector.submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, buffer) -> {
             face(buffer, p, 0.02F, 0.02F, 0.98F, 0.98F, Ui.PANEL_TRANSLUCENT);
             frame(buffer, p, Ui.HAIRLINE);
-            face(buffer, p, 0.08F, 0.08F, 0.92F, 0.115F, Ui.DIVIDER);
-            if (state.progressFrac > 0) {
-                face(buffer, p, 0.08F, 0.08F, 0.08F + 0.84F * state.progressFrac, 0.115F, Ui.ACCENT);
+            if (state.hasTask) {
+                face(buffer, p, 0.08F, 0.08F, 0.92F, 0.115F, Ui.DIVIDER);
+                if (state.progressFrac > 0) {
+                    face(buffer, p, 0.08F, 0.08F, 0.08F + 0.84F * state.progressFrac, 0.115F, Ui.ACCENT);
+                }
             }
         });
 
-        pose.translate(0.5, 0.45, 0.0F);
-        pose.scale(0.35F, 0.35F, 0.2F * half);
-        pose.mulPose(new Matrix4f().rotation(Axis.XP.rotationDegrees(180.0F)));
-        state.iconState.submit(pose, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
+        if (state.hasTask) {
+            pose.translate(0.5, 0.45, 0.0F);
+            pose.scale(0.35F, 0.35F, Math.max(0.05F, 0.2F * half));
+            pose.mulPose(new Matrix4f().rotation(Axis.XP.rotationDegrees(180.0F)));
+            state.iconState.submit(pose, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
+        }
         pose.popPose();
 
-        text(font, pose, collector, state.yRot, state.title, 0.88F, 0.09F, state.size, Ui.DIM);
-        text(font, pose, collector, state.yRot, state.taskName, 0.74F, 0.16F, state.size, Ui.BRIGHT);
-        text(font, pose, collector, state.yRot, state.progressText, 0.26F, 0.13F, state.size, state.progressColor);
+        if (state.hasTask) {
+            text(font, pose, collector, state.yRot, state.title, 0.88F, 0.09F, state.size, Ui.DIM);
+            text(font, pose, collector, state.yRot, state.taskName, 0.74F, 0.16F, state.size, Ui.BRIGHT);
+            text(font, pose, collector, state.yRot, state.progressText, 0.26F, 0.13F, state.size, state.progressColor);
+        }
     }
 
     /**

@@ -46,26 +46,25 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
     @Override
     public void render(TaskScreenBlockEntity screen, float partialTick, PoseStack pose, MultiBufferSource buffers,
                        int light, int overlay) {
-        if (screen.node().isEmpty() || Minecraft.getInstance().level == null) {
-            return;
-        }
-        ClientModel model = ClientProgress.model();
-        if (model == null) {
-            return;
-        }
-        ClientModel.Node node = model.nodesByKey.get(screen.node());
-        if (node == null || screen.taskIndex() < 0 || screen.taskIndex() >= node.tasks.size()) {
-            return;
-        }
-        ClientModel.Task task = node.tasks.get(screen.taskIndex());
-        if (!(screen.getBlockState().getBlock() instanceof TaskScreenBlock block)) {
+        if (Minecraft.getInstance().level == null
+                || !(screen.getBlockState().getBlock() instanceof TaskScreenBlock block)) {
             return;
         }
         Direction facing = screen.getBlockState().getValue(TaskScreenBlock.FACING);
         int size = block.getSize();
         int half = size / 2;
-        long target = Math.max(1, task.count);
-        long progress = Math.min(screen.progress(), target);
+
+        ClientModel model = ClientProgress.model();
+        ClientModel.Node node = (model != null && !screen.node().isEmpty())
+                ? model.nodesByKey.get(screen.node()) : null;
+        ClientModel.Task task = (node != null && screen.taskIndex() >= 0 && screen.taskIndex() < node.tasks.size())
+                ? node.tasks.get(screen.taskIndex()) : null;
+
+        if (task == null && size <= 1) {
+            return;
+        }
+        long target = task == null ? 1L : Math.max(1, task.count);
+        long progress = task == null ? 0L : Math.min(screen.progress(), target);
 
         pose.pushPose();
         pose.translate(0.5, 0.5, 0.5);
@@ -82,27 +81,33 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
         VertexConsumer quads = buffers.getBuffer(RenderType.debugQuads());
         face(quads, matrix, 0.02F, 0.02F, 0.98F, 0.98F, Ui.PANEL_TRANSLUCENT);
         frame(quads, matrix, Ui.HAIRLINE);
-        face(quads, matrix, 0.08F, 0.08F, 0.92F, 0.115F, Ui.DIVIDER);
-        if (progress > 0) {
-            face(quads, matrix, 0.08F, 0.08F, 0.08F + 0.84F * (progress / (float) target), 0.115F, Ui.ACCENT);
+        if (task != null) {
+            face(quads, matrix, 0.08F, 0.08F, 0.92F, 0.115F, Ui.DIVIDER);
+            if (progress > 0) {
+                face(quads, matrix, 0.08F, 0.08F, 0.08F + 0.84F * (progress / (float) target), 0.115F, Ui.ACCENT);
+            }
         }
         if (buffers instanceof MultiBufferSource.BufferSource source) {
             source.endBatch(RenderType.debugQuads());
         }
 
-        pose.translate(0.5, 0.45, 0.0F);
-        pose.scale(0.35F, 0.35F, 0.2F * half);
-        pose.mulPose(Axis.XP.rotationDegrees(180));
-        Minecraft.getInstance().getItemRenderer().renderStatic(task.icon(), ItemDisplayContext.GUI, light,
-                OverlayTexture.NO_OVERLAY, pose, buffers, Minecraft.getInstance().level, 0);
+        if (task != null) {
+            pose.translate(0.5, 0.45, 0.0F);
+            pose.scale(0.35F, 0.35F, Math.max(0.05F, 0.2F * half));
+            pose.mulPose(Axis.XP.rotationDegrees(180));
+            Minecraft.getInstance().getItemRenderer().renderStatic(task.icon(), ItemDisplayContext.GUI, light,
+                    OverlayTexture.NO_OVERLAY, pose, buffers, Minecraft.getInstance().level, 0);
+        }
         pose.popPose();
 
-        Font font = Minecraft.getInstance().font;
-        text(font, pose, facing, node.title, 0.88F, 0.09F, size, Ui.DIM);
-        text(font, pose, facing, task.name(), 0.74F, 0.16F, size, Ui.BRIGHT);
-        text(font, pose, facing, Component.literal(progress + " / " + target), 0.26F, 0.13F, size,
-                progress >= target ? Ui.ACCENT : Ui.TEXT);
-        TEXT.endBatch();
+        if (task != null) {
+            Font font = Minecraft.getInstance().font;
+            text(font, pose, facing, node.title, 0.88F, 0.09F, size, Ui.DIM);
+            text(font, pose, facing, task.name(), 0.74F, 0.16F, size, Ui.BRIGHT);
+            text(font, pose, facing, Component.literal(progress + " / " + target), 0.26F, 0.13F, size,
+                    progress >= target ? Ui.ACCENT : Ui.TEXT);
+            TEXT.endBatch();
+        }
     }
 
     /**
@@ -126,7 +131,7 @@ public class TaskScreenRenderer implements BlockEntityRenderer<TaskScreenBlockEn
         pose.translate(0.0, y * size, -0.53F);
         pose.scale(-scale, -scale, -scale);
         font.drawInBatch(text, -width / 2.0F, 0.0F, color, false, pose.last().pose(), TEXT,
-                Font.DisplayMode.NORMAL, 0xF000F0, OverlayTexture.NO_OVERLAY);
+                Font.DisplayMode.NORMAL, 0, 0xF000F0);
         pose.popPose();
     }
 
