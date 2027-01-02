@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.1
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4 (EMI tooltip fix applies to 1.20.1 and 1.21.1 where EMI integration is present).
+
+- Fixed garbled hover tooltips (`NUL`/`SOH`/control glyphs) on embedded EMI recipes (`{embed:...}`) caused by swapped `FormattedCharSink.accept(index, style, codePoint)` lambda parameters in `GuideEmiPlugin`.
+- Improved top-left `<` back button and `Backspace` navigation on board overviews (`gallery` / `tree`) in `BookSpreadIndexScreen` to step up to the book cover/chapter index spread whenever the book has a cover or multiple chapters (`Esc` still closes immediately to the game).
+- Forced `Ui.drawTooltip` backgrounds to full opacity (`0xFF` alpha while keeping each theme's RGB surface tint) so hovered 3D scene annotations, gallery tooltips, and recipe hints never bleed underlying page text through on light or dark themes.
+
 ## 3.0.0
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.

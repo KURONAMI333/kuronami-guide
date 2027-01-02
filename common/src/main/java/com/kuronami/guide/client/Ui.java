@@ -1462,6 +1462,11 @@ final class Ui {
         return Math.max(10, (int) Math.ceil(10 * ClientConfig.textScale()));
     }
 
+    /** Forces tooltip surface fills fully opaque while preserving the active theme's RGB tint. */
+    static int opaqueTooltipColor(int floatingArgb) {
+        return 0xFF000000 | (floatingArgb & 0x00FFFFFF);
+    }
+
     private static void drawTooltip(GuiGraphics g, Font font, List<Component> lines, int x, int y, int w, int h, int lineH) {
         // flat, not glass: a tooltip is mostly text, and it often opens over the glass of the list or the minimap,
         // where glass on glass is what Apple's guidance rules out
@@ -1469,7 +1474,7 @@ final class Ui {
         g.pose().pushPose();
         g.pose().translate(0, 0, 400);
         try {
-            surface(g, x, y, w, h, R3, FLOATING);
+            surface(g, x, y, w, h, R3, opaqueTooltipColor(FLOATING));
             outline(g, x, y, w, h, R3, HAIRLINE);
             int ty = y + S1 - 1;
             for (int i = 0; i < lines.size(); i++) {

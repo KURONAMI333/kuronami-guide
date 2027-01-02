@@ -410,24 +410,11 @@ public class GuideEmiPlugin implements EmiPlugin {
                 Constants.LOG.warn("Could not read an EMI tooltip line", ex);
                 return null;
             }
-            MutableComponent out = Component.empty();
-            StringBuilder run = new StringBuilder();
-            Style[] runStyle = {Style.EMPTY};
-            seq.accept((codePoint, style, index) -> {
-                if (!style.equals(runStyle[0])) {
-                    if (!run.isEmpty()) {
-                        out.append(Component.literal(run.toString()).withStyle(runStyle[0]));
-                        run.setLength(0);
-                    }
-                    runStyle[0] = style;
-                }
-                run.appendCodePoint(codePoint);
-                return true;
-            });
-            if (!run.isEmpty()) {
-                out.append(Component.literal(run.toString()).withStyle(runStyle[0]));
-            }
-            return out;
+            return sequenceToComponent(seq);
+        }
+
+        static Component sequenceToComponent(FormattedCharSequence seq) {
+            return EmiTooltipText.sequenceToComponent(seq);
         }
     }
 }

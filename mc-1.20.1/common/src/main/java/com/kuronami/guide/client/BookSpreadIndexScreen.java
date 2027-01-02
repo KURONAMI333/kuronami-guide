@@ -1721,6 +1721,19 @@ public final class BookSpreadIndexScreen extends Screen {
      * chapter's icon and its title across the whole inner width. The chapter tabs and the search/settings buttons
      * live on the book's outer edge ribbons instead.
      */
+    static boolean canReturnToSpreadIndex(boolean supportsBookTree, boolean boardMode,
+                                          int chapterCount, boolean hasLanding) {
+        return supportsBookTree && boardMode && (chapterCount >= 2 || hasLanding);
+    }
+
+    private boolean hasLandingText() {
+        return meta != null && meta.landingText() != null && !meta.landingText().isBlank();
+    }
+
+    private boolean canReturnToSpreadIndex() {
+        return canReturnToSpreadIndex(supportsBookTree, isBoardMode(), bookChapters.size(), hasLandingText());
+    }
+
     private void drawTreeHeader(GuiGraphics g, ClientModel m, int mouseX, int mouseY) {
         GuidePageLayout.Rect left = lastLeft;
         GuidePageLayout.Rect right = lastRight;
@@ -1728,9 +1741,20 @@ public final class BookSpreadIndexScreen extends Screen {
         int y = left.y() + 1;
         int x = left.x();
         if (chromeOn(frame.chrome().backButton())) {
+            boolean returnToIndex = canReturnToSpreadIndex();
+            String backTipKey = returnToIndex
+                    ? (hasLandingText() ? "screen.kuronami_guide.book_view_cover_index"
+                    : "screen.kuronami_guide.book_index")
+                    : "screen.kuronami_guide.page.back_tip";
+            Runnable backAction = returnToIndex
+                    ? () -> {
+                        ProgressFeedback.click();
+                        setBookTreeView(false);
+                    }
+                    : this::close;
             iconButton(g, "back", Ui.MUTED, x, y, 18, 9,
-                    List.of(Component.translatable("screen.kuronami_guide.page.back_tip")), mouseX, mouseY,
-                    this::close);
+                    List.of(Component.translatable(backTipKey)), mouseX, mouseY,
+                    backAction);
             x += 22;
         }
         boolean showLibrary = chromeOn(frame.chrome().libraryButton())
@@ -2822,7 +2846,12 @@ public final class BookSpreadIndexScreen extends Screen {
             return true;
         }
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE && (field == null || !field.isFocused())) {
-            close();
+            if (canReturnToSpreadIndex()) {
+                ProgressFeedback.click();
+                setBookTreeView(false);
+            } else {
+                close();
+            }
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
