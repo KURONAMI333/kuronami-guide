@@ -258,7 +258,7 @@ final class GuidePageLayout {
     sealed interface Placed permits PlacedHeading, PlacedParagraph, PlacedBullet, PlacedCallout, PlacedRule,
             PlacedScene, PlacedImage, PlacedRecipeEmbed, PlacedPart, PlacedFlavor, PlacedTable, PlacedToc,
             PlacedSubPages, PlacedSpotlight, PlacedEntityView, PlacedItemGrid, PlacedRow, PlacedQuestCard,
-            PlacedActionButton, PlacedStamp, PlacedCard {
+            PlacedActionButton, PlacedStamp, PlacedCard, PlacedModelView, PlacedDrops {
         int x();
 
         int y();
@@ -372,6 +372,24 @@ final class GuidePageLayout {
                          int boxX, int boxY, int boxW, int boxH, List<Line> nameLines, String nbt) {
             this(entityId, scale, offset, rotate, defaultRotation, name, declaredHeight, x, y, w, h,
                     boxX, boxY, boxW, boxH, nameLines, nbt, "normal", null);
+        }
+    }
+
+    /** A universal 3D model stage ({@code {model_view:...}}) placed in the page column. */
+    record PlacedModelView(PageDoc.ModelView spec, int x, int y, int w, int h,
+                           int boxX, int boxY, int boxW, int boxH, List<Line> nameLines) implements Placed {
+        PlacedModelView {
+            nameLines = nameLines == null ? List.of() : List.copyOf(nameLines);
+        }
+    }
+
+    /** A placed loot/drops block ({@code {drops:...}}): optional title + compact wrapped item/chance chips. */
+    record PlacedDrops(List<PageDoc.DropEntry> entries, String title, int x, int y, int w, int h,
+                       int titleH, int cols, int chipW, int chipH, int gap) implements Placed {
+        PlacedDrops {
+            entries = entries == null ? List.of() : List.copyOf(entries);
+            title = title == null ? "" : title;
+            cols = Math.max(1, cols);
         }
     }
 
@@ -1126,6 +1144,21 @@ final class GuidePageLayout {
                     placed.add(view);
                     y += view.h() + SCENE_GAP;
                 }
+                case PageDoc.ModelView mv -> {
+                    y += first ? 0 : SCENE_GAP;
+                    PlacedModelView view = layoutModelViewAt(mv, contentX, y, contentW, measurer, 1f);
+                    placed.add(view);
+                    y += view.h() + SCENE_GAP;
+                }
+                case PageDoc.Drops dr -> {
+                    if (dr.entries().isEmpty()) {
+                        continue;
+                    }
+                    y += first ? 0 : SCENE_GAP;
+                    PlacedDrops drops = layoutDropsAt(dr, contentX, y, contentW, measurer, 1f);
+                    placed.add(drops);
+                    y += drops.h() + SCENE_GAP;
+                }
                 case PageDoc.Stamp st -> {
                     if (st.texture().isBlank()) {
                         continue;
@@ -1845,6 +1878,41 @@ final class GuidePageLayout {
                 view.nbt(), view.style(), view.tint());
     }
 
+    /** Layouts a {@code {model_view:...}} 3D stage centred in {@code availW} with optional caption line. */
+    static PlacedModelView layoutModelViewAt(PageDoc.ModelView view, int x, int y, int availW,
+                                             Measurer measurer, float scale) {
+        int boxH = Math.max(44, Math.min(240, view.height()));
+        int boxW = Math.max(1, Math.min(availW, Math.max(96, Math.round(148 * Math.min(1.5f, Math.max(0.75f, view.scale()))))));
+        int boxX = x + Math.max(0, (availW - boxW) / 2);
+        List<Line> nameLines = List.of();
+        int h = boxH;
+        if (!view.name().isBlank()) {
+            int labelY = y + boxH + 3;
+            nameLines = centeredLines(
+                    flow(List.of(FtbText.Token.text(view.name())), boxX, boxW, scale, labelY, 2, measurer),
+                    boxX, boxW);
+            if (!nameLines.isEmpty()) {
+                Line last = nameLines.get(nameLines.size() - 1);
+                h = Math.max(boxH, (last.y() + last.h()) - y);
+            }
+        }
+        return new PlacedModelView(view, x, y, availW, h, boxX, y, boxW, boxH, nameLines);
+    }
+
+    /** Layouts a {@code {drops:...}} block as a compact wrapped grid of framed item+chance chips. */
+    static PlacedDrops layoutDropsAt(PageDoc.Drops drops, int x, int y, int availW,
+                                     Measurer measurer, float scale) {
+        boolean hasChance = drops.entries().stream().anyMatch(e -> !e.chance().isEmpty());
+        int chipW = hasChance ? 42 : 24;
+        int chipH = hasChance ? 32 : 22;
+        int gap = 4;
+        int cols = Math.max(1, Math.min(drops.entries().size(), (Math.max(chipW, availW) + gap) / (chipW + gap)));
+        int rows = (drops.entries().size() + cols - 1) / cols;
+        int titleH = drops.title().isEmpty() ? 0 : measurer.lineHeight(scale) + 4;
+        int h = titleH + rows * chipH + Math.max(0, rows - 1) * gap;
+        return new PlacedDrops(drops.entries(), drops.title(), x, y, availW, h, titleH, cols, chipW, chipH, gap);
+    }
+
     static PlacedStamp layoutStampAt(PageDoc.Stamp stamp, int x, int y, int availW) {
         int size = Math.max(12, Math.min(Math.max(12, availW), stamp.size()));
         int drawX = switch (stamp.align()) {
@@ -2350,6 +2418,20 @@ final class GuidePageLayout {
                     out.add(view);
                     cursor += view.h() + SCENE_GAP;
                 }
+                case PageDoc.ModelView mv -> {
+                    cursor += first ? 0 : SCENE_GAP;
+                    PlacedModelView view = layoutModelViewAt(mv, x, cursor, availW, measurer, scale);
+                    out.add(view);
+                    cursor += view.h() + SCENE_GAP;
+                }
+                case PageDoc.Drops dr -> {
+                    if (!dr.entries().isEmpty()) {
+                        cursor += first ? 0 : SCENE_GAP;
+                        PlacedDrops drops = layoutDropsAt(dr, x, cursor, availW, measurer, scale);
+                        out.add(drops);
+                        cursor += drops.h() + SCENE_GAP;
+                    }
+                }
                 case PageDoc.Stamp st -> {
                     if (!st.texture().isBlank()) {
                         cursor += first ? 0 : 4;
@@ -2484,6 +2566,10 @@ final class GuidePageLayout {
                     p.defaultRotation(), p.name(), p.declaredHeight(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy), p.nbt(),
                     p.style(), p.tint());
+            case PlacedModelView p -> new PlacedModelView(p.spec(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.boxX() + dx, p.boxY() + dy, p.boxW(), p.boxH(), shiftLines(p.nameLines(), dx, dy));
+            case PlacedDrops p -> new PlacedDrops(p.entries(), p.title(), p.x() + dx, p.y() + dy, p.w(), p.h(),
+                    p.titleH(), p.cols(), p.chipW(), p.chipH(), p.gap());
             case PlacedStamp p -> new PlacedStamp(p.texture(), p.x() + dx, p.y() + dy, p.w(), p.h(),
                     p.drawX() + dx, p.drawY() + dy, p.size());
             case PlacedItemGrid p -> new PlacedItemGrid(p.items(), p.cols(), p.x() + dx, p.y() + dy, p.w(), p.h(),

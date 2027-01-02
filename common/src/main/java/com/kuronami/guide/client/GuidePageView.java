@@ -71,6 +71,10 @@ public final class GuidePageView {
     private final List<PartHit> partHits = new ArrayList<>();
     private final List<GuideSceneWidget> sceneWidgets = new ArrayList<>();
     private final List<GuideRecipeWidget> recipeWidgets = new ArrayList<>();
+    private final List<ModelHit> modelHits = new ArrayList<>();
+    private final Map<GuidePageLayout.PlacedModelView, GuidePageLayout.EntitySpin> modelSpins = new LinkedHashMap<>();
+    private GuidePageLayout.PlacedModelView dragModel;
+    private double modelDragLastX;
     private GuideSceneWidget dragScene;
     private boolean draggingScroll;
     private boolean deferTooltips;
@@ -85,6 +89,9 @@ public final class GuidePageView {
     }
 
     private record PartHit(PartContext context, int x, int y, int w, int h, int originY) {
+    }
+
+    private record ModelHit(GuidePageLayout.PlacedModelView view, int x, int y, int w, int h) {
     }
 
     /** One view over one entry; the widget makes it on the first draw. */
@@ -112,6 +119,8 @@ public final class GuidePageView {
         this.partsRequestedFor = null;
         this.sceneCache.clear();
         this.recipeCache.clear();
+        this.modelSpins.clear();
+        this.dragModel = null;
         this.dragScene = null;
     }
 
@@ -298,6 +307,13 @@ public final class GuidePageView {
         page = GuidePageLayout.layoutIn(sheet, new BookShell.PaddingSpec(0, 0, 0, 0), hasIcon, hasViewer,
                 chapterTitle, title, subtitle, "", blocks, 0, List.of(), List.of(), new WidgetMeasurer(), false,
                 List.of(), flavor, flavorBy, showHeader, chromeSpec());
+        // Phase 2 Micro-Polish: PaddingSpec order is (top, bottom, left, right). When scrolling is needed,
+        // reserve 10px on the right so card borders never collide with the 3px scrollbar track at page.scrollbarX().
+        if (page != null && page.maxScroll() > 0 && width > 40) {
+            page = GuidePageLayout.layoutIn(sheet, new BookShell.PaddingSpec(0, 0, 0, 10), hasIcon, hasViewer,
+                    chapterTitle, title, subtitle, "", blocks, 0, List.of(), List.of(), new WidgetMeasurer(), false,
+                    List.of(), flavor, flavorBy, showHeader, chromeSpec());
+        }
         laidOutFor = nodeKey;
         laidOutX = x;
         laidOutY = y;
@@ -406,6 +422,8 @@ public final class GuidePageView {
             case PageDoc.PartRow p -> "part";
             case PageDoc.Image i -> "image";
             case PageDoc.EntityView e -> "entity";
+            case PageDoc.ModelView mv -> "model_view";
+            case PageDoc.Drops d -> "drops";
             case PageDoc.Stamp st -> "stamp";
             case PageDoc.ItemGrid i -> "items";
             case PageDoc.Spotlight s -> "spotlight";
@@ -435,6 +453,7 @@ public final class GuidePageView {
         hoverTip = null;
         clicks.clear();
         partHits.clear();
+        modelHits.clear();
         sceneWidgets.clear();
         recipeWidgets.clear();
         sceneOccurrences.clear();
@@ -668,7 +687,7 @@ public final class GuidePageView {
                             e.boxX(), by, e.boxX() + e.boxW(), by + e.boxH(), uiScaleRatio);
                     GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(e.entityId(), e.nbt()),
                             e.boxX(), by, e.boxW(), e.boxH(), e.scale(), rot, e.offset(), entScissor,
-                            e.style(), e.tint());
+                            e.style(), e.tint(), previewContext(e.style()));
                 }
                 if (!e.nameLines().isEmpty()) {
                     drawLines(g, e.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
@@ -682,6 +701,31 @@ public final class GuidePageView {
                     }
                 }
             }
+            case GuidePageLayout.PlacedModelView mv -> {
+                int by = mv.boxY() + off;
+                Ui.surface(g, mv.boxX(), by, mv.boxW(), mv.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+                Ui.outline(g, mv.boxX(), by, mv.boxW(), mv.boxH(), Ui.R2, Ui.HAIRLINE);
+                int[] sc = GuideUiScale.toMcScissor(
+                        mv.boxX(), by, mv.boxX() + mv.boxW(), by + mv.boxH(), uiScaleRatio);
+                PageDoc.ModelView s = mv.spec();
+                PageTargets.ModelSpec mSpec = new PageTargets.ModelSpec(s.target(), s.mode(), s.autoScale(),
+                        s.scale(), s.rotate(), s.yaw(), s.pitch(), s.style(), s.tint(),
+                        s.head(), s.chest(), s.legs(), s.feet(), s.mainhand(), s.offhand(),
+                        s.blockState(), s.nbt());
+                GuideModelStage.render(g, mSpec, mv.boxX(), by, mv.boxW(), mv.boxH(),
+                        modelRotation(mv), s.pitch(), sc, previewContext(s.style()));
+                if (!mv.nameLines().isEmpty()) {
+                    drawLines(g, mv.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+                }
+                if (page != null) {
+                    int top = Math.max(by, page.contentTop());
+                    int bot = Math.min(by + mv.boxH(), page.contentBottom());
+                    if (bot > top) {
+                        modelHits.add(new ModelHit(mv, mv.boxX(), top, mv.boxW(), bot - top));
+                    }
+                }
+            }
+            case GuidePageLayout.PlacedDrops dr -> drawDrops(g, dr, off, mouseX, mouseY);
             case GuidePageLayout.PlacedStamp st -> {
                 ResourceLocation tex = ResourceLocation.tryParse(st.texture());
                 if (tex != null) {
@@ -820,6 +864,7 @@ public final class GuidePageView {
                 bf == null ? null : bf.sceneExpand());
         widget.setDeferTooltips(true);
         widget.setUiScaleRatio(uiScaleRatio);
+        com.kuronami.guide.scene.GuideScene.setThemeAccent(Ui.ACCENT);
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }
@@ -980,6 +1025,69 @@ public final class GuidePageView {
         g.fill(sx, page.contentTop(), sx + 3, page.contentBottom(), 0x22FFFFFF);
         boolean over = mouseX >= sx - 2 && mouseX <= sx + 5 && mouseY >= ty && mouseY < ty + thumb;
         g.fill(sx, ty, sx + 3, ty + thumb, over || draggingScroll ? 0xAAFFFFFF : 0x66FFFFFF);
+    }
+
+    private com.kuronami.guide.api.client.EntityPreviewContext previewContext(String style) {
+        ClientModel.BookMeta bm = bookMeta();
+        String bid = bm == null ? null : bm.id();
+        String cid = chapterId();
+        boolean unlocked = nodeKey == null || ClientProgress.isGuideReached(nodeKey)
+                || !ClientProgress.isUnknownActive(node());
+        return new com.kuronami.guide.api.client.EntityPreviewContext(bid, cid, nodeKey, style, unlocked);
+    }
+
+    private float modelRotation(GuidePageLayout.PlacedModelView mv) {
+        GuidePageLayout.EntitySpin spin = modelSpins.get(mv);
+        if (spin != null) {
+            return spin.yawAt(System.currentTimeMillis(), mv.spec().rotate());
+        }
+        return ModelStageMath.spinYaw(mv.spec().yaw(), mv.spec().rotate(), false, false, 0f, 0L,
+                System.currentTimeMillis());
+    }
+
+    private void drawDrops(GuiGraphics g, GuidePageLayout.PlacedDrops drops, int off, int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
+        int curY = drops.y() + off;
+        if (!drops.title().isEmpty()) {
+            Ui.text(g, font, drops.title(), drops.x(), curY, Ui.MUTED);
+            curY += drops.titleH();
+        }
+        int cols = Math.max(1, drops.cols());
+        int cw = drops.chipW();
+        int ch = drops.chipH();
+        int gap = drops.gap();
+        for (int i = 0; i < drops.entries().size(); i++) {
+            PageDoc.DropEntry entry = drops.entries().get(i);
+            int cx = drops.x() + (i % cols) * (cw + gap);
+            int cy = curY + (i / cols) * (ch + gap);
+            boolean over = hit(mouseX, mouseY, cx, cy, cw, ch);
+            Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+            Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Ui.HAIRLINE);
+            FtbText.Token tok = FtbText.Token.item(entry.target(), entry.count());
+            ItemStack stack = GuidePageScreen.stackOf(tok);
+            if (!stack.isEmpty()) {
+                int ix = cx + (cw - 16) / 2;
+                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 3;
+                g.renderItem(stack, ix, iy);
+                if (entry.count() > 1) {
+                    g.renderItemDecorations(font, stack, ix, iy, String.valueOf(entry.count()));
+                }
+                if (over) {
+                    if (!entry.chance().isEmpty()) {
+                        hoverTip = List.of(stack.getHoverName(),
+                                Component.literal(entry.chance()).withStyle(net.minecraft.ChatFormatting.GRAY));
+                    } else {
+                        hoverStack = stack;
+                    }
+                }
+                ItemStack clicked = stack.copy();
+                addClick(cx, cy, cw, ch, () -> showRecipes(clicked));
+            }
+            if (!entry.chance().isEmpty()) {
+                String lbl = Ui.trimStyled(font, entry.chance(), cw - 4, false, 0.8f);
+                Ui.textCenter(g, font, lbl, cx + cw / 2, cy + ch - 10, Ui.MUTED);
+            }
+        }
     }
 
     private void drawLines(GuiGraphics g, List<GuidePageLayout.Line> lines, int off, float scale, int baseColor,
@@ -1278,7 +1386,18 @@ public final class GuidePageView {
         if (button != 0) {
             return false;
         }
-        if (page != null && mouseX >= page.scrollbarX() - 2 && mouseX <= page.scrollbarX() + 5
+        for (ModelHit mh : modelHits) {
+            if (mouseX >= mh.x() && mouseX < mh.x() + mh.w()
+                    && mouseY >= mh.y() && mouseY < mh.y() + mh.h()) {
+                float curYaw = modelRotation(mh.view());
+                modelSpins.put(mh.view(), new GuidePageLayout.EntitySpin(curYaw, true, 0L));
+                dragModel = mh.view();
+                modelDragLastX = mouseX;
+                return true;
+            }
+        }
+        int scrollBarX = page != null ? page.scrollbarX() : (x + w - 6);
+        if (page != null && mouseX >= scrollBarX - 2 && mouseX <= scrollBarX + 5
                 && mouseY >= page.contentTop() && mouseY < page.contentBottom() && page.maxScroll() > 0) {
             draggingScroll = true;
             dragScrollTo(mouseY);
@@ -1294,8 +1413,19 @@ public final class GuidePageView {
         return false;
     }
 
-    /** Turns a dragged scene, drags the scrollbar, or does nothing. */
+    /** Turns a dragged scene or 3D model stage, drags the scrollbar, or does nothing. */
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (dragModel != null) {
+            double delta = mouseX - modelDragLastX;
+            modelDragLastX = mouseX;
+            GuidePageLayout.EntitySpin spin = modelSpins.get(dragModel);
+            if (spin == null) {
+                spin = new GuidePageLayout.EntitySpin(modelRotation(dragModel), true, 0L);
+                modelSpins.put(dragModel, spin);
+            }
+            spin.angle += (float) delta * 0.7f;
+            return true;
+        }
         if (dragScene != null) {
             return dragScene.mouseDragged(mouseX, mouseY, button, dragX, dragY);
         }
@@ -1306,9 +1436,17 @@ public final class GuidePageView {
         return false;
     }
 
-    /** Ends a scene turn or a scrollbar drag. */
+    /** Ends a scene/model turn or a scrollbar drag. */
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        boolean was = dragScene != null || draggingScroll;
+        boolean was = dragModel != null || dragScene != null || draggingScroll;
+        if (dragModel != null) {
+            GuidePageLayout.EntitySpin spin = modelSpins.get(dragModel);
+            if (spin != null) {
+                spin.dragging = false;
+                spin.releasedAtMs = System.currentTimeMillis();
+            }
+            dragModel = null;
+        }
         if (dragScene != null) {
             dragScene.mouseReleased(mouseX, mouseY, button);
             dragScene = null;

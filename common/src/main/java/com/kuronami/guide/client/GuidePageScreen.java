@@ -149,6 +149,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private final List<SceneHit> sceneHits = new ArrayList<>();
     /** An entity preview's draggable frame on screen, registered while it draws like a scene's. */
     private final List<EntityHit> entityHits = new ArrayList<>();
+    private final List<ModelHit> modelHits = new ArrayList<>();
     /** An album's identity by value: its picture paths and which block written with those paths this is. */
     private record ImageKey(List<String> targets, int occurrence) {
     }
@@ -175,6 +176,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private final Map<GuidePageLayout.PlacedEntityView, GuidePageLayout.EntitySpin> entitySpins = new LinkedHashMap<>();
     private GuidePageLayout.PlacedEntityView dragEntity;
     private double entityDragLastX;
+    private final Map<GuidePageLayout.PlacedModelView, GuidePageLayout.EntitySpin> modelSpins = new LinkedHashMap<>();
+    private GuidePageLayout.PlacedModelView dragModel;
+    private double modelDragLastX;
     /** The enlarged picture over this page (the lightbox): its paths and the one showing; null when closed. */
     private List<String> lightboxTargets;
     private int lightboxIndex;
@@ -241,6 +245,9 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
 
     /** An entity preview's frame on screen; {@code rect} is the drawn (clipped) box the drag starts from. */
     private record EntityHit(GuidePageLayout.PlacedEntityView view, GuidePageLayout.Rect rect) {
+    }
+
+    private record ModelHit(GuidePageLayout.PlacedModelView view, GuidePageLayout.Rect rect) {
     }
 
     /** An embedded recipe's clickable rect on screen; {@code originY} is its unclipped top, for the inverse transform. */
@@ -909,6 +916,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         clicks.clear();
         sceneHits.clear();
         entityHits.clear();
+        modelHits.clear();
         embedHits.clear();
         pendingEmbedOverlays.clear();
         partHits.clear();
@@ -1211,6 +1219,16 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             } else if (r.y() + r.h() > fy) {
                 entityHits.set(i,
                         new EntityHit(e.view(), new GuidePageLayout.Rect(r.x(), r.y(), r.w(), fy - r.y())));
+            }
+        }
+        for (int i = modelHits.size() - 1; i >= 0; i--) {
+            ModelHit mh = modelHits.get(i);
+            GuidePageLayout.Rect r = mh.rect();
+            if (r.y() >= fy) {
+                modelHits.remove(i);
+            } else if (r.y() + r.h() > fy) {
+                modelHits.set(i,
+                        new ModelHit(mh.view(), new GuidePageLayout.Rect(r.x(), r.y(), r.w(), fy - r.y())));
             }
         }
         pendingEmbedOverlays.removeIf(o -> o.clipTop() >= fy);
@@ -1902,6 +1920,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     return true;
                 }
             }
+            for (ModelHit hit : modelHits) {
+                if (hit.rect().contains(mx, my)) {
+                    startModelDrag(hit.view(), mx);
+                    return true;
+                }
+            }
         }
         BookAppearance.Metrics mt = spreadMetrics();
         int bookW = mt == null ? spreadDoc.bookW() : mt.bookmarkX() + mt.bookmarks().w();
@@ -2208,6 +2232,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             case GuidePageLayout.PlacedImage img -> drawImage(g, img, off, mouseX, mouseY);
             case GuidePageLayout.PlacedSpotlight s -> drawSpotlight(g, s, off, mouseX, mouseY);
             case GuidePageLayout.PlacedEntityView e -> drawEntityView(g, e, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedModelView mv -> drawModelView(g, mv, off, mouseX, mouseY);
+            case GuidePageLayout.PlacedDrops dr -> drawDrops(g, dr, off, mouseX, mouseY);
             case GuidePageLayout.PlacedStamp st -> drawInlineStamp(g, st, off);
             case GuidePageLayout.PlacedItemGrid grid -> drawItemGrid(g, grid, off, mouseX, mouseY);
             case GuidePageLayout.PlacedRow row -> {
@@ -3001,7 +3027,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             drawn = GuideEntityPreview.render(g, entity,
                     GuideEntityPreview.cacheKey(view.entityId(), view.nbt()), view.boxX(), by, view.boxW(),
                     view.boxH(), view.scale(), entityRotation(view), view.offset(), scissor,
-                    view.style(), view.tint());
+                    view.style(), view.tint(), previewContext(view.style()));
         }
         if (!drawn) {
             ItemStack egg = entityIcon(view.entityId());
@@ -3040,6 +3066,123 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         ResourceLocation tex = ResourceLocation.tryParse(stamp.texture());
         if (tex != null) {
             Tiles.textureIcon(g, tex, stamp.drawX(), stamp.drawY() + off, stamp.size());
+        }
+    }
+
+    private com.kuronami.guide.api.client.EntityPreviewContext previewContext(String style) {
+        ClientModel m = ClientProgress.model();
+        ClientModel.Node n = m == null || nodeKey == null ? null : m.nodesByKey.get(nodeKey);
+        ClientModel.Chapter ch = m == null || nodeKey == null ? null : m.chapterOf.get(nodeKey);
+        boolean unlocked = nodeKey == null || ClientProgress.isGuideReached(nodeKey)
+                || !ClientProgress.isUnknownActive(n);
+        return new com.kuronami.guide.api.client.EntityPreviewContext(
+                bookId, ch == null ? null : ch.id, nodeKey, style, unlocked);
+    }
+
+    private void drawModelView(GuiGraphics g, GuidePageLayout.PlacedModelView view, int off, int mouseX, int mouseY) {
+        int by = view.boxY() + off;
+        Ui.surface(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, view.boxX(), by, view.boxW(), view.boxH(), Ui.R2, Ui.HAIRLINE);
+        int[] scissor = null;
+        if (spreadMode && (spreadScale != 1f || uiScaleRatio != 1f)) {
+            scissor = SpreadPageLayout.scaledScissor(uiWidth, uiHeight, spreadScale, view.boxX(), by,
+                    view.boxX() + view.boxW(), by + view.boxH());
+            scissor = GuideUiScale.toMcScissor(scissor[0], scissor[1], scissor[2], scissor[3], uiScaleRatio);
+        } else if (!spreadMode && uiScaleRatio != 1f) {
+            int y0 = page != null ? Math.max(by, page.contentTop()) : by;
+            int y1 = page != null ? Math.min(by + view.boxH(), page.contentBottom()) : by + view.boxH();
+            scissor = GuideUiScale.toMcScissor(view.boxX(), y0, view.boxX() + view.boxW(), Math.max(y0, y1), uiScaleRatio);
+        }
+        PageDoc.ModelView s = view.spec();
+        PageTargets.ModelSpec mSpec = new PageTargets.ModelSpec(s.target(), s.mode(), s.autoScale(),
+                s.scale(), s.rotate(), s.yaw(), s.pitch(), s.style(), s.tint(),
+                s.head(), s.chest(), s.legs(), s.feet(), s.mainhand(), s.offhand(),
+                s.blockState(), s.nbt());
+        GuideModelStage.render(g, mSpec, view.boxX(), by, view.boxW(), view.boxH(),
+                modelRotation(view), s.pitch(), scissor, previewContext(s.style()));
+        if (!view.nameLines().isEmpty()) {
+            drawLines(g, view.nameLines(), off, 1f, Ui.DIM, mouseX, mouseY);
+        }
+        if (spreadMode) {
+            modelHits.add(new ModelHit(view, new GuidePageLayout.Rect(view.boxX(), by, view.boxW(), view.boxH())));
+        } else if (page != null) {
+            int top = Math.max(by, page.contentTop());
+            int bottom = Math.min(by + view.boxH(), page.contentBottom());
+            if (bottom > top) {
+                modelHits.add(new ModelHit(view, new GuidePageLayout.Rect(view.boxX(), top, view.boxW(), bottom - top)));
+            }
+        }
+    }
+
+    private float modelRotation(GuidePageLayout.PlacedModelView view) {
+        GuidePageLayout.EntitySpin spin = modelSpins.get(view);
+        if (spin != null) {
+            return spin.yawAt(System.currentTimeMillis(), view.spec().rotate());
+        }
+        return ModelStageMath.spinYaw(view.spec().yaw(), view.spec().rotate(), false, false, 0f, 0L,
+                System.currentTimeMillis());
+    }
+
+    private void startModelDrag(GuidePageLayout.PlacedModelView view, double x) {
+        float current = modelRotation(view);
+        modelSpins.put(view, new GuidePageLayout.EntitySpin(current, true, 0L));
+        dragModel = view;
+        modelDragLastX = x;
+    }
+
+    private void endModelDrag() {
+        if (dragModel == null) {
+            return;
+        }
+        GuidePageLayout.EntitySpin spin = modelSpins.get(dragModel);
+        if (spin != null) {
+            spin.dragging = false;
+            spin.releasedAtMs = System.currentTimeMillis();
+        }
+        dragModel = null;
+    }
+
+    private void drawDrops(GuiGraphics g, GuidePageLayout.PlacedDrops drops, int off, int mouseX, int mouseY) {
+        int curY = drops.y() + off;
+        if (!drops.title().isEmpty()) {
+            Ui.text(g, font, drops.title(), drops.x(), curY, Ui.MUTED);
+            curY += drops.titleH();
+        }
+        int cols = Math.max(1, drops.cols());
+        int cw = drops.chipW();
+        int ch = drops.chipH();
+        int gap = drops.gap();
+        for (int i = 0; i < drops.entries().size(); i++) {
+            PageDoc.DropEntry entry = drops.entries().get(i);
+            int cx = drops.x() + (i % cols) * (cw + gap);
+            int cy = curY + (i / cols) * (ch + gap);
+            boolean over = hit(mouseX, mouseY, cx, cy, cw, ch) && inBody(cy, ch);
+            Ui.surface(g, cx, cy, cw, ch, Ui.R2, over ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+            Ui.outline(g, cx, cy, cw, ch, Ui.R2, over ? Ui.ACCENT : Ui.HAIRLINE);
+            String target = entry.target() == null ? "" : entry.target();
+            ItemStack stack = target.startsWith("#") ? resolveTag(target) : itemStack(target);
+            if (!stack.isEmpty()) {
+                int ix = cx + (cw - 16) / 2;
+                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 3;
+                drawItem(g, stack, ix, iy, 16);
+                if (entry.count() > 1) {
+                    g.renderItemDecorations(font, stack, ix, iy, String.valueOf(entry.count()));
+                }
+                if (over) {
+                    if (!entry.chance().isEmpty()) {
+                        hoverTip = List.of(stack.getHoverName(),
+                                Component.literal(entry.chance()).withStyle(ChatFormatting.GRAY));
+                    } else {
+                        hoverStack = stack;
+                    }
+                }
+                ItemStack clicked = stack.copy();
+                clicks.add(new Click(cx, cy, cw, ch, () -> showRecipes(clicked), clicked));
+            }
+            if (!entry.chance().isEmpty()) {
+                String lbl = Ui.trimStyled(font, entry.chance(), cw - 4, false, 0.8f);
+                Ui.textCenter(g, font, lbl, cx + cw / 2, cy + ch - 10, Ui.MUTED);
+            }
         }
     }
 
@@ -3383,6 +3526,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             int y1 = page != null ? Math.min(y + scene.frameHeight() - 1, page.contentBottom()) : y + scene.frameHeight() - 1;
             scissor = GuideUiScale.toMcScissor(s.x() + 1, y0, s.x() + s.w() - 1, Math.max(y0, y1), uiScaleRatio);
         }
+        GuideScene.setThemeAccent(Ui.ACCENT);
         scene.renderView(g, font, s.x(), y, s.w(), partialTick, shown, scissor);
         int fh = scene.frameHeight();
         if (page != null) {
@@ -3402,10 +3546,10 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
         boolean overCard = card != null && hit(mouseX, mouseY, card.cardX(), card.cardY(), card.cardW(), card.cardH());
         if (!overCard && shown && hit(mouseX, mouseY, s.x(), y, s.w(), fh)) {
-            String annotation = scene.hoverAnnotation(mouseX, mouseY);
-            if (annotation != null && !annotation.isEmpty()) {
+            List<Component> annotation = scene.hoverAnnotationLines(mouseX, mouseY);
+            if (!annotation.isEmpty()) {
                 if (options.tooltip()) {
-                    hoverTip = List.of(Component.literal(annotation));
+                    hoverTip = annotation;
                 }
                 BlockState hovered = scene.pick(mouseX, mouseY);
                 if (hovered != null && !hovered.isAir()) {
@@ -4410,6 +4554,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     return true;
                 }
             }
+            for (ModelHit hit : modelHits) {
+                if (hit.rect().contains(mx, my)) {
+                    startModelDrag(hit.view(), mx);
+                    return true;
+                }
+            }
         }
         if (button == 0 && page != null && !splitMode && !page.sheet().contains(mx, my)) {
             // the header, the body, the scrollbar and the scenes above took their presses first; anything beside the
@@ -4444,6 +4594,19 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             dragScrollTo(lmyD, page);
             return true;
         }
+        if (dragModel != null) {
+            double cx = spreadMode ? spreadMouseX(mouseX) : lmxD;
+            double delta = cx - modelDragLastX;
+            modelDragLastX = cx;
+            float turn = (float) delta * 0.7f;
+            GuidePageLayout.EntitySpin spin = modelSpins.get(dragModel);
+            if (spin == null) {
+                spin = new GuidePageLayout.EntitySpin(modelRotation(dragModel), true, 0L);
+                modelSpins.put(dragModel, spin);
+            }
+            spin.angle += turn;
+            return true;
+        }
         if (dragEntity != null) {
             // a horizontal drag turns the preview by hand; the angle it is left at is the one it keeps showing.
             // the press was taken in book coordinates, so the drag turns back the same way; with the vanilla
@@ -4476,6 +4639,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             draggingScroll = false;
             dragScene = null;
             endEntityDrag();
+            endModelDrag();
             return true;
         }
         double rawMouseX = mouseX;
@@ -4493,10 +4657,12 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             draggingScroll = false;
             dragScene = null;
             endEntityDrag();
+            endModelDrag();
             return true;
         }
         draggingScroll = false;
         endEntityDrag();
+        endModelDrag();
         GuideScene released = dragScene;
         dragScene = null;
         if (released != null && button == 0) {

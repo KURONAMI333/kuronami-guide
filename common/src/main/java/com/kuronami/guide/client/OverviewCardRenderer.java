@@ -197,13 +197,29 @@ final class OverviewCardRenderer {
                 Tiles.icon(g, "lock", ix + size * 0.2f, iy + size * 0.2f, size * 0.6f, Ui.DIM);
                 return;
             }
-            // "silhouette": dark shadowy emblem (texture icon tinted to deep ink, or dark silhouette plaque for items)
+            // "silhouette": dark shadowy emblem using the real entity silhouette or real item pixel silhouette
             if (node.unknownIconTexture != null) {
                 Tiles.textureIcon(g, node.unknownIconTexture, ix, iy, size);
                 return;
             }
             if (!node.unknownIcon.isEmpty()) {
                 drawScaledItem(g, node.unknownIcon, ix, iy, size);
+                return;
+            }
+            java.util.List<PageTargets.EntitySpec> entities = PageTargets.entitySpecs(node.key);
+            if (!entities.isEmpty()) {
+                PageTargets.EntitySpec es = entities.get(0);
+                int silTint = light ? 0xE026201A : 0xD8141210;
+                float ratio = Ui.guideUiScaleRatio();
+                int[] sc = ratio != 1f
+                        ? GuideUiScale.toMcScissor(ix - 1, iy - 1, ix + size + 1, iy + size + 1, ratio)
+                        : null;
+                if (PageTargets.renderEntity(g, es.entityId(), es.nbt(), ix - 1, iy - 1, size + 2, size + 2,
+                        1.0f, -35f, 0f, sc, "silhouette", silTint, null)) {
+                    return;
+                }
+            }
+            if (!node.icon.isEmpty() && GuideModelStage.renderItemSilhouette(g, node.icon, ix, iy, size, light)) {
                 return;
             }
             if (node.iconTexture != null) {

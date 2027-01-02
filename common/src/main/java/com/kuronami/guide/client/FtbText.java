@@ -40,7 +40,8 @@ final class FtbText {
         enum Kind {
             TEXT, IMAGE, OPEN_URL, QUEST, RECIPE, ITEM, ITEM_NAME, ENTITY, RECIPE_EMBED, SCENE, PART,
             KEYBIND, TOOLTIP, COMMAND, TOC, SUBPAGES, SPOTLIGHT, ENTITY_VIEW, ITEM_GRID,
-            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP, BADGE, MARK, UNDERLINE, PAGE_BREAK
+            QUEST_CARD, ACTION_BUTTON, PAGE_TYPE, STAMP, BADGE, MARK, UNDERLINE, PAGE_BREAK,
+            MODEL_VIEW, DROPS
         }
 
         Token {
@@ -67,6 +68,16 @@ final class FtbText {
         /** An entity view: {@code target} is the entity id and {@code args} its page arguments. */
         static Token entityView(String target, Map<String, String> args) {
             return new Token(Kind.ENTITY_VIEW, "", target, 0, 0, 1, args);
+        }
+
+        /** A universal 3D model stage ({@code {model_view:...}}). */
+        static Token modelView(String target, Map<String, String> args) {
+            return new Token(Kind.MODEL_VIEW, "", target, 0, 0, 1, args);
+        }
+
+        /** A data-driven loot/drops list ({@code {drops:item1[@25%][*2],... [title="..."]}}). */
+        static Token drops(String target, Map<String, String> args) {
+            return new Token(Kind.DROPS, "", target, 0, 0, 1, args);
         }
 
         /** A standalone stamp image: {@code target} is the texture resource id and {@code args} its size/align. */
@@ -224,6 +235,7 @@ final class FtbText {
                         || t.kind() == Token.Kind.COMMAND || t.kind() == Token.Kind.TOC
                         || t.kind() == Token.Kind.SUBPAGES || t.kind() == Token.Kind.SPOTLIGHT
                         || t.kind() == Token.Kind.ENTITY_VIEW || t.kind() == Token.Kind.ITEM_GRID
+                        || t.kind() == Token.Kind.MODEL_VIEW || t.kind() == Token.Kind.DROPS
                         || t.kind() == Token.Kind.QUEST_CARD || t.kind() == Token.Kind.ACTION_BUTTON
                         || t.kind() == Token.Kind.PAGE_TYPE || t.kind() == Token.Kind.STAMP
                         || t.kind() == Token.Kind.PAGE_BREAK
@@ -562,6 +574,12 @@ final class FtbText {
         if (body.startsWith("entity_view:")) {
             return entityViewToken(body.substring("entity_view:".length()));
         }
+        if (body.startsWith("model_view:")) {
+            return modelViewToken(body.substring("model_view:".length()));
+        }
+        if (body.startsWith("drops:")) {
+            return dropsToken(body.substring("drops:".length()));
+        }
         if (body.startsWith("stamp:")) {
             return stampToken(body.substring("stamp:".length()));
         }
@@ -745,7 +763,9 @@ final class FtbText {
         String key = part.substring(0, cut).toLowerCase(Locale.ROOT);
         return switch (key) {
             case "width", "height", "caption", "title", "border", "zoom", "scale", "offset", "rotate",
-                    "rotation", "name", "nbt", "cols", "link_recipe", "text", "event", "label", "done_label", "when" -> true;
+                    "rotation", "yaw", "pitch", "mode", "style", "tint", "silhouette", "head", "chest", "legs",
+                    "feet", "mainhand", "offhand", "block_state",
+                    "name", "nbt", "cols", "link_recipe", "text", "event", "label", "done_label", "when" -> true;
             default -> false;
         };
     }
@@ -863,6 +883,71 @@ final class FtbText {
             return null;
         }
         return Token.entityView(parts.get(0), parseAttrs(parts, 1));
+    }
+
+    /**
+     * {@code {model_view:[target] [mode=item|armor_set|block|entity] [scale=auto|<float>] [rotate=true|false]
+     * [yaw=<deg>] [pitch=<deg>] [height=<px>] [name="..."] [style=normal|silhouette|ink] [tint=#RRGGBB]
+     * [head=...] [chest=...] [legs=...] [feet=...] [mainhand=...] [offhand=...] [block_state=...] [nbt=...]}}.
+     */
+    static Token modelViewToken(String rest) {
+        if (rest == null) {
+            return null;
+        }
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty()) {
+            return null;
+        }
+        String first = parts.get(0);
+        String target = "";
+        int attrStart = 0;
+        if (!isAttrPart(first) && !first.contains("=")) {
+            if (!ITEM_TARGET.matcher(first).matches()) {
+                return null;
+            }
+            target = first;
+            attrStart = 1;
+        }
+        Map<String, String> args = parseAttrs(parts, attrStart);
+        if (target.isEmpty()
+                && !args.containsKey("head") && !args.containsKey("chest")
+                && !args.containsKey("legs") && !args.containsKey("feet")
+                && !args.containsKey("mainhand") && !args.containsKey("offhand")
+                && !args.containsKey("block_state")) {
+            return null;
+        }
+        return Token.modelView(target, args);
+    }
+
+    /** {@code {drops:<item>[@chance][*count],... [title="..."]}}. */
+    static Token dropsToken(String rest) {
+        if (rest == null) {
+            return null;
+        }
+        List<String> parts = splitQuoted(rest.strip());
+        if (parts.isEmpty() || isAttrPart(parts.get(0))) {
+            return null;
+        }
+        int headEnd = commaHeadEnd(parts);
+        List<String> entries = csv(joinCommaParts(parts, headEnd));
+        if (entries.isEmpty()) {
+            return null;
+        }
+        for (String entry : entries) {
+            String base = entry;
+            int at = base.indexOf('@');
+            if (at > 0) {
+                base = base.substring(0, at);
+            }
+            int star = base.lastIndexOf('*');
+            if (star > 0) {
+                base = base.substring(0, star);
+            }
+            if (!itemTargetOk(base.strip())) {
+                return null;
+            }
+        }
+        return Token.drops(String.join(",", entries), parseAttrs(parts, headEnd));
     }
 
     /** {@code {stamp:<texture> [size=28] [align=left|center|right]}}. */

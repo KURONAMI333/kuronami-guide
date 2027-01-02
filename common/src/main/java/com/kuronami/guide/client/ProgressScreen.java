@@ -517,6 +517,45 @@ public class ProgressScreen extends Screen {
         net.minecraft.client.Minecraft.getInstance().setScreen(screen);
     }
 
+    /** Opens one book at a specific chapter id, verifying the chapter belongs to {@code bookId} when given. */
+    public static void openBookAtChapter(@Nullable String bookId, String chapterId) {
+        if (refused()) {
+            return;
+        }
+        ClientModel m = ClientProgress.model();
+        if (m == null) {
+            openBook(bookId);
+            return;
+        }
+        String cleanBook = bookId == null || bookId.isBlank() ? null : bookId.strip();
+        String cleanChapter = chapterId == null || chapterId.isBlank() ? null : chapterId.strip();
+        if (cleanChapter == null) {
+            openBook(cleanBook);
+            return;
+        }
+        ClientModel.Chapter found = null;
+        for (ClientModel.Chapter ch : m.chapters) {
+            if (cleanChapter.equals(ch.id)
+                    && (cleanBook == null || cleanBook.equals(BookIndexLogic.effectiveBookId(ch)))) {
+                found = ch;
+                break;
+            }
+        }
+        if (found != null) {
+            String targetBook = BookIndexLogic.effectiveBookId(found);
+            if (targetBook != null && openBookRoute(null, m, targetBook, found, false, true)) {
+                return;
+            }
+            openTree(targetBook, found.id);
+            return;
+        }
+        if (cleanBook != null) {
+            openBook(cleanBook);
+        } else {
+            openChapterAt(cleanChapter);
+        }
+    }
+
     /** Opens the screen on one chapter's map (a guide page's breadcrumb). */
     public static void openChapterAt(String chapterId) {
         openChapterAt(null, chapterId);
@@ -603,7 +642,12 @@ public class ProgressScreen extends Screen {
         // a spread or flat-list book opens on its index at this chapter; a node target whose details may be
         // shown opens its page directly instead of stopping at the index
         String bookId = BookIndexLogic.effectiveBookId(chapter);
-        boolean indexed = BookIndexLogic.indexLayoutOf(m, bookId) != null;
+        ClientModel.BookMeta bookMeta = bookId == null ? null : m.bookMeta(bookId);
+        BookShell bookShell = bookMeta == null ? BookShell.EMPTY
+                : bookMeta.shell().resolved(net.minecraft.client.Minecraft.getInstance().getResourceManager());
+        boolean indexed = BookIndexLogic.indexLayoutOf(m, bookId) != null
+                || "scroll".equals(bookShell.style()) || "sidebar".equals(bookShell.style())
+                || CanvasBookScreen.isCanvas(bookMeta, bookShell);
         // a book that turned its givers off ({@code features.sign}) shows nothing for a giver click
         ClientModel.BookFeatures features = target.chapter()
                 ? m.featuresForChapter(chapter) : m.featuresForNode(target.id());
@@ -612,9 +656,10 @@ public class ProgressScreen extends Screen {
             case NODE -> {
                 if (indexed) {
                     ClientModel.Node n = m.nodesByKey.get(target.id());
-                    if (n != null && !refusesDetails(n)) {
+                    boolean soft = bookMeta != null && bookMeta.softProgress();
+                    if (n != null && (soft || !refusesDetails(n))) {
                         GuidePageScreen.open(null, target.id());
-                    } else {
+                    } else if (!openBookRoute(null, m, bookId, chapter, false, false)) {
                         BookSpreadIndexScreen.open(null, bookId, chapter.id);
                     }
                 } else {
@@ -623,7 +668,9 @@ public class ProgressScreen extends Screen {
             }
             case CHAPTER -> {
                 if (indexed) {
-                    BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                    if (!openBookRoute(null, m, bookId, chapter, false, false)) {
+                        BookSpreadIndexScreen.open(null, bookId, chapter.id);
+                    }
                 } else {
                     ProgressScreen screen = new ProgressScreen();
                     screen.pendingChapter = chapter.id;

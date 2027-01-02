@@ -811,6 +811,89 @@ public final class GuideClientApi {
         ProgressScreen.openBook(bookId == null || bookId.isBlank() ? null : bookId);
     }
 
+    /** Opens one book at a specific chapter id (null chapter opens the remembered or first chapter). */
+    public static void openBook(@org.jetbrains.annotations.Nullable String bookId,
+                                @org.jetbrains.annotations.Nullable String chapterId) {
+        if (chapterId == null || chapterId.isBlank()) {
+            openBook(bookId);
+            return;
+        }
+        ProgressScreen.openBookAtChapter(bookId, chapterId.strip());
+    }
+
+    /**
+     * One-line client helper for book item right-click: opens {@code bookId} only on the client side and returns
+     * whether the client handled the open. Safe to call from common {@code Item#use} guarded by {@code level.isClientSide}.
+     */
+    public static boolean openBookFromItem(@org.jetbrains.annotations.Nullable net.minecraft.world.level.Level level,
+                                           @org.jetbrains.annotations.Nullable String bookId) {
+        if (level == null || !level.isClientSide) {
+            return false;
+        }
+        openBook(bookId);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ entity preview customizers
+
+    private static final Map<String, java.util.function.BiConsumer<net.minecraft.world.entity.Entity, EntityPreviewContext>>
+            ENTITY_CUSTOMIZERS = new ConcurrentHashMap<>();
+    private static final Set<String> ENTITY_CUSTOMIZER_FAILURES = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Registers a client-side customizer run before rendering preview entities of {@code entityTypeId} inside
+     * {@code {entity_view}}, {@code {model_view mode=entity}}, {@link GuideEntityWidget}, and {@link GuideModelWidget}.
+     * Mods can inspect {@link EntityPreviewContext} (book/chapter/node/style/unlocked) and configure entity state or
+     * {@code SynchedEntityData} (e.g. revealing a two-form mob's awakened appearance once unlocked).
+     */
+    public static void registerEntityPreviewCustomizer(
+            ResourceLocation entityTypeId,
+            java.util.function.BiConsumer<net.minecraft.world.entity.Entity, EntityPreviewContext> customizer) {
+        String k = entityTypeId == null ? null : entityTypeId.toString();
+        if (k == null || customizer == null) {
+            Constants.LOG.warn("Entity preview customizer registration needs an entityTypeId and callback (id {}, cb {})",
+                    entityTypeId, customizer);
+            return;
+        }
+        ENTITY_CUSTOMIZERS.put(k, customizer);
+        ENTITY_CUSTOMIZER_FAILURES.remove(k);
+    }
+
+    /** Removes a previously registered entity preview customizer; returns whether one was present. */
+    public static boolean unregisterEntityPreviewCustomizer(ResourceLocation entityTypeId) {
+        String k = entityTypeId == null ? null : entityTypeId.toString();
+        if (k == null) {
+            return false;
+        }
+        ENTITY_CUSTOMIZER_FAILURES.remove(k);
+        return ENTITY_CUSTOMIZERS.remove(k) != null;
+    }
+
+    /** Applies the registered customizer for {@code entityTypeId}, if any; failures log once and never crash UI. */
+    public static void applyEntityPreviewCustomizer(@org.jetbrains.annotations.Nullable String entityTypeId,
+                                                    @org.jetbrains.annotations.Nullable net.minecraft.world.entity.Entity entity,
+                                                    @org.jetbrains.annotations.Nullable EntityPreviewContext context) {
+        if (ENTITY_CUSTOMIZERS.isEmpty() || entity == null) {
+            return;
+        }
+        String k = key(entityTypeId);
+        if (k == null || ENTITY_CUSTOMIZER_FAILURES.contains(k)) {
+            return;
+        }
+        var customizer = ENTITY_CUSTOMIZERS.get(k);
+        if (customizer == null) {
+            return;
+        }
+        try {
+            customizer.accept(entity, context == null ? EntityPreviewContext.EMPTY : context);
+        } catch (RuntimeException | LinkageError ex) {
+            if (ENTITY_CUSTOMIZER_FAILURES.add(k)) {
+                Constants.LOG.warn("Entity preview customizer for '{}' failed; skipping for this session: {}",
+                        k, ex.toString());
+            }
+        }
+    }
+
     /** Opens one entry as a page; a null or blank key opens nothing. */
     public static void openEntry(String nodeKey) {
         if (nodeKey == null || nodeKey.isBlank()) {

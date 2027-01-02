@@ -298,6 +298,8 @@ final class SpreadPageLayout {
                         measurer.subPages(s.chapterId()));
                 case PageDoc.Spotlight s -> cur = placeSpotlight(cur, pages, m, measurer, input, scale, bookX, bookY, s);
                 case PageDoc.EntityView e -> cur = placeEntityView(cur, pages, m, measurer, input, scale, bookX, bookY, e);
+                case PageDoc.ModelView mv -> cur = placeModelView(cur, pages, m, measurer, input, scale, bookX, bookY, mv);
+                case PageDoc.Drops dr -> cur = placeDrops(cur, pages, m, measurer, input, scale, bookX, bookY, dr);
                 case PageDoc.Stamp st -> cur = placeStamp(cur, pages, m, measurer, input, scale, bookX, bookY, st);
                 case PageDoc.ItemGrid g -> cur = placeItemGrid(cur, pages, m, measurer, input, scale, bookX, bookY, g, following);
                 case PageDoc.Row r -> cur = placeRow(cur, pages, m, measurer, input, scale, bookX, bookY, r, tocEntries);
@@ -834,6 +836,10 @@ final class SpreadPageLayout {
                     + GuidePageLayout.layoutSpotlightAt(s, 0, 0, contentW, measurer, scale).h();
             case PageDoc.EntityView e -> SCENE_GAP
                     + GuidePageLayout.layoutEntityViewAt(e, 0, 0, contentW, measurer, scale).h();
+            case PageDoc.ModelView mv -> SCENE_GAP
+                    + GuidePageLayout.layoutModelViewAt(mv, 0, 0, contentW, measurer, scale).h();
+            case PageDoc.Drops dr -> dr.entries().isEmpty() ? 0
+                    : SCENE_GAP + GuidePageLayout.layoutDropsAt(dr, 0, 0, contentW, measurer, scale).h();
             case PageDoc.Stamp st -> st.texture().isBlank() ? 0 : 4 + st.size();
             case PageDoc.ItemGrid g -> {
                 if (g.items().isEmpty()) {
@@ -888,6 +894,8 @@ final class SpreadPageLayout {
             case PageDoc.SubPages s -> !measurer.subPages(s.chapterId()).isEmpty();
             case PageDoc.Spotlight s -> !s.items().isEmpty();
             case PageDoc.EntityView e -> !e.entityId().isBlank();
+            case PageDoc.ModelView mv -> true;
+            case PageDoc.Drops dr -> !dr.entries().isEmpty();
             case PageDoc.Stamp st -> !st.texture().isBlank();
             case PageDoc.ItemGrid g -> !g.items().isEmpty();
             case PageDoc.QuestCard q -> measurer.questCardHeight(q.target(), q.title(), contentW) > 0;
@@ -1313,6 +1321,25 @@ final class SpreadPageLayout {
                                          int bookX, int bookY, PageDoc.EntityView view) {
         GuidePageLayout.PlacedEntityView rel =
                 GuidePageLayout.layoutEntityViewAt(view, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeModelView(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                        GuidePageLayout.Measurer measurer, Input input, float scale,
+                                        int bookX, int bookY, PageDoc.ModelView view) {
+        GuidePageLayout.PlacedModelView rel =
+                GuidePageLayout.layoutModelViewAt(view, 0, 0, cur.contentW, measurer, scale);
+        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+    }
+
+    private static PageB placeDrops(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
+                                    GuidePageLayout.Measurer measurer, Input input, float scale,
+                                    int bookX, int bookY, PageDoc.Drops drops) {
+        if (drops.entries().isEmpty()) {
+            return cur;
+        }
+        GuidePageLayout.PlacedDrops rel =
+                GuidePageLayout.layoutDropsAt(drops, 0, 0, cur.contentW, measurer, scale);
         return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
     }
 

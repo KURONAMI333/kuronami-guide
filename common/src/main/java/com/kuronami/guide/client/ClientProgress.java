@@ -73,6 +73,13 @@ public final class ClientProgress {
     private ClientProgress() {
     }
 
+    static {
+        com.kuronami.guide.scene.GuideScene.setPackTranslator(key -> {
+            ClientModel cur = sync.model();
+            return cur == null ? null : cur.translate(key);
+        });
+    }
+
     /** The server is about to reload an import: hold the toasts and wait for the finished sound. */
     public static void importStarted() {
         IMPORT_SOUND.begin(net.minecraft.Util.getMillis(), RecipeViewer.Holder.hasJei());

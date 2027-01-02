@@ -898,7 +898,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                            @Nullable String when) {
 
         public static final Set<String> KINDS = Set.of("body", "scene", "recipe", "title", "nav", "tasks",
-                "related", "search", "controls", "image", "text", "part", "entity");
+                "related", "search", "controls", "image", "text", "part", "entity", "model_view");
 
         /** The form before conditional {@code when} expressions existed on canvas slots. */
         public SlotSpec(@Nullable String id, String kind, Coord x, Coord y, Coord w, Coord h,
