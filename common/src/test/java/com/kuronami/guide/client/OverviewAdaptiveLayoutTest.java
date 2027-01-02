@@ -14,23 +14,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class OverviewAdaptiveLayoutTest {
 
     @Test
-    void resolveCardModeAutoChoosesSpecimenWhenAtLeastHalfEntriesAreSpecimenCapable() {
-        List<OverviewAdaptiveLayout.EntrySignal> mixed = List.of(
+    void resolveCardModeAutoRequiresStrictMajorityForSpecimen() {
+        // 3 of 4 specimen-capable -> strict majority -> SPECIMEN
+        List<OverviewAdaptiveLayout.EntrySignal> majority = List.of(
                 OverviewAdaptiveLayout.inspectEntry("a", "{entity_view:minecraft:iron_golem}", false, false),
                 OverviewAdaptiveLayout.inspectEntry("b", "{model_view:minecraft:lantern}", false, false),
-                OverviewAdaptiveLayout.inspectEntry("c", "Plain description without 3D block.", false, false),
-                OverviewAdaptiveLayout.inspectEntry("d", "Another text entry.", false, false)
+                OverviewAdaptiveLayout.inspectEntry("c", "Secret", true, false),
+                OverviewAdaptiveLayout.inspectEntry("d", "Plain text entry.", false, false)
         );
         assertEquals(OverviewAdaptiveLayout.CardMode.SPECIMEN,
-                OverviewAdaptiveLayout.resolveCardMode("auto", mixed));
+                OverviewAdaptiveLayout.resolveCardMode("auto", majority));
 
-        List<OverviewAdaptiveLayout.EntrySignal> textHeavy = List.of(
+        // Exact 50/50 split (1 of 2, or 2 of 4) stays ROW
+        List<OverviewAdaptiveLayout.EntrySignal> halfTwo = List.of(
                 OverviewAdaptiveLayout.inspectEntry("a", "{entity_view:minecraft:iron_golem}", false, false),
-                OverviewAdaptiveLayout.inspectEntry("b", "Plain entry 1.", false, false),
-                OverviewAdaptiveLayout.inspectEntry("c", "Plain entry 2.", false, false)
+                OverviewAdaptiveLayout.inspectEntry("b", "Table & recipe entry.", false, false)
         );
         assertEquals(OverviewAdaptiveLayout.CardMode.ROW,
-                OverviewAdaptiveLayout.resolveCardMode("auto", textHeavy));
+                OverviewAdaptiveLayout.resolveCardMode("auto", halfTwo));
+
+        List<OverviewAdaptiveLayout.EntrySignal> halfFour = List.of(
+                OverviewAdaptiveLayout.inspectEntry("a", "{entity_view:minecraft:iron_golem}", false, false),
+                OverviewAdaptiveLayout.inspectEntry("b", "{model_view:minecraft:lantern}", false, false),
+                OverviewAdaptiveLayout.inspectEntry("c", "Plain description.", false, false),
+                OverviewAdaptiveLayout.inspectEntry("d", "Another text entry.", false, false)
+        );
+        assertEquals(OverviewAdaptiveLayout.CardMode.ROW,
+                OverviewAdaptiveLayout.resolveCardMode("auto", halfFour));
+
+        // Single specimen entry (1 of 1: 2 > 1) -> SPECIMEN
+        List<OverviewAdaptiveLayout.EntrySignal> singleSpecimen = List.of(
+                OverviewAdaptiveLayout.inspectEntry("a", "{entity_view:minecraft:iron_golem}", false, false)
+        );
+        assertEquals(OverviewAdaptiveLayout.CardMode.SPECIMEN,
+                OverviewAdaptiveLayout.resolveCardMode("auto", singleSpecimen));
 
         // Unknown silhouette or large icon also qualifies as specimen-capable
         List<OverviewAdaptiveLayout.EntrySignal> silhouettes = List.of(

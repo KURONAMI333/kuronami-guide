@@ -13,7 +13,7 @@ import java.util.Locale;
  * Eliminates empty half-page voids on small chapters and avoids unstable master-detail split panes by classifying
  * every {@code gallery} chapter into one of two clean, predictable visual templates:
  * <ol>
- *   <li>{@link CardMode#SPECIMEN}: for bestiaries and showcase chapters where at least half of visible entries carry
+ *   <li>{@link CardMode#SPECIMEN}: for bestiaries and showcase chapters where a strict majority of visible entries carry
  *       {@code {entity_view}}, {@code {model_view}}, unknown silhouettes, or large custom textures — dynamically scaling
  *       specimen icons/silhouettes ({@code 42px} for 1–6 items, {@code 34px} for 7–12, {@code 28px} for 13+).</li>
  *   <li>{@link CardMode#ROW}: for general guidebook / menu / item-centric chapters — 2-column horizontal cards
@@ -95,7 +95,7 @@ final class OverviewAdaptiveLayout {
                 specimenCount++;
             }
         }
-        return (specimenCount > 0 && specimenCount * 2 >= entries.size()) ? CardMode.SPECIMEN : CardMode.ROW;
+        return (specimenCount > 0 && specimenCount * 2 > entries.size()) ? CardMode.SPECIMEN : CardMode.ROW;
     }
 
     /** Dynamic specimen icon/silhouette side in GUI pixels: 1–6 -> 42px, 7–12 -> 34px, 13+ -> 28px (clamped to card). */
