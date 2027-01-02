@@ -95,6 +95,11 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         return styleSpec.atmosphere();
     }
 
+    /** Normalized chapter navigation mode ({@code auto}, {@code top_tabs}, {@code drawer}, or {@code ribbon}). */
+    public String chapterNav() {
+        return styleSpec.chapterNav();
+    }
+
     /** This shell with its external palette and frame files read and merged under the inline values. */
     public BookShell resolved(@Nullable ResourceManager rm) {
         return resolvedFrom(rm == null ? null : id -> readJson(rm, id));
@@ -457,11 +462,18 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
      */
     public record StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
                             @Nullable String bandTexture, String atmosphere, boolean stampAnim,
-                            @Nullable String stampSound) {
+                            @Nullable String stampSound, String chapterNav) {
 
         private static final Set<String> STYLES = Set.of("book", "scroll", "board", "sidebar", "canvas");
 
-        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null);
+        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null, "auto");
+
+        /** Compatibility constructor before {@code shell.chapter_nav} existed. */
+        public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                         @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                         @Nullable String stampSound) {
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, "auto");
+        }
 
         public StyleSpec {
             String s = style == null ? "book" : style.trim().toLowerCase(java.util.Locale.ROOT);
@@ -471,6 +483,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             bandTexture = trimmed(bandTexture);
             atmosphere = GuideAtmosphere.normalize(atmosphere);
             stampSound = trimmed(stampSound);
+            chapterNav = BookNavLayout.normalizeChapterNav(chapterNav);
         }
 
         @Nullable
@@ -483,7 +496,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                 return EMPTY;
             }
             if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
-                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null);
+                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null, "auto");
             }
             if (!e.isJsonObject()) {
                 return EMPTY;
@@ -497,12 +510,14 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     str(o, "band_texture"),
                     str(o, "atmosphere"),
                     anim == null || anim,
-                    str(o, "stamp_sound"));
+                    str(o, "stamp_sound"),
+                    str(o, "chapter_nav"));
         }
 
         public String signature() {
             return digest("style|st=" + style + "|sc=" + scrollTexture + "|rd=" + rodTexture
-                    + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound);
+                    + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound
+                    + "|cn=" + chapterNav);
         }
     }
 

@@ -68,8 +68,16 @@ public final class BookSpreadIndexScreen extends Screen {
     private int lastBookH;
     private int lastTabLeft;
     private int lastTabRight;
+    private int lastTabTop;
     private GuidePageLayout.Rect lastLeft;
     private GuidePageLayout.Rect lastRight;
+    /** Computed board navigation header & collapsible/pinnable full-chapter drawer state (v4.0.0 Pillar 1). */
+    private BookNavLayout.HeaderPlan lastNavHeader;
+    private BookNavLayout.DrawerPlan lastDrawerPlan;
+    private boolean chapterDrawerOpen;
+    private boolean chapterDrawerPinned;
+    private float chapterDrawerScroll;
+    private int chapterDrawerMaxScroll;
     /** The bookmark tabs drawn this render, with their node keys, for the right-click removal. */
     private final List<GuidePageLayout.Rect> bookmarkHits = new ArrayList<>();
     private final List<String> bookmarkHitKeys = new ArrayList<>();
@@ -525,6 +533,9 @@ public final class BookSpreadIndexScreen extends Screen {
         lastBookH = mt.bookH();
         lastTabLeft = lastBookX;
         lastTabRight = lastBookX + mt.bookmarkX() + mt.bookmarks().w();
+        lastTabTop = lastBookY;
+        lastNavHeader = null;
+        lastDrawerPlan = null;
         FrameRenderContext bookCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
                 lastBookX, lastBookY, lastBookW, lastBookH, mouseX, mouseY, partialTick, elapsedSeconds());
         FrameDraw.drawFrame(g, noSurfaceCopy(frame), bookCtx, () -> { });
@@ -535,6 +546,12 @@ public final class BookSpreadIndexScreen extends Screen {
                 : Math.round(uiWidth / 2f + (lmx - uiWidth / 2f) / spreadScale);
         int umy = spreadScale == 1f ? lmy
                 : Math.round(uiHeight / 2f + (lmy - uiHeight / 2f) / spreadScale);
+        GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(lastBookX + mt.leftPage().x(),
+                lastBookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
+        GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(lastBookX + mt.rightPage().x(),
+                lastBookY + mt.rightPage().y(), mt.rightPage().w(), mt.rightPage().h());
+        lastLeft = contentOf(leftPage, mt, true);
+        lastRight = contentOf(rightPage, mt, false);
         g.pose().pushPose();
         if (uiScaleRatio != 1f) {
             g.pose().scale(uiScaleRatio, uiScaleRatio, 1f);
@@ -545,18 +562,23 @@ public final class BookSpreadIndexScreen extends Screen {
             g.pose().translate(-uiWidth / 2f, -uiHeight / 2f, 0);
         }
         if (isBoardMode()) {
+            boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+            lastNavHeader = computeBoardNavHeader(m, mt);
+            if (lastNavHeader.mode() != BookNavLayout.Mode.DRAWER_SWITCHER) {
+                chapterDrawerOpen = false;
+                chapterDrawerPinned = false;
+            }
+            if (lastNavHeader.mode() == BookNavLayout.Mode.TOP_TABS) {
+                drawOuterTopTabs(g, lastNavHeader, light, umx, umy);
+                g.flush();
+                RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            }
             // one seamless board: leather frame and corner fittings kept, the spine and its stitch left out
             BookAppearance.drawBoard(g, resolved, lastBookX, lastBookY, mt);
         } else {
+            chapterDrawerOpen = false;
             BookAppearance.drawBook(g, resolved, lastBookX, lastBookY, mt);
         }
-
-        GuidePageLayout.Rect leftPage = new GuidePageLayout.Rect(lastBookX + mt.leftPage().x(),
-                lastBookY + mt.leftPage().y(), mt.leftPage().w(), mt.leftPage().h());
-        GuidePageLayout.Rect rightPage = new GuidePageLayout.Rect(lastBookX + mt.rightPage().x(),
-                lastBookY + mt.rightPage().y(), mt.rightPage().w(), mt.rightPage().h());
-        lastLeft = contentOf(leftPage, mt, true);
-        lastRight = contentOf(rightPage, mt, false);
 
         if (isBoardTreeMode()) {
             drawBookTree(g, m, umx, umy);
@@ -1436,7 +1458,7 @@ public final class BookSpreadIndexScreen extends Screen {
         BookAppearance.BookmarkStrip strip = mt.bookmarks();
         int capBottom = lastBookY + lastBookH;
         int gap = mt.bookmarkGapFor(BookBookmarks.MAX_BOOKMARKS);
-        if (bookTreeMode) {
+        if (bookTreeMode && lastNavHeader != null && lastNavHeader.mode() == BookNavLayout.Mode.RIBBON) {
             BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
             List<BookTreeLayout.RightRibbon> ribbons = BookTreeLayout.rightEdgeRibbons(
                     lastBookX, lastBookY, lastBookW, lastBookH,
@@ -1749,12 +1771,46 @@ public final class BookSpreadIndexScreen extends Screen {
         return (softNextShown() || !treeNodes().isEmpty()) ? TREE_SOFT_NEXT_H : 0;
     }
 
-    /** The map canvas over the spread, or null before the first frame has measured the pages. */
-    private GuidePageLayout.Rect treeCanvas() {
+    /** Whether the wide-screen pinned chapter drawer is currently occupying the left side of the board canvas. */
+    private boolean isDrawerPinnedActive() {
+        return lastNavHeader != null
+                && lastNavHeader.mode() == BookNavLayout.Mode.DRAWER_SWITCHER
+                && chapterDrawerPinned
+                && BookNavLayout.canPinDrawer(lastBookW, tabChapters().size());
+    }
+
+    /** Whether the non-pinned chapter drawer overlay is open and capturing board clicks/hovers. */
+    private boolean isDrawerOverlayActive() {
+        return lastNavHeader != null
+                && lastNavHeader.mode() == BookNavLayout.Mode.DRAWER_SWITCHER
+                && chapterDrawerOpen
+                && !isDrawerPinnedActive();
+    }
+
+    /** Full un-shifted board canvas rectangle (used as the anchor for the chapter drawer). */
+    @Nullable
+    private GuidePageLayout.Rect fullBoardArea(int bottomBarH) {
         if (lastLeft == null || lastRight == null) {
             return null;
         }
-        return BookTreeLayout.spreadCanvas(lastLeft, lastRight, treeHeaderHeight(), treeBottomBarHeight());
+        return BookTreeLayout.spreadCanvas(lastLeft, lastRight, treeHeaderHeight(), bottomBarH);
+    }
+
+    /** The map canvas over the spread (shifted right when the wide-screen drawer is pinned), or null before first render. */
+    private GuidePageLayout.Rect treeCanvas() {
+        GuidePageLayout.Rect full = fullBoardArea(treeBottomBarHeight());
+        if (full == null) {
+            return null;
+        }
+        if (isDrawerPinnedActive()) {
+            BookNavLayout.DrawerPlan dp = BookNavLayout.layoutDrawer(
+                    navChapterItems(tabChapters()), full.x(), full.y(), full.w(), full.h(), lastBookW);
+            int shift = dp.w() + 4;
+            if (full.w() - shift >= 80) {
+                return new GuidePageLayout.Rect(full.x() + shift, full.y(), full.w() - shift, full.h());
+            }
+        }
+        return full;
     }
 
     private List<ClientModel.Node> treeNodes() {
@@ -1789,11 +1845,14 @@ public final class BookSpreadIndexScreen extends Screen {
         if (canvas == null) {
             return;
         }
+        boolean overlayActive = isDrawerOverlayActive();
+        int effMouseX = overlayActive ? Integer.MIN_VALUE : mouseX;
+        int effMouseY = overlayActive ? Integer.MIN_VALUE : mouseY;
         drawTreeHeader(g, m, mouseX, mouseY);
         List<ClientModel.Node> nodes = treeNodes();
         List<BookTreeLayout.NodeBox> boxes = treeBoxes(nodes);
         BookTreeLayout.Camera cam = treeCamera(canvas);
-        String hovered = treeDragging ? null
+        String hovered = (treeDragging || overlayActive) ? null
                 : BookTreeLayout.hitTest(boxes, cam, canvas.x(), canvas.y(), canvas.w(), canvas.h(), mouseX, mouseY);
         int[] sc = BookTreeLayout.toScreenScissor(canvas, uiWidth, uiHeight, spreadScale);
         sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
@@ -1806,15 +1865,18 @@ public final class BookSpreadIndexScreen extends Screen {
         g.flush();
         // clear 3D block-icon depth before drawing floating labels inside the scissor
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        GuidePageLayout.Rect currentPill = drawCurrentNodePill(g, m, nodes, cam, canvas, light, mouseX, mouseY);
-        drawSecondaryLabels(g, m, nodes, cam, canvas, currentPill, light, mouseX, mouseY);
+        GuidePageLayout.Rect currentPill = drawCurrentNodePill(g, m, nodes, cam, canvas, light, effMouseX, effMouseY);
+        drawSecondaryLabels(g, m, nodes, cam, canvas, currentPill, light, effMouseX, effMouseY);
         g.flush();
         g.disableScissor();
         // a 3D block icon writes depth as deep as its tile: drop it so the header and the tooltip stay above the map
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        drawTreeRibbons(g, mouseX, mouseY, light);
-        drawTreeReset(g, canvas, mouseX, mouseY);
-        drawTreeSoftNext(g, m, canvas, hovered, mouseX, mouseY);
+        if (lastNavHeader != null && lastNavHeader.mode() == BookNavLayout.Mode.RIBBON) {
+            drawTreeRibbons(g, mouseX, mouseY, light);
+        }
+        drawTreeReset(g, canvas, effMouseX, effMouseY);
+        drawTreeSoftNext(g, m, canvas, hovered, effMouseX, effMouseY);
+        drawChapterDrawerIfVisible(g, fullBoardArea(treeBottomBarHeight()), light, mouseX, mouseY);
     }
 
     /** Full-board 2D specimen card grid for chapters with {@code overview: "gallery"}. */
@@ -1822,10 +1884,20 @@ public final class BookSpreadIndexScreen extends Screen {
         if (lastLeft == null || lastRight == null) {
             return;
         }
+        boolean overlayActive = isDrawerOverlayActive();
         drawTreeHeader(g, m, mouseX, mouseY);
-        GuidePageLayout.Rect area = BookTreeLayout.spreadCanvas(lastLeft, lastRight, treeHeaderHeight(), 0);
-        if (area == null) {
+        GuidePageLayout.Rect fullArea = fullBoardArea(0);
+        if (fullArea == null) {
             return;
+        }
+        GuidePageLayout.Rect area = fullArea;
+        if (isDrawerPinnedActive()) {
+            BookNavLayout.DrawerPlan dp = BookNavLayout.layoutDrawer(
+                    navChapterItems(tabChapters()), fullArea.x(), fullArea.y(), fullArea.w(), fullArea.h(), lastBookW);
+            int shift = dp.w() + 4;
+            if (fullArea.w() - shift >= 80) {
+                area = new GuidePageLayout.Rect(fullArea.x() + shift, fullArea.y(), fullArea.w() - shift, fullArea.h());
+            }
         }
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         ClientModel.Chapter chapter = selectedChapter();
@@ -1858,7 +1930,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 continue;
             }
             ClientModel.Node node = nodes.get(slot.index());
-            boolean inArea = mouseY >= area.y() && mouseY < area.bottom();
+            boolean inArea = !overlayActive && mouseY >= area.y() && mouseY < area.bottom();
             boolean over = inArea && mouseX >= slot.x() && mouseX < slot.x() + slot.w()
                     && mouseY >= cy && mouseY < cy + slot.h();
             boolean isCurrent = soft && node.key.equals(currentKey);
@@ -1876,7 +1948,7 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             int visTop = Math.max(cy, area.y());
             int visBot = Math.min(cy + slot.h(), area.bottom());
-            if (visBot > visTop) {
+            if (!overlayActive && visBot > visTop) {
                 clicks.add(new Click(slot.x(), visTop, slot.w(), visBot - visTop, () -> {
                     if (!soft && ProgressScreen.refusesDetails(node)) {
                         ProgressFeedback.locked();
@@ -1904,7 +1976,10 @@ public final class BookSpreadIndexScreen extends Screen {
             g.fill(barX, area.y() + 3, barX + 2, area.bottom() - 3, Tiles.withAlpha(Ui.HAIRLINE, 0.55f));
             g.fill(barX, thumbY, barX + 2, thumbY + thumbH, Tiles.withAlpha(Ui.ACCENT, 0.8f));
         }
-        drawTreeRibbons(g, mouseX, mouseY, light);
+        if (lastNavHeader != null && lastNavHeader.mode() == BookNavLayout.Mode.RIBBON) {
+            drawTreeRibbons(g, mouseX, mouseY, light);
+        }
+        drawChapterDrawerIfVisible(g, fullArea, light, mouseX, mouseY);
     }
 
     /**
@@ -1963,7 +2038,544 @@ public final class BookSpreadIndexScreen extends Screen {
         return canReturnToSpreadIndex(supportsBookTree, isBoardMode(), bookChapters.size(), hasLandingText());
     }
 
+    private List<BookNavLayout.ChapterItem> navChapterItems(List<ClientModel.Chapter> tabs) {
+        boolean soft = softProgressActive();
+        boolean progress = chapterProgressShown() && !soft;
+        SoftGuideState guide = soft ? softGuide() : null;
+        List<BookNavLayout.ChapterItem> out = new ArrayList<>(tabs.size());
+        for (ClientModel.Chapter ch : tabs) {
+            String sec = ch.section == null ? null : ch.section.getString().trim();
+            if (sec != null && sec.isEmpty()) {
+                sec = null;
+            }
+            boolean locked = progress && ClientProgress.chapterLocked(ch.id);
+            int softState = 0;
+            String progLabel = null;
+            if (soft && guide != null) {
+                SoftChapterState st = guide.chapterState(ch.id);
+                softState = st == SoftChapterState.CURRENT ? 2 : st == SoftChapterState.REACHED ? 1 : 0;
+            } else if (progress) {
+                List<ClientModel.Node> nodes = entriesOf(ch);
+                int done = 0;
+                for (ClientModel.Node n : nodes) {
+                    if (ClientProgress.state(n.key) == State.DONE) {
+                        done++;
+                    }
+                }
+                if (!nodes.isEmpty()) {
+                    progLabel = done == nodes.size() ? "✓" : done + "/" + nodes.size();
+                }
+            }
+            out.add(new BookNavLayout.ChapterItem(ch.id, ch.title.getString(), sec, ch.groupDivider,
+                    locked, softState, progLabel));
+        }
+        return out;
+    }
+
+    private BookNavLayout.HeaderPlan computeBoardNavHeader(ClientModel m, BookAppearance.Metrics mt) {
+        BookShell shell = resolvedShell();
+        BookShell.FrameSpec frame = shell.frame();
+        List<ClientModel.Chapter> tabs = tabChapters();
+        int selectedIndex = 0;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).id.equals(selectedChapterId)) {
+                selectedIndex = i;
+                break;
+            }
+        }
+        boolean showBack = chromeOn(frame.chrome().backButton());
+        boolean showLibrary = chromeOn(frame.chrome().libraryButton())
+                && m != null && BookIndexLogic.visibleBooks(m).size() >= 2;
+        boolean showSettings = chromeOn(frame.chrome().settingsButton());
+        String indexLabel = Component.translatable("screen.kuronami_guide.book_index").getString();
+        return BookNavLayout.layoutHeader(
+                shell.chapterNav(),
+                navChapterItems(tabs),
+                selectedIndex,
+                lastBookX, lastBookY, lastBookW,
+                lastLeft.x(), lastRight.right(), lastLeft.y() + 1,
+                BookAppearance.sliceable(resolved.metrics()),
+                showBack, showLibrary, supportsBookTree, true, showSettings,
+                indexLabel,
+                s -> Ui.textWidth(font, s));
+    }
+
+    /** Outer-top paper tabs protruding above the top leather edge ({@code bookY - 14 .. bookY + 2}). */
+    private void drawOuterTopTabs(GuiGraphics g, BookNavLayout.HeaderPlan plan, boolean light,
+                                  int mouseX, int mouseY) {
+        if (plan == null || plan.topTabs().isEmpty()) {
+            return;
+        }
+        lastTabTop = Math.min(lastTabTop, lastBookY - BookNavLayout.TOP_TAB_PROTRUDE);
+        List<ClientModel.Chapter> tabs = tabChapters();
+        // draw inactive tabs first so the selected tab sits cleanly in front
+        for (int pass = 0; pass < 2; pass++) {
+            boolean wantSelected = pass == 1;
+            for (BookNavLayout.TopTab tab : plan.topTabs()) {
+                if (tab.selected() != wantSelected || tab.index() < 0 || tab.index() >= tabs.size()) {
+                    continue;
+                }
+                ClientModel.Chapter chapter = tabs.get(tab.index());
+                int x = tab.x();
+                int y = tab.selected() ? tab.y() : tab.y() + 2;
+                int w = tab.w();
+                int h = tab.selected() ? tab.h() : Math.max(10, tab.h() - 2);
+                boolean over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < lastBookY;
+                int fill;
+                int rim;
+                if (light) {
+                    fill = tab.selected() ? 0xFFF6EDD9 : (over ? 0xFFEADCC2 : 0xFFDFCFAF);
+                    rim = tab.selected() ? Ui.ACCENT : 0xFF8C7458;
+                } else {
+                    fill = tab.selected() ? 0xFF423428 : (over ? 0xFF392E25 : 0xFF2D251F);
+                    rim = tab.selected() ? Ui.ACCENT : 0xFF6B5743;
+                }
+                if (tab.locked()) {
+                    int sink = light ? 0xFF8A7B63 : 0xFF161310;
+                    fill = Tiles.mix(fill, sink, 0.45f);
+                    rim = Tiles.mix(rim, sink, 0.35f);
+                }
+                // tab body with subtle notched top corners
+                g.fill(x + 1, y, x + w - 1, y + h, fill);
+                g.fill(x, y + 1, x + w, y + h, fill);
+                // 1px rim on top & sides; selected tab carries a 2px theme accent bar along its top edge
+                g.fill(x + 1, y, x + w - 1, y + (tab.selected() ? 2 : 1), rim);
+                g.fill(x, y + 1, x + 1, y + h, rim);
+                g.fill(x + w - 1, y + 1, x + w, y + h, rim);
+
+                int ix = x + 5;
+                int iy = y + Math.max(2, (h - 2 - 10) / 2);
+                if (chapter.iconTexture != null) {
+                    Tiles.textureIcon(g, chapter.iconTexture, ix, iy, 10);
+                } else if (!chapter.icon.isEmpty()) {
+                    drawItem(g, chapter.icon, ix, iy, 10);
+                } else {
+                    Tiles.icon(g, "book", ix, iy, 10, tab.selected() || over ? Ui.BRIGHT : Ui.MUTED);
+                }
+                int tx = ix + 13;
+                int textRoom = Math.max(8, x + w - tx - 5);
+                String raw = chapter.title.getString();
+                String shown = tab.selected() && !tab.locked()
+                        ? boldFit(raw, textRoom) : trim(raw, textRoom);
+                int ink = tab.locked() ? Ui.DIM : (tab.selected() || over ? Ui.BRIGHT : Ui.TEXT);
+                Ui.text(g, font, shown, tx, iy + 1, ink);
+                if (over) {
+                    if (hasChapterSubtitle(chapter)) {
+                        hoverTip = List.of(
+                                chapter.title.copy().withStyle(ChatFormatting.BOLD),
+                                chapter.subtitle.copy().withStyle(ChatFormatting.GRAY));
+                    } else {
+                        hoverTip = List.of(chapter.title.copy().withStyle(ChatFormatting.BOLD));
+                    }
+                }
+                clicks.add(new Click(x, y, w, Math.max(10, lastBookY - y), () -> {
+                    if (tab.locked()) {
+                        ProgressFeedback.locked();
+                    } else {
+                        switchChapter(chapter);
+                    }
+                }));
+            }
+        }
+    }
+
+    /** Crisp 3-bar list glyph drawn pixel-by-pixel (no Unicode emoji). */
+    private static void drawListGlyph(GuiGraphics g, int x, int y, int color) {
+        g.fill(x, y, x + 8, y + 1, color);
+        g.fill(x, y + 3, x + 8, y + 4, color);
+        g.fill(x, y + 6, x + 8, y + 7, color);
+    }
+
+    /** Crisp 5x3 caret glyph drawn pixel-by-pixel (downward when closed, upward when open). */
+    private static void drawCaret(GuiGraphics g, int x, int y, boolean up, int color) {
+        if (up) {
+            g.fill(x + 2, y, x + 3, y + 1, color);
+            g.fill(x + 1, y + 1, x + 4, y + 2, color);
+            g.fill(x, y + 2, x + 5, y + 3, color);
+        } else {
+            g.fill(x, y, x + 5, y + 1, color);
+            g.fill(x + 1, y + 1, x + 4, y + 2, color);
+            g.fill(x + 2, y + 2, x + 3, y + 3, color);
+        }
+    }
+
+    private void toggleChapterDrawer() {
+        if (isDrawerPinnedActive()) {
+            chapterDrawerPinned = false;
+            chapterDrawerOpen = false;
+            treeFitKey = "";
+        } else {
+            chapterDrawerOpen = !chapterDrawerOpen;
+        }
+        ProgressFeedback.click();
+    }
+
     private void drawTreeHeader(GuiGraphics g, ClientModel m, int mouseX, int mouseY) {
+        if (lastNavHeader != null && lastNavHeader.mode() != BookNavLayout.Mode.RIBBON) {
+            drawAdaptiveBoardHeader(g, m, lastNavHeader, mouseX, mouseY);
+            return;
+        }
+        drawLegacyRibbonTreeHeader(g, m, mouseX, mouseY);
+    }
+
+    /** Single-row v4.0.0 board header for {@link BookNavLayout.Mode#TOP_TABS} and {@link BookNavLayout.Mode#DRAWER_SWITCHER}. */
+    private void drawAdaptiveBoardHeader(GuiGraphics g, ClientModel m, BookNavLayout.HeaderPlan plan,
+                                         int mouseX, int mouseY) {
+        GuidePageLayout.Rect left = lastLeft;
+        GuidePageLayout.Rect right = lastRight;
+        List<ClientModel.Chapter> tabs = tabChapters();
+        int selectedIndex = 0;
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).id.equals(selectedChapterId)) {
+                selectedIndex = i;
+                break;
+            }
+        }
+        if (plan.back() != null) {
+            boolean returnToIndex = canReturnToSpreadIndex();
+            String backTipKey = returnToIndex
+                    ? (hasLandingText() ? "screen.kuronami_guide.book_view_cover_index"
+                    : "screen.kuronami_guide.book_index")
+                    : "screen.kuronami_guide.page.back_tip";
+            Runnable backAction = returnToIndex
+                    ? () -> {
+                        ProgressFeedback.click();
+                        setBookTreeView(false);
+                    }
+                    : this::close;
+            iconButton(g, "back", Ui.MUTED, plan.back().x(), plan.back().y(), plan.back().w(), 9,
+                    List.of(Component.translatable(backTipKey)), mouseX, mouseY, backAction);
+        }
+        if (plan.library() != null) {
+            iconButton(g, "library", Ui.MUTED, plan.library().x(), plan.library().y(), plan.library().w(), 11,
+                    List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
+                    () -> Minecraft.getInstance().setScreen(new BookLibraryScreen(this)));
+        }
+
+        ClientModel.Chapter chapter = selectedChapter();
+        int subtitleStartX = plan.titleArea().x();
+        if (plan.switcher() != null && chapter != null) {
+            GuidePageLayout.Rect sw = plan.switcher();
+            boolean drawerActive = chapterDrawerOpen || isDrawerPinnedActive();
+            boolean over = mouseX >= sw.x() && mouseX < sw.right() && mouseY >= sw.y() && mouseY < sw.bottom();
+            Ui.surface(g, sw.x(), sw.y(), sw.w(), sw.h(), Ui.R2, (drawerActive || over) ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+            Ui.outline(g, sw.x(), sw.y(), sw.w(), sw.h(), Ui.R2,
+                    drawerActive ? Ui.ACCENT : (over ? Tiles.withAlpha(Ui.ACCENT, 0.7f) : Ui.HAIRLINE));
+            drawListGlyph(g, sw.x() + 5, sw.y() + 6, (drawerActive || over) ? Ui.BRIGHT : Ui.MUTED);
+            String counter = " (" + (selectedIndex + 1) + "/" + tabs.size() + ")";
+            int counterW = Ui.textWidth(font, counter);
+            int caretReserve = 11;
+            int textX = sw.x() + 17;
+            int avail = Math.max(12, sw.right() - caretReserve - textX);
+            String rawTitle = chapter.title.getString();
+            boolean showCounter = avail >= counterW + 24;
+            int titleRoom = showCounter ? (avail - counterW) : avail;
+            String shownTitle = boldFit(rawTitle, titleRoom);
+            Ui.text(g, font, shownTitle, textX, sw.y() + 5, Ui.BRIGHT);
+            if (showCounter) {
+                int cw = Ui.textWidth(font, shownTitle);
+                Ui.text(g, font, counter, Math.min(textX + cw, sw.right() - caretReserve - counterW),
+                        sw.y() + 5, Ui.MUTED);
+            }
+            drawCaret(g, sw.right() - 9, sw.y() + 8, drawerActive, (drawerActive || over) ? Ui.BRIGHT : Ui.MUTED);
+            if (over) {
+                List<Component> tip = new ArrayList<>(3);
+                tip.add(chapter.title.copy().withStyle(ChatFormatting.BOLD));
+                if (hasChapterSubtitle(chapter)) {
+                    tip.add(chapter.subtitle.copy().withStyle(ChatFormatting.GRAY));
+                }
+                tip.add(Component.translatable("screen.kuronami_guide.book_chapters")
+                        .copy().append(" (Tab)").withStyle(ChatFormatting.DARK_GRAY));
+                hoverTip = tip;
+            }
+            clicks.add(new Click(sw.x(), sw.y(), sw.w(), sw.h(), this::toggleChapterDrawer));
+
+            if (plan.prevChapter() != null) {
+                drawChapterStepper(g, plan.prevChapter(), "\u2039", selectedIndex > 0, tabs, selectedIndex - 1,
+                        mouseX, mouseY);
+            }
+            if (plan.nextChapter() != null) {
+                drawChapterStepper(g, plan.nextChapter(), "\u203a", selectedIndex + 1 < tabs.size(), tabs,
+                        selectedIndex + 1, mouseX, mouseY);
+            }
+        } else if (chapter != null && plan.titleArea().w() > 4) {
+            int tx = plan.titleArea().x();
+            int ty = plan.titleArea().y();
+            if (chapter.iconTexture != null) {
+                Tiles.textureIcon(g, chapter.iconTexture, tx, ty + 3, 12);
+                tx += 14;
+            } else if (!chapter.icon.isEmpty()) {
+                drawItem(g, chapter.icon, tx, ty + 3, 12);
+                tx += 14;
+            }
+            subtitleStartX = tx;
+            int room = Math.max(4, plan.titleArea().right() - tx - 2);
+            String title = "§l" + chapter.title.getString();
+            float scale = Math.min(1f, room / (float) Math.max(1, Ui.textWidth(font, title)));
+            if (scale >= 1f) {
+                Ui.text(g, font, title, tx, ty + 5, Ui.BRIGHT);
+            } else {
+                Ui.textScaled(g, font, title, tx, ty + 5, scale, Ui.BRIGHT);
+            }
+        }
+
+        // Right-aligned utilities (index toggle, full search, settings)
+        boolean hasLanding = hasLandingText();
+        if (plan.indexToggle() != null) {
+            GuidePageLayout.Rect r = plan.indexToggle();
+            Component tip = Component.translatable(hasLanding
+                    ? "screen.kuronami_guide.book_view_cover_index"
+                    : "screen.kuronami_guide.book_index");
+            if (plan.indexToggleLabel()) {
+                boolean over = mouseX >= r.x() && mouseX < r.right() && mouseY >= r.y() && mouseY < r.bottom();
+                Ui.surface(g, r.x(), r.y(), r.w(), r.h(), Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+                Ui.outline(g, r.x(), r.y(), r.w(), r.h(), Ui.R2,
+                        over ? Tiles.withAlpha(Ui.ACCENT, 0.7f) : Ui.HAIRLINE);
+                Tiles.icon(g, "book", r.x() + 4, r.y() + 4, 10, over ? Ui.BRIGHT : Ui.MUTED);
+                String lbl = Component.translatable("screen.kuronami_guide.book_index").getString();
+                Ui.text(g, font, lbl, r.x() + 17, r.y() + 5, over ? Ui.BRIGHT : Ui.TEXT);
+                if (over) {
+                    hoverTip = List.of(tip);
+                }
+                clicks.add(new Click(r.x(), r.y(), r.w(), r.h(), () -> setBookTreeView(false)));
+            } else {
+                iconButton(g, "book", Ui.MUTED, r.x(), r.y(), r.w(), 11, List.of(tip), mouseX, mouseY,
+                        () -> setBookTreeView(false));
+            }
+        }
+        if (plan.search() != null) {
+            GuidePageLayout.Rect r = plan.search();
+            iconButton(g, "search", Ui.MUTED, r.x(), r.y(), r.w(), 11,
+                    List.of(Component.translatable("screen.kuronami_guide.search").copy().append(" (Ctrl+K)")),
+                    mouseX, mouseY, () -> searchOverlay().open(this));
+        }
+        if (plan.settings() != null) {
+            GuidePageLayout.Rect r = plan.settings();
+            iconButton(g, "gear", Ui.MUTED, r.x(), r.y(), r.w(), 11,
+                    List.of(Component.translatable("screen.kuronami_guide.settings")),
+                    mouseX, mouseY, () -> {
+                        ProgressFeedback.click();
+                        Minecraft.getInstance().setScreen(new SettingsScreen(this, bookId));
+                    });
+        }
+
+        if (chapter != null && hasChapterSubtitle(chapter)) {
+            int subY = left.y() + 19;
+            int subRoom = right.right() - subtitleStartX - 2;
+            if (subRoom > 8) {
+                String rawSub = chapter.subtitle.getString();
+                String shown = trim(rawSub, subRoom);
+                Ui.text(g, font, shown, subtitleStartX, subY, Ui.MUTED);
+                boolean overSub = mouseX >= subtitleStartX && mouseX < subtitleStartX + subRoom
+                        && mouseY >= subY && mouseY < subY + 10;
+                if (overSub && !shown.equals(rawSub)) {
+                    hoverTip = List.of(chapter.subtitle);
+                }
+            }
+        }
+    }
+
+    private void drawChapterStepper(GuiGraphics g, GuidePageLayout.Rect r, String glyph, boolean enabled,
+                                    List<ClientModel.Chapter> tabs, int targetIndex, int mouseX, int mouseY) {
+        boolean over = enabled && mouseX >= r.x() && mouseX < r.right() && mouseY >= r.y() && mouseY < r.bottom();
+        Ui.surface(g, r.x(), r.y(), r.w(), r.h(), Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
+        Ui.outline(g, r.x(), r.y(), r.w(), r.h(), Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.7f) : Ui.HAIRLINE);
+        Ui.textCenter(g, font, glyph, r.x() + r.w() / 2, r.y() + 5, !enabled ? Ui.DIM : over ? Ui.BRIGHT : Ui.TEXT);
+        if (enabled && targetIndex >= 0 && targetIndex < tabs.size()) {
+            ClientModel.Chapter target = tabs.get(targetIndex);
+            boolean progress = chapterProgressShown() && !softProgressActive();
+            boolean locked = progress && ClientProgress.chapterLocked(target.id);
+            if (over) {
+                hoverTip = List.of(target.title.copy().withStyle(ChatFormatting.BOLD));
+            }
+            clicks.add(new Click(r.x(), r.y(), r.w(), r.h(), () -> {
+                if (locked) {
+                    ProgressFeedback.locked();
+                } else {
+                    switchChapter(target);
+                }
+            }));
+        }
+    }
+
+    /** Collapsible (or wide-screen pinnable) full-chapter drawer anchored inside the left edge of the board canvas. */
+    private void drawChapterDrawerIfVisible(GuiGraphics g, @Nullable GuidePageLayout.Rect fullArea,
+                                            boolean light, int mouseX, int mouseY) {
+        boolean pinned = isDrawerPinnedActive();
+        boolean overlay = isDrawerOverlayActive();
+        if (fullArea == null || (!pinned && !overlay)) {
+            lastDrawerPlan = null;
+            return;
+        }
+        List<ClientModel.Chapter> tabs = tabChapters();
+        List<BookNavLayout.ChapterItem> items = navChapterItems(tabs);
+        BookNavLayout.DrawerPlan dp = BookNavLayout.layoutDrawer(
+                items, fullArea.x(), fullArea.y(), fullArea.w(), fullArea.h(), lastBookW);
+        lastDrawerPlan = dp;
+        chapterDrawerMaxScroll = dp.maxScroll();
+        chapterDrawerScroll = Math.max(0f, Math.min(chapterDrawerScroll, chapterDrawerMaxScroll));
+
+        if (overlay) {
+            // quiet scrim over the board canvas; clicking outside the drawer closes it cleanly
+            g.fill(fullArea.x(), fullArea.y(), fullArea.right(), fullArea.bottom(), 0x34000000);
+            int scrimLeft = dp.x() + dp.w();
+            if (scrimLeft < fullArea.right()) {
+                clicks.add(new Click(scrimLeft, fullArea.y(), fullArea.right() - scrimLeft, fullArea.h(), () -> {
+                    chapterDrawerOpen = false;
+                    ProgressFeedback.click();
+                }));
+            }
+        }
+
+        int panelBg = light ? 0xFAF6ECDC : 0xFA221D18;
+        int panelRim = light ? 0xCC8C7458 : Ui.HAIRLINE;
+        // soft drop shadow to the right of the drawer
+        g.fill(dp.x() + dp.w(), dp.y() + 2, dp.x() + dp.w() + 2, dp.y() + dp.h(), 0x2A000000);
+        // quiet 1px-bordered opaque paper panel (no decorative left vertical accent bar)
+        Ui.surface(g, dp.x(), dp.y(), dp.w(), dp.h(), Ui.R2, panelBg);
+        Ui.outline(g, dp.x(), dp.y(), dp.w(), dp.h(), Ui.R2, panelRim);
+
+        // drawer header
+        String hdr = boldLabel("screen.kuronami_guide.book_chapters") + " (" + tabs.size() + ")";
+        int hdrRight = dp.pinButton() != null ? dp.pinButton().x() - 4 : dp.x() + dp.w() - BookNavLayout.DRAWER_PAD;
+        Ui.text(g, font, trim(hdr, Math.max(20, hdrRight - (dp.x() + BookNavLayout.DRAWER_PAD))),
+                dp.x() + BookNavLayout.DRAWER_PAD, dp.y() + 6, Ui.BRIGHT);
+        if (dp.pinButton() != null) {
+            GuidePageLayout.Rect pr = dp.pinButton();
+            boolean overPin = mouseX >= pr.x() && mouseX < pr.right() && mouseY >= pr.y() && mouseY < pr.bottom();
+            if (pinned || overPin) {
+                Ui.surface(g, pr.x(), pr.y(), pr.w(), pr.h(), Ui.R2, Ui.OVERLAY_1);
+            }
+            if (pinned) {
+                Ui.outline(g, pr.x(), pr.y(), pr.w(), pr.h(), Ui.R2, Tiles.withAlpha(Ui.ACCENT, 0.8f));
+            }
+            Tiles.icon(g, "pin", pr.x() + 3, pr.y() + 3, 10, (pinned || overPin) ? Ui.ACCENT : Ui.MUTED);
+            clicks.add(new Click(pr.x(), pr.y(), pr.w(), pr.h(), () -> {
+                chapterDrawerPinned = !chapterDrawerPinned;
+                if (chapterDrawerPinned) {
+                    chapterDrawerOpen = false;
+                }
+                treeFitKey = "";
+                ProgressFeedback.click();
+            }));
+        }
+        Ui.divider(g, dp.x() + 4, dp.y() + BookNavLayout.DRAWER_HEADER_H, dp.w() - 8);
+
+        // scissored chapter rows
+        GuidePageLayout.Rect listRect = new GuidePageLayout.Rect(dp.x() + 2, dp.contentTop(),
+                Math.max(10, dp.w() - 4), Math.max(10, dp.contentBottom() - dp.contentTop()));
+        int[] sc = BookTreeLayout.toScreenScissor(listRect, uiWidth, uiHeight, spreadScale);
+        sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
+        int off = Math.round(chapterDrawerScroll);
+        boolean soft = softProgressActive();
+        g.flush();
+        g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
+        for (BookNavLayout.DrawerRow row : dp.rows()) {
+            int ry = row.y() - off;
+            if (ry + row.h() <= dp.contentTop() || ry >= dp.contentBottom()) {
+                continue;
+            }
+            if (row.chapterId() == null) {
+                if (row.sectionLabel() == null || row.sectionLabel().isBlank()) {
+                    Ui.divider(g, row.x() + 2, ry + row.h() / 2, Math.max(4, row.w() - 4));
+                } else {
+                    String sec = trim(row.sectionLabel(), Math.max(12, row.w() - 12));
+                    int sw = Ui.textWidth(font, sec);
+                    Ui.text(g, font, sec, row.x() + 2, ry + 3, Ui.MUTED);
+                    int rx = row.x() + 6 + sw;
+                    int rw = row.x() + row.w() - rx - 2;
+                    if (rw > 6) {
+                        Ui.divider(g, rx, ry + 7, rw);
+                    }
+                }
+                continue;
+            }
+            if (row.chapterIndex() < 0 || row.chapterIndex() >= tabs.size()) {
+                continue;
+            }
+            ClientModel.Chapter ch = tabs.get(row.chapterIndex());
+            BookNavLayout.ChapterItem item = items.get(row.chapterIndex());
+            boolean selected = ch.id.equals(selectedChapterId);
+            boolean inList = mouseY >= dp.contentTop() && mouseY < dp.contentBottom();
+            boolean over = inList && mouseX >= row.x() && mouseX < row.x() + row.w()
+                    && mouseY >= ry && mouseY < ry + row.h();
+            if (selected || over) {
+                Ui.surface(g, row.x(), ry, row.w(), row.h(), Ui.R2, Ui.OVERLAY_1);
+            }
+            if (selected) {
+                Ui.outline(g, row.x(), ry, row.w(), row.h(), Ui.R2, Tiles.withAlpha(Ui.ACCENT, 0.72f));
+            }
+            int ix = row.x() + 4;
+            int iy = ry + (row.h() - 12) / 2;
+            if (ch.iconTexture != null) {
+                Tiles.textureIcon(g, ch.iconTexture, ix, iy, 12);
+            } else if (!ch.icon.isEmpty()) {
+                drawItem(g, ch.icon, ix, iy, 12);
+            } else {
+                Tiles.icon(g, "book", ix, iy, 12, selected || over ? Ui.BRIGHT : Ui.MUTED);
+            }
+            int markW = 0;
+            if (item.locked()) {
+                markW = 12;
+            } else if (soft) {
+                markW = item.softState() > 0 ? 12 : 0;
+            } else if (item.progressLabel() != null && !item.progressLabel().isEmpty()) {
+                markW = Ui.textWidth(font, item.progressLabel()) + 4;
+            }
+            int tx = ix + 15;
+            int titleRoom = Math.max(12, row.x() + row.w() - tx - markW - 4);
+            String rawTitle = ch.title.getString();
+            String shown = selected && !item.locked() ? boldFit(rawTitle, titleRoom) : trim(rawTitle, titleRoom);
+            Ui.text(g, font, shown, tx, ry + 5, item.locked() ? Ui.DIM : selected || over ? Ui.BRIGHT : Ui.TEXT);
+            if (item.locked()) {
+                Tiles.icon(g, "lock", row.x() + row.w() - 12, ry + 4, 10, Ui.DIM);
+            } else if (soft) {
+                if (item.softState() == 2) {
+                    softChevron(g, row.x() + row.w() - 9, ry + 5, Ui.ACCENT);
+                } else if (item.softState() == 1) {
+                    Tiles.icon(g, "tick", row.x() + row.w() - 12, ry + 4, 10, Tiles.softReachedInk(light));
+                }
+            } else if (item.progressLabel() != null && !item.progressLabel().isEmpty()) {
+                int pc = "✓".equals(item.progressLabel()) ? Tiles.GREEN_TEXT : Ui.MUTED;
+                Ui.textRight(g, font, item.progressLabel(), row.x() + row.w() - 4, ry + 5, pc);
+            }
+            if (over && (hasChapterSubtitle(ch) || !shown.replace("§l", "").equals(rawTitle))) {
+                hoverTip = hasChapterSubtitle(ch)
+                        ? List.of(ch.title.copy().withStyle(ChatFormatting.BOLD),
+                                ch.subtitle.copy().withStyle(ChatFormatting.GRAY))
+                        : List.of(ch.title.copy().withStyle(ChatFormatting.BOLD));
+            }
+            int visTop = Math.max(ry, dp.contentTop());
+            int visBot = Math.min(ry + row.h(), dp.contentBottom());
+            if (visBot > visTop) {
+                clicks.add(new Click(row.x(), visTop, row.w(), visBot - visTop, () -> {
+                    if (item.locked()) {
+                        ProgressFeedback.locked();
+                    } else {
+                        switchChapter(ch);
+                        if (!isDrawerPinnedActive()) {
+                            chapterDrawerOpen = false;
+                        }
+                    }
+                }));
+            }
+        }
+        g.flush();
+        g.disableScissor();
+        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+
+        if (dp.maxScroll() > 0) {
+            int trackTop = dp.contentTop();
+            int trackH = Math.max(12, dp.contentBottom() - trackTop);
+            int thumbH = Math.max(14, Math.round(trackH * (trackH / (float) Math.max(1, dp.contentHeight()))));
+            int thumbY = trackTop + Math.round((trackH - thumbH) * (chapterDrawerScroll / dp.maxScroll()));
+            int barX = dp.x() + dp.w() - 4;
+            g.fill(barX, trackTop, barX + 2, trackTop + trackH, Tiles.withAlpha(Ui.HAIRLINE, 0.55f));
+            g.fill(barX, thumbY, barX + 2, thumbY + thumbH, Tiles.withAlpha(Ui.ACCENT, 0.8f));
+        }
+    }
+
+    private void drawLegacyRibbonTreeHeader(GuiGraphics g, ClientModel m, int mouseX, int mouseY) {
         GuidePageLayout.Rect left = lastLeft;
         GuidePageLayout.Rect right = lastRight;
         BookShell.FrameSpec frame = meta == null ? BookShell.FrameSpec.EMPTY : meta.shell().frame();
@@ -2903,16 +3515,23 @@ public final class BookSpreadIndexScreen extends Screen {
         if (button != 0) {
             return false;
         }
-        for (Click click : clicks) {
+        // Check newest (topmost, e.g. drawer & scrim) clicks first so overlays always beat underlying elements
+        for (int i = clicks.size() - 1; i >= 0; i--) {
+            Click click = clicks.get(i);
             if (mx >= click.x() && mx < click.x() + click.w() && my >= click.y() && my < click.y() + click.h()) {
                 click.action().run();
                 return true;
             }
         }
+        if (isDrawerOverlayActive()) {
+            chapterDrawerOpen = false;
+            ProgressFeedback.click();
+            return true;
+        }
         if (bookTreeMode && treePress(mx, my, button)) {
             return true;
         }
-        if (mx < lastTabLeft || mx >= lastTabRight || my < lastBookY || my >= lastBookY + lastBookH) {
+        if (mx < lastTabLeft || mx >= lastTabRight || my < lastTabTop || my >= lastBookY + lastBookH) {
             close();
             return true;
         }
@@ -3019,6 +3638,18 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         int mx = spreadMouseX(mouseX);
         int my = spreadMouseY(mouseY);
+        if (lastDrawerPlan != null
+                && mx >= lastDrawerPlan.x() && mx < lastDrawerPlan.x() + lastDrawerPlan.w()
+                && my >= lastDrawerPlan.y() && my < lastDrawerPlan.y() + lastDrawerPlan.h()) {
+            if (chapterDrawerMaxScroll > 0 && deltaY != 0) {
+                chapterDrawerScroll = Math.max(0f, Math.min(chapterDrawerMaxScroll,
+                        chapterDrawerScroll - (float) deltaY * 20f));
+            }
+            return true;
+        }
+        if (isDrawerOverlayActive()) {
+            return true;
+        }
         if (isBoardGalleryMode()) {
             if (galleryMaxScroll > 0 && deltaY != 0) {
                 galleryScrollTarget = Math.max(0f, Math.min(galleryMaxScroll,
@@ -3070,7 +3701,18 @@ public final class BookSpreadIndexScreen extends Screen {
             searchOverlay().keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_TAB && isBoardMode()
+                && lastNavHeader != null && lastNavHeader.mode() == BookNavLayout.Mode.DRAWER_SWITCHER
+                && tabChapters().size() >= 2 && (field == null || !field.isFocused())) {
+            toggleChapterDrawer();
+            return true;
+        }
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (isDrawerOverlayActive()) {
+                chapterDrawerOpen = false;
+                ProgressFeedback.click();
+                return true;
+            }
             closeToGame();
             return true;
         }

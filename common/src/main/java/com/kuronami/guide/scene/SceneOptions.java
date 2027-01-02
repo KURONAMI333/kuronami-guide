@@ -65,4 +65,15 @@ public record SceneOptions(boolean controls, boolean materials, boolean layers,
     public boolean resetEscapesToCorner(boolean layered) {
         return controls && reset && !controlsRowShown(layered);
     }
+
+    /**
+     * Whether the v4.0.0 unified single-row control bar under the 3D scene has at least one control to show
+     * (layers, annotation pips, materials, reset, or expand — eliminating floating corner chips).
+     */
+    public boolean unifiedBarShown(boolean layered, boolean hasAnnotations, boolean expandAvailable) {
+        if (!controls) {
+            return false;
+        }
+        return (layered && layers) || hasAnnotations || materials || reset || (expand && expandAvailable);
+    }
 }

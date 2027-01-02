@@ -48,6 +48,8 @@ public final class GuideSceneWidget {
     private int w;
     private int h;
     private boolean dragging;
+    private double pressX;
+    private double pressY;
     private boolean deferTooltips;
     private float uiScaleRatio = 1f;
     private List<Component> pendingTip;
@@ -218,17 +220,14 @@ public final class GuideSceneWidget {
         GuideScene scene = loadedScene.get();
         SceneOptions options = resolvedOptions();
         Font font = Minecraft.getInstance().font;
-        int controls = options.controlsRowShown(scene.hasLayers()) ? GuideScene.CONTROLS : 0;
-        scene.fitTo(this.h, this.h, controls > 0);
-        int frameH = scene.frameHeight();
+        boolean expandOk = expandAvailable();
+        boolean showBar = options.unifiedBarShown(scene.hasLayers(), scene.hasInteractiveAnnotations(), expandOk);
+        int controls = showBar ? GuideScene.CONTROLS : 0;
+        // Non-mutating frame height (v4.0.0 Pillar 2): never mutates scene.shownHeight.
+        int frameH = Math.max(1, this.h - controls);
         int totalH = frameH + controls;
         int drawY = this.y + Math.max(0, (this.h - totalH) / 2);
         PageTargets.syncSceneThemeAccent();
-        int[] sceneScissor = uiScaleRatio != 1f
-                ? com.kuronami.guide.client.GuideUiScale.toMcScissor(
-                        this.x + 1, drawY + 1, this.x + this.w - 1, drawY + frameH - 1, uiScaleRatio)
-                : null;
-        scene.renderView(g, font, this.x, drawY, this.w, partialTick, true, sceneScissor);
         SceneControlsDraw.MaterialsLayout card = null;
         if (options.materials() && scene.materialsVisible()) {
             card = SceneControlsDraw.materialsLayout(scene.blockCounts().size(), this.x, drawY, this.w, frameH);
@@ -240,35 +239,68 @@ public final class GuideSceneWidget {
                 cardShown = true;
             }
         }
+        boolean overCard = cardShown && SceneControlsDraw.contains(mouseX, mouseY, cardX, cardY, cardW, cardH);
+        if (scene.usesAnnotationPins()) {
+            if (!overCard && mouseX >= this.x && mouseX < this.x + this.w
+                    && mouseY >= drawY && mouseY < drawY + frameH) {
+                scene.updateAnnotationHover(mouseX, mouseY);
+            } else {
+                scene.clearAnnotationHover();
+            }
+        }
+        int[] sceneScissor = uiScaleRatio != 1f
+                ? com.kuronami.guide.client.GuideUiScale.toMcScissor(
+                        this.x + 1, drawY + 1, this.x + this.w - 1, drawY + frameH - 1, uiScaleRatio)
+                : null;
+        scene.renderView(g, font, this.x, drawY, this.w, frameH, partialTick, true, sceneScissor);
         if (cardShown) {
             drawMaterialsCard(g, font, scene, card);
         }
-        drawCornerChips(g, font, scene, options, drawY, mouseX, mouseY);
-        if (options.controlsRowShown(scene.hasLayers())) {
-            drawLayerRow(g, font, scene, drawY + frameH, mouseX, mouseY);
+        GuideScene.AnnotationCaption activeCaption = scene.usesAnnotationPins() ? scene.activeAnnotationCaption() : null;
+        if (activeCaption != null) {
+            drawAnnotationCaptionBar(g, font, scene, activeCaption, drawY, drawY + frameH + controls, mouseX, mouseY);
+        } else if (showBar) {
+            drawLayerRow(g, font, scene, drawY + frameH, expandOk, mouseX, mouseY);
+        } else {
+            scene.setExternalAnnotationHover(-1);
         }
-        boolean overCard = cardShown && SceneControlsDraw.contains(mouseX, mouseY, cardX, cardY, cardW, cardH);
         if (!overCard && !overCornerChip && options.tooltip()
                 && mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
-            List<Component> annTip = scene.hoverAnnotationLines(mouseX, mouseY);
-            if (!annTip.isEmpty()) {
-                if (deferTooltips) {
-                    pendingTip = annTip;
-                    pendingMouseX = mouseX;
-                    pendingMouseY = mouseY;
-                } else {
-                    g.renderComponentTooltip(font, annTip, mouseX, mouseY);
+            if (scene.usesAnnotationPins()) {
+                if (activeCaption == null) {
+                    BlockState hovered = scene.pick(mouseX, mouseY);
+                    if (hovered != null && !hovered.isAir()) {
+                        List<Component> tip = sceneHoverTip(scene, hovered, options.materials());
+                        if (deferTooltips) {
+                            pendingTip = tip;
+                            pendingMouseX = mouseX;
+                            pendingMouseY = mouseY;
+                        } else {
+                            g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                        }
+                    }
                 }
             } else {
-                BlockState hovered = scene.pick(mouseX, mouseY);
-                if (hovered != null && !hovered.isAir()) {
-                    List<Component> tip = sceneHoverTip(scene, hovered, options.materials());
+                List<Component> annTip = scene.hoverAnnotationLines(mouseX, mouseY);
+                if (!annTip.isEmpty()) {
                     if (deferTooltips) {
-                        pendingTip = tip;
+                        pendingTip = annTip;
                         pendingMouseX = mouseX;
                         pendingMouseY = mouseY;
                     } else {
-                        g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                        g.renderComponentTooltip(font, annTip, mouseX, mouseY);
+                    }
+                } else {
+                    BlockState hovered = scene.pick(mouseX, mouseY);
+                    if (hovered != null && !hovered.isAir()) {
+                        List<Component> tip = sceneHoverTip(scene, hovered, options.materials());
+                        if (deferTooltips) {
+                            pendingTip = tip;
+                            pendingMouseX = mouseX;
+                            pendingMouseY = mouseY;
+                        } else {
+                            g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                        }
                     }
                 }
             }
@@ -300,56 +332,86 @@ public final class GuideSceneWidget {
         }
     }
 
-    /** Corner chips over the frame: the expand opener, and the reset when the control row has no room for it. */
-    private void drawCornerChips(GuiGraphics g, Font font, GuideScene scene, SceneOptions options, int drawY,
-                                 int mouseX, int mouseY) {
-        int chip = 18;
-        int cx = x + w - chip - 4;
-        int cy = drawY + 4;
-        if (options.expand() && expandAvailable()) {
-            boolean over = mouseX >= cx && mouseX < cx + chip && mouseY >= cy && mouseY < cy + chip;
-            iconChipButton(g, cx, cy, chip, "plus", mouseX, mouseY, () -> openExpanded(scene));
-            if (over) {
-                List<Component> tip = List.of(
-                        Component.translatable("screen.kuronami_guide.page.scene_expand"));
-                if (deferTooltips) {
-                    pendingTip = tip;
-                    pendingMouseX = mouseX;
-                    pendingMouseY = mouseY;
-                } else {
-                    g.renderComponentTooltip(font, tip, mouseX, mouseY);
+    /** Calm opaque 1px-bordered caption card replacing the control bar while an annotation is hovered/pinned. */
+    private void drawAnnotationCaptionBar(GuiGraphics g, Font font, GuideScene scene,
+                                          GuideScene.AnnotationCaption caption, int frameTop, int barBottom,
+                                          int mouseX, int mouseY) {
+        int padX = 5;
+        int padY = 4;
+        int badgeSz = 11;
+        int closeReserve = caption.pinned() ? 14 : 0;
+        int textX = x + padX + badgeSz + 4;
+        int titleRoom = Math.max(20, x + w - padX - closeReserve - textX);
+        int bodyRoom = Math.max(24, w - padX * 2);
+        String titleStr = caption.label() == null ? "" : caption.label().strip();
+        String bodyStr = caption.text() == null ? "" : caption.text().strip();
+        List<net.minecraft.util.FormattedCharSequence> bodyLines = new ArrayList<>();
+        if (!bodyStr.isEmpty()) {
+            for (String para : bodyStr.split("\\r?\\n")) {
+                if (para.isBlank()) {
+                    continue;
+                }
+                for (net.minecraft.util.FormattedCharSequence ln : font.split(Component.literal(para.strip()), bodyRoom)) {
+                    bodyLines.add(ln);
+                    if (bodyLines.size() >= 3) {
+                        break;
+                    }
+                }
+                if (bodyLines.size() >= 3) {
+                    break;
                 }
             }
-            cy += chip + 4;
         }
-        if (options.resetEscapesToCorner(scene.hasLayers())) {
-            iconChipButton(g, cx, cy, chip, "scene_replay", mouseX, mouseY, scene::resetView);
+        int lineH = 10;
+        int headerH = titleStr.isEmpty() ? 0 : 12;
+        int bodyH = bodyLines.isEmpty() ? 0 : bodyLines.size() * lineH;
+        int gap = (headerH > 0 && bodyH > 0) ? 2 : 0;
+        int cardH = Math.max(GuideScene.CONTROLS, padY * 2 + headerH + gap + bodyH);
+        int cardY = Math.max(frameTop + 2, barBottom - cardH);
+
+        g.fill(x, cardY, x + w, cardY + cardH, SceneControlsDraw.panelFill());
+        SceneControlsDraw.hairlineFrame(g, x, cardY, w, cardH);
+
+        int bx = x + padX;
+        int by = cardY + padY;
+        int accent = 0xFF000000 | (caption.color() & 0xFFFFFF);
+        g.fill(bx + 1, by, bx + badgeSz - 1, by + badgeSz, accent);
+        g.fill(bx, by + 1, bx + badgeSz, by + badgeSz - 1, accent);
+        String num = String.valueOf(caption.number());
+        int nw = font.width(num);
+        int numCol = (((accent >> 16) & 0xFF) * 0.2126 + ((accent >> 8) & 0xFF) * 0.7152
+                + (accent & 0xFF) * 0.0722) / 255.0 > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
+        g.drawString(font, num, bx + (badgeSz - nw + 1) / 2, by + 2, numCol, false);
+
+        int curY = cardY + padY;
+        if (!titleStr.isEmpty()) {
+            String trimmed = font.plainSubstrByWidth(titleStr, titleRoom);
+            g.drawString(font, "§l" + trimmed, textX, curY + 1, SceneControlsDraw.plainText(), false);
+            curY += headerH + gap;
+        }
+        for (int i = 0; i < bodyLines.size(); i++) {
+            int tx = titleStr.isEmpty() && i == 0 ? textX : x + padX;
+            g.drawString(font, bodyLines.get(i), tx, curY + i * lineH, SceneControlsDraw.mutedText(), false);
+        }
+        if (caption.pinned()) {
+            int cx = x + w - 14;
+            int cy = cardY + 3;
+            boolean overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
+            SceneControlsDraw.chipFrame(g, cx, cy, 12, 12, SceneControlsDraw.chipFill(false, overClose));
+            SceneControlsDraw.iconChip(g, cx, cy, 12, "cross", SceneControlsDraw.chipText(false, overClose, false));
+            buttonRects.add(new int[] {cx, cy, 12, 12});
+            buttonActions.add(scene::clearPinnedAnnotation);
         }
     }
 
-    /** One corner icon chip: the shared chip frame with a tile icon centred in it, pressable like the text chips. */
-    private void iconChipButton(GuiGraphics g, int bx, int by, int size, String icon, int mouseX, int mouseY,
-                                Runnable action) {
-        boolean over = bx <= mouseX && mouseX < bx + size && by <= mouseY && mouseY < by + size;
-        SceneControlsDraw.chipFrame(g, bx, by, size, size, SceneControlsDraw.chipFill(false, over));
-        SceneControlsDraw.iconChip(g, bx, by, size, icon, SceneControlsDraw.chipText(false, over, false));
-        if (over) {
-            overCornerChip = true;
-        }
-        buttonRects.add(new int[] {bx, by, size, size});
-        buttonActions.add(action);
-    }
-
-    /** The quiet row under a scene: minus, the layer shown, plus and the single/cumulative switch for a layered
-     *  scene, and at the far end the materials toggle and the view reset. The two groups never overlap: as the
-     *  width runs out the mode chip goes first, then the all-layers words shorten to {@code Y: N/N}, then the
-     *  materials chip, the reset and last the layer words. */
-    private void drawLayerRow(GuiGraphics g, Font font, GuideScene scene, int rowY, int mouseX, int mouseY) {
+    /** Unified single-row control bar under the 3D scene (layers, annotation pips, materials, reset, expand). */
+    private void drawLayerRow(GuiGraphics g, Font font, GuideScene scene, int rowY, boolean expandOk,
+                              int mouseX, int mouseY) {
         SceneOptions options = resolvedOptions();
         int rowH = GuideScene.CONTROLS;
         int textY = rowY + (rowH - 8) / 2;
-        int gap = 4;
-        int btnW = Math.min(18, Math.max(0, w));
+        int gap = 3;
+        int btnW = Math.min(16, Math.max(0, w));
         boolean layered = scene.hasLayers() && options.layers();
         int totalLayers = scene.maxY() - scene.minY() + 1;
         boolean allCumulative = layered && !scene.singleLayer() && scene.visibleMaxY() >= scene.maxY();
@@ -358,46 +420,47 @@ public final class GuideSceneWidget {
         if (layered) {
             label = allCumulative
                     ? Component.translatable("screen.kuronami_guide.page.layers_all").getString()
-                    : "Y: " + (scene.visibleMaxY() - scene.minY() + 1) + "/" + totalLayers;
+                    : "Y:" + (scene.visibleMaxY() - scene.minY() + 1) + "/" + totalLayers;
             labelW = font.width(label);
         }
         String mode = layered ? Component.translatable(scene.singleLayer()
                 ? "screen.kuronami_guide.page.scene_single"
                 : "screen.kuronami_guide.page.scene_stack").getString() : "";
-        int modeW = layered ? font.width(mode) + 10 : 0;
+        int modeW = layered ? font.width(mode) + 8 : 0;
         String blocks = Component.translatable("screen.kuronami_guide.page.scene_blocks").getString();
-        int blocksW = font.width(blocks) + 10;
+        int blocksW = font.width(blocks) + 8;
 
         boolean showLabel = layered;
         boolean showPlus = layered;
         boolean showMode = layered;
         boolean showBlocks = options.materials();
         boolean showReset = options.reset();
-        String shortLabel = allCumulative ? "Y: " + totalLayers + "/" + totalLayers : label;
+        boolean showExpand = options.expand() && expandOk;
+        String shortLabel = allCumulative ? "Y:" + totalLayers + "/" + totalLayers : label;
         int shortLabelW = font.width(shortLabel);
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showMode) {
+                showReset, showExpand, gap) > w && showMode) {
             showMode = false;
         }
         if (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && allCumulative && shortLabelW < labelW) {
+                showReset, showExpand, gap) > w && allCumulative && shortLabelW < labelW) {
             label = shortLabel;
             labelW = shortLabelW;
         }
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showBlocks) {
+                showReset, showExpand, gap) > w && showBlocks) {
             showBlocks = false;
         }
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showReset) {
+                showReset, showExpand, gap) > w && showReset) {
             showReset = false;
         }
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showLabel) {
+                showReset, showExpand, gap) > w && showLabel) {
             showLabel = false;
         }
         while (rowWidth(layered, btnW, showLabel, labelW, showPlus, showMode, modeW, showBlocks, blocksW,
-                showReset, gap) > w && showPlus) {
+                showReset, showExpand, gap) > w && showPlus) {
             showPlus = false;
         }
 
@@ -433,24 +496,87 @@ public final class GuideSceneWidget {
             }
         }
         int rightCursor = x + w;
-        if (showReset) {
+        if (showExpand) {
             rightCursor -= btnW;
-            layerButton(g, font, "↺", rightCursor, rowY, btnW, rowH, true, false, mouseX, mouseY, scene::resetView);
+            int ex = rightCursor;
+            boolean over = ex <= mouseX && mouseX < ex + btnW && rowY <= mouseY && mouseY < rowY + rowH;
+            SceneControlsDraw.chipFrame(g, ex, rowY, btnW, rowH, SceneControlsDraw.chipFill(false, over));
+            SceneControlsDraw.iconChip(g, ex, rowY, btnW, "plus", SceneControlsDraw.chipText(false, over, false));
+            if (over) {
+                List<Component> tip = List.of(Component.translatable("screen.kuronami_guide.page.scene_expand"));
+                if (deferTooltips) {
+                    pendingTip = tip;
+                    pendingMouseX = mouseX;
+                    pendingMouseY = mouseY;
+                } else {
+                    g.renderComponentTooltip(font, tip, mouseX, mouseY);
+                }
+            }
+            buttonRects.add(new int[] {ex, rowY, btnW, rowH});
+            buttonActions.add(() -> openExpanded(scene));
+        }
+        if (showReset) {
+            if (showExpand) {
+                rightCursor -= gap;
+            }
+            rightCursor -= btnW;
+            int rx = rightCursor;
+            boolean over = rx <= mouseX && mouseX < rx + btnW && rowY <= mouseY && mouseY < rowY + rowH;
+            SceneControlsDraw.chipFrame(g, rx, rowY, btnW, rowH, SceneControlsDraw.chipFill(false, over));
+            SceneControlsDraw.iconChip(g, rx, rowY, btnW, "scene_replay",
+                    SceneControlsDraw.chipText(false, over, false));
+            buttonRects.add(new int[] {rx, rowY, btnW, rowH});
+            buttonActions.add(scene::resetView);
         }
         if (showBlocks) {
-            if (showReset) {
+            if (showExpand || showReset) {
                 rightCursor -= gap;
             }
             rightCursor -= blocksW;
             textChip(g, font, blocks, rightCursor, rowY, blocksW, rowH,
                     scene.materialsVisible(), mouseX, mouseY, scene::toggleMaterialsVisible);
         }
+
+        int extHover = -1;
+        if (scene.usesAnnotationPins()) {
+            List<com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin> pins = scene.placedAnnotationPins();
+            int freeLeft = layered ? cursor + gap + 2 : x;
+            int freeRight = rightCursor - gap - 2;
+            int freeW = freeRight - freeLeft;
+            if (!pins.isEmpty() && freeW >= 14) {
+                int pipSz = 13;
+                int pipGap = 2;
+                int maxPips = Math.min(pins.size(), (freeW + pipGap) / (pipSz + pipGap));
+                if (maxPips > 0) {
+                    int pipsW = maxPips * pipSz + (maxPips - 1) * pipGap;
+                    int px = freeLeft + Math.max(0, (freeW - pipsW) / 2);
+                    int py = rowY + (rowH - pipSz) / 2;
+                    for (int i = 0; i < maxPips; i++) {
+                        com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin pin = pins.get(i);
+                        boolean overPip = px <= mouseX && mouseX < px + pipSz && py <= mouseY && mouseY < py + pipSz;
+                        if (overPip) {
+                            extHover = pin.index();
+                        }
+                        SceneControlsDraw.chipFrame(g, px, py, pipSz, pipSz, SceneControlsDraw.chipFill(false, overPip));
+                        String num = String.valueOf(pin.number());
+                        int nw = font.width(num);
+                        g.drawString(font, num, px + (pipSz - nw + 1) / 2, py + 3,
+                                SceneControlsDraw.chipText(false, overPip, false), false);
+                        int idx = pin.index();
+                        buttonRects.add(new int[] {px, py, pipSz, pipSz});
+                        buttonActions.add(() -> scene.togglePinnedAnnotation(idx));
+                        px += pipSz + pipGap;
+                    }
+                }
+            }
+        }
+        scene.setExternalAnnotationHover(extHover);
     }
 
     /** The row's full width with the given pieces shown, gaps included. */
     private static int rowWidth(boolean layered, int btnW, boolean showLabel, int labelW, boolean showPlus,
                                 boolean showMode, int modeW, boolean showBlocks, int blocksW, boolean showReset,
-                                int gap) {
+                                boolean showExpand, int gap) {
         int leftW = 0;
         if (layered) {
             leftW = btnW;
@@ -464,7 +590,9 @@ public final class GuideSceneWidget {
                 leftW += gap + modeW;
             }
         }
-        int rightW = (showReset ? btnW : 0) + (showBlocks ? blocksW + (showReset ? gap : 0) : 0);
+        int rightCount = (showBlocks ? 1 : 0) + (showReset ? 1 : 0) + (showExpand ? 1 : 0);
+        int rightW = (showBlocks ? blocksW : 0) + (showReset ? btnW : 0) + (showExpand ? btnW : 0)
+                + Math.max(0, rightCount - 1) * gap;
         return leftW + rightW + (leftW > 0 && rightW > 0 ? gap : 0);
     }
 
@@ -566,6 +694,10 @@ public final class GuideSceneWidget {
         }
         GuideScene current = scene().orElse(null);
         dragging = current != null;
+        if (dragging) {
+            pressX = mouseX;
+            pressY = mouseY;
+        }
         return dragging;
     }
 
@@ -597,10 +729,22 @@ public final class GuideSceneWidget {
         return true;
     }
 
-    /** Ends the turn. */
+    /** Ends the turn (or toggles a clicked annotation pin when the pointer moved less than 4px). */
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         boolean was = dragging;
         dragging = false;
+        if (was && button == 0 && Math.hypot(mouseX - pressX, mouseY - pressY) < 4) {
+            scene().ifPresent(sc -> {
+                if (sc.usesAnnotationPins()) {
+                    int hitAnn = sc.hitAnnotationAt((int) mouseX, (int) mouseY);
+                    if (hitAnn >= 0) {
+                        sc.togglePinnedAnnotation(hitAnn);
+                    } else if (sc.pinnedAnnotationIndex() >= 0) {
+                        sc.clearPinnedAnnotation();
+                    }
+                }
+            });
+        }
         return was;
     }
 

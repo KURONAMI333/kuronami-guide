@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -127,6 +128,17 @@ public final class GuideScene {
     private int lastW;
     private int lastH;
     private double lastScale = 1;
+
+    // v4.0.0 Pillar 3: numbered pin annotations (default "pins" mode)
+    private int hoveredAnnotationIndex = -1;
+    private int externalHoveredAnnotationIndex = -1;
+    private int pinnedAnnotationIndex = -1;
+    private List<AnnotationPinLayout.PlacedPin> lastPlacedPins = List.of();
+
+    /** Resolved caption payload for the currently hovered or click-pinned box annotation. */
+    public record AnnotationCaption(int index, int number, String label, String text,
+                                    int color, boolean useThemeColor, boolean pinned) {
+    }
 
     private GuideScene(String id, VirtualSceneLevel level, int requestedHeight, float specScale,
                        float yaw, float pitch, SceneSpec spec) {
@@ -455,6 +467,7 @@ public final class GuideScene {
         pitch = initialPitch;
         singleLayer = false;
         zoom = 1.0f;
+        pinnedAnnotationIndex = -1;
         syncLevelRange();
     }
 
@@ -591,13 +604,24 @@ public final class GuideScene {
      *  spread book pushes its clip out through the fit scale); null frames the scene itself. */
     public void renderView(GuiGraphics g, Font font, int x, int y, int w, float partialTicks, boolean shown,
                            @org.jetbrains.annotations.Nullable int[] scissor) {
-        int h = shownHeight;
+        renderView(g, font, x, y, w, shownHeight, partialTicks, shown, scissor);
+    }
+
+    /**
+     * Non-mutating draw overload (v4.0.0 Pillar 2): renders into the layout-decided {@code frameH} without ever
+     * modifying {@link #shownHeight}, so every downstream pass (hits, materials card, layer bar, annotation pins)
+     * shares the exact same height in a single pass.
+     */
+    public void renderView(GuiGraphics g, Font font, int x, int y, int w, int frameH, float partialTicks,
+                           boolean shown, @org.jetbrains.annotations.Nullable int[] scissor) {
+        int h = Math.max(1, frameH);
         lastX = x;
         lastY = y;
         lastW = w;
         lastH = h;
         lastScale = fitScale(w, h);
         if (!shown || entries.isEmpty()) {
+            lastPlacedPins = List.of();
             return;
         }
         // anything queued by the page belongs to the page's projection; flush it before the frame's own begins
@@ -614,7 +638,7 @@ public final class GuideScene {
             drawScene(g, x, y, w, h, lastScale, partialTicks);
             // annotations draw as 2D overlays after the 3D blocks; clear depth so the blocks do not occlude them
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-            drawAnnotations(g, x, y, w, h, lastScale);
+            drawAnnotations(g, font, x, y, w, h, lastScale);
         } finally {
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             g.disableScissor();
@@ -633,6 +657,7 @@ public final class GuideScene {
         lastH = h;
         lastScale = fitScale(w, h);
         if (w <= 0 || h <= 0 || entries.isEmpty()) {
+            lastPlacedPins = List.of();
             return;
         }
         g.flush();
@@ -640,7 +665,7 @@ public final class GuideScene {
         try {
             drawScene(g, x, y, w, h, lastScale, partialTicks);
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-            drawAnnotations(g, x, y, w, h, lastScale);
+            drawAnnotations(g, font, x, y, w, h, lastScale);
         } finally {
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         }
@@ -875,12 +900,173 @@ public final class GuideScene {
     }
 
     private static volatile int themeAccentColor = 0xFF5EC4FF;
+    private static volatile boolean lightPaperTheme;
 
     /** Sets the active book theme accent colour used by box annotations that omit an explicit {@code color}. */
     public static void setThemeAccent(int argb) {
         if ((argb >>> 24) > 0) {
             themeAccentColor = argb;
         }
+    }
+
+    /** Sets both the active theme accent and whether the current surface is light paper (for pin contrast). */
+    public static void setThemeStyle(int accentArgb, boolean light) {
+        setThemeAccent(accentArgb);
+        lightPaperTheme = light;
+    }
+
+    /** Normalized annotation display style ({@code "pins"}, {@code "wireframe"}, or {@code "hidden"}). */
+    public String annotationStyle() {
+        return AnnotationPinLayout.normalizeStyle(spec == null ? null : spec.annotationStyle());
+    }
+
+    /** Whether this scene renders numbered pins with single-box highlight on hover/pin (the v4.0.0 default). */
+    public boolean usesAnnotationPins() {
+        return "pins".equals(annotationStyle());
+    }
+
+    /** Interactive box annotations (non-empty hover text), in stable JSON order. */
+    public List<SceneSpec.BoxAnnotation> interactiveBoxes() {
+        if (spec == null || spec.annotations().isEmpty()) {
+            return List.of();
+        }
+        List<SceneSpec.BoxAnnotation> out = new ArrayList<>();
+        for (SceneSpec.Annotation annotation : spec.annotations()) {
+            if (annotation instanceof SceneSpec.BoxAnnotation box && !box.hoverText().isEmpty()) {
+                out.add(box);
+            }
+        }
+        return out;
+    }
+
+    /** Whether this scene carries at least one interactive box annotation. */
+    public boolean hasInteractiveAnnotations() {
+        return !interactiveBoxes().isEmpty();
+    }
+
+    /** Placed 2D pins from the last render pass (Y-sliced hidden boxes excluded). */
+    public List<AnnotationPinLayout.PlacedPin> placedAnnotationPins() {
+        return lastPlacedPins;
+    }
+
+    private boolean isBoxVisibleNow(SceneSpec.BoxAnnotation box) {
+        double y0 = Math.min(box.from().y(), box.to().y());
+        double y1 = Math.max(box.from().y(), box.to().y());
+        return AnnotationPinLayout.isBoxVisible(y0, y1, visibleMaxY, maxY, singleLayer);
+    }
+
+    /** External hover (e.g. from control-bar annotation pips); pass {@code -1} when not hovering a pip. */
+    public void setExternalAnnotationHover(int index) {
+        externalHoveredAnnotationIndex = index;
+    }
+
+    /** Currently pinned annotation index, or {@code -1}. */
+    public int pinnedAnnotationIndex() {
+        return pinnedAnnotationIndex;
+    }
+
+    /** Toggles click-pinned selection for {@code index} (clicking the same index unpins it). */
+    public void togglePinnedAnnotation(int index) {
+        if (index < 0) {
+            pinnedAnnotationIndex = -1;
+            return;
+        }
+        pinnedAnnotationIndex = (pinnedAnnotationIndex == index) ? -1 : index;
+    }
+
+    public void clearPinnedAnnotation() {
+        pinnedAnnotationIndex = -1;
+    }
+
+    /**
+     * Resolves the single currently active annotation index (external pip hover -> 3D pin/box hover -> click-pinned),
+     * automatically suppressing indices that have been sliced away by the current Y layer range.
+     */
+    public int activeAnnotationIndex() {
+        if (!usesAnnotationPins()) {
+            return -1;
+        }
+        List<SceneSpec.BoxAnnotation> boxes = interactiveBoxes();
+        int[] candidates = {externalHoveredAnnotationIndex, hoveredAnnotationIndex, pinnedAnnotationIndex};
+        for (int idx : candidates) {
+            if (idx >= 0 && idx < boxes.size() && isBoxVisibleNow(boxes.get(idx))) {
+                return idx;
+            }
+        }
+        return -1;
+    }
+
+    /** Updates 3D pin/box hover state from the pointer and returns the hovered annotation index (or {@code -1}). */
+    public int updateAnnotationHover(int mouseX, int mouseY) {
+        int hit = hitAnnotationAt(mouseX, mouseY);
+        hoveredAnnotationIndex = hit;
+        return hit;
+    }
+
+    /** Clears 3D pointer hover (called when the pointer leaves the scene frame). */
+    public void clearAnnotationHover() {
+        hoveredAnnotationIndex = -1;
+    }
+
+    /** Hit-tests placed numbered pins first, then visible interactive 3D boxes by ray intersection. */
+    public int hitAnnotationAt(int mouseX, int mouseY) {
+        if (!usesAnnotationPins() || lastW <= 0 || lastH <= 0 || lastScale <= 0) {
+            return -1;
+        }
+        int pinHit = AnnotationPinLayout.hitTest(lastPlacedPins, mouseX, mouseY);
+        if (pinHit >= 0) {
+            return pinHit;
+        }
+        List<SceneSpec.BoxAnnotation> boxes = interactiveBoxes();
+        if (boxes.isEmpty()) {
+            return -1;
+        }
+        ScenePicker.View view = pickerView(lastX, lastY, lastW, lastH, lastScale);
+        for (int i = 0; i < boxes.size(); i++) {
+            SceneSpec.BoxAnnotation box = boxes.get(i);
+            if (!isBoxVisibleNow(box)) {
+                continue;
+            }
+            SceneSpec.Pt a = box.from();
+            SceneSpec.Pt b = box.to();
+            if (ScenePicker.boxHit(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.min(a.z(), b.z()),
+                    Math.max(a.x(), b.x()), Math.max(a.y(), b.y()), Math.max(a.z(), b.z()),
+                    mouseX, mouseY, view)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Returns the resolved caption for the active hovered/pinned annotation, or {@code null} at rest. */
+    @org.jetbrains.annotations.Nullable
+    public AnnotationCaption activeAnnotationCaption() {
+        int idx = activeAnnotationIndex();
+        if (idx < 0) {
+            return null;
+        }
+        List<SceneSpec.BoxAnnotation> boxes = interactiveBoxes();
+        if (idx >= boxes.size()) {
+            return null;
+        }
+        SceneSpec.BoxAnnotation box = boxes.get(idx);
+        int number = idx + 1;
+        for (AnnotationPinLayout.PlacedPin p : lastPlacedPins) {
+            if (p.index() == idx) {
+                number = p.number();
+                break;
+            }
+        }
+        String label = !box.label().isEmpty() ? resolveTip(box.label()) : "";
+        String rawBody = !box.tooltip().isEmpty() ? box.tooltip() : box.text();
+        String body = rawBody.isEmpty() ? "" : resolveMultiTip(rawBody);
+        if (label.isEmpty() && body.contains("\n")) {
+            int nl = body.indexOf('\n');
+            label = body.substring(0, nl).strip();
+            body = body.substring(nl + 1).strip();
+        }
+        int col = box.useThemeColor() ? themeAccentColor : colorOf(box.color());
+        return new AnnotationCaption(idx, number, label, body, col, box.useThemeColor(), idx == pinnedAnnotationIndex);
     }
 
     /** {@code #RRGGBB} / {@code #AARRGGBB}, a named outline colour, or the annotation default. */
@@ -919,14 +1105,95 @@ public final class GuideScene {
     }
 
     /** The annotations and outline frames over the blocks, in screen space, after the 3D draw. */
-    private void drawAnnotations(GuiGraphics g, int x, int y, int w, int h, double scale) {
+    private void drawAnnotations(GuiGraphics g, Font font, int x, int y, int w, int h, double scale) {
         if (annotationsEmpty()) {
+            lastPlacedPins = List.of();
+            return;
+        }
+        String style = annotationStyle();
+        if ("hidden".equals(style)) {
+            lastPlacedPins = List.of();
             return;
         }
         ScenePicker.View view = pickerView(x, y, w, h, scale);
-        for (SceneSpec.BoxAnnotation box : boxes()) {
-            drawBox(g, view, box);
+        if ("wireframe".equals(style)) {
+            lastPlacedPins = List.of();
+            for (SceneSpec.BoxAnnotation box : boxes()) {
+                drawBox(g, view, box);
+            }
+            drawNonBoxAnnotations(g, view);
+            return;
         }
+
+        // Default "pins" style (v4.0.0 Pillar 3):
+        // - Zero always-on rainbow wireframes or corner dots at rest.
+        // - Non-interactive Outline steps and Line/Diamond annotations remain compatible.
+        for (SceneSpec.Step step : spec.steps()) {
+            if (step instanceof SceneSpec.Outline outline) {
+                SceneSpec.Pos from = outline.area().min();
+                SceneSpec.Pos to = outline.area().max();
+                SceneSpec.BoxAnnotation ob = new SceneSpec.BoxAnnotation(
+                        new SceneSpec.Pt(from.x(), from.y(), from.z()),
+                        new SceneSpec.Pt(to.x() + 1, to.y() + 1, to.z() + 1),
+                        outlineColor(outline.color()), "", "");
+                if (isBoxVisibleNow(ob)) {
+                    drawThinBoxOutline(g, view, ob, 0xCC000000 | (colorOf(ob.color()) & 0xFFFFFF));
+                }
+            }
+        }
+        drawNonBoxAnnotations(g, view);
+
+        List<SceneSpec.BoxAnnotation> interactive = interactiveBoxes();
+        int active = activeAnnotationIndex();
+        if (active >= 0 && active < interactive.size()) {
+            SceneSpec.BoxAnnotation activeBox = interactive.get(active);
+            if (isBoxVisibleNow(activeBox)) {
+                int baseCol = activeBox.useThemeColor() ? themeAccentColor : colorOf(activeBox.color());
+                // 1px crisp outline at alpha 0.80 (pairs with the 3D 0.18 translucent faces drawn in drawScene)
+                drawThinBoxOutline(g, view, activeBox, 0xCC000000 | (baseCol & 0xFFFFFF));
+            }
+        }
+
+        List<AnnotationPinLayout.PinInput> inputs = new ArrayList<>(interactive.size());
+        for (int i = 0; i < interactive.size(); i++) {
+            SceneSpec.BoxAnnotation box = interactive.get(i);
+            if (!isBoxVisibleNow(box)) {
+                continue;
+            }
+            double cx = (box.from().x() + box.to().x()) * 0.5;
+            double topY = Math.max(box.from().y(), box.to().y()) + 0.15;
+            double cz = (box.from().z() + box.to().z()) * 0.5;
+            double[] proj = ScenePicker.forwardProject(cx, topY, cz, view);
+            int expColor = box.useThemeColor() ? themeAccentColor : colorOf(box.color());
+            inputs.add(new AnnotationPinLayout.PinInput(i, proj[0], proj[1], expColor, box.useThemeColor()));
+        }
+        lastPlacedPins = AnnotationPinLayout.resolveCollisions(inputs, x, y, w, h);
+        if (lastPlacedPins.isEmpty() || font == null) {
+            return;
+        }
+        int leaderColor = (0x80 << 24) | (themeAccentColor & 0xFFFFFF);
+        // Draw leaders behind pins, then inactive pins, then active pin on top
+        for (AnnotationPinLayout.PlacedPin pin : lastPlacedPins) {
+            if (pin.needsLeader()) {
+                drawThinScreenLine(g, pin.anchorX(), pin.anchorY(), pin.centerX(), pin.centerY(), leaderColor);
+                int ax = (int) Math.round(pin.anchorX());
+                int ay = (int) Math.round(pin.anchorY());
+                g.fill(ax - 1, ay - 1, ax + 2, ay + 2, 0xCC000000 | (themeAccentColor & 0xFFFFFF));
+            }
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            boolean wantActive = pass == 1;
+            for (AnnotationPinLayout.PlacedPin pin : lastPlacedPins) {
+                boolean isActive = pin.index() == active;
+                if (isActive != wantActive) {
+                    continue;
+                }
+                drawNumberedPin(g, font, pin, isActive);
+            }
+        }
+    }
+
+    private void drawNonBoxAnnotations(GuiGraphics g, ScenePicker.View view) {
         for (SceneSpec.Annotation annotation : spec.annotations()) {
             if (annotation instanceof SceneSpec.LineAnnotation line) {
                 double[] a = project(view, line.from());
@@ -936,6 +1203,112 @@ public final class GuideScene {
                 double[] at = project(view, diamond.pos());
                 drawDiamond(g, at[0], at[1], colorOf(diamond.color()));
             }
+        }
+    }
+
+    /** Draws one rounded 13x13 numbered pin with unified theme rim and contrast-safe explicit colour dot. */
+    private static void drawNumberedPin(GuiGraphics g, Font font, AnnotationPinLayout.PlacedPin pin, boolean active) {
+        int px = pin.x();
+        int py = pin.y();
+        int sz = pin.size();
+        int accent = 0xFF000000 | (themeAccentColor & 0xFFFFFF);
+        int fill;
+        int rim;
+        int textColor;
+        if (active) {
+            fill = accent;
+            rim = lightPaperTheme ? 0xFF2B2016 : 0xFFFFFFFF;
+            textColor = relativeLuminance(fill) > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
+        } else {
+            fill = lightPaperTheme ? 0xF2F7EFE0 : 0xF0231E1A;
+            rim = 0xD4000000 | (themeAccentColor & 0xFFFFFF);
+            textColor = lightPaperTheme ? 0xFF2A2016 : 0xFFF4EFE6;
+        }
+        // Subtle 1px drop shadow under the pin
+        g.fill(px + 2, py + sz, px + sz - 1, py + sz + 1, 0x44000000);
+        // Rounded 13x13 fill (1px corner cut)
+        g.fill(px + 1, py, px + sz - 1, py + sz, fill);
+        g.fill(px, py + 1, px + sz, py + sz - 1, fill);
+        // 1px rounded rim
+        g.fill(px + 1, py, px + sz - 1, py + 1, rim);
+        g.fill(px + 1, py + sz - 1, px + sz - 1, py + sz, rim);
+        g.fill(px, py + 1, px + 1, py + sz - 1, rim);
+        g.fill(px + sz - 1, py + 1, px + sz, py + sz - 1, rim);
+        // Preserve explicit JSON semantic colour as a quiet inner colour dot while keeping rim/leader unified
+        if (!pin.useThemeColor() && !active) {
+            int dot = ensurePinDotContrast(pin.explicitColor(), fill);
+            g.fill(px + sz - 4, py + sz - 4, px + sz - 2, py + sz - 2, dot);
+        }
+        String num = String.valueOf(pin.number());
+        int nw = font.width(num);
+        int tx = px + (sz - nw + 1) / 2;
+        int ty = py + (sz - 8) / 2 + 1;
+        g.drawString(font, num, tx, ty, textColor, false);
+    }
+
+    private static double relativeLuminance(int argb) {
+        int r = (argb >> 16) & 0xFF;
+        int g = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+    }
+
+    private static int ensurePinDotContrast(int dotColor, int bgColor) {
+        double bgL = relativeLuminance(bgColor);
+        double dotL = relativeLuminance(dotColor);
+        if (Math.abs(bgL - dotL) >= 0.22) {
+            return 0xFF000000 | (dotColor & 0xFFFFFF);
+        }
+        // Nudge luminance slightly away from bg so the semantic dot stays legible on both paper and dark themes
+        int r = (dotColor >> 16) & 0xFF;
+        int g = (dotColor >> 8) & 0xFF;
+        int b = dotColor & 0xFF;
+        if (bgL > 0.5) {
+            r = Math.max(0, (int) (r * 0.6));
+            g = Math.max(0, (int) (g * 0.6));
+            b = Math.max(0, (int) (b * 0.6));
+        } else {
+            r = Math.min(255, r + (255 - r) / 2);
+            g = Math.min(255, g + (255 - g) / 2);
+            b = Math.min(255, b + (255 - b) / 2);
+        }
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Delicate 1px projected wireframe outline for the single active annotation box (no corner dots). */
+    private void drawThinBoxOutline(GuiGraphics g, ScenePicker.View view, SceneSpec.BoxAnnotation box, int color) {
+        SceneSpec.Pt a = box.from();
+        SceneSpec.Pt b = box.to();
+        double minX = Math.min(a.x(), b.x());
+        double maxX = Math.max(a.x(), b.x());
+        double minY = Math.min(a.y(), b.y());
+        double maxY = Math.max(a.y(), b.y());
+        double minZ = Math.min(a.z(), b.z());
+        double maxZ = Math.max(a.z(), b.z());
+        double[][] corner = new double[8][];
+        for (int i = 0; i < 8; i++) {
+            double cx = (i & 1) == 0 ? minX : maxX;
+            double cy = (i & 2) == 0 ? minY : maxY;
+            double cz = (i & 4) == 0 ? minZ : maxZ;
+            corner[i] = ScenePicker.forwardProject(cx, cy, cz, view);
+        }
+        int[][] edges = {{0, 1}, {0, 2}, {0, 4}, {1, 3}, {1, 5}, {2, 3}, {2, 6}, {3, 7}, {4, 5}, {4, 6}, {5, 7}, {6, 7}};
+        for (int[] edge : edges) {
+            drawThinScreenLine(g, corner[edge[0]][0], corner[edge[0]][1], corner[edge[1]][0], corner[edge[1]][1], color);
+        }
+    }
+
+    /** True 1px screen-space line for calm annotation outlines and pin leader lines. */
+    private static void drawThinScreenLine(GuiGraphics g, double x1, double y1, double x2, double y2, int color) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double length = Math.hypot(dx, dy);
+        int steps = Math.max(1, (int) Math.ceil(length));
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            int px = (int) Math.round(x1 + dx * t);
+            int py = (int) Math.round(y1 + dy * t);
+            g.fill(px, py, px + 1, py + 1, color);
         }
     }
 
@@ -1042,6 +1415,7 @@ public final class GuideScene {
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
             renderBlocks(pose, partialTicks);
+            renderActiveAnnotationFaces(pose);
         } finally {
             pose.popPose();
             RenderSystem.disableDepthTest();
@@ -1107,6 +1481,45 @@ public final class GuideScene {
             buffer.endBatch();
         } catch (RuntimeException ex) {
             LOG.warn("Guide scene: flushing the block buffer failed", ex);
+        }
+    }
+
+    /** Draws subtle translucent faces (alpha 0.18) for ONLY the single hovered or click-pinned box annotation. */
+    private void renderActiveAnnotationFaces(PoseStack pose) {
+        int active = activeAnnotationIndex();
+        if (active < 0) {
+            return;
+        }
+        List<SceneSpec.BoxAnnotation> boxes = interactiveBoxes();
+        if (active >= boxes.size()) {
+            return;
+        }
+        SceneSpec.BoxAnnotation box = boxes.get(active);
+        if (!isBoxVisibleNow(box)) {
+            return;
+        }
+        int col = box.useThemeColor() ? themeAccentColor : colorOf(box.color());
+        float r = ((col >> 16) & 0xFF) / 255f;
+        float gr = ((col >> 8) & 0xFF) / 255f;
+        float b = (col & 0xFF) / 255f;
+        float a = 0.18f;
+        double eps = 0.005;
+        double minX = Math.min(box.from().x(), box.to().x()) - eps;
+        double maxX = Math.max(box.from().x(), box.to().x()) + eps;
+        double minY = Math.min(box.from().y(), box.to().y()) - eps;
+        double maxY = Math.max(box.from().y(), box.to().y()) + eps;
+        double minZ = Math.min(box.from().z(), box.to().z()) - eps;
+        double maxZ = Math.max(box.from().z(), box.to().z()) + eps;
+        MultiBufferSource.BufferSource buffer = Minecraft.getInstance().renderBuffers().bufferSource();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        try {
+            VertexConsumer vc = buffer.getBuffer(RenderType.debugFilledBox());
+            LevelRenderer.addChainedFilledBoxVertices(pose, vc, minX, minY, minZ, maxX, maxY, maxZ, r, gr, b, a);
+            buffer.endBatch(RenderType.debugFilledBox());
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.depthMask(true);
         }
     }
 

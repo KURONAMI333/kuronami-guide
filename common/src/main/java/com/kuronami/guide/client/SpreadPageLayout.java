@@ -40,13 +40,21 @@ final class SpreadPageLayout {
         int hiY = (int) Math.ceil(cy + (y2 - cy) * scale);
         return new int[] {loX, loY, hiX, hiY};
     }
+    private static final int COMPACT_UTIL_H = 15;
     private static final int HERO_ICON = 24;
+    private static final int COMPACT_HERO_ICON = 16;
     private static final int HERO_GAP = 8;
+    private static final int COMPACT_HERO_GAP = 5;
     /** Breathing room above and below the hero band so it sits midway between the utility icons and the ornamental rule. */
     private static final int HERO_TOP_GAP = 4;
+    private static final int COMPACT_HERO_TOP_GAP = 1;
     private static final int HERO_BOTTOM_GAP = 3;
+    private static final int COMPACT_HERO_BOTTOM_GAP = 1;
     private static final int DIVIDER_GAP = 6;
+    private static final int COMPACT_DIVIDER_GAP = 1;
     private static final int SCENE_GAP = 6;
+    /** Horizontal padding relaxed on each side for a solo hero 3D diorama on Page 1 (clamped inside pageRect). */
+    private static final int HERO_SCENE_PAD_RELEASE = 4;
     /** The footer band at every page's foot: turn arrows and the page number live here, and body never enters. */
     private static final int FOOTER_H = 16;
     private static final int PILL_H = 22;
@@ -187,6 +195,7 @@ final class SpreadPageLayout {
         final int contentW;
         final int bodyTop;
         final int contentBottom;
+        final boolean soloHeroScene;
         final List<GuidePageLayout.Placed> blocks = new ArrayList<>();
         RelatedBlock related;
         int cursor;
@@ -195,7 +204,7 @@ final class SpreadPageLayout {
         PageB(boolean left, int spreadIndex, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
               GuidePageLayout.Rect footerRect, Header header, RunningHeader runningHeader, MiniBand miniBand,
               GuidePageLayout.Rect goalRect, GuidePageLayout.Rect stripRect, int contentX, int contentW,
-              int bodyTop) {
+              int bodyTop, boolean soloHeroScene) {
             this.left = left;
             this.spreadIndex = spreadIndex;
             this.pageRect = pageRect;
@@ -210,6 +219,7 @@ final class SpreadPageLayout {
             this.contentW = Math.max(1, contentW);
             this.bodyTop = bodyTop;
             this.contentBottom = contentRect.y() + contentRect.h();
+            this.soloHeroScene = soloHeroScene;
             this.cursor = bodyTop;
         }
 
@@ -241,7 +251,8 @@ final class SpreadPageLayout {
         List<GuidePageLayout.Related> requires = input.requires() != null ? input.requires() : List.of();
 
         List<PageB> pages = new ArrayList<>();
-        PageB cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+        boolean soloHeroScene = isSoloHeroScenePage(blocks);
+        PageB cur = newPage(pages, m, measurer, input, scale, bookX, bookY, soloHeroScene);
 
         cur = placeBlocks(blocks, cur, pages, m, measurer, input, scale, bookX, bookY, tocEntries);
         if (input.flavorText() != null && !input.flavorText().isBlank()) {
@@ -353,9 +364,65 @@ final class SpreadPageLayout {
 
     // ------------------------------------------------------------------------------------------------ page geometry
 
+    /**
+     * Whether Page 1 opens with a solo hero {@code {scene}} block (so Page 1 compresses its header to a compact
+     * single row and stretches the 3D diorama vertically in one non-mutating pass to claim ~69–74% of the left page).
+     * Pages with multiple visuals explicitly packed into Page 1 (e.g. two scenes or a multi-visual spread-split left
+     * column) keep standard layout so nothing crowds.
+     */
+    static boolean isSoloHeroScenePage(List<PageDoc.Block> blocks) {
+        if (blocks == null || blocks.isEmpty()) {
+            return false;
+        }
+        PageDoc.Block first = null;
+        int firstIdx = -1;
+        for (int i = 0; i < blocks.size(); i++) {
+            PageDoc.Block b = blocks.get(i);
+            if (b instanceof PageDoc.PageType || b instanceof PageDoc.Conditional || b instanceof PageDoc.PageBreak) {
+                continue;
+            }
+            first = b;
+            firstIdx = i;
+            break;
+        }
+        if (first instanceof PageDoc.Scene) {
+            // Do not stretch when another forced visual immediately follows on the same sequence (e.g. multi-scene gallery)
+            for (int i = firstIdx + 1; i < blocks.size(); i++) {
+                PageDoc.Block next = blocks.get(i);
+                if (next instanceof PageDoc.PageType || next instanceof PageDoc.Conditional) {
+                    continue;
+                }
+                if (next instanceof PageDoc.Scene) {
+                    return false;
+                }
+                break;
+            }
+            return true;
+        }
+        if (first instanceof PageDoc.SpreadSplit split) {
+            int scenes = 0;
+            int otherVisuals = 0;
+            for (PageDoc.Block lb : split.leftBlocks()) {
+                if (lb instanceof PageDoc.Scene) {
+                    scenes++;
+                } else if (lb instanceof PageDoc.Image || lb instanceof PageDoc.EntityView
+                        || lb instanceof PageDoc.ModelView || lb instanceof PageDoc.Spotlight) {
+                    otherVisuals++;
+                }
+            }
+            return scenes == 1 && otherVisuals == 0 && split.leftBlocks().size() <= 2;
+        }
+        return false;
+    }
+
     /** The next page in reading order: the facing page, or the left page of the next spread. */
     private static PageB newPage(List<PageB> pages, BookAppearance.Metrics m, GuidePageLayout.Measurer measurer,
                                  Input input, float scale, int bookX, int bookY) {
+        return newPage(pages, m, measurer, input, scale, bookX, bookY, false);
+    }
+
+    private static PageB newPage(List<PageB> pages, BookAppearance.Metrics m, GuidePageLayout.Measurer measurer,
+                                 Input input, float scale, int bookX, int bookY, boolean soloHeroScene) {
         PageB previous = pages.isEmpty() ? null : pages.get(pages.size() - 1);
         boolean left = previous == null || !previous.left;
         int spreadIndex = previous == null ? 0 : previous.left ? previous.spreadIndex : previous.spreadIndex + 1;
@@ -377,17 +444,18 @@ final class SpreadPageLayout {
         GuidePageLayout.Rect goalRect = null;
         GuidePageLayout.Rect stripRect = null;
         int bodyTop = contentTop;
+        boolean compactHero = first && soloHeroScene;
         if (first) {
-            header = makeHeader(measurer, input, scale, contentX, contentW, contentTop);
+            header = makeHeader(measurer, input, scale, contentX, contentW, contentTop, compactHero);
             int dividerH = (m.separator() != null && m.separator().h() > 0) ? m.separator().h() : 1;
-            int cursorY = header.dividerY() + dividerH + DIVIDER_GAP;
+            int cursorY = header.dividerY() + dividerH + (compactHero ? COMPACT_DIVIDER_GAP : DIVIDER_GAP);
             if (input.goalH() > 0) {
                 goalRect = new GuidePageLayout.Rect(contentX, cursorY, contentW, input.goalH());
-                cursorY += input.goalH() + DIVIDER_GAP;
+                cursorY += input.goalH() + (compactHero ? COMPACT_DIVIDER_GAP : DIVIDER_GAP);
             }
             if (input.stripH() > 0) {
                 stripRect = new GuidePageLayout.Rect(contentX, cursorY, contentW, input.stripH());
-                cursorY += input.stripH() + DIVIDER_GAP;
+                cursorY += input.stripH() + (compactHero ? COMPACT_DIVIDER_GAP : DIVIDER_GAP);
             }
             bodyTop = cursorY;
         } else if (left && spreadIndex >= 1) {
@@ -402,7 +470,7 @@ final class SpreadPageLayout {
         }
         PageB created = new PageB(left, spreadIndex, new GuidePageLayout.Rect(pageX, pageY, page.w(), page.h()),
                 contentRect, footerRect, header, runningHeader, miniBand, goalRect, stripRect, contentX, contentW,
-                bodyTop);
+                bodyTop, compactHero);
         pages.add(created);
         return created;
     }
@@ -433,7 +501,7 @@ final class SpreadPageLayout {
     }
 
     private static Header makeHeader(GuidePageLayout.Measurer measurer, Input input, float scale,
-                                     int contentX, int contentW, int contentTop) {
+                                     int contentX, int contentW, int contentTop, boolean compactHero) {
         int right = contentX + contentW;
         BookShell.ChromeSpec chrome = input.chrome();
         boolean treeOn = chrome.treeButton() == null || chrome.treeButton();
@@ -442,7 +510,8 @@ final class SpreadPageLayout {
         // Unified navigation convention:
         // Left: [<] back button + chapter breadcrumb.
         // Right: at most 3 quiet actions: search, view toggle (library / tree / index — collapsed to 1), settings.
-        GuidePageLayout.Rect back = new GuidePageLayout.Rect(contentX, contentTop, BTN, UTIL_H);
+        int utilH = compactHero ? COMPACT_UTIL_H : UTIL_H;
+        GuidePageLayout.Rect back = new GuidePageLayout.Rect(contentX, contentTop, BTN, utilH);
         boolean showTree = treeOn && input.hasTree() && !libraryOn;
         boolean showIndex = input.hasIndex() && !libraryOn && !showTree;
         boolean showSearch = true;
@@ -472,7 +541,7 @@ final class SpreadPageLayout {
         int bx = buttonsStart;
         for (int i = 0; i < present.length; i++) {
             if (present[i]) {
-                rects[i] = new GuidePageLayout.Rect(bx, contentTop, BTN, UTIL_H);
+                rects[i] = new GuidePageLayout.Rect(bx, contentTop, BTN, utilH);
                 bx += BTN + BTN_GAP;
             }
         }
@@ -481,17 +550,22 @@ final class SpreadPageLayout {
         boolean breadcrumbOn = chrome.breadcrumb() == null || chrome.breadcrumb();
         int crumbW = !breadcrumbOn || input.chapterTitle() == null || input.chapterTitle().isBlank() ? 0
                 : Math.min(crumbRoom, measurer.width(input.chapterTitle(), scale));
-        GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(crumbX, contentTop, crumbW, UTIL_H);
+        GuidePageLayout.Rect breadcrumb = new GuidePageLayout.Rect(crumbX, contentTop, crumbW, utilH);
 
-        int heroY = contentTop + UTIL_H + HERO_TOP_GAP;
-        int titleX = contentX + (input.hasIcon() ? HERO_ICON + HERO_GAP : 0);
+        int heroIconSz = compactHero ? COMPACT_HERO_ICON : HERO_ICON;
+        int heroGap = compactHero ? COMPACT_HERO_GAP : HERO_GAP;
+        int heroTopGap = compactHero ? COMPACT_HERO_TOP_GAP : HERO_TOP_GAP;
+        int heroBottomGap = compactHero ? COMPACT_HERO_BOTTOM_GAP : HERO_BOTTOM_GAP;
+        int heroY = contentTop + utilH + heroTopGap;
+        int titleX = contentX + (input.hasIcon() ? heroIconSz + heroGap : 0);
         int titleW = Math.max(60, right - titleX);
-        float titleScale = (contentW < 120 ? 1.1f : 1.25f) * scale;
+        float titleScale = (compactHero || contentW < 120 ? 1.1f : 1.25f) * scale;
         int titleLineH = measurer.lineHeight(titleScale);
-        int titleLines = Math.max(1, Math.min(2,
+        int maxTitleLines = compactHero ? 1 : 2;
+        int titleLines = Math.max(1, Math.min(maxTitleLines,
                 measurer.wrap(input.title() == null ? "" : "§l" + input.title(), titleW, titleW, titleScale).size()));
         int titleH = (titleLines - 1) * (titleLineH + 2) + titleLineH;
-        boolean showSubtitle = input.subtitle() != null && !input.subtitle().isBlank();
+        boolean showSubtitle = !compactHero && input.subtitle() != null && !input.subtitle().isBlank();
         int subtitleH = 0;
         if (showSubtitle) {
             int subLineH = measurer.lineHeight(scale);
@@ -500,12 +574,12 @@ final class SpreadPageLayout {
             subtitleH = (subLines - 1) * (subLineH + 2) + subLineH;
         }
         int textStackH = titleH + (showSubtitle ? 3 + subtitleH : 0);
-        int heroH = Math.max(input.hasIcon() ? HERO_ICON : 0, textStackH);
+        int heroH = Math.max(input.hasIcon() ? heroIconSz : 0, textStackH);
         int titleY = heroY + (heroH - textStackH + 1) / 2;
         int subtitleY = titleY + titleH + 3;
-        int dividerY = heroY + heroH + HERO_BOTTOM_GAP;
+        int dividerY = heroY + heroH + heroBottomGap;
         GuidePageLayout.Rect heroIcon = input.hasIcon()
-                ? new GuidePageLayout.Rect(contentX, heroY + (heroH - HERO_ICON) / 2, HERO_ICON, HERO_ICON) : null;
+                ? new GuidePageLayout.Rect(contentX, heroY + (heroH - heroIconSz) / 2, heroIconSz, heroIconSz) : null;
         return new Header(breadcrumb, null, null, null, rects[2], rects[3], back, heroIcon,
                 titleX, titleY, titleW, titleH, titleScale,
                 titleX, showSubtitle ? subtitleY : 0, titleW, showSubtitle ? subtitleH : 0, dividerY,
@@ -1186,9 +1260,26 @@ final class SpreadPageLayout {
         if (h <= 0) {
             return cur;
         }
+        int ctrlH = Math.max(0, measurer.sceneControlsHeight(scene.target()));
+        if (cur.soloHeroScene && !cur.hasContent && cur.left && cur.spreadIndex == 0) {
+            // Solo hero diorama on Page 1: relax horizontal padding 4px each side (clamped inside pageRect)
+            // and fill remaining vertical page height in one deterministic pass without mutating GuideScene.
+            int sceneX = Math.max(cur.pageRect.x() + 2, cur.contentX - HERO_SCENE_PAD_RELEASE);
+            int sceneRight = Math.min(cur.pageRect.right() - 2, cur.contentX + cur.contentW + HERO_SCENE_PAD_RELEASE);
+            int sceneW = Math.max(cur.contentW, sceneRight - sceneX);
+            int remaining = Math.max(1, cur.contentBottom - cur.cursor);
+            int totalH = Math.max(Math.min(h, remaining), remaining);
+            int frameH = ctrlH > 0 ? Math.max(1, totalH - ctrlH) : totalH;
+            cur.blocks.add(new GuidePageLayout.PlacedScene(scene.target(), sceneX, cur.cursor, sceneW, totalH,
+                    frameH, ctrlH > 0));
+            cur.hasContent = true;
+            cur.cursor = cur.cursor + totalH + SCENE_GAP;
+            return cur;
+        }
         Landing at = land(cur, pages, m, measurer, input, scale, bookX, bookY, h, SCENE_GAP);
+        int frameH = ctrlH > 0 ? Math.max(1, at.height() - ctrlH) : at.height();
         at.page().blocks.add(new GuidePageLayout.PlacedScene(scene.target(), at.page().contentX, at.y(),
-                at.page().contentW, at.height()));
+                at.page().contentW, at.height(), frameH, ctrlH > 0));
         at.page().hasContent = true;
         at.page().cursor = at.y() + at.height() + SCENE_GAP;
         return at.page();

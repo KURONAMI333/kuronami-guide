@@ -864,7 +864,8 @@ public final class GuidePageView {
                 bf == null ? null : bf.sceneExpand());
         widget.setDeferTooltips(true);
         widget.setUiScaleRatio(uiScaleRatio);
-        com.kuronami.guide.scene.GuideScene.setThemeAccent(Ui.ACCENT);
+        com.kuronami.guide.scene.GuideScene.setThemeStyle(Ui.ACCENT,
+                BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT));
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }
@@ -1519,9 +1520,19 @@ public final class GuidePageView {
                 return 0;
             }
             GuideScene scene = loaded.get();
+            return scene.frameHeight() + sceneControlsHeight(target);
+        }
+
+        @Override
+        public int sceneControlsHeight(String target) {
+            Optional<GuideScene> loaded = scene(target);
+            if (loaded.isEmpty()) {
+                return 0;
+            }
+            GuideScene scene = loaded.get();
             boolean row = com.kuronami.guide.scene.SceneOptions.resolve(scene.spec(), bookFeatures())
-                    .controlsRowShown(scene.hasLayers());
-            return scene.frameHeight() + (row ? GuideScene.CONTROLS : 0);
+                    .unifiedBarShown(scene.hasLayers(), scene.hasInteractiveAnnotations(), true);
+            return row ? GuideScene.CONTROLS : 0;
         }
 
         @Override
