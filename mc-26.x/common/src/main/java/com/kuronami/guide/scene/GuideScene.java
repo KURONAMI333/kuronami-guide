@@ -110,6 +110,14 @@ public final class GuideScene {
     private int externalHoveredAnnotationIndex = -1;
     private int pinnedAnnotationIndex = -1;
     private List<AnnotationPinLayout.PlacedPin> lastPlacedPins = List.of();
+    private int lastPipX;
+    private int lastPipY;
+    private int lastPipW;
+    private int lastPipH;
+    private int lastCaptionX;
+    private int lastCaptionY;
+    private int lastCaptionW;
+    private int lastCaptionH;
 
     /** Resolved caption payload for the currently hovered or click-pinned box annotation. */
     public record AnnotationCaption(int index, int number, String label, String text,
@@ -933,7 +941,57 @@ public final class GuideScene {
 
     /** External hover (e.g. from control-bar annotation pips); pass {@code -1} when not hovering a pip. */
     public void setExternalAnnotationHover(int index) {
+        setExternalAnnotationHover(index, 0, 0, 0, 0);
+    }
+
+    /** External hover recording the pip rectangle so caption replacement can release hover once the pointer leaves. */
+    public void setExternalAnnotationHover(int index, int pipX, int pipY, int pipW, int pipH) {
         externalHoveredAnnotationIndex = index;
+        if (index >= 0 && pipW > 0 && pipH > 0) {
+            lastPipX = pipX;
+            lastPipY = pipY;
+            lastPipW = pipW;
+            lastPipH = pipH;
+        } else {
+            lastPipW = 0;
+            lastPipH = 0;
+        }
+    }
+
+    /** Releases a pip-initiated external hover as soon as the pointer leaves both the pip and the caption bar. */
+    public void reconcileExternalHover(int mouseX, int mouseY) {
+        if (externalHoveredAnnotationIndex < 0) {
+            return;
+        }
+        boolean overPip = lastPipW > 0 && lastPipH > 0
+                && mouseX >= lastPipX && mouseX < lastPipX + lastPipW
+                && mouseY >= lastPipY && mouseY < lastPipY + lastPipH;
+        if (!overPip && !isOverCaption(mouseX, mouseY)) {
+            externalHoveredAnnotationIndex = -1;
+            lastPipW = 0;
+            lastPipH = 0;
+        }
+    }
+
+    /** Records the active caption bar/band rectangle so click/hover handlers can block pass-through to the 3D view. */
+    public void setCaptionBounds(int x, int y, int w, int h) {
+        lastCaptionX = x;
+        lastCaptionY = y;
+        lastCaptionW = Math.max(0, w);
+        lastCaptionH = Math.max(0, h);
+    }
+
+    /** Clears the active caption bounds when no caption is displayed. */
+    public void clearCaptionBounds() {
+        lastCaptionW = 0;
+        lastCaptionH = 0;
+    }
+
+    /** Whether the pointer currently lies inside the rendered annotation caption bar/band. */
+    public boolean isOverCaption(int mouseX, int mouseY) {
+        return lastCaptionW > 0 && lastCaptionH > 0
+                && mouseX >= lastCaptionX && mouseX < lastCaptionX + lastCaptionW
+                && mouseY >= lastCaptionY && mouseY < lastCaptionY + lastCaptionH;
     }
 
     /** Currently pinned annotation index, or {@code -1}. */

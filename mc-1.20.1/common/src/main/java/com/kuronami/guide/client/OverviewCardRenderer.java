@@ -27,7 +27,20 @@ final class OverviewCardRenderer {
             new ResourceLocation("kuronami_guide", "textures/gui/scroll_stamp_default.png");
 
     private static long chapterModeCacheRevision = Long.MIN_VALUE;
+    private static String chapterModeCacheLocale = "";
     private static final Map<String, OverviewAdaptiveLayout.CardMode> CHAPTER_MODE_CACHE = new ConcurrentHashMap<>();
+
+    private static String currentLocaleCode() {
+        try {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc != null && mc.getLanguageManager() != null) {
+                String sel = mc.getLanguageManager().getSelected();
+                return sel == null ? "" : sel;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
 
     private OverviewCardRenderer() {
     }
@@ -48,9 +61,11 @@ final class OverviewCardRenderer {
             return OverviewAdaptiveLayout.CardMode.ROW;
         }
         long rev = ClientProgress.revision();
-        if (rev != chapterModeCacheRevision) {
+        String loc = currentLocaleCode();
+        if (rev != chapterModeCacheRevision || !loc.equals(chapterModeCacheLocale)) {
             CHAPTER_MODE_CACHE.clear();
             chapterModeCacheRevision = rev;
+            chapterModeCacheLocale = loc;
         }
         String cacheKey = (chapterId == null ? "" : chapterId) + "#" + (nodes == null ? 0 : nodes.size());
         return CHAPTER_MODE_CACHE.computeIfAbsent(cacheKey, k -> {

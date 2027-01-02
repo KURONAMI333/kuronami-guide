@@ -75,6 +75,7 @@ public final class ScrollBookScreen extends GuideScreen {
     @Nullable
     private String analyzedNodeKey;
     private long analyzedRevision = Long.MIN_VALUE;
+    private String analyzedLocale = "";
     @Nullable
     private WideDetailLayout.Analysis detailAnalysis;
     @Nullable
@@ -210,6 +211,7 @@ public final class ScrollBookScreen extends GuideScreen {
         lastDetailPlan = null;
         analyzedNodeKey = null;
         analyzedRevision = Long.MIN_VALUE;
+        analyzedLocale = "";
         detailAnalysis = null;
     }
 
@@ -855,7 +857,10 @@ public final class ScrollBookScreen extends GuideScreen {
 
     private WideDetailLayout.Analysis detailAnalysisFor(ClientModel.Node node) {
         long rev = ClientProgress.revision();
-        if (detailAnalysis != null && node.key.equals(analyzedNodeKey) && analyzedRevision == rev) {
+        String loc = minecraft != null && minecraft.getLanguageManager() != null
+                ? String.valueOf(minecraft.getLanguageManager().getSelected()) : "";
+        if (detailAnalysis != null && node.key.equals(analyzedNodeKey)
+                && analyzedRevision == rev && loc.equals(analyzedLocale)) {
             return detailAnalysis;
         }
         String plain = GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName);
@@ -863,6 +868,7 @@ public final class ScrollBookScreen extends GuideScreen {
         detailAnalysis = WideDetailLayout.analyze(blocks, plain, c -> PageTargets.conditionHolds(node.key, c));
         analyzedNodeKey = node.key;
         analyzedRevision = rev;
+        analyzedLocale = loc;
         if (detailHeroIndex >= detailAnalysis.heroes().size()) {
             detailHeroIndex = 0;
         }

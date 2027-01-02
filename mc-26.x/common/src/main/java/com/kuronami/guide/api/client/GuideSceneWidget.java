@@ -242,7 +242,9 @@ public final class GuideSceneWidget {
         }
         boolean overCard = cardShown && SceneControlsDraw.contains(mouseX, mouseY, cardX, cardY, cardW, cardH);
         if (scene.usesAnnotationPins()) {
-            if (!overCard && mouseX >= this.x && mouseX < this.x + this.w
+            scene.reconcileExternalHover(mouseX, mouseY);
+            if (!overCard && !scene.isOverCaption(mouseX, mouseY)
+                    && mouseX >= this.x && mouseX < this.x + this.w
                     && mouseY >= drawY && mouseY < drawY + frameH) {
                 scene.updateAnnotationHover(mouseX, mouseY);
             } else {
@@ -260,12 +262,15 @@ public final class GuideSceneWidget {
         GuideScene.AnnotationCaption activeCaption = scene.usesAnnotationPins() ? scene.activeAnnotationCaption() : null;
         if (activeCaption != null) {
             drawAnnotationCaptionBar(g, font, scene, activeCaption, drawY, drawY + frameH + controls, mouseX, mouseY);
-        } else if (showBar) {
-            drawLayerRow(g, font, scene, drawY + frameH, expandOk, mouseX, mouseY);
         } else {
-            scene.setExternalAnnotationHover(-1);
+            scene.clearCaptionBounds();
+            if (showBar) {
+                drawLayerRow(g, font, scene, drawY + frameH, expandOk, mouseX, mouseY);
+            } else {
+                scene.setExternalAnnotationHover(-1);
+            }
         }
-        if (!overCard && !overCornerChip && options.tooltip()
+        if (!overCard && !overCornerChip && !scene.isOverCaption(mouseX, mouseY) && options.tooltip()
                 && mouseX >= this.x && mouseX < this.x + this.w && mouseY >= drawY && mouseY < drawY + frameH) {
             if (scene.usesAnnotationPins()) {
                 if (activeCaption == null) {
@@ -333,48 +338,30 @@ public final class GuideSceneWidget {
         }
     }
 
-    /** Calm opaque 1px-bordered caption card replacing the control bar while an annotation is hovered/pinned. */
+    /**
+     * Calm opaque 1px-bordered single-row caption bar occupying strictly the {@link GuideScene#CONTROLS} toolbar slot
+     * (zero upward intrusion over the 3D stage; full multi-line annotation text appears in tooltip on bar hover).
+     */
     private void drawAnnotationCaptionBar(GuiGraphicsExtractor g, Font font, GuideScene scene,
                                           GuideScene.AnnotationCaption caption, int frameTop, int barBottom,
                                           int mouseX, int mouseY) {
-        int padX = 5;
-        int padY = 4;
+        int cardH = GuideScene.CONTROLS;
+        int cardY = Math.max(frameTop, barBottom - cardH);
+        int padX = 4;
         int badgeSz = 11;
         int closeReserve = caption.pinned() ? 14 : 0;
         int textX = x + padX + badgeSz + 4;
-        int titleRoom = Math.max(20, x + w - padX - closeReserve - textX);
-        int bodyRoom = Math.max(24, w - padX * 2);
-        String titleStr = caption.label() == null ? "" : caption.label().strip();
-        String bodyStr = caption.text() == null ? "" : caption.text().strip();
-        List<net.minecraft.util.FormattedCharSequence> bodyLines = new ArrayList<>();
-        if (!bodyStr.isEmpty()) {
-            for (String para : bodyStr.split("\\r?\\n")) {
-                if (para.isBlank()) {
-                    continue;
-                }
-                for (net.minecraft.util.FormattedCharSequence ln : font.split(Component.literal(para.strip()), bodyRoom)) {
-                    bodyLines.add(ln);
-                    if (bodyLines.size() >= 3) {
-                        break;
-                    }
-                }
-                if (bodyLines.size() >= 3) {
-                    break;
-                }
-            }
-        }
-        int lineH = 10;
-        int headerH = titleStr.isEmpty() ? 0 : 12;
-        int bodyH = bodyLines.isEmpty() ? 0 : bodyLines.size() * lineH;
-        int gap = (headerH > 0 && bodyH > 0) ? 2 : 0;
-        int cardH = Math.max(GuideScene.CONTROLS, padY * 2 + headerH + gap + bodyH);
-        int cardY = Math.max(frameTop + 2, barBottom - cardH);
+        int textRoom = Math.max(16, x + w - padX - closeReserve - textX);
 
+        String titleStr = caption.label() == null ? "" : caption.label().strip();
+        String bodyStr = caption.text() == null ? "" : caption.text().strip().replaceAll("\\s*\\r?\\n\\s*", " ");
+
+        scene.setCaptionBounds(x, cardY, w, cardH);
         g.fill(x, cardY, x + w, cardY + cardH, SceneControlsDraw.panelFill());
         SceneControlsDraw.hairlineFrame(g, x, cardY, w, cardH);
 
         int bx = x + padX;
-        int by = cardY + padY;
+        int by = cardY + (cardH - badgeSz) / 2;
         int accent = 0xFF000000 | (caption.color() & 0xFFFFFF);
         g.fill(bx + 1, by, bx + badgeSz - 1, by + badgeSz, accent);
         g.fill(bx, by + 1, bx + badgeSz, by + badgeSz - 1, accent);
@@ -384,24 +371,82 @@ public final class GuideSceneWidget {
                 + (accent & 0xFF) * 0.0722) / 255.0 > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
         g.text(font, num, bx + (badgeSz - nw + 1) / 2, by + 2, numCol, false);
 
-        int curY = cardY + padY;
+        int ty = cardY + (cardH - 8) / 2;
+        boolean truncated = false;
         if (!titleStr.isEmpty()) {
-            String trimmed = font.plainSubstrByWidth(titleStr, titleRoom);
-            g.text(font, "§l" + trimmed, textX, curY + 1, SceneControlsDraw.plainText(), false);
-            curY += headerH + gap;
+            String boldTitle = "§l" + titleStr;
+            int tw = font.width(boldTitle);
+            if (tw >= textRoom || bodyStr.isEmpty()) {
+                String fit = font.plainSubstrByWidth(titleStr, Math.max(8, textRoom - (tw > textRoom ? 6 : 0)));
+                if (fit.length() < titleStr.length()) {
+                    fit = fit + "…";
+                    truncated = true;
+                }
+                g.text(font, "§l" + fit, textX, ty, SceneControlsDraw.plainText(), false);
+                if (!bodyStr.isEmpty()) {
+                    truncated = true;
+                }
+            } else {
+                g.text(font, boldTitle, textX, ty, SceneControlsDraw.plainText(), false);
+                int bodyX = textX + tw + 4;
+                int bodyRoom = Math.max(0, x + w - padX - closeReserve - bodyX);
+                if (bodyRoom >= 12) {
+                    String sepBody = "— " + bodyStr;
+                    String fit = font.plainSubstrByWidth(sepBody, bodyRoom);
+                    if (fit.length() < sepBody.length()) {
+                        fit = font.plainSubstrByWidth(sepBody, Math.max(6, bodyRoom - 6)) + "…";
+                        truncated = true;
+                    }
+                    g.text(font, fit, bodyX, ty, SceneControlsDraw.mutedText(), false);
+                } else {
+                    truncated = true;
+                }
+            }
+        } else if (!bodyStr.isEmpty()) {
+            String fit = font.plainSubstrByWidth(bodyStr, textRoom);
+            if (fit.length() < bodyStr.length()) {
+                fit = font.plainSubstrByWidth(bodyStr, Math.max(6, textRoom - 6)) + "…";
+                truncated = true;
+            }
+            g.text(font, fit, textX, ty, SceneControlsDraw.mutedText(), false);
         }
-        for (int i = 0; i < bodyLines.size(); i++) {
-            int tx = titleStr.isEmpty() && i == 0 ? textX : x + padX;
-            g.text(font, bodyLines.get(i), tx, curY + i * lineH, SceneControlsDraw.mutedText(), false);
-        }
+
+        boolean overClose = false;
         if (caption.pinned()) {
             int cx = x + w - 14;
-            int cy = cardY + 3;
-            boolean overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
+            int cy = cardY + (cardH - 12) / 2;
+            overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
             SceneControlsDraw.chipFrame(g, cx, cy, 12, 12, SceneControlsDraw.chipFill(false, overClose));
             SceneControlsDraw.iconChip(g, cx, cy, 12, "cross", SceneControlsDraw.chipText(false, overClose, false));
             buttonRects.add(new int[] {cx, cy, 12, 12});
             buttonActions.add(scene::clearPinnedAnnotation);
+        }
+        // Consume clicks on the caption bar body so they never pass through to the 3D scene behind/above.
+        buttonRects.add(new int[] {x, cardY, w, cardH});
+        buttonActions.add(() -> {});
+
+        boolean overBar = mouseX >= x && mouseX < x + w && mouseY >= cardY && mouseY < cardY + cardH;
+        if (overBar && !overClose && (truncated || (caption.text() != null && caption.text().contains("\n")))) {
+            List<Component> tip = new ArrayList<>();
+            if (!titleStr.isEmpty()) {
+                tip.add(Component.literal(titleStr).withStyle(net.minecraft.ChatFormatting.BOLD));
+            }
+            if (caption.text() != null && !caption.text().isBlank()) {
+                for (String para : caption.text().split("\\r?\\n")) {
+                    if (!para.isBlank()) {
+                        tip.add(Component.literal(para.strip()).withStyle(net.minecraft.ChatFormatting.GRAY));
+                    }
+                }
+            }
+            if (!tip.isEmpty()) {
+                if (deferTooltips) {
+                    pendingTip = tip;
+                    pendingMouseX = mouseX;
+                    pendingMouseY = mouseY;
+                } else {
+                    g.setTooltipForNextFrame(font, tip, java.util.Optional.empty(), mouseX, mouseY);
+                }
+            }
         }
     }
 
@@ -539,6 +584,7 @@ public final class GuideSceneWidget {
         }
 
         int extHover = -1;
+        int extX = 0, extY = 0, extW = 0, extH = 0;
         if (scene.usesAnnotationPins()) {
             List<com.kuronami.guide.scene.AnnotationPinLayout.PlacedPin> pins = scene.placedAnnotationPins();
             int freeLeft = layered ? cursor + gap + 2 : x;
@@ -557,6 +603,10 @@ public final class GuideSceneWidget {
                         boolean overPip = px <= mouseX && mouseX < px + pipSz && py <= mouseY && mouseY < py + pipSz;
                         if (overPip) {
                             extHover = pin.index();
+                            extX = px;
+                            extY = py;
+                            extW = pipSz;
+                            extH = pipSz;
                         }
                         SceneControlsDraw.chipFrame(g, px, py, pipSz, pipSz, SceneControlsDraw.chipFill(false, overPip));
                         String num = String.valueOf(pin.number());
@@ -571,7 +621,7 @@ public final class GuideSceneWidget {
                 }
             }
         }
-        scene.setExternalAnnotationHover(extHover);
+        scene.setExternalAnnotationHover(extHover, extX, extY, extW, extH);
     }
 
     /** The row's full width with the given pieces shown, gaps included. */
@@ -694,6 +744,9 @@ public final class GuideSceneWidget {
             }
         }
         GuideScene current = scene().orElse(null);
+        if (current != null && current.isOverCaption((int) mouseX, (int) mouseY)) {
+            return true;
+        }
         dragging = current != null;
         if (dragging) {
             pressX = mouseX;

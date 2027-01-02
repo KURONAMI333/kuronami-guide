@@ -160,6 +160,8 @@ final class ChapterRail {
     private boolean heldClosed;
     /** Temporary 24px yield while a QuickCard is open on screens below 720px; auto-restores when the card closes. */
     private boolean yieldedForCard;
+    /** Preserves an intentional pre-yield collapse (e.g. search focus) across QuickCard open/close. */
+    private boolean heldClosedBeforeYield;
     /** Last active chapter automatically scrolled into view so opening on a deep chapter keeps it visible in the rail. */
     private String lastFollowedChapterId;
     /** Whether the rows were built while searching: a search opens every folded group so its matches show. */
@@ -353,12 +355,12 @@ final class ChapterRail {
         }
         this.yieldedForCard = yield;
         if (yield) {
+            heldClosedBeforeYield = heldClosed;
             if (railBox != null) {
                 railBox.setFocused(false);
             }
         } else {
-            // Card closed: restore docked rail cleanly without staying stuck closed
-            heldClosed = false;
+            heldClosed = heldClosedBeforeYield;
         }
     }
 

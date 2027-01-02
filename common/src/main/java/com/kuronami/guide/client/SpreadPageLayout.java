@@ -1283,15 +1283,15 @@ final class SpreadPageLayout {
             return cur;
         }
         int ctrlH = Math.max(0, measurer.sceneControlsHeight(scene.target()));
-        if (cur.soloHeroScene && !cur.hasContent && cur.left && cur.spreadIndex == 0) {
+        if (cur.soloHeroScene && !cur.hasContent && cur.left && cur.spreadIndex == 0
+                && (cur.contentBottom - cur.cursor) >= com.kuronami.guide.scene.GuideScene.MIN_FRAME + ctrlH) {
             // Solo hero diorama on Page 1: relax horizontal padding 4px each side (clamped inside pageRect)
             // and fill remaining vertical page height in one deterministic pass without mutating GuideScene.
             int sceneX = Math.max(cur.pageRect.x() + 2, cur.contentX - HERO_SCENE_PAD_RELEASE);
             int sceneRight = Math.min(cur.pageRect.right() - 2, cur.contentX + cur.contentW + HERO_SCENE_PAD_RELEASE);
             int sceneW = Math.max(cur.contentW, sceneRight - sceneX);
-            int remaining = Math.max(1, cur.contentBottom - cur.cursor);
-            int totalH = Math.max(Math.min(h, remaining), remaining);
-            int frameH = ctrlH > 0 ? Math.max(1, totalH - ctrlH) : totalH;
+            int totalH = Math.max(com.kuronami.guide.scene.GuideScene.MIN_FRAME + ctrlH, cur.contentBottom - cur.cursor);
+            int frameH = ctrlH > 0 ? Math.max(com.kuronami.guide.scene.GuideScene.MIN_FRAME, totalH - ctrlH) : totalH;
             cur.blocks.add(new GuidePageLayout.PlacedScene(scene.target(), sceneX, cur.cursor, sceneW, totalH,
                     frameH, ctrlH > 0));
             cur.hasContent = true;

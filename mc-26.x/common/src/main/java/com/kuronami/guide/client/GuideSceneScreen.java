@@ -100,7 +100,9 @@ public final class GuideSceneScreen extends GuideScreen {
         g.fill(0, 0, width, height, Ui.GROUND_SCRIM);
 
         int areaY = HEADER_H;
-        int areaH = Math.max(1, height - HEADER_H - FOOTER_H);
+        // Reserve a dedicated caption lane below the 3D stage whenever numbered pins are active (zero 3D overlap/jump).
+        int captionLane = (scene.usesAnnotationPins() && scene.hasInteractiveAnnotations()) ? 34 : 0;
+        int areaH = Math.max(48, height - HEADER_H - FOOTER_H - captionLane);
         viewW = Math.max(1, width * 86 / 100);
         viewH = Math.max(1, areaH * 94 / 100);
         viewX = (width - viewW) / 2;
@@ -111,14 +113,14 @@ public final class GuideSceneScreen extends GuideScreen {
         boolean overCard = cardShown && mouseX >= cardX && mouseX < cardX + cardW
                 && mouseY >= cardY && mouseY < cardY + cardH;
         if (scene.usesAnnotationPins()) {
-            if (!overCard && inView(mouseX, mouseY)) {
+            if (!overCard && !scene.isOverCaption(mouseX, mouseY) && inView(mouseX, mouseY)) {
                 scene.updateAnnotationHover(mouseX, mouseY);
             } else {
                 scene.clearAnnotationHover();
             }
         }
 
-        g.enableScissor(viewX, HEADER_H, viewX + viewW, height - FOOTER_H);
+        g.enableScissor(viewX, HEADER_H, viewX + viewW, HEADER_H + areaH);
         try {
             scene.renderFullscreen(g, font, viewX, viewY, viewW, viewH, partialTick);
         } finally {
@@ -138,6 +140,8 @@ public final class GuideSceneScreen extends GuideScreen {
                     ? scene.activeAnnotationCaption() : null;
             if (activeCaption != null) {
                 drawCaptionBand(g, activeCaption, mouseX, mouseY, chrome);
+            } else {
+                scene.clearCaptionBounds();
             }
             if (options.controls()) {
                 drawFooter(g, mouseX, mouseY, chrome);
@@ -153,8 +157,9 @@ public final class GuideSceneScreen extends GuideScreen {
     }
 
     private void updateHover(int mouseX, int mouseY) {
-        if (cardShown && mouseX >= cardX && mouseX < cardX + cardW
-                && mouseY >= cardY && mouseY < cardY + cardH) {
+        if ((cardShown && mouseX >= cardX && mouseX < cardX + cardW
+                && mouseY >= cardY && mouseY < cardY + cardH)
+                || scene.isOverCaption(mouseX, mouseY)) {
             return;
         }
         if (!inView(mouseX, mouseY)) {
@@ -183,45 +188,29 @@ public final class GuideSceneScreen extends GuideScreen {
         }
     }
 
-    /** Fixed opaque 1px-bordered caption band above the fullscreen footer (no left vertical bar). */
+    /** Fixed opaque 1px-bordered caption band inside the dedicated 34px lane below the 3D stage (0px 3D overlap). */
     private void drawCaptionBand(GuiGraphicsExtractor g, GuideScene.AnnotationCaption caption,
                                  int mouseX, int mouseY, GuideDecorStyle.SceneChromeColors chrome) {
         int bandW = Math.min(Math.max(160, width - 32), 380);
         int padX = 8;
-        int padY = 5;
+        int padY = 4;
         int badgeSz = 12;
         int closeReserve = caption.pinned() ? 16 : 0;
-        int textX = (width - bandW) / 2 + padX + badgeSz + 5;
         int bandX = (width - bandW) / 2;
+        int textX = bandX + padX + badgeSz + 5;
         int titleRoom = Math.max(24, bandX + bandW - padX - closeReserve - textX);
         int bodyRoom = Math.max(32, bandW - padX * 2);
 
         String titleStr = caption.label() == null ? "" : caption.label().strip();
-        String bodyStr = caption.text() == null ? "" : caption.text().strip();
-        List<String> bodyLines = new ArrayList<>();
-        if (!bodyStr.isEmpty()) {
-            for (String para : bodyStr.split("\\r?\\n")) {
-                if (para.isBlank()) {
-                    continue;
-                }
-                for (String ln : GuidePageLayout.wrapLines(para.strip(), bodyRoom, bodyRoom,
-                        s -> Ui.textWidth(font, s))) {
-                    bodyLines.add(ln);
-                    if (bodyLines.size() >= 3) {
-                        break;
-                    }
-                }
-                if (bodyLines.size() >= 3) {
-                    break;
-                }
-            }
-        }
-        int lineH = 10;
-        int headerH = titleStr.isEmpty() ? 0 : 12;
-        int bodyH = bodyLines.isEmpty() ? 0 : bodyLines.size() * lineH;
-        int gap = (headerH > 0 && bodyH > 0) ? 2 : 0;
-        int bandH = Math.max(24, padY * 2 + headerH + gap + bodyH);
-        int bandY = Math.max(HEADER_H + 4, height - FOOTER_H - bandH - 4);
+        String bodyRaw = caption.text() == null ? "" : caption.text().strip();
+        String bodyFlat = bodyRaw.replaceAll("\\s*\\r?\\n\\s*", " ");
+        String bodyLine = bodyFlat.isEmpty() ? "" : QuestBand.trim(font, bodyFlat, bodyRoom);
+        boolean truncated = !bodyLine.equals(bodyFlat) || bodyRaw.contains("\n");
+
+        int bandH = (!titleStr.isEmpty() && !bodyLine.isEmpty()) ? 30 : 22;
+        int laneTop = Math.max(HEADER_H + 4, viewY + viewH + 2);
+        int bandY = Math.max(laneTop, height - FOOTER_H - bandH - 2);
+        scene.setCaptionBounds(bandX, bandY, bandW, bandH);
 
         Ui.surface(g, bandX, bandY, bandW, bandH, Ui.R2, 0xF51E1A16);
         Ui.outline(g, bandX, bandY, bandW, bandH, Ui.R2, chrome.chipBorder());
@@ -237,25 +226,50 @@ public final class GuideSceneScreen extends GuideScreen {
                 + (accent & 0xFF) * 0.0722) / 255.0 > 0.42 ? 0xFF1A1410 : 0xFFFFFFFF;
         g.text(font, num, bx + (badgeSz - nw + 1) / 2, by + 2, numCol, false);
 
-        int curY = bandY + padY;
         if (!titleStr.isEmpty()) {
-            Ui.text(g, font, "§l" + QuestBand.trim(font, titleStr, titleRoom), textX, curY + 1, chrome.bright());
-            curY += headerH + gap;
+            String trimmedTitle = QuestBand.trim(font, titleStr, titleRoom);
+            if (!trimmedTitle.equals(titleStr)) {
+                truncated = true;
+            }
+            Ui.text(g, font, "§l" + trimmedTitle, textX, bandY + padY + 1, chrome.bright());
+            if (!bodyLine.isEmpty()) {
+                Ui.text(g, font, bodyLine, bandX + padX, bandY + padY + 13, chrome.muted());
+            }
+        } else if (!bodyLine.isEmpty()) {
+            Ui.text(g, font, bodyLine, textX, bandY + padY + 2, chrome.muted());
         }
-        for (int i = 0; i < bodyLines.size(); i++) {
-            int tx = titleStr.isEmpty() && i == 0 ? textX : bandX + padX;
-            Ui.text(g, font, bodyLines.get(i), tx, curY + i * lineH, chrome.muted());
-        }
+
+        boolean overClose = false;
         if (caption.pinned()) {
             int cx = bandX + bandW - 16;
             int cy = bandY + 4;
-            boolean overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
+            overClose = mouseX >= cx && mouseX < cx + 12 && mouseY >= cy && mouseY < cy + 12;
             Ui.surface(g, cx, cy, 12, 12, Ui.R2, overClose ? chrome.chipHover() : chrome.chipIdle());
             Tiles.icon(g, "cross", cx + 2, cy + 2, 8, overClose ? chrome.bright() : chrome.muted());
             clicks.add(new Click(cx, cy, 12, 12, () -> {
                 ProgressFeedback.click();
                 scene.clearPinnedAnnotation();
             }));
+        }
+        // Block clicks on the caption band from leaking into 3D rotation / pin toggling.
+        clicks.add(new Click(bandX, bandY, bandW, bandH, () -> {}));
+
+        boolean overBand = mouseX >= bandX && mouseX < bandX + bandW && mouseY >= bandY && mouseY < bandY + bandH;
+        if (overBand && !overClose && truncated) {
+            List<Component> tip = new ArrayList<>();
+            if (!titleStr.isEmpty()) {
+                tip.add(Component.literal(titleStr).withStyle(net.minecraft.ChatFormatting.BOLD));
+            }
+            if (!bodyRaw.isEmpty()) {
+                for (String para : bodyRaw.split("\\r?\\n")) {
+                    if (!para.isBlank()) {
+                        tip.add(Component.literal(para.strip()).withStyle(net.minecraft.ChatFormatting.GRAY));
+                    }
+                }
+            }
+            if (!tip.isEmpty()) {
+                hoverTip = tip;
+            }
         }
     }
 

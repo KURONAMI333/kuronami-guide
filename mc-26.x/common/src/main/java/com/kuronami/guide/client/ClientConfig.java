@@ -166,7 +166,9 @@ public final class ClientConfig {
                 trackerScale = number(o, "tracker_scale", trackerScale);
                 if (o.has("keep_rail_open") && o.get("keep_rail_open").isJsonPrimitive()) {
                     keepRailOpen = bool(o, "keep_rail_open", keepRailOpen);
-                    keepRailOpenExplicit = true;
+                    // Legacy v3 configs always wrote keep_rail_open=false; only treat it as explicit when the user
+                    // either enabled it in v3 (true) or saved via v4 (keep_rail_open_explicit=true).
+                    keepRailOpenExplicit = bool(o, "keep_rail_open_explicit", keepRailOpen);
                 }
                 autoPin = bool(o, "auto_pin", autoPin);
                 pinnedExcludeFlexible = bool(o, "pinned_exclude_flexible", pinnedExcludeFlexible);
@@ -459,6 +461,7 @@ public final class ClientConfig {
             o.addProperty("tracker_scale", trackerScale);
             if (keepRailOpenExplicit) {
                 o.addProperty("keep_rail_open", keepRailOpen);
+                o.addProperty("keep_rail_open_explicit", true);
             }
             o.addProperty("auto_pin", autoPin);
             o.addProperty("pinned_exclude_flexible", pinnedExcludeFlexible);
