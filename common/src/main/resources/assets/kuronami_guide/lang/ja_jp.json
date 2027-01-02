@@ -781,5 +781,14 @@
   "screen.kuronami_guide.settings.book_size": "本の大きさ",
   "screen.kuronami_guide.settings.book_size.standard": "標準",
   "screen.kuronami_guide.settings.book_size.compact": "コンパクト",
-  "screen.kuronami_guide.page.index_short": "一覧"
+  "screen.kuronami_guide.page.index_short": "一覧",
+  "screen.kuronami_guide.overview.open_hint": "開く ▸",
+  "screen.kuronami_guide.overview.tree_idle_hint": "%s 項目",
+  "screen.kuronami_guide.overview.back_to_list": "一覧",
+  "screen.kuronami_guide.sidebar.toggle_nav": "目次を切り替え",
+  "screen.kuronami_guide.sidebar.back": "戻る",
+  "screen.kuronami_guide.sidebar.forward": "進む",
+  "screen.kuronami_guide.page.close_tip": "閉じる",
+  "screen.kuronami_guide.page.prev_tip": "前の項目",
+  "screen.kuronami_guide.page.next_tip": "次の項目"
 }

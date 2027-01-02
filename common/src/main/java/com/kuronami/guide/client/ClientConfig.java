@@ -108,6 +108,8 @@ public final class ClientConfig {
     public static float textScale = 1f;
     /** Independent UI scale for guide screens ({@code auto | 1x | 2x | 3x}). */
     public static GuideUiScale.Mode guideUiScale = GuideUiScale.Mode.AUTO;
+    /** Skip scroll unroll, stamp slam and ambient background particle motion when enabled. */
+    public static boolean reduceMotion = false;
     /** White-on-black text and stronger marks over any resource pack palette (2026-10-22). */
     public static boolean highContrast = false;
     /**
@@ -171,6 +173,7 @@ public final class ClientConfig {
                 if (o.has("guide_ui_scale") && o.get("guide_ui_scale").isJsonPrimitive()) {
                     guideUiScale = GuideUiScale.Mode.byId(o.get("guide_ui_scale").getAsString());
                 }
+                reduceMotion = bool(o, "reduce_motion", reduceMotion);
                 highContrast = bool(o, "high_contrast", highContrast);
                 if (o.has("theme") && o.get("theme").isJsonPrimitive()) {
                     theme = Themes.normalize(o.get("theme").getAsString());
@@ -332,6 +335,17 @@ public final class ClientConfig {
         write();
     }
 
+    public static boolean reduceMotion() {
+        ensureLoaded();
+        return reduceMotion;
+    }
+
+    public static void setReduceMotion(boolean value) {
+        ensureLoaded();
+        reduceMotion = value;
+        write();
+    }
+
     public static boolean highContrast() {
         ensureLoaded();
         return highContrast;
@@ -432,6 +446,7 @@ public final class ClientConfig {
             o.addProperty("guide_from_viewer", guideFromViewer);
             o.addProperty("text_scale", textScale);
             o.addProperty("guide_ui_scale", guideUiScale.id);
+            o.addProperty("reduce_motion", reduceMotion);
             o.addProperty("high_contrast", highContrast);
             o.addProperty("theme", theme);
             JsonArray a = new JsonArray();

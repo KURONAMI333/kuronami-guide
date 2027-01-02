@@ -781,5 +781,14 @@
   "screen.kuronami_guide.settings.book_size": "书本大小",
   "screen.kuronami_guide.settings.book_size.standard": "标准",
   "screen.kuronami_guide.settings.book_size.compact": "紧凑",
-  "screen.kuronami_guide.page.index_short": "目录"
+  "screen.kuronami_guide.page.index_short": "目录",
+  "screen.kuronami_guide.overview.open_hint": "打开 ▸",
+  "screen.kuronami_guide.overview.tree_idle_hint": "%s 个条目",
+  "screen.kuronami_guide.overview.back_to_list": "总览",
+  "screen.kuronami_guide.sidebar.toggle_nav": "切换侧边栏",
+  "screen.kuronami_guide.sidebar.back": "后退",
+  "screen.kuronami_guide.sidebar.forward": "前进",
+  "screen.kuronami_guide.page.close_tip": "关闭",
+  "screen.kuronami_guide.page.prev_tip": "上一条目",
+  "screen.kuronami_guide.page.next_tip": "下一条目"
 }

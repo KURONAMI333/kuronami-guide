@@ -548,19 +548,67 @@ public final class ClientProgress {
     }
 
     /** Draws an entry's active stamp in the corner of its page area when {@code page_size > 0}. */
+    /** Timestamp (System.nanoTime) when each entry's stamp slam started in this session. */
+    private static final Map<String, Long> STAMP_SLAM_START = new java.util.concurrent.ConcurrentHashMap<>();
+
     static void drawPageCornerStamp(net.minecraft.client.gui.GuiGraphics g, ClientModel.Node n,
                                     int x, int y, int w, int h, int pad) {
+        ClientModel m = model();
+        ClientModel.Chapter ch = (m == null || n == null) ? null : m.chapterOf.get(n.key);
+        ClientModel.BookMeta meta = (m == null || ch == null || ch.bookId == null) ? null : m.bookMeta(ch.bookId);
+        drawPageCornerStamp(g, n, meta, x, y, w, h, pad, true);
+    }
+
+    static void drawPageCornerStamp(net.minecraft.client.gui.GuiGraphics g, ClientModel.Node n,
+                                    @org.jetbrains.annotations.Nullable ClientModel.BookMeta meta,
+                                    int x, int y, int w, int h, int pad, boolean shellOpened) {
+        if (n == null) {
+            return;
+        }
         EntryCodex.StampSpec stamp = activeStamp(n);
+        GuideStampEffect.syncReached(n.key, stamp != null);
         if (stamp == null || stamp.pageSize() <= 0) {
+            STAMP_SLAM_START.remove(n.key);
             return;
         }
         net.minecraft.resources.ResourceLocation tex = net.minecraft.resources.ResourceLocation.tryParse(stamp.texture());
         if (tex == null) {
             return;
         }
+        boolean animEnabled = meta == null || meta.shell().styleSpec().stampAnim();
+        if (GuideStampEffect.shouldTrigger(n.key, true, shellOpened, animEnabled)) {
+            GuideStampEffect.markPlayed(n.key);
+            STAMP_SLAM_START.put(n.key, System.nanoTime());
+            ProgressFeedback.stampSlam(meta == null ? null : meta.shell().sounds().stamp());
+        }
         int sz = Math.min(stamp.pageSize(), Math.max(12, Math.min(w, h) - pad * 2));
         int[] pos = EntryCodex.cornerPosition(x, y, w, h, sz, stamp.position(), pad);
-        Tiles.textureIcon(g, tex, pos[0], pos[1], sz);
+        Long started = STAMP_SLAM_START.get(n.key);
+        GuideStampEffect.SlamPose pose = started == null
+                ? GuideStampEffect.SlamPose.SETTLED
+                : GuideStampEffect.pose((System.nanoTime() - started) / 1_000_000_000.0, ClientConfig.reduceMotion());
+        if (pose.finished()) {
+            STAMP_SLAM_START.remove(n.key);
+            Tiles.textureIcon(g, tex, pos[0], pos[1], sz);
+            return;
+        }
+        float cx = pos[0] + sz / 2f;
+        float cy = pos[1] + sz / 2f;
+        if (pose.dustAlpha() > 0.02f) {
+            int ring = Math.round(sz * (0.62f + (1f - pose.dustAlpha()) * 0.35f));
+            int dustColor = Tiles.withAlpha(Ui.ACCENT, pose.dustAlpha() * 0.45f);
+            Ui.outline(g, Math.round(cx - ring / 2f), Math.round(cy - ring / 2f), ring, ring, Ui.R2, dustColor);
+        }
+        g.pose().pushPose();
+        g.pose().translate(cx, cy, 0);
+        if (pose.rotationDeg() != 0f) {
+            g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(pose.rotationDeg()));
+        }
+        g.pose().scale(pose.scale(), pose.scale(), 1f);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, pose.alpha());
+        Tiles.textureIcon(g, tex, -sz / 2f, -sz / 2f, sz);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        g.pose().popPose();
     }
 
     /** What a node's tile shows: its icon item, or the drawn/entity icon the importer kept (respecting B-3 unknown). */
@@ -694,6 +742,9 @@ public final class ClientProgress {
         ClientCues.clear();
         ProgressScreen.clearViews();
         BookSpreadIndexScreen.clearSoftChapterMemory();
+        OverviewConfig.clearHistory();
+        GuideStampEffect.resetAll();
+        STAMP_SLAM_START.clear();
         ProgressHud.clear();
         Motion.clear();
         QuestViewerData.clear();

@@ -781,5 +781,14 @@
   "screen.kuronami_guide.settings.book_size": "책 크기",
   "screen.kuronami_guide.settings.book_size.standard": "표준",
   "screen.kuronami_guide.settings.book_size.compact": "축소",
-  "screen.kuronami_guide.page.index_short": "목록"
+  "screen.kuronami_guide.page.index_short": "목록",
+  "screen.kuronami_guide.overview.open_hint": "열기 ▸",
+  "screen.kuronami_guide.overview.tree_idle_hint": "%s개 항목",
+  "screen.kuronami_guide.overview.back_to_list": "목록",
+  "screen.kuronami_guide.sidebar.toggle_nav": "목차 전환",
+  "screen.kuronami_guide.sidebar.back": "뒤로",
+  "screen.kuronami_guide.sidebar.forward": "앞으로",
+  "screen.kuronami_guide.page.close_tip": "닫기",
+  "screen.kuronami_guide.page.prev_tip": "이전 항목",
+  "screen.kuronami_guide.page.next_tip": "다음 항목"
 }

@@ -82,7 +82,12 @@ public final class BookSpreadIndexScreen extends Screen {
     /** The book-tree map ({@code index_layout: "book_tree"}) and its view of the chosen chapter. */
     private boolean supportsBookTree;
     private boolean bookTreeMode;
+    private boolean userForcedSpreadIndex;
     private boolean viewInitialized;
+    private float galleryScroll;
+    private float galleryScrollTarget;
+    private int galleryMaxScroll;
+    private final GuideAtmosphere atmosphere = new GuideAtmosphere();
     private BookTreeLayout.Camera treeCamera;
     private String treeFitKey = "";
     private double treeFitZoom = 1.0;
@@ -143,6 +148,14 @@ public final class BookSpreadIndexScreen extends Screen {
         if (CanvasBookScreen.openIfCanvas(parent, wanted, wantedChapter, null)) {
             return;
         }
+        if (book != null && "scroll".equals(book.shell().style())) {
+            ScrollBookScreen.open(parent, wanted, wantedChapter, null);
+            return;
+        }
+        if (book != null && "sidebar".equals(book.shell().style())) {
+            SidebarBookScreen.open(parent, wanted, wantedChapter, null);
+            return;
+        }
         ProgressFeedback.bookOpening(book == null ? null : book.openSound());
         Minecraft.getInstance().setScreen(new BookSpreadIndexScreen(parent, bookId, chapterId));
     }
@@ -174,7 +187,7 @@ public final class BookSpreadIndexScreen extends Screen {
         // the book's own click sound, for every press on the index; cleared with the screen
         ProgressFeedback.setClickSoundOverride(resolvedShell().sounds().click());
         indexMode = meta != null && "index".equals(meta.indexLayout());
-        supportsBookTree = meta != null && isBookTree(meta.indexLayout());
+        supportsBookTree = meta != null && (isBookTree(meta.indexLayout()) || hasAnyBoardChapter());
         boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
         boolean firstOpenCover = false;
         if (!viewInitialized) {
@@ -184,10 +197,8 @@ public final class BookSpreadIndexScreen extends Screen {
             }
             firstOpenCover = supportsBookTree && firstTime && meta != null
                     && "cover".equals(meta.firstOpen()) && hasLanding;
-            bookTreeMode = supportsBookTree && !firstOpenCover;
+            userForcedSpreadIndex = firstOpenCover;
             viewInitialized = true;
-        } else if (!supportsBookTree) {
-            bookTreeMode = false;
         }
         // a resize or a hot reload re-runs init on this same screen: keep the chapter and the page the player
         // was on, when they are still here and openable
@@ -209,7 +220,8 @@ public final class BookSpreadIndexScreen extends Screen {
         if (bookId != null && selectedChapterId != null) {
             ProgressScreen.rememberChapter(bookId, selectedChapterId);
         }
-        introMode = !bookTreeMode
+        syncOverviewModeForChapter();
+        introMode = !isBoardMode()
                 && (firstOpenCover || (previousSelected == null ? hasLanding && pureReading(m) : previousIntro && hasLanding));
         resolved = m == null ? null
                 : BookAppearance.resolve(meta == null ? null : meta.bookTexture(), effectiveTheme(meta));
@@ -228,45 +240,92 @@ public final class BookSpreadIndexScreen extends Screen {
             });
         }
         field.setTextColor(Ui.TEXT);
-        // the map owns the page: the inline search gives up its keys and clicks (Ctrl+K still opens the overlay)
-        field.setVisible(!bookTreeMode);
-        field.setEditable(!bookTreeMode);
-        field.active = !bookTreeMode;
-        if (bookTreeMode) {
-            field.setFocused(false);
-        }
+        syncSearchFieldVisibility();
         addWidget(field);
         Ui.applyBookLook(meta);
+        atmosphere.setPreset(meta == null ? "none" : meta.shell().atmosphere());
         if (openedAtNanos == 0) {
             openedAtNanos = System.nanoTime();
         }
     }
 
-    /** Switches a {@code book_tree} book cleanly between its 2D chapter map and the spread cover/index view. */
-    private void setBookTreeView(boolean tree) {
-        if (!supportsBookTree || bookTreeMode == tree) {
+    private boolean hasAnyBoardChapter() {
+        if (meta != null && ("tree".equals(meta.overview()) || "gallery".equals(meta.overview()))) {
+            return true;
+        }
+        for (ClientModel.Chapter ch : bookChapters) {
+            String ov = meta == null ? ch.overview : meta.effectiveOverview(ch);
+            if ("tree".equals(ov) || "gallery".equals(ov)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Active overview mode for the currently selected chapter, respecting cover/index toggle. */
+    private String activeChapterOverview() {
+        if (userForcedSpreadIndex || indexMode) {
+            return "list";
+        }
+        if (meta == null) {
+            return "list";
+        }
+        return meta.effectiveOverview(selectedChapter());
+    }
+
+    private boolean isBoardTreeMode() {
+        return "tree".equals(activeChapterOverview());
+    }
+
+    private boolean isBoardGalleryMode() {
+        return "gallery".equals(activeChapterOverview());
+    }
+
+    private boolean isBoardMode() {
+        return isBoardTreeMode() || isBoardGalleryMode();
+    }
+
+    private void syncOverviewModeForChapter() {
+        bookTreeMode = isBoardTreeMode();
+        float saved = OverviewConfig.rememberedScroll(bookId, selectedChapterId);
+        galleryScroll = saved;
+        galleryScrollTarget = saved;
+        syncSearchFieldVisibility();
+    }
+
+    private void syncSearchFieldVisibility() {
+        if (field == null) {
             return;
         }
-        bookTreeMode = tree;
+        boolean show = !isBoardMode();
+        field.setVisible(show);
+        field.setEditable(show);
+        field.active = show;
+        if (!show) {
+            field.setFocused(false);
+        }
+    }
+
+    /** Switches a board-capable book cleanly between its board view (tree/gallery) and the spread cover/index view. */
+    private void setBookTreeView(boolean board) {
+        if (!supportsBookTree) {
+            return;
+        }
+        userForcedSpreadIndex = !board;
+        bookTreeMode = isBoardTreeMode();
         treePressed = false;
         treeDragging = false;
         treeDragStart = null;
-        if (!tree) {
+        if (!board) {
             boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
             introMode = hasLanding;
             entryPage = 0;
             chapterPage = 0;
         } else {
             treeFitKey = "";
+            syncOverviewModeForChapter();
         }
-        if (field != null) {
-            field.setVisible(!bookTreeMode);
-            field.setEditable(!bookTreeMode);
-            field.active = !bookTreeMode;
-            if (bookTreeMode) {
-                field.setFocused(false);
-            }
-        }
+        syncSearchFieldVisibility();
         ProgressFeedback.bookFlip(meta == null ? null : meta.flipSound());
     }
 
@@ -370,6 +429,7 @@ public final class BookSpreadIndexScreen extends Screen {
         FrameRenderContext backdropCtx = new FrameRenderContext(g, bookId, "spread", "index", width, height,
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
         FrameDraw.drawBackdrop(g, width, height, shell, backdropCtx, () -> renderBlurredBackground(partialTick));
+        atmosphere.render(g, width, height, elapsedSeconds(), ClientConfig.reduceMotion());
         if (m == null || resolved == null) {
             FrameDraw.drawFrame(g, noSurfaceCopy(frame), backdropCtx, () -> { });
             return;
@@ -406,7 +466,7 @@ public final class BookSpreadIndexScreen extends Screen {
             g.pose().scale(spreadScale, spreadScale, 1f);
             g.pose().translate(-uiWidth / 2f, -uiHeight / 2f, 0);
         }
-        if (bookTreeMode) {
+        if (isBoardMode()) {
             // one seamless board: leather frame and corner fittings kept, the spine and its stitch left out
             BookAppearance.drawBoard(g, resolved, lastBookX, lastBookY, mt);
         } else {
@@ -420,8 +480,10 @@ public final class BookSpreadIndexScreen extends Screen {
         lastLeft = contentOf(leftPage, mt, true);
         lastRight = contentOf(rightPage, mt, false);
 
-        if (bookTreeMode) {
+        if (isBoardTreeMode()) {
             drawBookTree(g, m, umx, umy);
+        } else if (isBoardGalleryMode()) {
+            drawBoardGallery(g, m, umx, umy);
         } else if (indexMode) {
             drawFlat(g, m, mt, umx, umy);
         } else {
@@ -587,11 +649,62 @@ public final class BookSpreadIndexScreen extends Screen {
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
         List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
-        int cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
-        entryPage = clampPage(entryPage, entries.size(), cap);
-        for (ClientModel.Node node : pageSlice(entries, entryPage, cap)) {
-            drawEntryRow(g, m, node, c.x(), y, c.w(), mouseX, mouseY);
-            y += ROW_H + ROW_GAP;
+        int cap;
+        if ("catalog".equals(activeChapterOverview())) {
+            int availH = Math.max(40, footerY - y - 2);
+            List<String> allKeys = new ArrayList<>(entries.size());
+            for (ClientModel.Node n : entries) {
+                allKeys.add(n.key);
+            }
+            OverviewGalleryLayout.GridPlan probe = OverviewGalleryLayout.layoutCatalog(c.x(), y, c.w(), availH, allKeys);
+            int rowsPerPage = Math.max(1, (availH + OverviewGalleryLayout.GAP_Y) / (probe.cardH() + OverviewGalleryLayout.GAP_Y));
+            cap = Math.max(1, rowsPerPage * probe.columns());
+            entryPage = clampPage(entryPage, entries.size(), cap);
+            List<ClientModel.Node> pageNodes = pageSlice(entries, entryPage, cap);
+            List<String> pageKeys = new ArrayList<>(pageNodes.size());
+            for (ClientModel.Node n : pageNodes) {
+                pageKeys.add(n.key);
+            }
+            OverviewGalleryLayout.GridPlan pagePlan = OverviewGalleryLayout.layoutCatalog(c.x(), y, c.w(), availH, pageKeys);
+            boolean soft = softProgressActive();
+            String currentKey = soft ? softGuide().currentKey() : null;
+            boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+            for (OverviewGalleryLayout.CardSlot slot : pagePlan.cards()) {
+                ClientModel.Node node = pageNodes.get(slot.index());
+                boolean over = mouseX >= slot.x() && mouseX < slot.x() + slot.w()
+                        && mouseY >= slot.y() && mouseY < slot.y() + slot.h();
+                boolean isCurrent = soft && node.key.equals(currentKey);
+                boolean isReached = soft && ClientProgress.isGuideReached(node.key);
+                OverviewCardRenderer.drawCatalogCard(g, font, node, slot.x(), slot.y(), slot.w(), slot.h(),
+                        light, soft, isCurrent, isReached, over);
+                if (over) {
+                    boolean unk = ClientProgress.isUnknownActive(node);
+                    String sub = OverviewGalleryLayout.oneLineSummary(
+                            node.subtitle == null ? null : node.subtitle.getString(),
+                            GuideSearch.plain(node.descriptionText), unk);
+                    Component t = ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD);
+                    hoverTip = sub.isEmpty() ? List.of(t)
+                            : List.of(t, Component.literal(sub).withStyle(ChatFormatting.GRAY));
+                }
+                clicks.add(new Click(slot.x(), slot.y(), slot.w(), slot.h(), () -> {
+                    if (!soft && ProgressScreen.refusesDetails(node)) {
+                        ProgressFeedback.locked();
+                    } else {
+                        ClientModel.Chapter owner = m.chapterOf.get(node.key);
+                        if (owner != null) {
+                            ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
+                        }
+                        GuidePageScreen.open(this, node.key);
+                    }
+                }));
+            }
+        } else {
+            cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
+            entryPage = clampPage(entryPage, entries.size(), cap);
+            for (ClientModel.Node node : pageSlice(entries, entryPage, cap)) {
+                drawEntryRow(g, m, node, c.x(), y, c.w(), mouseX, mouseY);
+                y += ROW_H + ROW_GAP;
+            }
         }
         List<String> keys = new ArrayList<>();
         java.util.Set<String> readByDefault = new java.util.HashSet<>();
@@ -703,7 +816,7 @@ public final class BookSpreadIndexScreen extends Screen {
         boolean showLibrary = chromeOn(frame.chrome().libraryButton())
                 && headerModel != null && BookIndexLogic.visibleBooks(headerModel).size() >= 2;
         if (showLibrary) {
-            iconButton(g, "book", Ui.MUTED, c.x() + 22, y, 18, 11,
+            iconButton(g, "library", Ui.MUTED, c.x() + 22, y, 18, 11,
                     List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
                     () -> Minecraft.getInstance().setScreen(new BookLibraryScreen(this)));
         }
@@ -940,6 +1053,10 @@ public final class BookSpreadIndexScreen extends Screen {
             ProgressScreen.rememberChapter(bookId, chapter.id);
             entryPage = 0;
             introMode = false;
+            userForcedSpreadIndex = false;
+            treeFitKey = "";
+            treeTabFollowId = null;
+            syncOverviewModeForChapter();
             Ui.applyBookLook(m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
             ProgressFeedback.click();
         }));
@@ -1399,7 +1516,7 @@ public final class BookSpreadIndexScreen extends Screen {
     }
 
     private int treeBottomBarHeight() {
-        return softNextShown() ? TREE_SOFT_NEXT_H : 0;
+        return (softNextShown() || !treeNodes().isEmpty()) ? TREE_SOFT_NEXT_H : 0;
     }
 
     /** The map canvas over the spread, or null before the first frame has measured the pages. */
@@ -1467,7 +1584,97 @@ public final class BookSpreadIndexScreen extends Screen {
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         drawTreeRibbons(g, mouseX, mouseY, light);
         drawTreeReset(g, canvas, mouseX, mouseY);
-        drawTreeSoftNext(g, m, canvas, mouseX, mouseY);
+        drawTreeSoftNext(g, m, canvas, hovered, mouseX, mouseY);
+    }
+
+    /** Full-board 2D specimen card grid for chapters with {@code overview: "gallery"}. */
+    private void drawBoardGallery(GuiGraphics g, ClientModel m, int mouseX, int mouseY) {
+        if (lastLeft == null || lastRight == null) {
+            return;
+        }
+        drawTreeHeader(g, m, mouseX, mouseY);
+        GuidePageLayout.Rect area = BookTreeLayout.spreadCanvas(lastLeft, lastRight, treeHeaderHeight(), 0);
+        if (area == null) {
+            return;
+        }
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+        ClientModel.Chapter chapter = selectedChapter();
+        OverviewConfig.GallerySpec spec = meta == null ? OverviewConfig.GallerySpec.DEFAULT : meta.effectiveGallery(chapter);
+        List<ClientModel.Node> nodes = entriesOf(chapter);
+        List<String> keys = new ArrayList<>(nodes.size());
+        for (ClientModel.Node n : nodes) {
+            keys.add(n.key);
+        }
+        int pad = 3;
+        int scrollbarReserve = 6;
+        OverviewGalleryLayout.GridPlan plan = OverviewGalleryLayout.layoutGallery(
+                area.x() + pad, area.y() + pad, Math.max(40, area.w() - pad * 2 - scrollbarReserve),
+                Math.max(40, area.h() - pad * 2), spec, keys);
+        galleryMaxScroll = plan.maxScroll();
+        galleryScrollTarget = Math.max(0f, Math.min(galleryScrollTarget, galleryMaxScroll));
+        galleryScroll += (galleryScrollTarget - galleryScroll) * 0.35f;
+        galleryScroll = Math.max(0f, Math.min(galleryScroll, galleryMaxScroll));
+        int off = Math.round(galleryScroll);
+
+        int[] sc = BookTreeLayout.toScreenScissor(area, uiWidth, uiHeight, spreadScale);
+        sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
+        g.flush();
+        g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
+        boolean soft = softProgressActive();
+        String currentKey = soft ? softGuide().currentKey() : null;
+        for (OverviewGalleryLayout.CardSlot slot : plan.cards()) {
+            int cy = slot.y() - off;
+            if (cy + slot.h() <= area.y() || cy >= area.bottom()) {
+                continue;
+            }
+            ClientModel.Node node = nodes.get(slot.index());
+            boolean inArea = mouseY >= area.y() && mouseY < area.bottom();
+            boolean over = inArea && mouseX >= slot.x() && mouseX < slot.x() + slot.w()
+                    && mouseY >= cy && mouseY < cy + slot.h();
+            boolean isCurrent = soft && node.key.equals(currentKey);
+            boolean isReached = soft && ClientProgress.isGuideReached(node.key);
+            OverviewCardRenderer.drawGalleryCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
+                    spec, light, soft, isCurrent, isReached, over);
+            if (over) {
+                boolean unk = ClientProgress.isUnknownActive(node);
+                String sub = OverviewGalleryLayout.oneLineSummary(
+                        node.subtitle == null ? null : node.subtitle.getString(),
+                        GuideSearch.plain(node.descriptionText), unk);
+                Component t = ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD);
+                hoverTip = sub.isEmpty() ? List.of(t)
+                        : List.of(t, Component.literal(sub).withStyle(ChatFormatting.GRAY));
+            }
+            int visTop = Math.max(cy, area.y());
+            int visBot = Math.min(cy + slot.h(), area.bottom());
+            if (visBot > visTop) {
+                clicks.add(new Click(slot.x(), visTop, slot.w(), visBot - visTop, () -> {
+                    if (!soft && ProgressScreen.refusesDetails(node)) {
+                        ProgressFeedback.locked();
+                    } else {
+                        OverviewConfig.rememberScroll(bookId, selectedChapterId, galleryScrollTarget);
+                        ClientModel.Chapter owner = m.chapterOf.get(node.key);
+                        if (owner != null) {
+                            ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
+                        }
+                        ProgressFeedback.click();
+                        GuidePageScreen.open(this, node.key);
+                    }
+                }));
+            }
+        }
+        g.flush();
+        g.disableScissor();
+        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+
+        if (galleryMaxScroll > 0) {
+            int barX = area.right() - 4;
+            int trackH = Math.max(12, area.h() - 6);
+            int thumbH = Math.max(16, Math.round(trackH * (trackH / (float) Math.max(1, plan.contentH()))));
+            int thumbY = area.y() + 3 + Math.round((trackH - thumbH) * (galleryScroll / galleryMaxScroll));
+            g.fill(barX, area.y() + 3, barX + 2, area.bottom() - 3, Tiles.withAlpha(Ui.HAIRLINE, 0.55f));
+            g.fill(barX, thumbY, barX + 2, thumbY + thumbH, Tiles.withAlpha(Ui.ACCENT, 0.8f));
+        }
+        drawTreeRibbons(g, mouseX, mouseY, light);
     }
 
     /**
@@ -1528,7 +1735,7 @@ public final class BookSpreadIndexScreen extends Screen {
         boolean showLibrary = chromeOn(frame.chrome().libraryButton())
                 && m != null && BookIndexLogic.visibleBooks(m).size() >= 2;
         if (showLibrary) {
-            iconButton(g, "book", Ui.MUTED, x, y, 18, 11,
+            iconButton(g, "library", Ui.MUTED, x, y, 18, 11,
                     List.of(Component.translatable("screen.kuronami_guide.book_library")), mouseX, mouseY,
                     () -> Minecraft.getInstance().setScreen(new BookLibraryScreen(this)));
             x += 22;
@@ -1835,16 +2042,19 @@ public final class BookSpreadIndexScreen extends Screen {
         clicks.add(new Click(x, y, w, h, action));
     }
 
-    /** A chapter switch from the header's tabs: the map refits and the book's page-turn plays. */
+    /** A chapter switch from the header's tabs: the map refits, overview mode adapts, and page-turn plays. */
     private void switchChapter(ClientModel.Chapter chapter) {
         if (chapter == null || chapter.id.equals(selectedChapterId)) {
             return;
         }
+        OverviewConfig.rememberScroll(bookId, selectedChapterId, galleryScrollTarget);
         selectedChapterId = chapter.id;
         ProgressScreen.rememberChapter(bookId, chapter.id);
         entryPage = 0;
+        userForcedSpreadIndex = false;
         treeFitKey = "";
         treeTabFollowId = null;
+        syncOverviewModeForChapter();
         ProgressFeedback.bookFlip(meta == null ? null : meta.flipSound());
         ClientModel m = ClientProgress.model();
         Ui.applyBookLook(m == null ? null : m.bookMeta(BookIndexLogic.effectiveBookId(chapter)));
@@ -2250,12 +2460,73 @@ public final class BookSpreadIndexScreen extends Screen {
         return false;
     }
 
-    /** Dedicated bottom "Next" shortcut bar below the book-tree canvas (soft-progress only, never overlaps nodes or reset). */
+    /**
+     * Evolved bottom mini summary bar below the book-tree canvas:
+     * <ul>
+     *   <li>When hovering a node: displays that node's icon + title + 1-line summary (masked if unknown) + open cue.</li>
+     *   <li>When idle: keeps the 1-click {@code ▸ Next: <current>} shortcut bar for soft-progress books, or a quiet chapter entry count.</li>
+     * </ul>
+     */
     private void drawTreeSoftNext(GuiGraphics g, ClientModel m, GuidePageLayout.Rect canvas,
-                                  int mouseX, int mouseY) {
-        if (!softNextShown() || m == null || lastLeft == null || lastRight == null) {
+                                  @Nullable String hoveredKey, int mouseX, int mouseY) {
+        if (m == null || lastLeft == null || lastRight == null) {
             return;
         }
+        int x = canvas.x();
+        int w = canvas.w();
+        int h = 16;
+        int barY = Math.min(lastLeft.bottom(), lastRight.bottom()) - h;
+
+        ClientModel.Node hoveredNode = hoveredKey == null ? null : m.nodesByKey.get(hoveredKey);
+        if (hoveredNode != null) {
+            Ui.surface(g, x, barY, w, h, Ui.R2, Ui.OVERLAY_1);
+            Ui.outline(g, x, barY, w, h, Ui.R2, Tiles.withAlpha(Ui.ACCENT, 0.72f));
+            g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
+            int curX = x + 6;
+            boolean unk = ClientProgress.isUnknownActive(hoveredNode);
+            if (!unk) {
+                if (hoveredNode.iconTexture != null) {
+                    Tiles.textureIcon(g, hoveredNode.iconTexture, curX, barY + 2, 12);
+                    curX += 15;
+                } else if (!hoveredNode.icon.isEmpty()) {
+                    drawItem(g, hoveredNode.icon, curX, barY + 2, 12);
+                    curX += 15;
+                }
+            }
+            String cue = Component.translatable("screen.kuronami_guide.overview.open_hint").getString();
+            int cueW = Ui.textWidth(font, cue) + 8;
+            String titleStr = ClientProgress.displayTitle(hoveredNode).getString();
+            String summary = OverviewGalleryLayout.oneLineSummary(
+                    hoveredNode.subtitle == null ? null : hoveredNode.subtitle.getString(),
+                    GuideSearch.plain(hoveredNode.descriptionText), unk);
+            int availW = Math.max(16, w - (curX - x) - cueW);
+            String boldTitle = "§l" + titleStr;
+            int titleW = Ui.textWidth(font, boldTitle);
+            if (!summary.isEmpty() && titleW + 18 < availW) {
+                Ui.text(g, font, boldTitle, curX, barY + 4, Ui.BRIGHT);
+                String sep = " \u2014 ";
+                Ui.text(g, font, trim(sep + summary, Math.max(12, availW - titleW)),
+                        curX + titleW, barY + 4, Ui.MUTED);
+            } else {
+                Ui.text(g, font, trim(boldTitle, availW), curX, barY + 4, Ui.BRIGHT);
+            }
+            Ui.textRight(g, font, cue, x + w - 5, barY + 4, Ui.ACCENT);
+            return;
+        }
+
+        if (!softNextShown()) {
+            List<ClientModel.Node> nodes = treeNodes();
+            if (nodes.isEmpty()) {
+                return;
+            }
+            Ui.surface(g, x, barY, w, h, Ui.R2, Ui.OVERLAY_0);
+            Ui.outline(g, x, barY, w, h, Ui.R2, Ui.HAIRLINE);
+            String hint = Component.translatable("screen.kuronami_guide.overview.tree_idle_hint",
+                    nodes.size()).getString();
+            Ui.text(g, font, trim(hint, Math.max(16, w - 12)), x + 6, barY + 4, Ui.MUTED);
+            return;
+        }
+
         String key = softGuide().currentKey();
         if (key == null) {
             return;
@@ -2264,10 +2535,6 @@ public final class BookSpreadIndexScreen extends Screen {
         if (node == null) {
             return;
         }
-        int x = canvas.x();
-        int w = canvas.w();
-        int h = 16;
-        int barY = Math.min(lastLeft.bottom(), lastRight.bottom()) - h;
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
         Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
@@ -2498,6 +2765,14 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         int mx = spreadMouseX(mouseX);
         int my = spreadMouseY(mouseY);
+        if (isBoardGalleryMode()) {
+            if (galleryMaxScroll > 0 && deltaY != 0) {
+                galleryScrollTarget = Math.max(0f, Math.min(galleryMaxScroll,
+                        galleryScrollTarget - (float) deltaY * 26f));
+                OverviewConfig.rememberScroll(bookId, selectedChapterId, galleryScrollTarget);
+            }
+            return true;
+        }
         if (bookTreeMode) {
             GuidePageLayout.Rect canvas = treeCanvas();
             if (canvas != null && canvas.contains(mx, my) && deltaY != 0) {

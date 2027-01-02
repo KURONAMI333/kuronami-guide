@@ -138,6 +138,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     private float uiScaleRatio = 1f;
     private int uiWidth;
     private int uiHeight;
+    private final GuideAtmosphere atmosphere = new GuideAtmosphere();
     /** The responsive metrics the last spread frame was laid out at; null until the first spread render. */
     private BookAppearance.Metrics activeSpread;
     private SpreadPageLayout.Document spreadDoc;
@@ -389,6 +390,14 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         }
         // a canvas book draws its own screen and plays its own opening sound there
         if (CanvasBookScreen.openIfCanvas(parent, bid, chapter == null ? null : chapter.id, nodeKey)) {
+            return;
+        }
+        if (meta != null && "scroll".equals(meta.shell().style())) {
+            ScrollBookScreen.open(parent, bid, chapter == null ? null : chapter.id, nodeKey);
+            return;
+        }
+        if (meta != null && "sidebar".equals(meta.shell().style())) {
+            SidebarBookScreen.open(parent, bid, chapter == null ? null : chapter.id, nodeKey);
             return;
         }
         ProgressFeedback.bookOpening(meta == null ? null : meta.openSound());
@@ -761,7 +770,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
         if (m != null && BookIndexLogic.visibleBooks(m).size() > 1
                 && chromeOn(frameSpec.chrome().libraryButton())) {
             GuidePageLayout.Rect libRect = new GuidePageLayout.Rect(x + w - pad - 32, top - 4, 14, 14);
-            drawNavButton(g, "book", libRect, mouseX, mouseY);
+            drawNavButton(g, "library", libRect, mouseX, mouseY);
             navHits.add(new NavHit(libRect, "library", ""));
         }
 
@@ -933,6 +942,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             renderBlurredBackground(partialTick);
             Tiles.ground(g, width, height, Ui.GROUND_SCRIM);
         }
+        atmosphere.setPreset(bookMeta == null ? "none" : bookMeta.shell().atmosphere());
+        atmosphere.render(g, width, height, elapsedSeconds(), ClientConfig.reduceMotion());
         ClientModel m = ClientProgress.model();
         boolean hasIcon = node != null && !node.icon.isEmpty();
         // a plain book is the page's stand-in, not a thing with a recipe of its own: no viewer buttons for it
@@ -1291,6 +1302,8 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 0, 0, width, height, mouseX, mouseY, partialTick, elapsedSeconds());
         FrameDraw.drawBackdrop(g, width, height, resolvedShell(), frameCtx,
                 () -> renderBlurredBackground(partialTick));
+        atmosphere.setPreset(bookMeta == null ? "none" : bookMeta.shell().atmosphere());
+        atmosphere.render(g, width, height, elapsedSeconds(), ClientConfig.reduceMotion());
         FrameDraw.drawFrame(g, frameSpec, frameCtx, () -> { });
         g.pose().pushPose();
         if (uiScaleRatio != 1f) {
@@ -1445,7 +1458,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     () -> BookSpreadIndexScreen.open(this, bookId, chapterId));
         }
         if (h.library() != null) {
-            spreadIconButton(g, "book", h.library(),
+            spreadIconButton(g, "library", h.library(),
                     Component.translatable("screen.kuronami_guide.book_library"), mouseX, mouseY,
                     () -> {
                         ProgressFeedback.click();
@@ -1982,7 +1995,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                     () -> PonderBridge.open(node.icon));
         }
         if (h.library() != null) {
-            headerButton(g, "book", h.library(),
+            headerButton(g, "library", h.library(),
                     Component.translatable("screen.kuronami_guide.book_library"), mouseX, mouseY,
                     () -> {
                         ProgressFeedback.click();

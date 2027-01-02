@@ -781,5 +781,14 @@
   "screen.kuronami_guide.settings.book_size": "Размер книги",
   "screen.kuronami_guide.settings.book_size.standard": "Обычный",
   "screen.kuronami_guide.settings.book_size.compact": "Компактный",
-  "screen.kuronami_guide.page.index_short": "Список"
+  "screen.kuronami_guide.page.index_short": "Список",
+  "screen.kuronami_guide.overview.open_hint": "Открыть ▸",
+  "screen.kuronami_guide.overview.tree_idle_hint": "Записей: %s",
+  "screen.kuronami_guide.overview.back_to_list": "Обзор",
+  "screen.kuronami_guide.sidebar.toggle_nav": "Боковая панель",
+  "screen.kuronami_guide.sidebar.back": "Назад",
+  "screen.kuronami_guide.sidebar.forward": "Вперёд",
+  "screen.kuronami_guide.page.close_tip": "Закрыть",
+  "screen.kuronami_guide.page.prev_tip": "Предыдущая запись",
+  "screen.kuronami_guide.page.next_tip": "Следующая запись"
 }

@@ -39,6 +39,7 @@ public final class GuidePageView {
     private String nodeKey;
     private final Set<String> excludeKinds = new LinkedHashSet<>();
     private boolean showHeader = true;
+    private boolean showBreadcrumb = true;
     private boolean showTasks = true;
     private boolean showFooter = true;
     private Consumer<String> onNavigate = key -> { };
@@ -56,6 +57,7 @@ public final class GuidePageView {
     private int laidOutW = -1;
     private int laidOutH = -1;
     private boolean laidOutHeader = true;
+    private boolean laidOutBreadcrumb = true;
     private boolean laidOutViewer;
 
     private final Map<String, Optional<GuideScene>> scenes = new HashMap<>();
@@ -72,6 +74,7 @@ public final class GuidePageView {
     private GuideSceneWidget dragScene;
     private boolean draggingScroll;
     private boolean deferTooltips;
+    private float uiScaleRatio = 1f;
     private boolean requestPartsItself = true;
     private String partsRequestedFor;
 
@@ -144,6 +147,15 @@ public final class GuidePageView {
         return this;
     }
 
+    /** Whether the chapter breadcrumb line inside the title band is drawn (hosts with their own top bar hide it). */
+    public GuidePageView showBreadcrumb(boolean show) {
+        if (showBreadcrumb != show) {
+            showBreadcrumb = show;
+            page = null;
+        }
+        return this;
+    }
+
     /** Whether quest-card blocks (other entries' strips) are drawn. */
     public GuidePageView showTasks(boolean show) {
         if (showTasks != show) {
@@ -170,6 +182,12 @@ public final class GuidePageView {
     /** Whether tooltips are held for {@link #renderTooltips} instead of drawn inside the scissored render pass. */
     public GuidePageView setDeferTooltips(boolean defer) {
         this.deferTooltips = defer;
+        return this;
+    }
+
+    /** Sets the parent screen's active {@link GuideUiScale} ratio so internal scissor rectangles stay aligned. */
+    public GuidePageView setUiScaleRatio(float ratio) {
+        this.uiScaleRatio = (Float.isFinite(ratio) && ratio > 0f) ? ratio : 1f;
         return this;
     }
 
@@ -246,6 +264,7 @@ public final class GuidePageView {
         boolean viewerReady = RecipeViewer.Holder.get() != null;
         if (page != null && java.util.Objects.equals(laidOutFor, nodeKey) && laidOutX == x && laidOutY == y
                 && laidOutW == width && laidOutH == height && laidOutHeader == showHeader
+                && laidOutBreadcrumb == showBreadcrumb
                 && laidOutRevision == revision && laidOutViewer == viewerReady) {
             return;
         }
@@ -258,6 +277,7 @@ public final class GuidePageView {
             laidOutW = width;
             laidOutH = height;
             laidOutHeader = showHeader;
+            laidOutBreadcrumb = showBreadcrumb;
             laidOutRevision = revision;
             return;
         }
@@ -269,7 +289,7 @@ public final class GuidePageView {
         }
         boolean hasIcon = !node.icon.isEmpty();
         boolean hasViewer = viewerReady;
-        String chapterTitle = chapter == null || chapter.title == null ? "" : chapter.title.getString();
+        String chapterTitle = (!showBreadcrumb || chapter == null || chapter.title == null) ? "" : chapter.title.getString();
         String title = ClientProgress.displayTitle(node).getString();
         String subtitle = node.subtitle == null ? "" : node.subtitle.getString();
         String flavor = node.flavor == null ? null : node.flavor.getString();
@@ -284,6 +304,7 @@ public final class GuidePageView {
         laidOutW = width;
         laidOutH = height;
         laidOutHeader = showHeader;
+        laidOutBreadcrumb = showBreadcrumb;
         laidOutRevision = revision;
         laidOutViewer = viewerReady;
         scroll = Math.max(0, Math.min(scroll, page.maxScroll()));
@@ -435,7 +456,7 @@ public final class GuidePageView {
                 g.renderItem(node.icon, 0, 0);
                 g.pose().popPose();
             }
-            if (header.breadcrumb() != null && header.breadcrumb().w() > 0) {
+            if (showBreadcrumb && header.breadcrumb() != null && header.breadcrumb().w() > 0) {
                 ClientModel.Chapter chapter = chapterById(ClientProgress.model(), chapterId());
                 String crumb = chapter == null || chapter.title == null ? "" : chapter.title.getString();
                 while (!crumb.isEmpty() && Ui.textWidth(font, crumb + "…") > header.breadcrumb().w()) {
@@ -456,7 +477,8 @@ public final class GuidePageView {
         int scissorX2 = Math.min(this.x + this.w, page.contentX() + page.contentW() + 1);
         int scissorY2 = Math.min(this.y + this.h, bottom);
         if (bottom > top && scissorX2 > scissorX1 && scissorY2 > scissorY1) {
-            g.enableScissor(scissorX1, scissorY1, scissorX2, scissorY2);
+            int[] sc = GuideUiScale.toMcScissor(scissorX1, scissorY1, scissorX2, scissorY2, uiScaleRatio);
+            g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
             try {
                 int off = -scroll;
                 for (GuidePageLayout.Placed placed : page.blocks()) {
@@ -468,7 +490,7 @@ public final class GuidePageView {
                 if (page.problemCard() != null) {
                     drawProblemCard(g, page.problemCard(), off);
                 }
-                if (showFooter) {
+                if (showFooter && page.footer() != null) {
                     drawFooter(g, page.footer(), off, mouseX, mouseY);
                 }
             } finally {
@@ -642,8 +664,10 @@ public final class GuidePageView {
                 if (entity != null) {
                     float rot = e.defaultRotation()
                             + (e.rotate() ? (System.currentTimeMillis() % 12000L) / 1000f * 30f : 0f);
+                    int[] entScissor = GuideUiScale.toMcScissor(
+                            e.boxX(), by, e.boxX() + e.boxW(), by + e.boxH(), uiScaleRatio);
                     GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(e.entityId(), e.nbt()),
-                            e.boxX(), by, e.boxW(), e.boxH(), e.scale(), rot, e.offset(), null,
+                            e.boxX(), by, e.boxW(), e.boxH(), e.scale(), rot, e.offset(), entScissor,
                             e.style(), e.tint());
                 }
                 if (!e.nameLines().isEmpty()) {
@@ -795,6 +819,7 @@ public final class GuidePageView {
                 bf == null ? null : bf.sceneTooltip(), bf == null ? null : bf.sceneRotate(),
                 bf == null ? null : bf.sceneExpand());
         widget.setDeferTooltips(true);
+        widget.setUiScaleRatio(uiScaleRatio);
         widget.render(g, s.x(), sy, s.w(), s.h(), mouseX, mouseY, 0f);
         sceneWidgets.add(widget);
     }

@@ -506,12 +506,15 @@ public final class ClientModel {
                            String recipePanelTexture, BookShell shell, boolean openWithoutBook,
                            Boolean pauseGameOverride, boolean hud, BookFeatures features,
                            @Nullable String summary, String role, @Nullable String category,
-                           String firstOpen, String nodeLabels) {
+                           String firstOpen, String nodeLabels,
+                           @Nullable String overview, OverviewConfig.GallerySpec gallery) {
         public BookMeta {
             if (!"spread".equals(pageLayout) && !"split".equals(pageLayout) && !"canvas".equals(pageLayout)) {
                 pageLayout = "column";
             }
-            if (!"spread".equals(indexLayout) && !"index".equals(indexLayout) && !"book_tree".equals(indexLayout)) {
+            if (!"spread".equals(indexLayout) && !"index".equals(indexLayout) && !"book_tree".equals(indexLayout)
+                    && !"gallery".equals(indexLayout) && !"catalog".equals(indexLayout)
+                    && !"list".equals(indexLayout)) {
                 indexLayout = "tree";
             }
             macros = com.kuronami.guide.data.Book.sanitizeMacros(macros);
@@ -520,6 +523,8 @@ public final class ClientModel {
             role = "featured".equalsIgnoreCase(role) ? "featured" : "handbook";
             firstOpen = "cover".equalsIgnoreCase(firstOpen) ? "cover" : "default";
             nodeLabels = normalizeNodeLabels(nodeLabels, "auto");
+            overview = OverviewConfig.normalizeOverview(overview);
+            gallery = gallery == null ? OverviewConfig.GallerySpec.DEFAULT : gallery;
             // the vessel's sounds and the old top-level fields are one thing to a caller: sounds.* wins
             if (shell.sounds().open() != null) {
                 openSound = shell.sounds().open();
@@ -527,6 +532,32 @@ public final class ClientModel {
             if (shell.sounds().flip() != null) {
                 flipSound = shell.sounds().flip();
             }
+        }
+
+        /** Backwards-compatible constructor prior to v3.0.0 overview &amp; gallery specs. */
+        public BookMeta(String id, String title, String theme, String accent, String pageLayout,
+                        String indexLayout, String bookTexture, String fillerTexture, String openSound,
+                        String flipSound, String landingText, String bookModel,
+                        Map<String, String> macros, String recipePanel, String recipePanelEdge,
+                        String recipePanelTexture, BookShell shell, boolean openWithoutBook,
+                        Boolean pauseGameOverride, boolean hud, BookFeatures features,
+                        @Nullable String summary, String role, @Nullable String category,
+                        String firstOpen, String nodeLabels) {
+            this(id, title, theme, accent, pageLayout, indexLayout, bookTexture, fillerTexture, openSound,
+                    flipSound, landingText, bookModel, macros, recipePanel, recipePanelEdge,
+                    recipePanelTexture, shell, openWithoutBook, pauseGameOverride, hud, features,
+                    summary, role, category, firstOpen, nodeLabels, null, OverviewConfig.GallerySpec.DEFAULT);
+        }
+
+        /** Effective overview mode for a chapter in this book ({@code gallery}, {@code tree}, {@code catalog}, {@code list}). */
+        public String effectiveOverview(@Nullable Chapter chapter) {
+            return OverviewConfig.resolveChapterOverview(
+                    chapter == null ? null : chapter.overview, overview, indexLayout, shell.style());
+        }
+
+        /** Effective gallery configuration for a chapter (chapter override layered over book defaults). */
+        public OverviewConfig.GallerySpec effectiveGallery(@Nullable Chapter chapter) {
+            return gallery.overlay(chapter == null ? null : chapter.gallery);
         }
 
         static @Nullable String normalizeNodeLabels(@Nullable String raw, @Nullable String fallback) {
@@ -754,7 +785,8 @@ public final class ClientModel {
                 meta.bookTexture(), meta.fillerTexture(), meta.openSound(), meta.flipSound(), landing,
                 meta.bookModel(), meta.macros(), meta.recipePanel(), meta.recipePanelEdge(),
                 meta.recipePanelTexture(), meta.shell(), meta.openWithoutBook(), meta.pauseGameOverride(),
-                meta.hud(), meta.features(), summary, meta.role(), category, meta.firstOpen(), meta.nodeLabels());
+                meta.hud(), meta.features(), summary, meta.role(), category, meta.firstOpen(), meta.nodeLabels(),
+                meta.overview(), meta.gallery());
     }
 
     /**
@@ -764,6 +796,14 @@ public final class ClientModel {
     static BookMeta bookMeta(String bookId, JsonObject book, String title) {
         JsonObject features = book != null && book.has("features") && book.get("features").isJsonObject()
                 ? book.getAsJsonObject("features") : null;
+        String overview = OverviewConfig.parseOverviewMode(book == null ? null : book.get("overview"));
+        if (overview == null && features != null) {
+            overview = OverviewConfig.parseOverviewMode(features.get("overview"));
+        }
+        OverviewConfig.GallerySpec gallery = OverviewConfig.parseGalleryFrom(book);
+        if (gallery == null && features != null) {
+            gallery = OverviewConfig.parseGalleryFrom(features);
+        }
         return new BookMeta(bookId, title, str(book, "theme"), str(book, "accent"),
                 layout(features, book, "page_layout"), layout(features, book, "index_layout"),
                 str(book, "book_texture"), str(book, "filler_texture"), str(book, "open_sound"),
@@ -773,7 +813,8 @@ public final class ClientModel {
                 boolOr(features, book, "open_without_book", true), pauseGameOf(book),
                 HudGate.hudFlag(features, book), BookFeatures.of(features),
                 str(book, "summary"), str(book, "role"), str(book, "category"),
-                str(book, "first_open"), str(book, "node_labels"));
+                str(book, "first_open"), str(book, "node_labels"),
+                overview, gallery == null ? OverviewConfig.GallerySpec.DEFAULT : gallery);
     }
 
     /** One book's feature switches; a book the bundle never named keeps every switch on. */
@@ -984,6 +1025,10 @@ public final class ClientModel {
         public final @Nullable Component section;
         /** Optional explicit visual divider placed before this chapter even without a named section. */
         public final boolean groupDivider;
+        /** Optional per-chapter overview override ({@code gallery}, {@code tree}, {@code catalog}, {@code list}), or null to inherit the book default. */
+        public final @Nullable String overview;
+        /** Optional per-chapter gallery options layered on top of the book's gallery settings, or null. */
+        public final @Nullable OverviewConfig.GallerySpec gallery;
         public final Map<String, Node> nodes = new LinkedHashMap<>();
         public final List<Decoration> decorations = new ArrayList<>();
         /** The chapter's "defaults.shape"; null when unset, so each node takes the shape of its role. */
@@ -1089,6 +1134,12 @@ public final class ClientModel {
                     : null;
             this.section = parsedSec != null && !parsedSec.getString().isBlank() ? parsedSec : null;
             this.groupDivider = ProgressModel.boolOf(o, "group_divider");
+            String chOverview = OverviewConfig.parseOverviewMode(o.get("overview"));
+            if (chOverview == null && o.has("features") && o.get("features").isJsonObject()) {
+                chOverview = OverviewConfig.parseOverviewMode(o.getAsJsonObject("features").get("overview"));
+            }
+            this.overview = chOverview;
+            this.gallery = OverviewConfig.parseGalleryFrom(o);
             BackgroundLayer.read(o.get("background"), background);
             for (Map.Entry<String, JsonElement> n : obj(o, "nodes").entrySet()) {
                 if (!n.getValue().isJsonObject()) {

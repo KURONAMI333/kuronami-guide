@@ -110,7 +110,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
     }
 
     /** Whether a book draws itself from a canvas: its layout is {@code "canvas"} and its frame places slots. */
-    private static boolean isCanvas(@Nullable ClientModel.BookMeta meta, BookShell shell) {
+    static boolean isCanvas(@Nullable ClientModel.BookMeta meta, BookShell shell) {
         BookShell.FrameSpec frame = shell == null ? BookShell.FrameSpec.EMPTY : shell.frame();
         boolean canvas = "canvas".equals(frame.layout()) || (meta != null && "canvas".equals(meta.pageLayout()));
         return canvas && !frame.slots().isEmpty();

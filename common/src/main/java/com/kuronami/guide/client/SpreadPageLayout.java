@@ -19,9 +19,9 @@ import java.util.Map;
 final class SpreadPageLayout {
 
     private static final int UTIL_H = 18;
-    /** Quiet running header height on Page 3+ left pages (13px utility row + 1px divider + 4px air). */
+    /** Quiet running header height on Page 3+ left pages (14px utility row + 1px divider + 8px breathing room). */
     static final int RUNNING_HEADER_H = 14;
-    private static final int RUNNING_HEADER_GAP = 4;
+    private static final int RUNNING_HEADER_GAP = 8;
     /** A header button's width; on an 18px pitch with its neighbour, so the breadcrumb keeps as much room as it can. */
     private static final int BTN = 16;
     private static final int BTN_GAP = 2;

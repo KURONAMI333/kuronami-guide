@@ -781,5 +781,14 @@
   "screen.kuronami_guide.settings.book_size": "Tamanho do livro",
   "screen.kuronami_guide.settings.book_size.standard": "Padrão",
   "screen.kuronami_guide.settings.book_size.compact": "Compacto",
-  "screen.kuronami_guide.page.index_short": "Índice"
+  "screen.kuronami_guide.page.index_short": "Índice",
+  "screen.kuronami_guide.overview.open_hint": "Abrir ▸",
+  "screen.kuronami_guide.overview.tree_idle_hint": "%s itens",
+  "screen.kuronami_guide.overview.back_to_list": "Visão geral",
+  "screen.kuronami_guide.sidebar.toggle_nav": "Alternar barra lateral",
+  "screen.kuronami_guide.sidebar.back": "Voltar",
+  "screen.kuronami_guide.sidebar.forward": "Avançar",
+  "screen.kuronami_guide.page.close_tip": "Fechar",
+  "screen.kuronami_guide.page.prev_tip": "Entrada anterior",
+  "screen.kuronami_guide.page.next_tip": "Próxima entrada"
 }
