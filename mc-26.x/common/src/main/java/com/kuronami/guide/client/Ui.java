@@ -1375,28 +1375,86 @@ final class Ui {
         text(g, font, s, (int) Math.round(cx - font.width(s) * ClientConfig.textScale() / 2), y, argb);
     }
 
+    private record TooltipLine(FormattedCharSequence visual, int width, boolean titleLine) {
+    }
+
+    /**
+     * Maximum drawable pixel width for a single tooltip text line within {@code screenWidth}, keeping an outer gutter
+     * and horizontal box padding so long descriptions wrap cleanly inside narrow viewports such as 427×240.
+     */
+    static int maxTooltipTextWidth(int screenWidth, float textScale) {
+        int safeScreen = Math.max(24, screenWidth);
+        int boxMax = Math.min(220, safeScreen - 16);
+        boxMax = Math.max(Math.min(88, safeScreen - 8), boxMax);
+        return Math.max(32, boxMax - 2 * S2);
+    }
+
+    /** Pure-Java plain-text tooltip wrapper mirroring runtime wrapping for headless unit tests. */
+    static List<String> wrapTooltipPlainLines(List<String> rawLines, int screenWidth, float textScale,
+                                              java.util.function.ToIntFunction<String> measure) {
+        List<String> out = new java.util.ArrayList<>();
+        if (rawLines == null || rawLines.isEmpty()) {
+            return out;
+        }
+        int maxTextW = maxTooltipTextWidth(screenWidth, textScale);
+        for (String raw : rawLines) {
+            if (raw == null || raw.isEmpty()) {
+                out.add("");
+                continue;
+            }
+            String[] paragraphs = raw.split("\\r?\\n", -1);
+            for (String para : paragraphs) {
+                if (para.isEmpty()) {
+                    out.add("");
+                    continue;
+                }
+                List<String> wrapped = GuidePageLayout.wrapLines(para, maxTextW, maxTextW, measure);
+                if (wrapped.isEmpty()) {
+                    out.add("");
+                } else {
+                    out.addAll(wrapped);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Clamps a tooltip box inside {@code [4, screenW - w - 4]} × {@code [4, screenH - h - 4]}. */
+    static int[] clampTooltipBox(int x, int y, int w, int h, int screenW, int screenH) {
+        int cx = Math.max(4, Math.min(x, Math.max(4, screenW - w - 4)));
+        int cy = Math.max(4, Math.min(y, Math.max(4, screenH - h - 4)));
+        return new int[]{cx, cy};
+    }
+
     /**
      * Our own tooltip: the first line is the title, the rest is what supports it. Replaces the vanilla tooltip, whose
      * purple frame and drop shadow were the loudest thing on the screen.
      */
     static void tooltip(GuiGraphicsExtractor g, Font font, List<Component> lines, int mouseX, int mouseY) {
-        if (lines.isEmpty()) {
+        if (lines == null || lines.isEmpty()) {
             return;
         }
-        int w = tooltipWidth(font, lines);
+        int screenW = g.guiWidth();
+        int screenH = g.guiHeight();
+        List<TooltipLine> wrapped = wrapTooltipLines(font, lines, maxTooltipTextWidth(screenW, ClientConfig.textScale()));
+        if (wrapped.isEmpty()) {
+            return;
+        }
+        int w = tooltipWrappedWidth(wrapped);
         int lineH = tooltipLineH();
-        int h = lines.size() * lineH + 2 * S1 - 2;
+        int h = wrapped.size() * lineH + 2 * S1 - 2;
         // vanilla's DefaultTooltipPositioner (1.21.1): right of and above the pointer, flipped to the left and lifted
         // off the bottom edge when it would leave the screen
         int x = mouseX + 12;
         int y = mouseY - 12;
-        if (x + w > g.guiWidth()) {
-            x = Math.max(x - 24 - w, 4);
+        if (x + w > screenW - 4) {
+            x = mouseX - 12 - w;
         }
-        if (y + h + 3 > g.guiHeight()) {
-            y = g.guiHeight() - h - 3;
+        if (y + h + 4 > screenH) {
+            y = screenH - h - 4;
         }
-        drawTooltip(g, font, lines, x, y, w, h, lineH);
+        int[] pos = clampTooltipBox(x, y, w, h, screenW, screenH);
+        drawTooltip(g, font, wrapped, pos[0], pos[1], w, h, lineH);
     }
 
     /**
@@ -1404,15 +1462,20 @@ final class Ui {
      * the right of the row, so it never covers the chapter name it explains (2026-10-22).
      */
     static void tooltipAt(GuiGraphicsExtractor g, Font font, List<Component> lines, int x, int y) {
-        if (lines.isEmpty()) {
+        if (lines == null || lines.isEmpty()) {
             return;
         }
-        int w = tooltipWidth(font, lines);
+        int screenW = g.guiWidth();
+        int screenH = g.guiHeight();
+        List<TooltipLine> wrapped = wrapTooltipLines(font, lines, maxTooltipTextWidth(screenW, ClientConfig.textScale()));
+        if (wrapped.isEmpty()) {
+            return;
+        }
+        int w = tooltipWrappedWidth(wrapped);
         int lineH = tooltipLineH();
-        int h = lines.size() * lineH + 2 * S1 - 2;
-        x = Math.max(4, Math.min(x, g.guiWidth() - w - 4));
-        y = Math.max(4, Math.min(y, g.guiHeight() - h - 4));
-        drawTooltip(g, font, lines, x, y, w, h, lineH);
+        int h = wrapped.size() * lineH + 2 * S1 - 2;
+        int[] pos = clampTooltipBox(x, y, w, h, screenW, screenH);
+        drawTooltip(g, font, wrapped, pos[0], pos[1], w, h, lineH);
     }
 
     /**
@@ -1421,29 +1484,102 @@ final class Ui {
      * edge and below at the top, then stays inside the screen.
      */
     static void tooltipAboveRight(GuiGraphicsExtractor g, Font font, List<Component> lines, int mouseX, int mouseY) {
-        if (lines.isEmpty()) {
+        if (lines == null || lines.isEmpty()) {
             return;
         }
-        int w = tooltipWidth(font, lines);
+        int screenW = g.guiWidth();
+        int screenH = g.guiHeight();
+        List<TooltipLine> wrapped = wrapTooltipLines(font, lines, maxTooltipTextWidth(screenW, ClientConfig.textScale()));
+        if (wrapped.isEmpty()) {
+            return;
+        }
+        int w = tooltipWrappedWidth(wrapped);
         int lineH = tooltipLineH();
-        int h = lines.size() * lineH + 2 * S1 - 2;
+        int h = wrapped.size() * lineH + 2 * S1 - 2;
         int x = mouseX + 12;
         int y = mouseY - h - 8;
-        if (x + w > g.guiWidth() - 4) {
+        if (x + w > screenW - 4) {
             x = mouseX - 12 - w;
         }
         if (y < 4) {
             y = mouseY + 20;
         }
-        x = Math.max(4, Math.min(x, g.guiWidth() - w - 4));
-        y = Math.max(4, Math.min(y, g.guiHeight() - h - 4));
-        drawTooltip(g, font, lines, x, y, w, h, lineH);
+        int[] pos = clampTooltipBox(x, y, w, h, screenW, screenH);
+        drawTooltip(g, font, wrapped, pos[0], pos[1], w, h, lineH);
     }
 
-    private static int tooltipWidth(Font font, List<Component> lines) {
+    @org.jetbrains.annotations.Nullable
+    private static Style uniformStyle(Component component) {
+        Style[] found = new Style[1];
+        boolean[] mixed = new boolean[1];
+        component.getVisualOrderText().accept((index, style, codePoint) -> {
+            if (found[0] == null) {
+                found[0] = style;
+            } else if (!found[0].equals(style)) {
+                mixed[0] = true;
+                return false;
+            }
+            return true;
+        });
+        if (mixed[0]) {
+            return null;
+        }
+        return found[0] == null ? component.getStyle() : found[0];
+    }
+
+    private static List<TooltipLine> wrapTooltipLines(Font font, List<Component> lines, int maxTextW) {
+        List<TooltipLine> out = new java.util.ArrayList<>(lines.size());
+        float textScale = Math.max(0.5f, ClientConfig.textScale());
+        int unscaledMax = Math.max(20, (int) Math.floor(maxTextW / textScale));
+        for (int i = 0; i < lines.size(); i++) {
+            Component c = lines.get(i);
+            if (c == null) {
+                continue;
+            }
+            boolean title = i == 0;
+            String raw = c.getString();
+            if (raw.isEmpty()) {
+                out.add(new TooltipLine(FormattedCharSequence.EMPTY, 0, title));
+                continue;
+            }
+            Style uniform = uniformStyle(c);
+            if (uniform != null) {
+                final Style st = uniform;
+                String[] paragraphs = raw.split("\\r?\\n", -1);
+                for (String para : paragraphs) {
+                    if (para.isEmpty()) {
+                        out.add(new TooltipLine(FormattedCharSequence.EMPTY, 0, title));
+                        continue;
+                    }
+                    List<String> parts = GuidePageLayout.wrapLines(para, maxTextW, maxTextW,
+                            s -> textWidth(font, Component.literal(s).setStyle(st).getVisualOrderText()));
+                    if (parts.isEmpty()) {
+                        out.add(new TooltipLine(FormattedCharSequence.EMPTY, 0, title));
+                    } else {
+                        for (String part : parts) {
+                            FormattedCharSequence seq = Component.literal(part).setStyle(st).getVisualOrderText();
+                            out.add(new TooltipLine(seq, textWidth(font, seq), title));
+                        }
+                    }
+                }
+            } else {
+                List<FormattedCharSequence> split = font.split(c, unscaledMax);
+                if (split.isEmpty()) {
+                    out.add(new TooltipLine(FormattedCharSequence.EMPTY, 0, title));
+                } else {
+                    for (FormattedCharSequence seq : split) {
+                        out.add(new TooltipLine(seq, textWidth(font, seq), title));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static int tooltipWrappedWidth(List<TooltipLine> lines) {
         int textW = 0;
-        for (Component c : lines) {
-            textW = Math.max(textW, textWidth(font, c));
+        for (TooltipLine line : lines) {
+            textW = Math.max(textW, line.width());
         }
         return textW + 2 * S2;
     }
@@ -1457,14 +1593,14 @@ final class Ui {
         return 0xFF000000 | (floatingArgb & 0x00FFFFFF);
     }
 
-    private static void drawTooltip(GuiGraphicsExtractor g, Font font, List<Component> lines, int x, int y, int w, int h, int lineH) {
+    private static void drawTooltip(GuiGraphicsExtractor g, Font font, List<TooltipLine> lines, int x, int y, int w, int h, int lineH) {
         // flat, not glass: a tooltip is mostly text, and it often opens over the glass of the list or the minimap,
         // where glass on glass is what Apple's guidance rules out
         surface(g, x, y, w, h, R3, opaqueTooltipColor(FLOATING));
         outline(g, x, y, w, h, R3, HAIRLINE);
         int ty = y + S1 - 1;
-        for (int i = 0; i < lines.size(); i++) {
-            text(g, font, lines.get(i), x + S2, ty, i == 0 ? TEXT : MUTED);
+        for (TooltipLine line : lines) {
+            text(g, font, line.visual(), x + S2, ty, line.titleLine() ? TEXT : MUTED);
             ty += lineH;
         }
     }

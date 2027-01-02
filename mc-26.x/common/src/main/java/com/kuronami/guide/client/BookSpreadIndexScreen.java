@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import static com.kuronami.guide.client.BookIndexLogic.*;
 
@@ -48,6 +49,7 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     private BookAppearance.Resolved resolved;
     private List<ClientModel.Chapter> bookChapters = List.of();
     private String selectedChapterId;
+    private String lastBoardChapterId;
     private boolean introMode;
     private boolean indexMode;
     private int chapterPage;
@@ -263,6 +265,53 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         return false;
     }
 
+    /** Whether an overview mode renders on the full-spread board (2D tree or specimen gallery). */
+    static boolean isBoardOverview(@Nullable String overview) {
+        return "tree".equals(overview) || "gallery".equals(overview);
+    }
+
+    /**
+     * Picks the chapter to display when entering board view from the spread cover or index:
+     * current chapter (if board-capable) -> last viewed board chapter -> active soft-guide chapter (if board-capable)
+     * -> first {@code tree} chapter -> first {@code gallery} chapter.
+     */
+    @Nullable
+    static String pickBoardChapterId(List<String> chapterIds, Function<String, String> overviewOf,
+                                     @Nullable String selectedId, @Nullable String lastBoardId,
+                                     @Nullable String softCurrentId) {
+        if (chapterIds == null || chapterIds.isEmpty() || overviewOf == null) {
+            return selectedId;
+        }
+        if (selectedId != null && chapterIds.contains(selectedId) && isBoardOverview(overviewOf.apply(selectedId))) {
+            return selectedId;
+        }
+        if (lastBoardId != null && chapterIds.contains(lastBoardId) && isBoardOverview(overviewOf.apply(lastBoardId))) {
+            return lastBoardId;
+        }
+        if (softCurrentId != null && chapterIds.contains(softCurrentId)
+                && isBoardOverview(overviewOf.apply(softCurrentId))) {
+            return softCurrentId;
+        }
+        for (String id : chapterIds) {
+            if ("tree".equals(overviewOf.apply(id))) {
+                return id;
+            }
+        }
+        for (String id : chapterIds) {
+            if ("gallery".equals(overviewOf.apply(id))) {
+                return id;
+            }
+        }
+        return selectedId;
+    }
+
+    private String chapterOverview(@Nullable ClientModel.Chapter chapter) {
+        if (chapter == null) {
+            return "list";
+        }
+        return meta == null ? (chapter.overview == null ? "list" : chapter.overview) : meta.effectiveOverview(chapter);
+    }
+
     /** Active overview mode for the currently selected chapter, respecting cover/index toggle. */
     private String activeChapterOverview() {
         if (userForcedSpreadIndex || indexMode) {
@@ -287,6 +336,10 @@ public final class BookSpreadIndexScreen extends GuideScreen {
     }
 
     private void syncOverviewModeForChapter() {
+        ClientModel.Chapter current = selectedChapter();
+        if (current != null && isBoardOverview(chapterOverview(current))) {
+            lastBoardChapterId = current.id;
+        }
         bookTreeMode = isBoardTreeMode();
         float saved = OverviewConfig.rememberedScroll(bookId, selectedChapterId);
         galleryScroll = saved;
@@ -313,16 +366,41 @@ public final class BookSpreadIndexScreen extends GuideScreen {
             return;
         }
         userForcedSpreadIndex = !board;
-        bookTreeMode = isBoardTreeMode();
         treePressed = false;
         treeDragging = false;
         treeDragStart = null;
         if (!board) {
+            bookTreeMode = isBoardTreeMode();
             boolean hasLanding = meta != null && meta.landingText() != null && !meta.landingText().isBlank();
             introMode = hasLanding;
             entryPage = 0;
             chapterPage = 0;
         } else {
+            List<ClientModel.Chapter> scope = tabChapters();
+            if (scope.isEmpty()) {
+                scope = bookChapters;
+            }
+            List<String> chapterIds = new ArrayList<>(scope.size());
+            java.util.Map<String, ClientModel.Chapter> byId = new java.util.HashMap<>(scope.size() * 2);
+            for (ClientModel.Chapter ch : scope) {
+                chapterIds.add(ch.id);
+                byId.put(ch.id, ch);
+            }
+            String softCur = softProgressActive() ? softGuide().currentChapterId() : null;
+            String targetId = pickBoardChapterId(chapterIds, id -> chapterOverview(byId.get(id)),
+                    selectedChapterId, lastBoardChapterId, softCur);
+            if (targetId != null && !targetId.equals(selectedChapterId)) {
+                selectedChapterId = targetId;
+                treeTabFollowId = null;
+                if (bookId != null) {
+                    ProgressScreen.rememberChapter(bookId, selectedChapterId);
+                }
+                ClientModel.Chapter switched = byId.get(targetId);
+                ClientModel m = ClientProgress.model();
+                if (switched != null && m != null) {
+                    Ui.applyBookLook(m.bookMeta(BookIndexLogic.effectiveBookId(switched)));
+                }
+            }
             treeFitKey = "";
             syncOverviewModeForChapter();
         }
@@ -645,16 +723,22 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         int footerY = c.y() + c.h() - FOOTER_H;
         drawSearchField(g, c, mouseX, mouseY);
         int y = c.y() + 18;
+        boolean searching = query != null && !query.isBlank();
         ClientModel.Chapter activeCh = selectedChapter();
-        String rightHeading = introMode && activeCh != null
-                ? boldFit(activeCh.title.getString(), c.w())
-                : boldLabel("screen.kuronami_guide.book_entries");
+        List<ClientModel.Node> entries = searching
+                ? searchBookEntries(m, query)
+                : entriesOf(activeCh);
+        String rightHeading = searching
+                ? boldFit(Component.translatable("screen.kuronami_guide.search").getString()
+                        + " (" + entries.size() + ")", c.w())
+                : (introMode && activeCh != null
+                        ? boldFit(activeCh.title.getString(), c.w())
+                        : boldLabel("screen.kuronami_guide.book_entries"));
         Ui.textCenter(g, font, rightHeading, c.x() + c.w() / 2, y, Ui.BRIGHT);
         BookAppearance.drawSeparator(g, resolved, c.x() + c.w() / 2, y + 9, c.w());
         y += 19;
-        List<ClientModel.Node> entries = filterEntries(entriesOf(selectedChapter()));
         int cap;
-        if ("catalog".equals(activeChapterOverview())) {
+        if (!searching && "catalog".equals(activeChapterOverview())) {
             int availH = Math.max(40, footerY - y - 2);
             List<String> allKeys = new ArrayList<>(entries.size());
             for (ClientModel.Node n : entries) {
@@ -705,9 +789,14 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         } else {
             cap = rowCapacity(y, footerY, ROW_H, ROW_GAP);
             entryPage = clampPage(entryPage, entries.size(), cap);
-            for (ClientModel.Node node : pageSlice(entries, entryPage, cap)) {
-                drawEntryRow(g, m, node, c.x(), y, c.w(), mouseX, mouseY);
-                y += ROW_H + ROW_GAP;
+            if (searching && entries.isEmpty()) {
+                Ui.textCenter(g, font, Component.translatable("screen.kuronami_guide.search_empty"),
+                        c.x() + c.w() / 2, y + 6, Ui.MUTED);
+            } else {
+                for (ClientModel.Node node : pageSlice(entries, entryPage, cap)) {
+                    drawEntryRow(g, m, node, c.x(), y, c.w(), mouseX, mouseY, searching);
+                    y += ROW_H + ROW_GAP;
+                }
             }
         }
         List<String> keys = new ArrayList<>();
@@ -734,7 +823,9 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         for (ClientModel.Chapter chapter : bookChapters) {
             all.addAll(entriesOf(chapter));
         }
-        List<ClientModel.Node> filtered = filterEntries(all);
+        List<ClientModel.Node> filtered = (query != null && !query.isBlank())
+                ? searchBookEntries(m, query)
+                : all;
         List<String> keys = new ArrayList<>();
         java.util.Set<String> readByDefault = new java.util.HashSet<>();
         for (ClientModel.Node node : all) {
@@ -1067,6 +1158,11 @@ public final class BookSpreadIndexScreen extends GuideScreen {
 
     private void drawEntryRow(GuiGraphicsExtractor g, ClientModel m, ClientModel.Node node, int x, int y, int w,
                               int mouseX, int mouseY) {
+        drawEntryRow(g, m, node, x, y, w, mouseX, mouseY, false);
+    }
+
+    private void drawEntryRow(GuiGraphicsExtractor g, ClientModel m, ClientModel.Node node, int x, int y, int w,
+                              int mouseX, int mouseY, boolean showChapterHint) {
         boolean soft = softProgressActive();
         boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         boolean locked = !soft && ProgressScreen.refusesDetails(node);
@@ -1095,10 +1191,23 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         }
         EntryCodex.StampSpec stamp = ClientProgress.activeStamp(node);
         int stampReserve = stamp != null ? Math.min(stamp.size(), ROW_H - 4) + 3 : 0;
+        ClientModel.Chapter owner = m.chapterOf.get(node.key);
+        String chapterLabel = null;
+        int chapterHintW = 0;
+        if (showChapterHint && owner != null && w >= 112) {
+            int maxChW = Math.max(24, Math.round(w * 0.34f));
+            chapterLabel = trim(owner.title.getString(), maxChW);
+            if (!chapterLabel.isEmpty()) {
+                chapterHintW = Ui.textWidth(font, chapterLabel) + 6;
+            }
+        }
         int tx = x + 16;
         String title = trim(ClientProgress.displayTitle(node).getString(),
-                Math.max(12, w - 16 - badgeW - stampReserve - 4));
+                Math.max(12, w - 16 - badgeW - stampReserve - chapterHintW - 4));
         Ui.text(g, font, title, tx, y + 4, locked ? Ui.DIM : over ? Ui.BRIGHT : Ui.TEXT);
+        if (chapterLabel != null && !chapterLabel.isEmpty()) {
+            Ui.textRight(g, font, chapterLabel, x + w - badgeW - stampReserve - 3, y + 4, Ui.MUTED);
+        }
         if (stamp != null) {
             int sz = Math.min(stamp.size(), ROW_H - 4);
             net.minecraft.resources.Identifier tex = net.minecraft.resources.Identifier.tryParse(stamp.texture());
@@ -1117,12 +1226,30 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         } else {
             drawEntryBadge(g, badge, node, x + w - badgeW, y + 2, badgeW);
         }
+        if (over && showChapterHint && owner != null) {
+            List<Component> tip = new ArrayList<>(3);
+            tip.add(ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD));
+            tip.add(owner.title.copy().withStyle(ChatFormatting.GRAY));
+            if (!unk) {
+                String sub = OverviewGalleryLayout.oneLineSummary(
+                        node.subtitle == null ? null : node.subtitle.getString(),
+                        GuideSearch.plain(node.descriptionText), false);
+                if (!sub.isEmpty()) {
+                    tip.add(Component.literal(sub).withStyle(ChatFormatting.DARK_GRAY));
+                }
+            }
+            hoverTip = tip;
+        }
         clicks.add(new Click(x, y, w, ROW_H, () -> {
             if (!soft && ProgressScreen.refusesDetails(node)) {
                 ProgressFeedback.locked();
             } else {
-                ClientModel.Chapter owner = m.chapterOf.get(node.key);
                 if (owner != null) {
+                    if (!owner.id.equals(selectedChapterId)) {
+                        selectedChapterId = owner.id;
+                        treeFitKey = "";
+                        treeTabFollowId = null;
+                    }
                     ProgressScreen.rememberChapter(effectiveBookId(owner), owner.id);
                 }
                 GuidePageScreen.open(this, node.key);
@@ -1383,15 +1510,118 @@ public final class BookSpreadIndexScreen extends GuideScreen {
         return BookIndexLogic.orderChapterNodes(out);
     }
 
-    private List<ClientModel.Node> filterEntries(List<ClientModel.Node> entries) {
-        List<String> titles = new ArrayList<>(entries.size());
-        for (ClientModel.Node node : entries) {
-            titles.add(ClientProgress.displayTitle(node).getString());
+    /** Pure-Java searchable summary of one visible book entry for whole-book spread search. */
+    record SearchCandidate(String key, String chapterId, String chapterTitle,
+                           String displayTitle, @Nullable String subtitle,
+                           @Nullable String descriptionText, @Nullable String itemText,
+                           @Nullable String extraSearchText, boolean unknownActive) {
+    }
+
+    /**
+     * Searches entries across every chapter in a book using {@link GuideSearchModal} (title, subtitle, item names,
+     * chapter name, body text, and CJK 2-gram fallback), withholding spoiler body/subtitle/item text whenever
+     * {@code unknownActive} is true.
+     */
+    static List<String> searchBookEntryKeys(List<SearchCandidate> candidates, @Nullable String rawQuery) {
+        if (candidates == null || candidates.isEmpty() || rawQuery == null || rawQuery.isBlank()) {
+            return List.of();
         }
-        List<Integer> hits = matchingIndices(titles, query);
-        List<ClientModel.Node> out = new ArrayList<>(hits.size());
-        for (int hit : hits) {
-            out.add(entries.get(hit));
+        List<GuideSearchModal.Entry> entries = new ArrayList<>(candidates.size());
+        for (SearchCandidate c : candidates) {
+            String title = c.displayTitle() == null ? "" : c.displayTitle();
+            String chTitle = c.chapterTitle() == null ? "" : c.chapterTitle();
+            StringBuilder haystack = new StringBuilder();
+            appendSearchFolded(haystack, title);
+            appendSearchFolded(haystack, chTitle);
+            if (c.unknownActive()) {
+                entries.add(new GuideSearchModal.Entry(c.key(), title, chTitle, haystack.toString(), "", ""));
+                continue;
+            }
+            if (c.subtitle() != null && !c.subtitle().isBlank()) {
+                appendSearchFolded(haystack, c.subtitle());
+            }
+            String foldedItems = GuideSearch.normalizeQuery(c.itemText());
+            if (!foldedItems.isEmpty()) {
+                appendSearchFolded(haystack, foldedItems);
+            }
+            if (c.extraSearchText() != null && !c.extraSearchText().isBlank()) {
+                if (!haystack.isEmpty()) {
+                    haystack.append(' ');
+                }
+                haystack.append(c.extraSearchText());
+            } else {
+                String flatDesc = GuideSearch.flatten(c.descriptionText());
+                if (!flatDesc.isEmpty()) {
+                    if (!haystack.isEmpty()) {
+                        haystack.append(' ');
+                    }
+                    haystack.append(flatDesc);
+                }
+            }
+            String body = GuideSearch.plain(c.descriptionText());
+            if (body.isEmpty() && c.subtitle() != null) {
+                body = c.subtitle();
+            }
+            entries.add(new GuideSearchModal.Entry(c.key(), title, chTitle, haystack.toString(), body, foldedItems));
+        }
+        GuideSearchModal.Result result = GuideSearchModal.searchResult(entries, rawQuery, Integer.MAX_VALUE);
+        List<String> keys = new ArrayList<>(result.hits().size());
+        for (GuideSearchModal.Hit hit : result.hits()) {
+            keys.add(hit.key());
+        }
+        return keys;
+    }
+
+    private static void appendSearchFolded(StringBuilder out, @Nullable String raw) {
+        String folded = GuideSearch.normalizeQuery(raw);
+        if (!folded.isEmpty()) {
+            if (!out.isEmpty()) {
+                out.append(' ');
+            }
+            out.append(folded);
+        }
+    }
+
+    private List<ClientModel.Node> searchBookEntries(ClientModel m, String rawQuery) {
+        if (m == null || rawQuery == null || rawQuery.isBlank()) {
+            return List.of();
+        }
+        List<ClientModel.Chapter> scope = tabChapters();
+        java.util.Map<String, ClientModel.Node> byKey = new java.util.LinkedHashMap<>();
+        List<SearchCandidate> candidates = new ArrayList<>();
+        for (ClientModel.Chapter ch : scope) {
+            String chTitle = ch.title.getString();
+            for (ClientModel.Node node : entriesOf(ch)) {
+                if (byKey.putIfAbsent(node.key, node) != null) {
+                    continue;
+                }
+                boolean unk = ClientProgress.isUnknownActive(node);
+                String title = ClientProgress.displayTitle(node).getString();
+                if (unk) {
+                    candidates.add(new SearchCandidate(node.key, ch.id, chTitle, title, "", "", "", "", true));
+                    continue;
+                }
+                StringBuilder itemNames = new StringBuilder();
+                if (!node.icon.isEmpty()) {
+                    appendSearchFolded(itemNames, node.icon.getHoverName().getString());
+                }
+                for (ClientModel.Task task : node.tasks) {
+                    if (!task.skipped) {
+                        appendSearchFolded(itemNames, task.itemSpec());
+                    }
+                }
+                String sub = node.subtitle == null ? "" : node.subtitle.getString();
+                candidates.add(new SearchCandidate(node.key, ch.id, chTitle, title, sub,
+                        node.descriptionText, itemNames.toString(), node.searchText(), false));
+            }
+        }
+        List<String> hitKeys = searchBookEntryKeys(candidates, rawQuery);
+        List<ClientModel.Node> out = new ArrayList<>(hitKeys.size());
+        for (String key : hitKeys) {
+            ClientModel.Node n = byKey.get(key);
+            if (n != null) {
+                out.add(n);
+            }
         }
         return out;
     }

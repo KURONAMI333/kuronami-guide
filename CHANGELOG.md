@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.2
+
+All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4.
+
+- Fixed `BookSpreadIndexScreen` tree view buttons (cover CTA, header tree icon, and right-edge tree ribbon) silently doing nothing when the currently selected chapter uses `overview: "catalog"` or `"list"`; switching to board view now automatically selects the most relevant board-capable chapter (`tree` or `gallery`, preferring the last viewed board chapter, then the active soft-guide chapter, then the first `tree` or `gallery` chapter).
+- Upgraded the spread index search field in `BookSpreadIndexScreen` to search across every visible chapter of the book (titles, subtitles, item names, chapter names, non-`unknown` body text, and CJK 2-gram fallback), rendering ranked list rows with chapter labels and syncing the active chapter on click while keeping `unknown_when` entries spoiler-safe.
+- Added automatic line wrapping and viewport clamping to `Ui.tooltip`, `Ui.tooltipAt`, and `Ui.tooltipAboveRight` so long hover descriptions stay readable inside narrow viewports such as `427×240` without clipping off-screen.
+- Suppressed the duplicate blue mod-name second line in `InventoryQuestButton` hover tooltips when the book title already matches the owning mod's display name (falling back to the book summary when provided, or a single clean title line).
+
 ## 3.0.1
 
 All changes below apply to every supported cell: Minecraft 1.20.1, 1.21.1 and 26.1.2–26.4 (EMI tooltip fix applies to 1.20.1 and 1.21.1 where EMI integration is present).

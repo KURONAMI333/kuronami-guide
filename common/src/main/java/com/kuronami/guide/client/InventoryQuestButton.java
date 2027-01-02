@@ -165,13 +165,29 @@ public final class InventoryQuestButton extends ImageButton {
         return resolvedBookTitle(metaTitle, book.title(), book.bookId());
     }
 
+    /** Suppresses the second-line mod name when it duplicates the book's own title (case-insensitive, trimmed). */
+    static boolean shouldShowModSubtitle(@Nullable String title, @Nullable String modName) {
+        if (modName == null || modName.isBlank()) {
+            return false;
+        }
+        return title == null || !title.trim().equalsIgnoreCase(modName.trim());
+    }
+
     private static Component tooltip(@Nullable ClientModel model, @Nullable BookIndexLogic.VisibleBook book) {
         if (book == null) {
             return Component.translatable("item.kuronami_guide.guide_book");
         }
-        Component title = Component.literal(liveBookTitle(model, book));
+        String titleText = liveBookTitle(model, book);
+        Component title = Component.literal(titleText);
         String modName = InventoryBookNames.modName(book.bookId(), Services.PLATFORM::modDisplayName);
-        if (modName == null) {
+        if (!shouldShowModSubtitle(titleText, modName)) {
+            ClientModel.BookMeta meta = model == null ? null : model.bookMeta(book.bookId());
+            String summary = meta == null ? null : meta.summary();
+            if (summary != null && !summary.isBlank() && !summary.trim().equalsIgnoreCase(titleText.trim())) {
+                return Component.empty().append(title)
+                        .append(Component.literal("\n"))
+                        .append(Component.literal(summary.trim()).withStyle(ChatFormatting.GRAY));
+            }
             return title;
         }
         return Component.empty().append(title)
