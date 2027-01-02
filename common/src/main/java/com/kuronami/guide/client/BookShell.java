@@ -100,6 +100,11 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
         return styleSpec.chapterNav();
     }
 
+    /** Normalized scroll detail layout mode ({@code auto}, {@code two_column}, or {@code single}). */
+    public String detailLayout() {
+        return styleSpec.detailLayout();
+    }
+
     /** This shell with its external palette and frame files read and merged under the inline values. */
     public BookShell resolved(@Nullable ResourceManager rm) {
         return resolvedFrom(rm == null ? null : id -> readJson(rm, id));
@@ -462,17 +467,24 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
      */
     public record StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
                             @Nullable String bandTexture, String atmosphere, boolean stampAnim,
-                            @Nullable String stampSound, String chapterNav) {
+                            @Nullable String stampSound, String chapterNav, String detailLayout) {
 
         private static final Set<String> STYLES = Set.of("book", "scroll", "board", "sidebar", "canvas");
 
-        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null, "auto");
+        public static final StyleSpec EMPTY = new StyleSpec("book", null, null, null, "none", true, null, "auto", "auto");
 
-        /** Compatibility constructor before {@code shell.chapter_nav} existed. */
+        /** Compatibility constructor before {@code shell.chapter_nav} and {@code shell.detail_layout} existed. */
         public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
                          @Nullable String bandTexture, String atmosphere, boolean stampAnim,
                          @Nullable String stampSound) {
-            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, "auto");
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, "auto", "auto");
+        }
+
+        /** Compatibility constructor before {@code shell.detail_layout} existed. */
+        public StyleSpec(String style, @Nullable String scrollTexture, @Nullable String rodTexture,
+                         @Nullable String bandTexture, String atmosphere, boolean stampAnim,
+                         @Nullable String stampSound, String chapterNav) {
+            this(style, scrollTexture, rodTexture, bandTexture, atmosphere, stampAnim, stampSound, chapterNav, "auto");
         }
 
         public StyleSpec {
@@ -484,6 +496,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
             atmosphere = GuideAtmosphere.normalize(atmosphere);
             stampSound = trimmed(stampSound);
             chapterNav = BookNavLayout.normalizeChapterNav(chapterNav);
+            detailLayout = WideDetailLayout.normalizeDetailLayout(detailLayout);
         }
 
         @Nullable
@@ -496,7 +509,7 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                 return EMPTY;
             }
             if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
-                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null, "auto");
+                return new StyleSpec(e.getAsString(), null, null, null, "none", true, null, "auto", "auto");
             }
             if (!e.isJsonObject()) {
                 return EMPTY;
@@ -511,13 +524,14 @@ public record BookShell(PaletteSpec palette, BackdropSpec backdrop, SoundSpec so
                     str(o, "atmosphere"),
                     anim == null || anim,
                     str(o, "stamp_sound"),
-                    str(o, "chapter_nav"));
+                    str(o, "chapter_nav"),
+                    str(o, "detail_layout"));
         }
 
         public String signature() {
             return digest("style|st=" + style + "|sc=" + scrollTexture + "|rd=" + rodTexture
                     + "|bd=" + bandTexture + "|at=" + atmosphere + "|sa=" + stampAnim + "|ss=" + stampSound
-                    + "|cn=" + chapterNav);
+                    + "|cn=" + chapterNav + "|dl=" + detailLayout);
         }
     }
 

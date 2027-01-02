@@ -1604,11 +1604,15 @@ public final class ClientModel {
                         rewards.stream().map(r -> r.getHoverName().getString()).toList(),
                         choice.stream().map(r -> r.getHoverName().getString()).toList(),
                         descriptionText);
+                String liveDesc = GuideSearch.flatten(descriptionText, PageTargets::resolveLiveItemName);
+                if (!liveDesc.isEmpty()) {
+                    searchText = searchText + " " + liveDesc;
+                }
                 if (flavor != null) {
-                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString());
+                    searchText = searchText + " " + GuideSearch.flatten(flavor.getString(), PageTargets::resolveLiveItemName);
                 }
                 if (flavorBy != null) {
-                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString());
+                    searchText = searchText + " " + GuideSearch.flatten(flavorBy.getString(), PageTargets::resolveLiveItemName);
                 }
                 searchLanguage = language;
             }

@@ -131,14 +131,19 @@ public final class GuidePageView {
 
     /** Leaves blocks of these kinds out of the body ({@code scene}, {@code embed}, {@code part}, ...). */
     public GuidePageView excludeKinds(@Nullable Set<String> kinds) {
-        excludeKinds.clear();
+        Set<String> next = new LinkedHashSet<>();
         if (kinds != null) {
             for (String kind : kinds) {
                 if (kind != null && !kind.isBlank()) {
-                    excludeKinds.add(kind.trim().toLowerCase(java.util.Locale.ROOT));
+                    next.add(kind.trim().toLowerCase(java.util.Locale.ROOT));
                 }
             }
         }
+        if (next.equals(excludeKinds)) {
+            return this;
+        }
+        excludeKinds.clear();
+        excludeKinds.addAll(next);
         page = null;
         sceneCache.clear();
         recipeCache.clear();
@@ -654,11 +659,41 @@ public final class GuidePageView {
                 }
             }
             case GuidePageLayout.PlacedTable t -> {
-                for (GuidePageLayout.TableRow row : t.rows()) {
-                    for (GuidePageLayout.TableCell cell : row.cells()) {
-                        drawLines(g, cell.lines(), off, 1f, row.header() ? Ui.PAGE_HEADING : Ui.TEXT,
-                                mouseX, mouseY);
+                if (!t.rows().isEmpty()) {
+                    int bottom = t.y() + off + t.h();
+                    int headerRule = Tiles.withAlpha(Ui.HAIRLINE, 0.90f);
+                    int rowRule = Tiles.withAlpha(Ui.HAIRLINE, 0.32f);
+                    int zebraTint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0A000000;
+                    int dataRow = 0;
+                    for (GuidePageLayout.TableRow row : t.rows()) {
+                        int ry = row.y() + off;
+                        if (row.header()) {
+                            if ((Ui.PAGE_HEADER >>> 24) > 0) {
+                                g.fill(t.x(), ry, t.x() + t.w(), ry + row.h(), Ui.PAGE_HEADER);
+                            }
+                        } else {
+                            if ((dataRow & 1) == 1) {
+                                g.fill(t.x(), ry, t.x() + t.w(), ry + row.h(), zebraTint);
+                            }
+                            dataRow++;
+                        }
                     }
+                    for (GuidePageLayout.TableRow row : t.rows()) {
+                        for (GuidePageLayout.TableCell cell : row.cells()) {
+                            drawLines(g, cell.lines(), off, 1f, row.header() ? Ui.PAGE_HEADING : Ui.TEXT,
+                                    mouseX, mouseY);
+                        }
+                    }
+                    for (int i = 0; i < t.rows().size(); i++) {
+                        GuidePageLayout.TableRow row = t.rows().get(i);
+                        int ry = row.y() + off;
+                        if (row.header()) {
+                            g.fill(t.x(), ry + row.h(), t.x() + t.w(), ry + row.h() + 1, headerRule);
+                        } else if (i > 1) {
+                            g.fill(t.x(), ry - 1, t.x() + t.w(), ry, rowRule);
+                        }
+                    }
+                    g.fill(t.x(), bottom, t.x() + t.w(), bottom + 1, rowRule);
                 }
             }
             case GuidePageLayout.PlacedToc t -> {

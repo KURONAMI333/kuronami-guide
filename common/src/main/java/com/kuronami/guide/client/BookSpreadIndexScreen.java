@@ -34,7 +34,7 @@ public final class BookSpreadIndexScreen extends Screen {
     private static final int FOOTER_H = 16;
     /** The book-tree map's header bar over the pages, and how much air the fitted chapter keeps inside its canvas. */
     private static final int TREE_HEADER_H = 20;
-    private static final int TREE_HEADER_SUBTITLE_H = 30;
+    private static final int TREE_HEADER_SUBTITLE_H = 32;
     private static final int TREE_SOFT_NEXT_H = 19;
     private static final int TREE_FIT_PADDING = 10;
     private static final float TREE_DRAG_THRESHOLD = 3.5f;
@@ -787,7 +787,7 @@ public final class BookSpreadIndexScreen extends Screen {
                     boolean unk = ClientProgress.isUnknownActive(node);
                     String sub = OverviewGalleryLayout.oneLineSummary(
                             node.subtitle == null ? null : node.subtitle.getString(),
-                            GuideSearch.plain(node.descriptionText), unk);
+                            GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), unk);
                     Component t = ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD);
                     hoverTip = sub.isEmpty() ? List.of(t)
                             : List.of(t, Component.literal(sub).withStyle(ChatFormatting.GRAY));
@@ -1252,7 +1252,7 @@ public final class BookSpreadIndexScreen extends Screen {
             if (!unk) {
                 String sub = OverviewGalleryLayout.oneLineSummary(
                         node.subtitle == null ? null : node.subtitle.getString(),
-                        GuideSearch.plain(node.descriptionText), false);
+                        GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), false);
                 if (!sub.isEmpty()) {
                     tip.add(Component.literal(sub).withStyle(ChatFormatting.DARK_GRAY));
                 }
@@ -1570,7 +1570,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 }
                 haystack.append(c.extraSearchText());
             } else {
-                String flatDesc = GuideSearch.flatten(c.descriptionText());
+                String flatDesc = GuideSearch.flatten(c.descriptionText(), PageTargets::resolveLiveItemName);
                 if (!flatDesc.isEmpty()) {
                     if (!haystack.isEmpty()) {
                         haystack.append(' ');
@@ -1578,7 +1578,7 @@ public final class BookSpreadIndexScreen extends Screen {
                     haystack.append(flatDesc);
                 }
             }
-            String body = GuideSearch.plain(c.descriptionText());
+            String body = GuideSearch.plain(c.descriptionText(), PageTargets::resolveLiveItemName);
             if (body.isEmpty() && c.subtitle() != null) {
                 body = c.subtitle();
             }
@@ -1909,9 +1909,12 @@ public final class BookSpreadIndexScreen extends Screen {
         }
         int pad = 3;
         int scrollbarReserve = 6;
-        OverviewGalleryLayout.GridPlan plan = OverviewGalleryLayout.layoutGallery(
+        OverviewAdaptiveLayout.CardMode cardMode = OverviewCardRenderer.resolveChapterMode(
+                chapter == null ? null : chapter.id, nodes, spec);
+        OverviewAdaptiveLayout.AdaptivePlan adaptivePlan = OverviewAdaptiveLayout.layout(
                 area.x() + pad, area.y() + pad, Math.max(40, area.w() - pad * 2 - scrollbarReserve),
-                Math.max(40, area.h() - pad * 2), spec, keys);
+                Math.max(40, area.h() - pad * 2), spec, keys, cardMode);
+        OverviewGalleryLayout.GridPlan plan = adaptivePlan.grid();
         galleryMaxScroll = plan.maxScroll();
         galleryScrollTarget = Math.max(0f, Math.min(galleryScrollTarget, galleryMaxScroll));
         galleryScroll += (galleryScrollTarget - galleryScroll) * 0.35f;
@@ -1935,13 +1938,13 @@ public final class BookSpreadIndexScreen extends Screen {
                     && mouseY >= cy && mouseY < cy + slot.h();
             boolean isCurrent = soft && node.key.equals(currentKey);
             boolean isReached = soft && ClientProgress.isGuideReached(node.key);
-            OverviewCardRenderer.drawGalleryCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
-                    spec, light, soft, isCurrent, isReached, over);
+            OverviewCardRenderer.drawAdaptiveGalleryCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
+                    spec, adaptivePlan, light, soft, isCurrent, isReached, over);
             if (over) {
                 boolean unk = ClientProgress.isUnknownActive(node);
                 String sub = OverviewGalleryLayout.oneLineSummary(
                         node.subtitle == null ? null : node.subtitle.getString(),
-                        GuideSearch.plain(node.descriptionText), unk);
+                        GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), unk);
                 Component t = ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD);
                 hoverTip = sub.isEmpty() ? List.of(t)
                         : List.of(t, Component.literal(sub).withStyle(ChatFormatting.GRAY));
@@ -2360,7 +2363,7 @@ public final class BookSpreadIndexScreen extends Screen {
         }
 
         if (chapter != null && hasChapterSubtitle(chapter)) {
-            int subY = left.y() + 19;
+            int subY = left.y() + 21;
             int subRoom = right.right() - subtitleStartX - 2;
             if (subRoom > 8) {
                 String rawSub = chapter.subtitle.getString();
@@ -3364,7 +3367,7 @@ public final class BookSpreadIndexScreen extends Screen {
             String titleStr = ClientProgress.displayTitle(hoveredNode).getString();
             String summary = OverviewGalleryLayout.oneLineSummary(
                     hoveredNode.subtitle == null ? null : hoveredNode.subtitle.getString(),
-                    GuideSearch.plain(hoveredNode.descriptionText), unk);
+                    GuideSearch.plain(hoveredNode.descriptionText, PageTargets::resolveLiveItemName), unk);
             int availW = Math.max(16, w - (curX - x) - cueW);
             String boldTitle = "§l" + titleStr;
             int titleW = Ui.textWidth(font, boldTitle);

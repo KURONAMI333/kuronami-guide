@@ -29,19 +29,27 @@ public final class OverviewConfig {
      * </ul>
      */
     public record GallerySpec(String density, String cardStyle, String unknownStyle,
-                              boolean densityExplicit, boolean cardStyleExplicit, boolean unknownStyleExplicit) {
+                              boolean densityExplicit, boolean cardStyleExplicit, boolean unknownStyleExplicit,
+                              String galleryMode, boolean galleryModeExplicit) {
 
         public static final GallerySpec DEFAULT = new GallerySpec(
-                "standard", "parchment", "silhouette", false, false, false);
+                "standard", "parchment", "silhouette", false, false, false, "auto", false);
 
         public GallerySpec(String density, String cardStyle, String unknownStyle) {
-            this(density, cardStyle, unknownStyle, true, true, true);
+            this(density, cardStyle, unknownStyle, true, true, true, "auto", false);
+        }
+
+        public GallerySpec(String density, String cardStyle, String unknownStyle,
+                           boolean densityExplicit, boolean cardStyleExplicit, boolean unknownStyleExplicit) {
+            this(density, cardStyle, unknownStyle, densityExplicit, cardStyleExplicit, unknownStyleExplicit,
+                    "auto", false);
         }
 
         public GallerySpec {
             density = normalizeDensity(density);
             cardStyle = normalizeCardStyle(cardStyle);
             unknownStyle = normalizeUnknownStyle(unknownStyle);
+            galleryMode = OverviewAdaptiveLayout.normalizeGalleryMode(galleryMode);
         }
 
         public static String normalizeDensity(@Nullable String raw) {
@@ -93,11 +101,16 @@ public final class OverviewConfig {
             if (u == null) {
                 u = stringOrNull(o, "unknown_card_style");
             }
+            String gm = stringOrNull(o, "gallery_mode");
+            if (gm == null) {
+                gm = stringOrNull(o, "card_layout");
+            }
             return new GallerySpec(
                     d == null ? "standard" : d,
                     c == null ? "parchment" : c,
                     u == null ? "silhouette" : u,
-                    d != null, c != null, u != null);
+                    d != null, c != null, u != null,
+                    gm == null ? "auto" : gm, gm != null);
         }
 
         /** Overlays a chapter-level override on top of this book-level spec, keeping unset fields inherited. */
@@ -111,7 +124,9 @@ public final class OverviewConfig {
                     chapterOverride.unknownStyleExplicit ? chapterOverride.unknownStyle : unknownStyle,
                     densityExplicit || chapterOverride.densityExplicit,
                     cardStyleExplicit || chapterOverride.cardStyleExplicit,
-                    unknownStyleExplicit || chapterOverride.unknownStyleExplicit);
+                    unknownStyleExplicit || chapterOverride.unknownStyleExplicit,
+                    chapterOverride.galleryModeExplicit ? chapterOverride.galleryMode : galleryMode,
+                    galleryModeExplicit || chapterOverride.galleryModeExplicit);
         }
     }
 
@@ -171,7 +186,8 @@ public final class OverviewConfig {
                 return GallerySpec.parse(ov.get("gallery"));
             }
             if (ov.has("density") || ov.has("card_style") || ov.has("card_preset")
-                    || ov.has("unknown_style") || ov.has("unknown_card_style")) {
+                    || ov.has("unknown_style") || ov.has("unknown_card_style")
+                    || ov.has("gallery_mode") || ov.has("card_layout")) {
                 return GallerySpec.parse(ov);
             }
         }

@@ -200,6 +200,8 @@ final class SpreadPageLayout {
         RelatedBlock related;
         int cursor;
         boolean hasContent;
+        /** True once a hero visual (scene / entity_view / model_view / image) claims >= 55% of this page's body height. */
+        boolean hasHeroVisual;
 
         PageB(boolean left, int spreadIndex, GuidePageLayout.Rect pageRect, GuidePageLayout.Rect contentRect,
               GuidePageLayout.Rect footerRect, Header header, RunningHeader runningHeader, MiniBand miniBand,
@@ -640,6 +642,14 @@ final class SpreadPageLayout {
                 }
             }
         }
+        if (cur.hasContent && cur.hasHeroVisual && lines.size() > 2) {
+            // After a hero visual claiming >= 55% of the page, never strand a 1–2 line fragment at the page foot.
+            int gap = gapBefore(cur, paragraph.paragraphBreak() ? 6 : 4);
+            int fit = fitLines(lines, 0, cur.cursor + gap, cur.contentBottom);
+            if (fit <= 2) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+            }
+        }
         int from = 0;
         boolean firstChunk = true;
         while (from < lines.size()) {
@@ -690,6 +700,13 @@ final class SpreadPageLayout {
                 } else {
                     pages.remove(pages.size() - 1);
                 }
+            }
+        }
+        if (cur.hasContent && cur.hasHeroVisual && lines.size() > 2) {
+            // After a hero visual claiming >= 55% of the page, avoid stranding a 1–2 line bullet fragment at the foot.
+            int fit = fitLines(lines, 0, cur.cursor + 4, cur.contentBottom);
+            if (fit <= 2) {
+                cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
             }
         }
         int from = 0;
@@ -815,6 +832,11 @@ final class SpreadPageLayout {
             int startY = cur.cursor + gap;
             boolean fits = startY + h <= cur.contentBottom;
             if (fits) {
+                if (cur.hasContent && cur.hasHeroVisual) {
+                    // After a hero visual claiming >= 55% of the page, send a new section heading cleanly to the next page.
+                    cur = newPage(pages, m, measurer, input, scale, bookX, bookY);
+                    continue;
+                }
                 int need = following == null ? 0
                         : firstLineNeed(following, measurer, scale, cur.contentW);
                 int remaining = cur.contentBottom - (startY + h + afterGap);
@@ -1273,6 +1295,7 @@ final class SpreadPageLayout {
             cur.blocks.add(new GuidePageLayout.PlacedScene(scene.target(), sceneX, cur.cursor, sceneW, totalH,
                     frameH, ctrlH > 0));
             cur.hasContent = true;
+            markHeroVisual(cur, totalH);
             cur.cursor = cur.cursor + totalH + SCENE_GAP;
             return cur;
         }
@@ -1281,8 +1304,16 @@ final class SpreadPageLayout {
         at.page().blocks.add(new GuidePageLayout.PlacedScene(scene.target(), at.page().contentX, at.y(),
                 at.page().contentW, at.height(), frameH, ctrlH > 0));
         at.page().hasContent = true;
+        markHeroVisual(at.page(), at.height());
         at.page().cursor = at.y() + at.height() + SCENE_GAP;
         return at.page();
+    }
+
+    private static void markHeroVisual(PageB page, int visualH) {
+        int bodyH = page.emptyBodyH();
+        if (bodyH > 0 && visualH * 100 >= bodyH * 55) {
+            page.hasHeroVisual = true;
+        }
     }
 
     /** A drawn image's height inside the column: shrunk with its width when the picture is wider than the page. */
@@ -1302,7 +1333,9 @@ final class SpreadPageLayout {
             if (rel.h() <= 0) {
                 return cur;
             }
-            return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+            PageB landed = placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+            markHeroVisual(landed, rel.h());
+            return landed;
         }
         GuidePageLayout.Size size = measurer.imageSize(image.target(), image.width(), image.height(), cur.contentW);
         if (size.w() <= 0 || size.h() <= 0) {
@@ -1320,6 +1353,7 @@ final class SpreadPageLayout {
         at.page().blocks.add(new GuidePageLayout.PlacedImage(image.target(), at.page().contentX, at.y(),
                 at.page().contentW, drawH, ix, at.y(), drawW, drawH));
         at.page().hasContent = true;
+        markHeroVisual(at.page(), drawH);
         at.page().cursor = at.y() + drawH + SCENE_GAP;
         return at.page();
     }
@@ -1412,7 +1446,9 @@ final class SpreadPageLayout {
                                          int bookX, int bookY, PageDoc.EntityView view) {
         GuidePageLayout.PlacedEntityView rel =
                 GuidePageLayout.layoutEntityViewAt(view, 0, 0, cur.contentW, measurer, scale);
-        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+        PageB landed = placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+        markHeroVisual(landed, rel.h());
+        return landed;
     }
 
     private static PageB placeModelView(PageB cur, List<PageB> pages, BookAppearance.Metrics m,
@@ -1420,7 +1456,9 @@ final class SpreadPageLayout {
                                         int bookX, int bookY, PageDoc.ModelView view) {
         GuidePageLayout.PlacedModelView rel =
                 GuidePageLayout.layoutModelViewAt(view, 0, 0, cur.contentW, measurer, scale);
-        return placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+        PageB landed = placeWhole(cur, pages, m, measurer, input, scale, bookX, bookY, rel, SCENE_GAP, SCENE_GAP);
+        markHeroVisual(landed, rel.h());
+        return landed;
     }
 
     private static PageB placeDrops(PageB cur, List<PageB> pages, BookAppearance.Metrics m,

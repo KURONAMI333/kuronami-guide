@@ -2587,8 +2587,13 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
     }
 
     private void drawTable(GuiGraphics g, GuidePageLayout.PlacedTable table, int off, int mouseX, int mouseY) {
-        int top = table.y() + off;
-        int bottom = top + table.h();
+        if (table.rows().isEmpty()) {
+            return;
+        }
+        int bottom = table.y() + off + table.h();
+        int headerRule = Tiles.withAlpha(Ui.HAIRLINE, 0.90f);
+        int rowRule = Tiles.withAlpha(Ui.HAIRLINE, 0.32f);
+        int zebraTint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0A000000;
         int dataRow = 0;
         for (GuidePageLayout.TableRow row : table.rows()) {
             int ry = row.y() + off;
@@ -2598,32 +2603,28 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
                 }
             } else {
                 if ((dataRow & 1) == 1) {
-                    int tint = (Ui.HAIRLINE & 0x00FFFFFF) | 0x0D000000;
-                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), tint);
+                    g.fill(table.x(), ry, table.x() + table.w(), ry + row.h(), zebraTint);
                 }
                 dataRow++;
             }
         }
         for (GuidePageLayout.TableRow row : table.rows()) {
-            int ry = row.y() + off;
             int color = row.header() ? Ui.PAGE_HEADING : Ui.TEXT;
             for (GuidePageLayout.TableCell cell : row.cells()) {
                 drawLines(g, cell.lines(), off, 1f, color, mouseX, mouseY);
             }
         }
-        for (GuidePageLayout.TableRow row : table.rows()) {
+        // Lightweight book typography: solid header underline + subtle horizontal row rules, zero vertical gridlines.
+        for (int i = 0; i < table.rows().size(); i++) {
+            GuidePageLayout.TableRow row = table.rows().get(i);
             int ry = row.y() + off;
-            g.fill(table.x(), ry, table.x() + table.w(), ry + 1, Ui.HAIRLINE);
+            if (row.header()) {
+                g.fill(table.x(), ry + row.h(), table.x() + table.w(), ry + row.h() + 1, headerRule);
+            } else if (i > 1) {
+                g.fill(table.x(), ry - 1, table.x() + table.w(), ry, rowRule);
+            }
         }
-        if (!table.rows().isEmpty()) {
-            g.fill(table.x(), bottom - 1, table.x() + table.w(), bottom, Ui.HAIRLINE);
-        }
-        int colX = table.x();
-        for (int i = 0; i < table.colWidths().size(); i++) {
-            colX += table.colWidths().get(i);
-            int lineX = i + 1 < table.colWidths().size() ? colX : table.x() + table.w() - 1;
-            g.fill(lineX, top, lineX + 1, bottom, Ui.HAIRLINE);
-        }
+        g.fill(table.x(), bottom, table.x() + table.w(), bottom + 1, rowRule);
     }
 
     private void drawToc(GuiGraphics g, GuidePageLayout.PlacedToc toc, int off, int mouseX, int mouseY) {

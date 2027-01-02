@@ -1,6 +1,8 @@
 package com.kuronami.guide.client;
 
+import com.kuronami.guide.api.client.EntityPreviewContext;
 import com.kuronami.guide.api.client.FrameRenderContext;
+import com.kuronami.guide.api.client.GuideSceneWidget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -9,6 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -16,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Official horizontal scroll shell ({@code shell.style: "scroll"}): turned wooden roller rods with smooth outward
@@ -34,6 +38,7 @@ public final class ScrollBookScreen extends Screen {
             ResourceLocation.fromNamespaceAndPath("kuronami_guide", "textures/gui/scroll_band.png");
 
     private static final int TOP_BAR_H = 22;
+    private static final Set<String> HERO_EXCLUDE_KINDS = Set.of("entity", "entity_view", "model_view", "scene");
 
     private record Click(int x, int y, int w, int h, Runnable action) {
     }
@@ -67,6 +72,23 @@ public final class ScrollBookScreen extends Screen {
     private int uiHeight;
     @Nullable
     private ScrollUnrollMath.ScrollFrame lastFrame;
+    @Nullable
+    private String analyzedNodeKey;
+    private long analyzedRevision = Long.MIN_VALUE;
+    @Nullable
+    private WideDetailLayout.Analysis detailAnalysis;
+    @Nullable
+    private WideDetailLayout.Plan lastDetailPlan;
+    private int detailHeroIndex;
+    private float detailHeroSpinYaw;
+    private boolean detailHeroUserDragged;
+    private boolean draggingDetailHero;
+    private double detailHeroDragLastX;
+    @Nullable
+    private String detailSceneTarget;
+    @Nullable
+    private GuideSceneWidget detailSceneWidget;
+    private boolean draggingDetailScene;
 
     public ScrollBookScreen(@Nullable Screen parent, String bookId,
                             @Nullable String chapterId, @Nullable String nodeKey) {
@@ -177,6 +199,20 @@ public final class ScrollBookScreen extends Screen {
         return BookIndexLogic.orderChapterNodes(visible);
     }
 
+    private void resetDetailStage() {
+        detailHeroIndex = 0;
+        detailHeroSpinYaw = 0f;
+        detailHeroUserDragged = false;
+        draggingDetailHero = false;
+        draggingDetailScene = false;
+        detailSceneTarget = null;
+        detailSceneWidget = null;
+        lastDetailPlan = null;
+        analyzedNodeKey = null;
+        analyzedRevision = Long.MIN_VALUE;
+        detailAnalysis = null;
+    }
+
     private void ensureDetailView(String nodeKey) {
         if (detailView == null) {
             detailView = new GuidePageView(nodeKey)
@@ -186,8 +222,10 @@ public final class ScrollBookScreen extends Screen {
                     .showFooter(true)
                     .setDeferTooltips(true)
                     .onNavigate(this::openDetail);
+            resetDetailStage();
         } else if (!nodeKey.equals(detailView.entry())) {
             detailView.setEntry(nodeKey);
+            resetDetailStage();
         }
     }
 
@@ -227,6 +265,7 @@ public final class ScrollBookScreen extends Screen {
             return;
         }
         activeNodeKey = null;
+        resetDetailStage();
         float saved = OverviewConfig.rememberedScroll(bookId, selectedChapterId);
         overviewScroll = saved;
         overviewScrollTarget = saved;
@@ -241,6 +280,7 @@ public final class ScrollBookScreen extends Screen {
         selectedChapterId = chapter.id;
         ProgressScreen.rememberChapter(bookId, chapter.id);
         activeNodeKey = null;
+        resetDetailStage();
         float saved = OverviewConfig.rememberedScroll(bookId, selectedChapterId);
         overviewScroll = saved;
         overviewScrollTarget = saved;
@@ -360,6 +400,9 @@ public final class ScrollBookScreen extends Screen {
 
         // Tooltips at raw MC screen coordinates outside the scaled pose
         if (!overlayOpen) {
+            if (activeNodeKey != null && detailSceneWidget != null) {
+                detailSceneWidget.renderTooltips(g, mouseX, mouseY);
+            }
             if (activeNodeKey != null && detailView != null) {
                 detailView.renderTooltips(g, mouseX, mouseY);
             }
@@ -585,9 +628,17 @@ public final class ScrollBookScreen extends Screen {
         }
 
         int scrollReserve = 6;
-        OverviewGalleryLayout.GridPlan plan = "catalog".equals(mode)
-                ? OverviewGalleryLayout.layoutCatalog(areaX, areaY, Math.max(60, areaW - scrollReserve), areaH, keys)
-                : OverviewGalleryLayout.layoutGallery(areaX, areaY, Math.max(60, areaW - scrollReserve), areaH, spec, keys);
+        boolean isCatalog = "catalog".equals(mode);
+        OverviewAdaptiveLayout.AdaptivePlan adaptivePlan = null;
+        OverviewGalleryLayout.GridPlan plan;
+        if (isCatalog) {
+            plan = OverviewGalleryLayout.layoutCatalog(areaX, areaY, Math.max(60, areaW - scrollReserve), areaH, keys);
+        } else {
+            OverviewAdaptiveLayout.CardMode cardMode = OverviewCardRenderer.resolveChapterMode(ch.id, nodes, spec);
+            adaptivePlan = OverviewAdaptiveLayout.layout(areaX, areaY, Math.max(60, areaW - scrollReserve), areaH,
+                    spec, keys, cardMode);
+            plan = adaptivePlan.grid();
+        }
 
         overviewMaxScroll = plan.maxScroll();
         overviewScrollTarget = Mth.clamp(overviewScrollTarget, 0f, overviewMaxScroll);
@@ -611,18 +662,18 @@ public final class ScrollBookScreen extends Screen {
                             && mouseY >= cy && mouseY < cy + slot.h();
                     boolean isCurrent = soft && node.key.equals(currentKey);
                     boolean isReached = soft && ClientProgress.isGuideReached(node.key);
-                    if ("catalog".equals(mode)) {
+                    if (isCatalog) {
                         OverviewCardRenderer.drawCatalogCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
                                 light, soft, isCurrent, isReached, over);
                     } else {
-                        OverviewCardRenderer.drawGalleryCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
-                                spec, light, soft, isCurrent, isReached, over);
+                        OverviewCardRenderer.drawAdaptiveGalleryCard(g, font, node, slot.x(), cy, slot.w(), slot.h(),
+                                spec, adaptivePlan, light, soft, isCurrent, isReached, over);
                     }
                     if (over) {
                         boolean unk = ClientProgress.isUnknownActive(node);
                         String sub = OverviewGalleryLayout.oneLineSummary(
                                 node.subtitle == null ? null : node.subtitle.getString(),
-                                GuideSearch.plain(node.descriptionText), unk);
+                                GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName), unk);
                         Component t = ClientProgress.displayTitle(node).copy().withStyle(ChatFormatting.BOLD);
                         hoverTip = sub.isEmpty() ? List.of(t)
                                 : List.of(t, Component.literal(sub).withStyle(ChatFormatting.GRAY));
@@ -807,13 +858,34 @@ public final class ScrollBookScreen extends Screen {
             String title = ClientProgress.displayTitle(summaryNode).getString();
             String sub = OverviewGalleryLayout.oneLineSummary(
                     summaryNode.subtitle == null ? null : summaryNode.subtitle.getString(),
-                    GuideSearch.plain(summaryNode.descriptionText), unk);
+                    GuideSearch.plain(summaryNode.descriptionText, PageTargets::resolveLiveItemName), unk);
             String text = sub.isEmpty() ? title : title + " — " + sub;
             Ui.text(g, font, Ui.trimStyled(font, text, Math.max(24, areaW - 14), false, 1f),
                     areaX + 7, by + 7, Ui.TEXT);
             ClientModel.Node clickTarget = summaryNode;
             clicks.add(new Click(areaX, by, areaW, barH, () -> openDetail(clickTarget.key)));
         }
+    }
+
+    private WideDetailLayout.Analysis detailAnalysisFor(ClientModel.Node node) {
+        long rev = ClientProgress.revision();
+        if (detailAnalysis != null && node.key.equals(analyzedNodeKey) && analyzedRevision == rev) {
+            return detailAnalysis;
+        }
+        String plain = GuideSearch.plain(node.descriptionText, PageTargets::resolveLiveItemName);
+        List<PageDoc.Block> blocks = PageTargets.blocks(node.key);
+        detailAnalysis = WideDetailLayout.analyze(blocks, plain, c -> PageTargets.conditionHolds(node.key, c));
+        analyzedNodeKey = node.key;
+        analyzedRevision = rev;
+        if (detailHeroIndex >= detailAnalysis.heroes().size()) {
+            detailHeroIndex = 0;
+        }
+        return detailAnalysis;
+    }
+
+    private EntityPreviewContext detailPreviewContext(ClientModel.Node node, String style) {
+        boolean unlocked = ClientProgress.isGuideReached(node.key) || !ClientProgress.isUnknownActive(node);
+        return new EntityPreviewContext(bookId, selectedChapterId, node.key, style, unlocked);
     }
 
     private void drawDetailContent(GuiGraphics g, ScrollUnrollMath.ScrollFrame frame,
@@ -826,13 +898,172 @@ public final class ScrollBookScreen extends Screen {
         int bodyY = frame.innerY() + TOP_BAR_H + 3;
         int bodyW = frame.innerW();
         int bodyH = Math.max(40, frame.innerH() - TOP_BAR_H - 3);
-        detailView.setUiScaleRatio(uiScaleRatio);
-        detailView.render(g, bodyX, bodyY, bodyW, bodyH, mouseX, mouseY, partialTick);
 
         ClientModel m = ClientProgress.model();
         ClientModel.Node node = m == null ? null : m.nodesByKey.get(activeNodeKey);
-        if (node != null) {
-            ClientProgress.drawPageCornerStamp(g, node, meta, bodyX, bodyY, bodyW, bodyH, 4, unrollFinished);
+        if (node == null) {
+            lastDetailPlan = null;
+            detailSceneWidget = null;
+            detailView.showHeader(true).excludeKinds(Set.of());
+            detailView.setUiScaleRatio(uiScaleRatio);
+            detailView.render(g, bodyX, bodyY, bodyW, bodyH, mouseX, mouseY, partialTick);
+            return;
+        }
+
+        WideDetailLayout.Analysis analysis = detailAnalysisFor(node);
+        String requestedLayout = meta == null ? "auto" : meta.shell().detailLayout();
+        WideDetailLayout.DetailMode mode = WideDetailLayout.resolveMode(requestedLayout, bodyW, analysis);
+        WideDetailLayout.Plan plan = WideDetailLayout.layout(bodyX, bodyY, bodyW, bodyH, mode,
+                analysis.heroes().size() > 1);
+        lastDetailPlan = plan;
+
+        if (mode == WideDetailLayout.DetailMode.STANDARD || plan.stageRect() == null) {
+            detailSceneWidget = null;
+            detailView.showHeader(true).excludeKinds(Set.of());
+            detailView.setUiScaleRatio(uiScaleRatio);
+            detailView.render(g, bodyX, bodyY, bodyW, bodyH, mouseX, mouseY, partialTick);
+        } else {
+            boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+            if (mode == WideDetailLayout.DetailMode.FRAMED_SINGLE && plan.headerRect() != null) {
+                drawFramedDetailHeader(g, node, plan.headerRect());
+            }
+            drawDetailHeroStage(g, node, analysis.heroes(), plan.stageRect(), light, mouseX, mouseY, partialTick);
+            detailView.showHeader(mode == WideDetailLayout.DetailMode.TWO_COLUMN)
+                    .excludeKinds(HERO_EXCLUDE_KINDS);
+            detailView.setUiScaleRatio(uiScaleRatio);
+            GuidePageLayout.Rect doc = plan.docRect();
+            detailView.render(g, doc.x(), doc.y(), doc.w(), doc.h(), mouseX, mouseY, partialTick);
+        }
+
+        ClientProgress.drawPageCornerStamp(g, node, meta, bodyX, bodyY, bodyW, bodyH, 4, unrollFinished);
+    }
+
+    private void drawFramedDetailHeader(GuiGraphics g, ClientModel.Node node, GuidePageLayout.Rect header) {
+        String title = ClientProgress.displayTitle(node).getString();
+        String sub = (!ClientProgress.isUnknownActive(node) && node.subtitle != null)
+                ? node.subtitle.getString().strip() : "";
+        int maxW = Math.max(40, header.w() - 12);
+        String drawnTitle = Ui.trimStyled(font, title, maxW, true, 1f);
+        int titleY = sub.isEmpty() ? header.y() + Math.max(1, (header.h() - 9) / 2) : header.y() + 1;
+        Ui.textCenter(g, font, "§l" + drawnTitle, header.x() + header.w() / 2, titleY, Ui.PAGE_HEADING);
+        if (!sub.isEmpty()) {
+            String drawnSub = Ui.trimStyled(font, sub, maxW, false, 1f);
+            Ui.textCenter(g, font, drawnSub, header.x() + header.w() / 2, titleY + 11, Ui.MUTED);
+        }
+    }
+
+    private void drawDetailHeroStage(GuiGraphics g, ClientModel.Node node, List<WideDetailLayout.HeroItem> heroes,
+                                     GuidePageLayout.Rect stage, boolean light, int mouseX, int mouseY,
+                                     float partialTick) {
+        if (heroes.isEmpty()) {
+            detailSceneWidget = null;
+            return;
+        }
+        int idx = Mth.clamp(detailHeroIndex, 0, heroes.size() - 1);
+        detailHeroIndex = idx;
+        WideDetailLayout.HeroItem hero = heroes.get(idx);
+
+        // Theme-blended subtle specimen frame (light paper wash / dark translucent ground, zero heavy grey slab)
+        int stageFill = light ? 0x168C6A36 : 0x22FFFFFF;
+        int stageBorder = Tiles.withAlpha(Ui.HAIRLINE, 0.58f);
+        Ui.surface(g, stage.x(), stage.y(), stage.w(), stage.h(), Ui.R3, stageFill);
+        Ui.outline(g, stage.x(), stage.y(), stage.w(), stage.h(), Ui.R3, stageBorder);
+
+        String caption = hero.caption();
+        int captionReserve = caption.isEmpty() ? 0 : 12;
+        int renderX = stage.x() + 2;
+        int renderY = stage.y() + 2;
+        int renderW = Math.max(16, stage.w() - 4);
+        int renderH = Math.max(16, stage.h() - 4 - captionReserve);
+
+        if (hero.scene() != null) {
+            String target = String.valueOf(hero.scene().target());
+            if (detailSceneWidget == null || !target.equals(detailSceneTarget)) {
+                detailSceneTarget = target;
+                detailSceneWidget = GuideSceneWidget.forTarget(hero.scene().target());
+            }
+            ClientModel.BookFeatures bf = meta == null ? null : meta.features();
+            detailSceneWidget.setBookSceneSwitches(
+                    bf == null ? null : bf.sceneControls(), bf == null ? null : bf.sceneMaterials(),
+                    bf == null ? null : bf.sceneLayers(), bf == null ? null : bf.sceneReset(),
+                    bf == null ? null : bf.sceneTooltip(), bf == null ? null : bf.sceneRotate(),
+                    bf == null ? null : bf.sceneExpand());
+            detailSceneWidget.setDeferTooltips(true);
+            detailSceneWidget.setUiScaleRatio(uiScaleRatio);
+            com.kuronami.guide.scene.GuideScene.setThemeStyle(Ui.ACCENT, light);
+            detailSceneWidget.render(g, renderX, renderY, renderW, renderH, mouseX, mouseY, partialTick);
+        } else {
+            detailSceneWidget = null;
+            int[] sc = GuideUiScale.toMcScissor(renderX, renderY, renderX + renderW, renderY + renderH, uiScaleRatio);
+            if (hero.entity() != null) {
+                PageDoc.EntityView e = hero.entity();
+                Entity entity = GuideEntityPreview.entityFor(e.entityId(), e.nbt());
+                if (entity != null) {
+                    float rot = detailHeroUserDragged ? detailHeroSpinYaw
+                            : (e.defaultRotation()
+                            + (e.rotate() ? (System.currentTimeMillis() % 12000L) / 1000f * 30f : 0f));
+                    GuideEntityPreview.render(g, entity, GuideEntityPreview.cacheKey(e.entityId(), e.nbt()),
+                            renderX, renderY, renderW, renderH, e.scale(), rot, e.offset(), sc,
+                            e.style(), e.tint(), detailPreviewContext(node, e.style()));
+                    if (caption.isEmpty()) {
+                        Component disp = entity.getDisplayName();
+                        caption = GuideDecorStyle.defaultEntityCaption(e.style(),
+                                disp == null ? null : disp.getString());
+                    }
+                }
+            } else if (hero.model() != null) {
+                PageDoc.ModelView mv = hero.model();
+                PageTargets.ModelSpec mSpec = new PageTargets.ModelSpec(mv.target(), mv.mode(), mv.autoScale(),
+                        mv.scale(), mv.rotate(), mv.yaw(), mv.pitch(), mv.style(), mv.tint(),
+                        mv.head(), mv.chest(), mv.legs(), mv.feet(), mv.mainhand(), mv.offhand(),
+                        mv.blockState(), mv.nbt());
+                float rot = detailHeroUserDragged ? detailHeroSpinYaw
+                        : ModelStageMath.spinYaw(mv.yaw(), mv.rotate(), false, false, 0f, 0L,
+                        System.currentTimeMillis());
+                GuideModelStage.render(g, mSpec, renderX, renderY, renderW, renderH, rot, mv.pitch(), sc,
+                        detailPreviewContext(node, mv.style()));
+            }
+        }
+
+        if (!caption.isEmpty() && captionReserve > 0) {
+            String drawnCap = Ui.trimStyled(font, caption, Math.max(20, stage.w() - 10), false, 1f);
+            Ui.textCenter(g, font, drawnCap, stage.x() + stage.w() / 2, stage.bottom() - 11, Ui.MUTED);
+        }
+
+        if (heroes.size() > 1) {
+            int py = stage.bottom() + 3;
+            int centerX = stage.x() + stage.w() / 2;
+            String counter = (idx + 1) + "/" + heroes.size();
+            int cw = Ui.textWidth(font, counter);
+            int btnW = 14;
+            int prevX = centerX - cw / 2 - btnW - 4;
+            int nextX = centerX + cw / 2 + 4;
+            boolean overPrev = mouseX >= prevX && mouseX < prevX + btnW && mouseY >= py && mouseY < py + 13;
+            boolean overNext = mouseX >= nextX && mouseX < nextX + btnW && mouseY >= py && mouseY < py + 13;
+            if (overPrev) {
+                Ui.surface(g, prevX, py, btnW, 13, Ui.R2, Ui.OVERLAY_1);
+            }
+            if (overNext) {
+                Ui.surface(g, nextX, py, btnW, 13, Ui.R2, Ui.OVERLAY_1);
+            }
+            Ui.textCenter(g, font, "‹", prevX + btnW / 2, py + 2, overPrev ? Ui.BRIGHT : Ui.MUTED);
+            Ui.textCenter(g, font, counter, centerX, py + 2, Ui.MUTED);
+            Ui.textCenter(g, font, "›", nextX + btnW / 2, py + 2, overNext ? Ui.BRIGHT : Ui.MUTED);
+            int count = heroes.size();
+            clicks.add(new Click(prevX, py, btnW, 13, () -> {
+                detailHeroIndex = (detailHeroIndex - 1 + count) % count;
+                detailHeroUserDragged = false;
+                detailSceneTarget = null;
+                detailSceneWidget = null;
+                ProgressFeedback.click();
+            }));
+            clicks.add(new Click(nextX, py, btnW, 13, () -> {
+                detailHeroIndex = (detailHeroIndex + 1) % count;
+                detailHeroUserDragged = false;
+                detailSceneTarget = null;
+                detailSceneWidget = null;
+                ProgressFeedback.click();
+            }));
         }
     }
 
@@ -850,6 +1081,32 @@ public final class ScrollBookScreen extends Screen {
                 if (mx >= click.x() && mx < click.x() + click.w()
                         && my >= click.y() && my < click.y() + click.h()) {
                     click.action().run();
+                    return true;
+                }
+            }
+        }
+        if (activeNodeKey != null && lastDetailPlan != null && lastDetailPlan.stageRect() != null) {
+            GuidePageLayout.Rect stage = lastDetailPlan.stageRect();
+            if (mx >= stage.x() && mx < stage.right() && my >= stage.y() && my < stage.bottom()) {
+                if (detailSceneWidget != null && detailSceneWidget.mouseClicked(lmxD, lmyD, button)) {
+                    draggingDetailScene = true;
+                    return true;
+                }
+                if (button == 0 && detailAnalysis != null && !detailAnalysis.heroes().isEmpty()) {
+                    WideDetailLayout.HeroItem hero = detailAnalysis.heroes().get(
+                            Mth.clamp(detailHeroIndex, 0, detailAnalysis.heroes().size() - 1));
+                    if (!detailHeroUserDragged) {
+                        if (hero.entity() != null) {
+                            detailHeroSpinYaw = hero.entity().defaultRotation()
+                                    + (hero.entity().rotate() ? (System.currentTimeMillis() % 12000L) / 1000f * 30f : 0f);
+                        } else if (hero.model() != null) {
+                            detailHeroSpinYaw = ModelStageMath.spinYaw(hero.model().yaw(), hero.model().rotate(),
+                                    false, false, 0f, 0L, System.currentTimeMillis());
+                        }
+                    }
+                    detailHeroUserDragged = true;
+                    draggingDetailHero = true;
+                    detailHeroDragLastX = lmxD;
                     return true;
                 }
             }
@@ -872,11 +1129,21 @@ public final class ScrollBookScreen extends Screen {
         if (searchOverlay != null && searchOverlay.isOpen()) {
             return true;
         }
-        if (activeNodeKey != null && detailView != null) {
+        if (activeNodeKey != null) {
             double lmx = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
             double lmy = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
             double ratio = uiScaleRatio > 0f ? uiScaleRatio : 1f;
-            if (detailView.mouseDragged(lmx, lmy, button, dragX / ratio, dragY / ratio)) {
+            if (draggingDetailScene && detailSceneWidget != null) {
+                detailSceneWidget.mouseDragged(lmx, lmy, button, dragX / ratio, dragY / ratio);
+                return true;
+            }
+            if (draggingDetailHero) {
+                double delta = lmx - detailHeroDragLastX;
+                detailHeroDragLastX = lmx;
+                detailHeroSpinYaw += (float) delta * 0.7f;
+                return true;
+            }
+            if (detailView != null && detailView.mouseDragged(lmx, lmy, button, dragX / ratio, dragY / ratio)) {
                 return true;
             }
         }
@@ -888,10 +1155,17 @@ public final class ScrollBookScreen extends Screen {
         if (searchOverlay != null && searchOverlay.isOpen()) {
             return true;
         }
-        if (activeNodeKey != null && detailView != null) {
+        if (activeNodeKey != null) {
             double lmx = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
             double lmy = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
-            detailView.mouseReleased(lmx, lmy, button);
+            if (draggingDetailScene && detailSceneWidget != null) {
+                detailSceneWidget.mouseReleased(lmx, lmy, button);
+                draggingDetailScene = false;
+            }
+            draggingDetailHero = false;
+            if (detailView != null) {
+                detailView.mouseReleased(lmx, lmy, button);
+            }
         }
         return super.mouseReleased(mouseX, mouseY, button);
     }
@@ -903,6 +1177,14 @@ public final class ScrollBookScreen extends Screen {
         }
         double lmx = GuideUiScale.toLogicalMouse(mouseX, uiScaleRatio);
         double lmy = GuideUiScale.toLogicalMouse(mouseY, uiScaleRatio);
+        if (activeNodeKey != null && detailSceneWidget != null && lastDetailPlan != null
+                && lastDetailPlan.stageRect() != null) {
+            GuidePageLayout.Rect stage = lastDetailPlan.stageRect();
+            if (lmx >= stage.x() && lmx < stage.right() && lmy >= stage.y() && lmy < stage.bottom()
+                    && detailSceneWidget.mouseScrolled(lmx, lmy, deltaY)) {
+                return true;
+            }
+        }
         if (activeNodeKey != null && detailView != null) {
             return detailView.mouseScrolled(lmx, lmy, deltaY);
         }
