@@ -102,6 +102,7 @@ public final class BookSpreadIndexScreen extends Screen {
     private String treeFitKey = "";
     private double treeFitZoom = 1.0;
     private boolean treeMoved;
+    private BookFlowCardLayout.FlowPlan lastFlowPlan = BookFlowCardLayout.FlowPlan.INACTIVE;
     private int treeTabPage;
     /** The chapter the tab page last followed: a change of selection jumps to its page, the arrows keep theirs. */
     private String treeTabFollowId;
@@ -1075,8 +1076,7 @@ public final class BookSpreadIndexScreen extends Screen {
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
         Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
-        g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
-        softChevron(g, x + 7, barY + 4, Ui.ACCENT);
+        softChevron(g, x + 6, barY + 4, Ui.ACCENT);
         String nextText = Component.translatable("screen.kuronami_guide.soft_next",
                 ClientProgress.displayTitle(node).getString()).getString();
         String shown = trim(nextText, Math.max(12, w - 21));
@@ -1850,6 +1850,45 @@ public final class BookSpreadIndexScreen extends Screen {
         int effMouseY = overlayActive ? Integer.MIN_VALUE : mouseY;
         drawTreeHeader(g, m, mouseX, mouseY);
         List<ClientModel.Node> nodes = treeNodes();
+        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
+
+        // Pillar 6A: simple <= 3-col chapters upgrade to equal-width 48px horizontal step cards
+        String cardMode = meta == null ? "auto" : meta.effectiveTreeCardMode(selectedChapter());
+        List<BookFlowCardLayout.FlowNode> flowInput = new ArrayList<>(nodes.size());
+        for (ClientModel.Node n : nodes) {
+            flowInput.add(new BookFlowCardLayout.FlowNode(n.key, n.x, n.y, n.requireKeys));
+        }
+        BookFlowCardLayout.FlowPlan flowPlan = BookFlowCardLayout.layout(
+                flowInput, canvas.x(), canvas.y(), canvas.w(), canvas.h(), cardMode);
+        lastFlowPlan = flowPlan;
+        if (flowPlan.active()) {
+            String hovered = null;
+            if (!overlayActive && canvas.contains(effMouseX, effMouseY)) {
+                for (BookFlowCardLayout.PlacedCard pc : flowPlan.cards()) {
+                    if (pc.rect().contains(effMouseX, effMouseY)) {
+                        hovered = pc.key();
+                        break;
+                    }
+                }
+            }
+            int[] sc = BookTreeLayout.toScreenScissor(canvas, uiWidth, uiHeight, spreadScale);
+            sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
+            g.flush();
+            g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
+            drawCanvasGround(g, canvas, new BookTreeLayout.Camera(0, 0, 1.0), light);
+            drawFlowCardEdges(g, m, nodes, flowPlan, hovered, light);
+            drawFlowCards(g, m, nodes, flowPlan, hovered, light);
+            g.flush();
+            g.disableScissor();
+            RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            if (lastNavHeader != null && lastNavHeader.mode() == BookNavLayout.Mode.RIBBON) {
+                drawTreeRibbons(g, mouseX, mouseY, light);
+            }
+            drawTreeSoftNext(g, m, canvas, hovered, effMouseX, effMouseY);
+            drawChapterDrawerIfVisible(g, fullBoardArea(treeBottomBarHeight()), light, mouseX, mouseY);
+            return;
+        }
+
         List<BookTreeLayout.NodeBox> boxes = treeBoxes(nodes);
         BookTreeLayout.Camera cam = treeCamera(canvas);
         String hovered = (treeDragging || overlayActive) ? null
@@ -1858,7 +1897,6 @@ public final class BookSpreadIndexScreen extends Screen {
         sc = GuideUiScale.toMcScissor(sc[0], sc[1], sc[2], sc[3], uiScaleRatio);
         g.flush();
         g.enableScissor(sc[0], sc[1], sc[2], sc[3]);
-        boolean light = BookTreeLayout.isLightPaperTheme(Ui.PANEL, Ui.TEXT);
         drawCanvasGround(g, canvas, cam, light);
         drawTreeEdges(g, m, nodes, cam, canvas, hovered);
         drawTreeNodes(g, m, nodes, cam, canvas, hovered);
@@ -1877,6 +1915,143 @@ public final class BookSpreadIndexScreen extends Screen {
         drawTreeReset(g, canvas, effMouseX, effMouseY);
         drawTreeSoftNext(g, m, canvas, hovered, effMouseX, effMouseY);
         drawChapterDrawerIfVisible(g, fullBoardArea(treeBottomBarHeight()), light, mouseX, mouseY);
+    }
+
+    private void drawFlowCardEdges(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
+                                   BookFlowCardLayout.FlowPlan plan, @Nullable String hovered, boolean light) {
+        if (plan.edges().isEmpty()) {
+            return;
+        }
+        java.util.Set<String> chainKeys = hovered == null ? java.util.Set.of() : treeAncestorChain(m, nodes, hovered);
+        int ink = light ? 0xD07A634A : 0xD0806B56;
+        for (int pass = 0; pass < 2; pass++) {
+            for (BookFlowCardLayout.FlowEdge e : plan.edges()) {
+                boolean lit = hovered != null && (e.fromKey().equals(hovered)
+                        || (chainKeys.contains(e.fromKey()) && chainKeys.contains(e.toKey())));
+                if (lit != (pass == 1)) {
+                    continue;
+                }
+                List<BookTreeLayout.Pt> pts = List.of(
+                        new BookTreeLayout.Pt(e.x1(), e.y1()),
+                        new BookTreeLayout.Pt(e.x2(), e.y2()));
+                float arrowSize = lit ? 8.0f : 7.0f;
+                List<BookTreeLayout.Pt> shaft = BookTreeLayout.shortenTail(pts, arrowSize * (39.0 / 64.0));
+                float angle = (float) Math.atan2(e.y2() - e.y1(), e.x2() - e.x1());
+                int color = lit ? Ui.ACCENT : ink;
+                if (lit) {
+                    drawTreePolyline(g, shaft, 4.0f, Tiles.withAlpha(Ui.ACCENT, 0.24f), 0, 0);
+                } else {
+                    drawTreePolyline(g, shaft, 2.6f, 0x34000000, 0.6f, 0.6f);
+                }
+                drawTreePolyline(g, shaft, lit ? 2.0f : 1.6f, color, 0, 0);
+                Tiles.arrow(g, e.x2(), e.y2(), angle, arrowSize, color);
+            }
+        }
+    }
+
+    private void drawFlowCards(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
+                               BookFlowCardLayout.FlowPlan plan, @Nullable String hovered, boolean light) {
+        boolean soft = softProgressActive();
+        SoftGuideState guide = soft ? softGuide() : null;
+        boolean reading = !chapterProgressShown() || soft;
+        java.util.Map<String, ClientModel.Node> byKey = new java.util.HashMap<>(nodes.size() * 2);
+        for (ClientModel.Node n : nodes) {
+            byKey.put(n.key, n);
+        }
+        for (BookFlowCardLayout.PlacedCard pc : plan.cards()) {
+            ClientModel.Node n = byKey.get(pc.key());
+            if (n == null) {
+                continue;
+            }
+            GuidePageLayout.Rect r = pc.rect();
+            boolean over = n.key.equals(hovered);
+            boolean unk = ClientProgress.isUnknownActive(n);
+            boolean locked = !soft && ProgressScreen.refusesDetails(n);
+            int softMark = 0;
+            if (soft) {
+                boolean hasProg = BookIndexLogic.hasProgressCondition(n.hasReachedWhen, n.requireKeys,
+                        k -> {
+                            ClientModel.Node rn = m.nodesByKey.get(k);
+                            return rn != null && rn.hasReachedWhen;
+                        });
+                softMark = BookIndexLogic.softNodeMark(n.key.equals(guide.currentKey()),
+                        ClientProgress.isGuideReached(n.key), hasProg);
+            }
+            boolean isCurrent = softMark == 2;
+            boolean isReached = softMark == 1;
+            int bg = isCurrent
+                    ? (light ? (over ? 0xFFFBF3E2 : 0xF5F6EBDA) : (over ? 0xFF332B23 : 0xF028221B))
+                    : (over ? (light ? 0xFFF8EFE0 : 0xFF2D2721)
+                    : (light ? 0xE8F3E8D4 : 0xE2211D18));
+            int border = isCurrent
+                    ? Tiles.withAlpha(Ui.ACCENT, over ? 0.96f : 0.82f)
+                    : (isReached ? Tiles.withAlpha(Tiles.softReachedInk(light), over ? 0.85f : 0.62f)
+                    : (over ? Tiles.withAlpha(Ui.ACCENT, 0.72f) : Tiles.withAlpha(Ui.HAIRLINE, 0.78f)));
+            if (isCurrent) {
+                // Calm outer halo on the active recommended step card (zero left color bar)
+                Ui.outline(g, r.x() - 1, r.y() - 1, r.w() + 2, r.h() + 2, Ui.R3,
+                        Tiles.withAlpha(Ui.ACCENT, 0.24f));
+            }
+            Ui.surface(g, r.x(), r.y(), r.w(), r.h(), Ui.R2, bg);
+            Ui.outline(g, r.x(), r.y(), r.w(), r.h(), Ui.R2, border);
+
+            // Left 18px icon in quiet 24px pedestal
+            int pedSz = 24;
+            int px = r.x() + 6;
+            int py = r.y() + (r.h() - pedSz) / 2;
+            Ui.surface(g, px, py, pedSz, pedSz, Ui.R2, light ? 0x165A4632 : 0x1AFFFFFF);
+            Ui.outline(g, px, py, pedSz, pedSz, Ui.R2, Tiles.withAlpha(Ui.HAIRLINE, 0.45f));
+            int iconX = px + (pedSz - 18) / 2;
+            int iconY = py + (pedSz - 18) / 2;
+            if (unk) {
+                Tiles.icon(g, "book", iconX + 3, iconY + 3, 12, Ui.DIM);
+            } else if (n.iconTexture != null) {
+                Tiles.textureIcon(g, n.iconTexture, iconX, iconY, 18);
+            } else if (!n.icon.isEmpty()) {
+                drawItem(g, n.icon, iconX, iconY, 18);
+            } else {
+                Tiles.icon(g, "book", iconX + 3, iconY + 3, 12, Ui.MUTED);
+            }
+
+            // Bold title + 1-line summary (live item_name resolved, masked when unknown)
+            int tx = px + pedSz + 6;
+            int markReserve = (isReached || isCurrent) ? 12 : 4;
+            int titleW = Math.max(18, r.right() - tx - markReserve);
+            int sumW = Math.max(18, r.right() - tx - 6);
+            String titleStr = ClientProgress.displayTitle(n).getString();
+            String drawnTitle = Ui.trimStyled(font, titleStr, titleW, true, 1f);
+            String summary = OverviewGalleryLayout.oneLineSummary(
+                    n.subtitle == null ? null : n.subtitle.getString(),
+                    GuideSearch.plain(n.descriptionText, PageTargets::resolveLiveItemName), unk);
+            int titleInk = locked ? Ui.DIM : (unk ? Ui.MUTED : (over || isCurrent ? Ui.BRIGHT : Ui.TEXT));
+            if (!summary.isEmpty()) {
+                Ui.text(g, font, "§l" + drawnTitle, tx, r.y() + 10, titleInk);
+                Ui.text(g, font, trim(summary, sumW), tx, r.y() + 25, Ui.MUTED);
+            } else {
+                Ui.text(g, font, "§l" + drawnTitle, tx, r.y() + (r.h() - 9) / 2, titleInk);
+            }
+            if (isReached) {
+                Ui.text(g, font, "✓", r.right() - 10, r.y() + 5, Tiles.softReachedInk(light));
+            } else if (isCurrent) {
+                softChevron(g, r.right() - 9, r.y() + 6, Ui.ACCENT);
+            }
+            if (over) {
+                hoverTip = treeTip(n, reading);
+            }
+            final ClientModel.Node target = n;
+            clicks.add(new Click(r.x(), r.y(), r.w(), r.h(), () -> {
+                if (softProgressActive() || !ProgressScreen.refusesDetails(target)) {
+                    ClientModel.Chapter ch = selectedChapter();
+                    if (ch != null) {
+                        ProgressScreen.rememberChapter(BookIndexLogic.effectiveBookId(ch), ch.id);
+                    }
+                    ProgressFeedback.click();
+                    GuidePageScreen.open(this, target.key);
+                } else {
+                    ProgressFeedback.locked();
+                }
+            }));
+        }
     }
 
     /** Full-board 2D specimen card grid for chapters with {@code overview: "gallery"}. */
@@ -1992,16 +2167,47 @@ public final class BookSpreadIndexScreen extends Screen {
      */
     private void drawCanvasGround(GuiGraphics g, GuidePageLayout.Rect canvas, BookTreeLayout.Camera cam,
                                   boolean light) {
-        int dot = light ? 0x145A4632 : 0x10FFFFFF;
-        int step = 24;
-        double ox = mod(canvas.w() / 2.0 - cam.panX() * cam.zoom(), step);
-        double oy = mod(canvas.h() / 2.0 - cam.panY() * cam.zoom(), step);
-        for (double x = ox; x < canvas.w(); x += step) {
+        // Pillar 6A: two-tier blueprint grid (minor 4% every 24px, major 8% every 48px) + subtle corner reticles
+        int minor = light ? 0x0A5A4632 : 0x0AFFFFFF;
+        int major = light ? 0x155A4632 : 0x14FFFFFF;
+        int minorStep = 24;
+        int majorStep = 48;
+        double minorOx = mod(canvas.w() / 2.0 - cam.panX() * cam.zoom(), minorStep);
+        double minorOy = mod(canvas.h() / 2.0 - cam.panY() * cam.zoom(), minorStep);
+        for (double x = minorOx; x < canvas.w(); x += minorStep) {
             int px = canvas.x() + (int) Math.round(x);
-            for (double y = oy; y < canvas.h(); y += step) {
-                int py = canvas.y() + (int) Math.round(y);
-                g.fill(px, py, px + 1, py + 1, dot);
-            }
+            g.fill(px, canvas.y(), px + 1, canvas.bottom(), minor);
+        }
+        for (double y = minorOy; y < canvas.h(); y += minorStep) {
+            int py = canvas.y() + (int) Math.round(y);
+            g.fill(canvas.x(), py, canvas.right(), py + 1, minor);
+        }
+        double majorOx = mod(canvas.w() / 2.0 - cam.panX() * cam.zoom(), majorStep);
+        double majorOy = mod(canvas.h() / 2.0 - cam.panY() * cam.zoom(), majorStep);
+        for (double x = majorOx; x < canvas.w(); x += majorStep) {
+            int px = canvas.x() + (int) Math.round(x);
+            g.fill(px, canvas.y(), px + 1, canvas.bottom(), major);
+        }
+        for (double y = majorOy; y < canvas.h(); y += majorStep) {
+            int py = canvas.y() + (int) Math.round(y);
+            g.fill(canvas.x(), py, canvas.right(), py + 1, major);
+        }
+        // Four-corner subtle drafting reticles inside the canvas
+        int reticle = light ? 0x305A4632 : 0x28FFFFFF;
+        int arm = 6;
+        int ix0 = canvas.x() + 4;
+        int iy0 = canvas.y() + 4;
+        int ix1 = canvas.right() - 4;
+        int iy1 = canvas.bottom() - 4;
+        if (ix1 - ix0 > arm * 3 && iy1 - iy0 > arm * 3) {
+            g.fill(ix0, iy0, ix0 + arm, iy0 + 1, reticle);
+            g.fill(ix0, iy0, ix0 + 1, iy0 + arm, reticle);
+            g.fill(ix1 - arm, iy0, ix1, iy0 + 1, reticle);
+            g.fill(ix1 - 1, iy0, ix1, iy0 + arm, reticle);
+            g.fill(ix0, iy1 - 1, ix0 + arm, iy1, reticle);
+            g.fill(ix0, iy1 - arm, ix0 + 1, iy1, reticle);
+            g.fill(ix1 - arm, iy1 - 1, ix1, iy1, reticle);
+            g.fill(ix1 - 1, iy1 - arm, ix1, iy1, reticle);
         }
         int outer = light ? 0x1C4A3820 : 0x38000000;
         int inner = light ? 0x004A3820 : 0x00000000;
@@ -2939,12 +3145,46 @@ public final class BookSpreadIndexScreen extends Screen {
      * with a small arrowhead. Resting lines come first in their ink, then the ones touching the hovered node in the
      * accent with a soft glow. The old chevron belts are gone.
      */
+    /** Collects the hovered node and all its prerequisites in this chapter (PathFinder + direct ancestor closure). */
+    private static java.util.Set<String> treeAncestorChain(ClientModel m, List<ClientModel.Node> nodes, String hovered) {
+        java.util.Set<String> here = new java.util.HashSet<>(nodes.size() * 2);
+        for (ClientModel.Node n : nodes) {
+            here.add(n.key);
+        }
+        java.util.Set<String> chain = new java.util.HashSet<>();
+        chain.add(hovered);
+        if (ClientProgress.rules() != null && ClientProgress.view() != null) {
+            PathFinder.Path pf = PathFinder.find(ClientProgress.rules(), ClientProgress.view(), hovered);
+            for (String k : pf.nodes()) {
+                if (here.contains(k)) {
+                    chain.add(k);
+                }
+            }
+        }
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(hovered);
+        while (!queue.isEmpty()) {
+            String cur = queue.poll();
+            ClientModel.Node cn = m == null ? null : m.nodesByKey.get(cur);
+            if (cn == null) {
+                continue;
+            }
+            for (String req : cn.requireKeys) {
+                if (here.contains(req) && chain.add(req)) {
+                    queue.add(req);
+                }
+            }
+        }
+        return chain;
+    }
+
     private void drawTreeEdges(GuiGraphics g, ClientModel m, List<ClientModel.Node> nodes,
                                BookTreeLayout.Camera cam, GuidePageLayout.Rect canvas, String hovered) {
         java.util.Set<String> here = new java.util.HashSet<>();
         for (ClientModel.Node n : nodes) {
             here.add(n.key);
         }
+        java.util.Set<String> chain = hovered == null ? java.util.Set.of() : treeAncestorChain(m, nodes, hovered);
         boolean soft = softProgressActive();
         String currentKey = soft ? softGuide().currentKey() : null;
         List<TreeEdge> edges = new ArrayList<>();
@@ -2955,7 +3195,8 @@ public final class BookSpreadIndexScreen extends Screen {
                 if (p == null || !here.contains(r)) {
                     continue;
                 }
-                boolean lit = hovered != null && (r.equals(hovered) || n.key.equals(hovered));
+                boolean lit = hovered != null && (r.equals(hovered)
+                        || (chain.contains(r) && chain.contains(n.key)));
                 int softTier = 0;
                 if (soft) {
                     boolean fromHasProg = BookIndexLogic.hasProgressCondition(p.hasReachedWhen, p.requireKeys,
@@ -3148,7 +3389,8 @@ public final class BookSpreadIndexScreen extends Screen {
         if (n.subtitle != null && !n.subtitle.getString().isBlank()) {
             tip.add(n.subtitle.copy().withStyle(ChatFormatting.GRAY));
         } else if (!ClientProgress.isUnknownActive(n) && n.descriptionText != null && !n.descriptionText.isBlank()) {
-            String auto = ClientText.firstSummaryLine(n.descriptionText, 48);
+            String resolved = GuideSearch.plain(n.descriptionText, PageTargets::resolveLiveItemName);
+            String auto = ClientText.firstSummaryLine(resolved, 48);
             if (auto != null && !auto.isBlank()) {
                 tip.add(Component.literal(auto).withStyle(ChatFormatting.GRAY));
             }
@@ -3248,8 +3490,8 @@ public final class BookSpreadIndexScreen extends Screen {
         List<BookTreeLayout.LabelCandidate> priorityCandidates = new ArrayList<>();
         List<BookTreeLayout.LabelCandidate> regularCandidates = new ArrayList<>();
         java.util.Map<String, ClientModel.Node> nodeByKey = new java.util.HashMap<>(nodes.size() * 2);
-        java.util.Map<String, String> textByKey = new java.util.HashMap<>();
-        int maxTextW = Math.min(76, Math.max(32, canvas.w() - 16));
+        java.util.Map<String, List<String>> linesByKey = new java.util.HashMap<>();
+        int maxTextW = Math.min(82, Math.max(36, canvas.w() - 18));
         for (ClientModel.Node n : nodes) {
             double sx = BookTreeLayout.screenX(cam, canvas.w(), n.x * BookTreeLayout.UNIT);
             double sy = BookTreeLayout.screenY(cam, canvas.h(), n.y * BookTreeLayout.UNIT);
@@ -3264,12 +3506,31 @@ public final class BookSpreadIndexScreen extends Screen {
             if (!shouldShowSecondaryLabel(mode, n)) {
                 continue;
             }
-            String label = trim(ClientProgress.displayTitle(n).getString(), maxTextW);
-            if (label.isEmpty()) {
+            String rawTitle = ClientProgress.displayTitle(n).getString().trim();
+            if (rawTitle.isEmpty()) {
                 continue;
             }
-            int lw = Ui.textWidth(font, label) + 6;
-            int lh = 11;
+            List<String> wrapped = GuidePageLayout.wrapLines(rawTitle, maxTextW, maxTextW,
+                    str -> Ui.textWidth(font, str));
+            List<String> shownLines;
+            if (wrapped.size() <= 2) {
+                shownLines = wrapped;
+            } else {
+                String second = wrapped.get(1);
+                String ellipsis = "\u2026";
+                int ellW = Ui.textWidth(font, ellipsis);
+                String trimmed = trim(second, Math.max(8, maxTextW - ellW));
+                if (!trimmed.endsWith(ellipsis)) {
+                    trimmed = trimmed + ellipsis;
+                }
+                shownLines = List.of(wrapped.get(0), trimmed);
+            }
+            int widest = 0;
+            for (String ln : shownLines) {
+                widest = Math.max(widest, Ui.textWidth(font, ln));
+            }
+            int lw = widest + 6;
+            int lh = shownLines.size() >= 2 ? 20 : 11;
             BookTreeLayout.LabelCandidate candidate = new BookTreeLayout.LabelCandidate(n.key, tileRect, lw, lh);
             boolean highPriority = Boolean.TRUE.equals(n.showLabel) || n.milestone || "octagon".equals(n.shape);
             if (highPriority) {
@@ -3278,7 +3539,7 @@ public final class BookSpreadIndexScreen extends Screen {
                 regularCandidates.add(candidate);
             }
             nodeByKey.put(n.key, n);
-            textByKey.put(n.key, label);
+            linesByKey.put(n.key, shownLines);
         }
         List<BookTreeLayout.LabelCandidate> candidates = new ArrayList<>(
                 priorityCandidates.size() + regularCandidates.size());
@@ -3293,8 +3554,8 @@ public final class BookSpreadIndexScreen extends Screen {
         int edge = Tiles.withAlpha(Ui.HAIRLINE, 0.45f);
         for (BookTreeLayout.PlacedLabel pl : placed) {
             ClientModel.Node n = nodeByKey.get(pl.key());
-            String label = textByKey.get(pl.key());
-            if (n == null || label == null) {
+            List<String> shownLines = linesByKey.get(pl.key());
+            if (n == null || shownLines == null || shownLines.isEmpty()) {
                 continue;
             }
             int px = canvas.x() + pl.rect().x();
@@ -3306,7 +3567,9 @@ public final class BookSpreadIndexScreen extends Screen {
             Ui.outline(g, px, py, pw, ph, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.7f) : edge);
             boolean future = soft && n.hasReachedWhen && !ClientProgress.isGuideReached(n.key);
             int textColor = over ? Ui.BRIGHT : (future ? Ui.MUTED : Ui.TEXT);
-            Ui.text(g, font, label, px + 3, py + 1, textColor);
+            for (int li = 0; li < shownLines.size(); li++) {
+                Ui.textCenter(g, font, shownLines.get(li), px + pw / 2, py + 1 + li * 9, textColor);
+            }
             if (over) {
                 hoverTip = treeTip(n, true);
             }
@@ -3350,7 +3613,6 @@ public final class BookSpreadIndexScreen extends Screen {
         if (hoveredNode != null) {
             Ui.surface(g, x, barY, w, h, Ui.R2, Ui.OVERLAY_1);
             Ui.outline(g, x, barY, w, h, Ui.R2, Tiles.withAlpha(Ui.ACCENT, 0.72f));
-            g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
             int curX = x + 6;
             boolean unk = ClientProgress.isUnknownActive(hoveredNode);
             if (!unk) {
@@ -3407,8 +3669,7 @@ public final class BookSpreadIndexScreen extends Screen {
         boolean over = mouseX >= x && mouseX < x + w && mouseY >= barY && mouseY < barY + h;
         Ui.surface(g, x, barY, w, h, Ui.R2, over ? Ui.OVERLAY_1 : Ui.OVERLAY_0);
         Ui.outline(g, x, barY, w, h, Ui.R2, over ? Tiles.withAlpha(Ui.ACCENT, 0.75f) : Ui.HAIRLINE);
-        g.fill(x + 1, barY + 2, x + 3, barY + h - 2, Ui.ACCENT);
-        softChevron(g, x + 7, barY + 4, Ui.ACCENT);
+        softChevron(g, x + 6, barY + 4, Ui.ACCENT);
 
         ClientModel.Chapter owner = m.chapterOf.get(node.key);
         boolean otherChapter = owner != null && !owner.id.equals(selectedChapterId);
@@ -3543,6 +3804,9 @@ public final class BookSpreadIndexScreen extends Screen {
 
     /** Starts a map press: a drag pans, a still release opens the node under it. */
     private boolean treePress(int mx, int my, int button) {
+        if (lastFlowPlan != null && lastFlowPlan.active()) {
+            return false;
+        }
         GuidePageLayout.Rect canvas = treeCanvas();
         if (button != 0 || canvas == null || !canvas.contains(mx, my)) {
             return false;
@@ -3662,6 +3926,9 @@ public final class BookSpreadIndexScreen extends Screen {
             return true;
         }
         if (bookTreeMode) {
+            if (lastFlowPlan != null && lastFlowPlan.active()) {
+                return true;
+            }
             GuidePageLayout.Rect canvas = treeCanvas();
             if (canvas != null && canvas.contains(mx, my) && deltaY != 0) {
                 BookTreeLayout.Camera before = treeCamera(canvas);

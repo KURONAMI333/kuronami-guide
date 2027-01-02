@@ -769,6 +769,9 @@ public class ProgressScreen extends Screen {
     // ------------------------------------------------------------------ path to the selected node (EXTERNAL_REFERENCES 1-2)
 
     private PathFinder.Path path = PathFinder.Path.NONE;
+    private String hoverPathKey;
+    private long hoverPathRevision = Long.MIN_VALUE;
+    private Set<String> hoverPathNodes = Set.of();
     private java.util.Set<String> pathSet = java.util.Set.of();
     private String pathFor;
     private String pathKey;
@@ -1250,9 +1253,14 @@ public class ProgressScreen extends Screen {
         }
         float dt = lastFrame == 0 ? 0 : Math.min(100, nowMs - lastFrame);
         lastFrame = nowMs;
+        // Pillar 6B: yield a docked left rail to 24px when QuickCard opens below 720px; auto-restores when closed
+        rail.setYieldedForCard(TreeSmartFocus.shouldYieldRailForQuickCard(width, selected != null));
         // a giver that opens at a locked chapter keeps the list open, so the pack's hint can be read there
         rail.tick(mouseX, mouseY, dt);
         refresh(m);
+        if (ch != null) {
+            rail.ensureChapterVisible(ch.id);
+        }
         cardT = Mth.clamp(cardT + (selected != null ? dt : -dt) / CARD_MS, 0, 1);
         hoverGrow.replaceAll((k, t) -> Mth.clamp(t + (k.equals(hoveredNode) ? dt : -dt) / HOVER_MS, 0, 1));
         hoverGrow.values().removeIf(t -> t <= 0);
@@ -1401,9 +1409,15 @@ public class ProgressScreen extends Screen {
      * that had nothing to do with it (the player: open at a scale that shows the tree, per chapter). Small trees still
      * stop growing at 1.5, and huge ones at {@link #FIT_MIN}, where the tiles still read.
      */
+    /** Reserved left edge of the map canvas and header when the rail is docked open vs folded/yielded. */
+    private int mapReservedLeft() {
+        return TreeSmartFocus.reservedLeftEdge(width, ClientConfig.keepRailOpenForWidth(width),
+                selected != null, rail.expandedWidth(), ChapterRail.CLOSED_WIDTH);
+    }
+
     private float[] fitView(ClientModel.Chapter ch) {
         double[] b = bounds(ch);
-        float left = ChapterRail.CLOSED_WIDTH + 4 + Ui.S3;
+        float left = mapReservedLeft() + Ui.S2;
         float top = Ui.S2 + BTN + Ui.S2;
         float right = width - Ui.S3;
         float bottom = height - BTN - Ui.S2 - Ui.S2;
@@ -1414,6 +1428,72 @@ public class ProgressScreen extends Screen {
         float cx = (float) (b[0] + b[2]) / 2f;
         float cy = (float) (b[1] + b[3]) / 2f;
         return new float[]{left + availW / 2f - cx * z, top + availH / 2f - cy * z, z};
+    }
+
+    /** Collects visible nodes of {@code ch} classified into smart-focus tiers ({@code CLAIM -> OPEN -> ROOT -> OTHER}). */
+    private List<TreeSmartFocus.FocusNode> focusNodesOf(ClientModel.Chapter ch) {
+        List<TreeSmartFocus.FocusNode> out = new ArrayList<>();
+        if (ch == null) {
+            return out;
+        }
+        for (ClientModel.Node n : ch.nodes.values()) {
+            if (!ClientProgress.visible(n.key)) {
+                continue;
+            }
+            State st = ClientProgress.state(n.key);
+            int tier;
+            if (st == State.CLAIM) {
+                tier = TreeSmartFocus.TIER_CLAIM;
+            } else if (st == State.OPEN) {
+                tier = TreeSmartFocus.TIER_OPEN;
+            } else if (n.requireKeys.isEmpty()) {
+                tier = TreeSmartFocus.TIER_ROOT;
+            } else {
+                tier = TreeSmartFocus.TIER_OTHER;
+            }
+            out.add(new TreeSmartFocus.FocusNode(n.key, n.x, n.y, n.size, tier));
+        }
+        return out;
+    }
+
+    /**
+     * Explicit smart focus ({@code Space} / {@code [◎]}): first press focuses the centroid of {@code CLAIM -> OPEN -> ROOT}
+     * at zoom {@code [0.90, 1.35]}; pressing again while already focused toggles cleanly back to {@link #fitView}.
+     */
+    private void smartFocusToggle(ClientModel.Chapter ch) {
+        if (ch == null) {
+            return;
+        }
+        lastMapMove = Util.getMillis();
+        float left = mapReservedLeft() + Ui.S2;
+        float top = Ui.S2 + BTN + Ui.S2;
+        float right = Math.min(width - Ui.S3, cardLeft() - Ui.S2);
+        float bottom = height - BTN - Ui.S2 - Ui.S2;
+        TreeSmartFocus.FocusResult res = TreeSmartFocus.computeFocus(
+                focusNodesOf(ch), left, top, Math.max(40, right - left), Math.max(40, bottom - top), UNIT, NODE);
+        float[] cur = view(ch);
+        if (res == null || TreeSmartFocus.isNearView(cur, res.toView())) {
+            VIEWS.put(ch.id, fitView(ch));
+        } else {
+            VIEWS.put(ch.id, res.toView());
+        }
+    }
+
+    /** Cached unfinished ancestor chain for {@code targetKey} via the existing AND/OR + cycle-safe {@link PathFinder}. */
+    private Set<String> hoverAncestorChain(@Nullable String targetKey) {
+        if (targetKey == null || ClientProgress.rules() == null || ClientProgress.view() == null) {
+            return Set.of();
+        }
+        long rev = ClientProgress.revision();
+        if (targetKey.equals(hoverPathKey) && hoverPathRevision == rev) {
+            return hoverPathNodes;
+        }
+        PathFinder.Path found = PathFinder.find(ClientProgress.rules(), ClientProgress.view(), targetKey);
+        Set<String> set = found.nodes().isEmpty() ? Set.of() : Set.copyOf(found.nodes());
+        hoverPathKey = targetKey;
+        hoverPathRevision = rev;
+        hoverPathNodes = set;
+        return set;
     }
 
     /**
@@ -1583,6 +1663,7 @@ public class ProgressScreen extends Screen {
         // lines; authors hide some to keep busy maps readable (chapter default, or per node in either direction)
         ClientModel cm = model();
         String focus = hoveredNode != null ? hoveredNode : selected;
+        Set<String> focusChain = focus == null ? Set.of() : hoverAncestorChain(focus);
         Map<String, Integer> depth = depths(ch);
         List<LineDraw> lines = lineBuf;
         lines.clear();
@@ -1606,11 +1687,10 @@ public class ProgressScreen extends Screen {
                     }
                 }
                 int lc = lineColor(ClientProgress.state(p.key), cs);
-                // around the node under the pointer (or the selected one): what it needs in one colour, what it opens in
-                // another. Everything else steps back only while the selection is in focus: a hover alone leaves the
-                // other lines exactly as they are, since dimming them made the whole screen flicker as the pointer
-                // crossed tiles (the player, 2026-10-22).
-                int role = focus == null ? 0 : n.key.equals(focus) ? 1 : p.key.equals(focus) ? 2
+                // Highlight full unfinished prerequisite chain (via PathFinder) in LINE_REQUIRES and direct unlocks in LINE_UNLOCKS.
+                boolean inPrereqChain = focus != null && (n.key.equals(focus)
+                        || (focusChain.contains(p.key) && focusChain.contains(n.key)));
+                int role = focus == null ? 0 : inPrereqChain ? 1 : p.key.equals(focus) ? 2
                         : hoveredNode != null && selected == null ? 0 : 3;
                 // the way just opened: colour runs in from the earlier node, the arrowhead at its front (300ms)
                 float grow = Motion.progress(Motion.UNLOCKED, p.key, Motion.LINE_GROW);
@@ -1762,6 +1842,7 @@ public class ProgressScreen extends Screen {
         renderHeader(g, ch, mouseX, mouseY, partialTick);
         renderMinimap(g, ch, v, mouseX, mouseY);
         renderZoomButtons(g, ch, v, mouseX, mouseY);
+        renderBottomNextChip(g, ch, v, mouseX, mouseY);
         g.pose().popPose();
         if (hovered != null && !dragging) {
             g.pose().pushPose();
@@ -1811,14 +1892,7 @@ public class ProgressScreen extends Screen {
      * details sheet covers takes no clicks.
      */
     private void renderHeader(GuiGraphics g, ClientModel.Chapter ch, int mouseX, int mouseY, float partialTick) {
-        if (rail.openProgress() > 0.25f && (searchBox == null || !searchBox.isFocused())) {
-            // the open chapter list owns the top-left corner: the centred title plate would fight it for the same edge
-            titleRect = new int[4];
-            claimRect = new int[4];
-            searchRect = new int[4];
-            searchClearRect = new int[4];
-            return;
-        }
+        // Pillar 6B: keep header visible when the left rail is docked/open, shifting right past railRight() + 8
         claimRect[2] = 0;
         // the field's cross is only reachable while it is drawn; both are set again below when it is
         searchClearRect[2] = 0;
@@ -1827,8 +1901,8 @@ public class ProgressScreen extends Screen {
         int editBtn = canEdit ? TITLE_BTN : 0;
         int icon = 12;
         int ty = Ui.S2 + 6;
-        int left = ChapterRail.CLOSED_WIDTH + 4;
-        int avail = width - left;
+        int left = Math.max(ChapterRail.CLOSED_WIDTH + 4, rail.railRight() + 8);
+        int avail = Math.max(40, width - left);
         int waiting = rail.claimableOf(ch.id);
         Component claimLabel = Component.translatable("screen.kuronami_guide.claim_all");
         String waitingText = String.valueOf(waiting);
@@ -2468,34 +2542,114 @@ public class ProgressScreen extends Screen {
     }
 
     private void renderZoomButtons(GuiGraphics g, ClientModel.Chapter ch, float[] v, int mouseX, int mouseY) {
-        // Pinned to the screen's bottom-right corner; the floating top-right card stops above it so clicking a node
-        // never drags the zoom controls sideways.
+        // Pinned to the screen's bottom-right corner: [smart focus ◎ | fit | - | +]
         int right = width - Ui.S2;
-        String[] glyphs = {"center", "minus", "plus"};
+        int count = 4;
+        String[] glyphs = {null, "center", "minus", "plus"};
         int y = height - BTN - Ui.S2;
-        int x = right - 3 * BTN;
-        // one control with three cells, rather than three buttons that happen to sit next to each other
+        int x = right - count * BTN;
         if (GlassPanel.on()) {
-            GlassPanel.render(g, GlassPanel.ZOOM, GlassPanel.Kind.REGULAR, x, y, 3 * BTN, BTN, Ui.R2, mouseX, mouseY);
+            GlassPanel.render(g, GlassPanel.ZOOM, GlassPanel.Kind.REGULAR, x, y, count * BTN, BTN, Ui.R2, mouseX, mouseY);
         } else {
-            Ui.surface(g, x, y, 3 * BTN, BTN, Ui.R2, Ui.PANEL_TRANSLUCENT);
-            Ui.outline(g, x, y, 3 * BTN, BTN, Ui.R2, Ui.HAIRLINE);
+            Ui.surface(g, x, y, count * BTN, BTN, Ui.R2, Ui.PANEL_TRANSLUCENT);
+            Ui.outline(g, x, y, count * BTN, BTN, Ui.R2, Ui.HAIRLINE);
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < count; i++) {
             int cx = x + i * BTN;
             if (i > 0) {
                 g.fill(cx, y + 7, cx + 1, y + BTN - 7, Ui.DIVIDER);
             }
             boolean hover = mouseX >= cx && mouseX < cx + BTN && mouseY >= y && mouseY < y + BTN;
             if (hover) {
-                // a round light inside the cell, clear of the dividers and the bar's rounded ends (until 2026-10-20 a
-                // square strip that cut across the bar's corners, the player)
                 Ui.surface(g, cx + 4, y + 4, BTN - 8, BTN - 8, Ui.CORNER, Ui.OVERLAY_1);
             }
-            Tiles.icon(g, glyphs[i], cx + (BTN - 12) / 2, y + (BTN - 12) / 2, 12, Ui.TEXT);
-            int which = i;
-            buttons.add(new Button(cx, y, BTN, BTN, () -> zoomButton(ch, v, which)));
+            if (i == 0) {
+                drawSmartFocusGlyph(g, cx + BTN / 2, y + BTN / 2, hover ? Ui.BRIGHT : Ui.TEXT);
+                if (hover) {
+                    pendingTip = List.of(Component.translatable("screen.kuronami_guide.smart_focus_tip"));
+                }
+                buttons.add(new Button(cx, y, BTN, BTN, () -> {
+                    ProgressFeedback.click();
+                    smartFocusToggle(ch);
+                }));
+            } else {
+                Tiles.icon(g, glyphs[i], cx + (BTN - 12) / 2, y + (BTN - 12) / 2, 12, Ui.TEXT);
+                int which = i - 1;
+                buttons.add(new Button(cx, y, BTN, BTN, () -> zoomButton(ch, v, which)));
+            }
         }
+    }
+
+    /** Crisp 10x10 bullseye reticle glyph for the explicit smart-focus button ([◎]). */
+    private static void drawSmartFocusGlyph(GuiGraphics g, int cx, int cy, int color) {
+        g.fill(cx - 3, cy - 4, cx + 3, cy - 3, color);
+        g.fill(cx - 3, cy + 3, cx + 3, cy + 4, color);
+        g.fill(cx - 4, cy - 3, cx - 3, cy + 3, color);
+        g.fill(cx + 3, cy - 3, cx + 4, cy + 3, color);
+        g.fill(cx - 1, cy - 1, cx + 1, cy + 1, color);
+    }
+
+    /** Pillar 6B: quiet bottom-center 1-row next-step guidance chip (never collides with zoom bar or rail). */
+    private void renderBottomNextChip(GuiGraphics g, ClientModel.Chapter ch, float[] v, int mouseX, int mouseY) {
+        if (ch == null || selected != null || cardT > 0.05f || editActive()) {
+            return;
+        }
+        ClientModel m = model();
+        if (m == null) {
+            return;
+        }
+        ClientModel.BookMeta bm = m.bookMeta(BookIndexLogic.effectiveBookId(ch));
+        if (bm != null && Boolean.FALSE.equals(bm.shell().frame().chrome().treeButton())) {
+            return;
+        }
+        TreeSmartFocus.FocusNode next = TreeSmartFocus.pickNextActionNode(focusNodesOf(ch));
+        if (next == null) {
+            return;
+        }
+        ClientModel.Node target = m.nodesByKey.get(next.key());
+        if (target == null) {
+            return;
+        }
+        int leftLimit = Math.max(ChapterRail.CLOSED_WIDTH + 8, rail.railRight() + 8);
+        int rightLimit = width - Ui.S2 - 4 * BTN - 8;
+        int availW = rightLimit - leftLimit;
+        if (availW < 96) {
+            return;
+        }
+        boolean isClaim = next.tier() == TreeSmartFocus.TIER_CLAIM;
+        String label = Component.translatable(
+                isClaim ? "screen.kuronami_guide.progress_claim_next" : "screen.kuronami_guide.soft_next",
+                ClientProgress.displayTitle(target).getString()).getString();
+        int maxTextW = Math.min(180, availW - 22);
+        String drawn = trim(label, maxTextW);
+        int chipW = Math.min(availW, Ui.textWidth(font, drawn) + 20);
+        int chipH = 18;
+        int chipX = leftLimit + (availW - chipW) / 2;
+        int chipY = height - BTN - Ui.S2 + (BTN - chipH) / 2;
+        boolean hover = mouseX >= chipX && mouseX < chipX + chipW && mouseY >= chipY && mouseY < chipY + chipH;
+        int accent = isClaim ? Tiles.GOLD : Ui.ACCENT;
+        Ui.surface(g, chipX, chipY, chipW, chipH, Ui.R2, hover ? Ui.OVERLAY_1 : Ui.PANEL_TRANSLUCENT);
+        Ui.outline(g, chipX, chipY, chipW, chipH, Ui.R2, hover ? accent : Ui.HAIRLINE);
+        // Subtle ▸ triangle marker + 1-line text (zero left vertical color bar)
+        int cy = chipY + 5;
+        int cx = chipX + 6;
+        g.fill(cx, cy, cx + 1, cy + 7, accent);
+        g.fill(cx + 1, cy + 1, cx + 2, cy + 6, accent);
+        g.fill(cx + 2, cy + 2, cx + 3, cy + 5, accent);
+        g.fill(cx + 3, cy + 3, cx + 4, cy + 4, accent);
+        Ui.text(g, font, drawn, chipX + 13, chipY + 5, hover ? Ui.BRIGHT : Ui.TEXT);
+        buttons.add(new Button(chipX, chipY, chipW, chipH, () -> {
+            ProgressFeedback.click();
+            lastMapMove = Util.getMillis();
+            selected = target.key;
+            float left = TreeSmartFocus.reservedLeftEdge(width, ClientConfig.keepRailOpenForWidth(width),
+                    true, rail.expandedWidth(), ChapterRail.CLOSED_WIDTH);
+            float right = width - cardWidthNow() - Ui.S2;
+            float z = Mth.clamp(v[2], TreeSmartFocus.FOCUS_MIN_ZOOM, TreeSmartFocus.FOCUS_MAX_ZOOM);
+            v[2] = z;
+            v[0] = (float) (left + Math.max(40, right - left) / 2.0 - target.x * UNIT * z);
+            v[1] = (float) (height / 2.0 - target.y * UNIT * z);
+        }));
     }
 
     /** Minimap only when the chapter does not fit on screen at the current zoom. */
@@ -3669,18 +3823,12 @@ public class ProgressScreen extends Screen {
             return true;
         }
         ClientModel.Chapter mapChapter = chapter();
-        if (mapChapter != null && !mapChapter.skills) {
+        if (mapChapter != null) {
             float[] v = view(mapChapter);
             if (BookKeys.plain(BookKeys.RECENTER, key, scan)) {
-                // recentre on the selected quest, else the whole tree
-                lastMapMove = Util.getMillis();
-                if (selected != null && model() != null && model().nodesByKey.containsKey(selected)) {
-                    ClientModel.Node n = model().nodesByKey.get(selected);
-                    v[0] = (float) ((width - cardWidthNow()) / 2.0 - n.x * UNIT * v[2]);
-                    v[1] = (float) (height / 2.0 - n.y * UNIT * v[2]);
-                } else {
-                    VIEWS.put(mapChapter.id, fitView(mapChapter));
-                }
+                // Pillar 6B: Space smart-focuses CLAIM -> OPEN -> ROOT (works on skill chapters too!) and toggles back to fit
+                ProgressFeedback.click();
+                smartFocusToggle(mapChapter);
                 return true;
             }
             if (BookKeys.plain(BookKeys.ZOOM_IN, key, scan)) {

@@ -93,6 +93,8 @@ public final class ClientConfig {
     public static float trackerScale = 1f;
     /** Keep the chapter list open instead of opening it on hover. */
     public static boolean keepRailOpen = false;
+    /** Whether the user explicitly saved a {@code keep_rail_open} choice (unset auto-docks on wide screens >= 640px). */
+    private static boolean keepRailOpenExplicit = false;
     /** Add the current chapter's next open quest to the tracker (2026-10-22). */
     public static boolean autoPin = true;
     /**
@@ -162,7 +164,10 @@ public final class ClientConfig {
                 trackerOffsetX = offset(o, "tracker_offset_x", trackerOffsetX);
                 trackerOffsetY = offset(o, "tracker_offset_y", trackerOffsetY);
                 trackerScale = number(o, "tracker_scale", trackerScale);
-                keepRailOpen = bool(o, "keep_rail_open", keepRailOpen);
+                if (o.has("keep_rail_open") && o.get("keep_rail_open").isJsonPrimitive()) {
+                    keepRailOpen = bool(o, "keep_rail_open", keepRailOpen);
+                    keepRailOpenExplicit = true;
+                }
                 autoPin = bool(o, "auto_pin", autoPin);
                 pinnedExcludeFlexible = bool(o, "pinned_exclude_flexible", pinnedExcludeFlexible);
                 inventoryButton = bool(o, "inventory_button", inventoryButton);
@@ -297,6 +302,19 @@ public final class ClientConfig {
     public static boolean keepRailOpen() {
         ensureLoaded();
         return keepRailOpen;
+    }
+
+    /** Effective rail-docking state for {@code screenW}: honours explicit choice, else auto-docks on >= 640px. */
+    public static boolean keepRailOpenForWidth(int screenW) {
+        ensureLoaded();
+        return TreeSmartFocus.shouldDefaultDockRail(screenW, keepRailOpenExplicit, keepRailOpen);
+    }
+
+    public static void setKeepRailOpenExplicit(boolean value) {
+        ensureLoaded();
+        keepRailOpen = value;
+        keepRailOpenExplicit = true;
+        write();
     }
 
     public static boolean autoPin() {
@@ -439,7 +457,9 @@ public final class ClientConfig {
             o.addProperty("tracker_offset_x", trackerOffsetX);
             o.addProperty("tracker_offset_y", trackerOffsetY);
             o.addProperty("tracker_scale", trackerScale);
-            o.addProperty("keep_rail_open", keepRailOpen);
+            if (keepRailOpenExplicit) {
+                o.addProperty("keep_rail_open", keepRailOpen);
+            }
             o.addProperty("auto_pin", autoPin);
             o.addProperty("pinned_exclude_flexible", pinnedExcludeFlexible);
             o.addProperty("inventory_button", inventoryButton);

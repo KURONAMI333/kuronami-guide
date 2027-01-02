@@ -158,6 +158,10 @@ final class ChapterRail {
     private boolean builtExpanded;
     /** Set by {@link #collapse}: the rail stays folded until the pointer comes back over it. */
     private boolean heldClosed;
+    /** Temporary 24px yield while a QuickCard is open on screens below 720px; auto-restores when the card closes. */
+    private boolean yieldedForCard;
+    /** Last active chapter automatically scrolled into view so opening on a deep chapter keeps it visible in the rail. */
+    private String lastFollowedChapterId;
     /** Whether the rows were built while searching: a search opens every folded group so its matches show. */
     private boolean builtSearching;
     /** The filter text the rows were last built for, part of the rebuild key. */
@@ -342,16 +346,61 @@ final class ChapterRail {
         railOpenW = TreeLayout.railOpenWidth(screenW, railWidest, RAIL_TEXT_X, Ui.S1 + Ui.S2);
     }
 
+    /** Temporarily yields a docked rail to its 24px icon column while a QuickCard is open below 720px. */
+    void setYieldedForCard(boolean yield) {
+        if (this.yieldedForCard == yield) {
+            return;
+        }
+        this.yieldedForCard = yield;
+        if (yield) {
+            if (railBox != null) {
+                railBox.setFocused(false);
+            }
+        } else {
+            // Card closed: restore docked rail cleanly without staying stuck closed
+            heldClosed = false;
+        }
+    }
+
+    /** Whether the rail is actively docked open (reserving its width for the map & header). */
+    boolean isDockedOpen() {
+        return !yieldedForCard && !heldClosed && ClientConfig.keepRailOpenForWidth(host.width());
+    }
+
+    /** Scrolls the list once when the active chapter changes so the selected chapter row (and its progress bar) stays visible. */
+    void ensureChapterVisible(@org.jetbrains.annotations.Nullable String chapterId) {
+        if (chapterId == null || chapterId.equals(lastFollowedChapterId) || railRows.isEmpty()) {
+            return;
+        }
+        int ry = 0;
+        for (RailRow row : railRows) {
+            int h = railRowHeight(row);
+            if (row.isChapter() && row.chapter().id.equals(chapterId)) {
+                lastFollowedChapterId = chapterId;
+                int listH = Math.max(1, railListBottom() - RAIL_LIST_TOP);
+                if (ry < railScrollTarget || ry + h > railScrollTarget + listH) {
+                    float want = Mth.clamp(ry - Math.max(0, (listH - h) / 2f), 0, railMaxScroll());
+                    railScroll = want;
+                    railScrollTarget = want;
+                }
+                return;
+            }
+            ry += h;
+        }
+    }
+
     /** The hover slide: timed, not stepped per frame, so it is the same smooth 180ms at any frame rate. */
     void tick(int mouseX, int mouseY, float dt) {
-        boolean overRail = mouseX < (!heldClosed && railT > 0.5f ? railOpenW : CLOSED_WIDTH) + 8;
-        if (overRail) {
+        boolean overRail = mouseX < (!heldClosed && !yieldedForCard && railT > 0.5f ? railOpenW : CLOSED_WIDTH) + 8;
+        if (overRail && !yieldedForCard) {
             // the pointer is back on the rail: a collapse asked for by the card no longer holds it shut
             heldClosed = false;
         }
-        boolean hold = !heldClosed && (railOnly || host.tourRailOpen() || ClientConfig.keepRailOpen());
+        boolean hold = !heldClosed && !yieldedForCard
+                && (railOnly || host.tourRailOpen() || ClientConfig.keepRailOpenForWidth(host.width()));
+        boolean wantOpen = hold || (overRail && !yieldedForCard) || (railBox != null && railBox.isFocused());
         railT = hold ? 1
-                : Mth.clamp(railT + (overRail || (railBox != null && railBox.isFocused()) ? dt : -dt) / RAIL_MS, 0, 1);
+                : Mth.clamp(railT + (wantOpen ? dt : -dt) / RAIL_MS, 0, 1);
     }
 
     /** Whether the rows already reflect this progress, model, pin version, search and filter. */
@@ -851,14 +900,16 @@ final class ChapterRail {
                         railTipY = Math.round(top - shown + ry);
                     }
                     int indent = row.grouped() ? GROUP_INDENT : 0;
+                    float rowProg = (!locked && !c.skills && content && progressCountShown(m, c) && cnt[1] > 0)
+                            ? Mth.clamp(cnt[0] / (float) cnt[1], 0f, 1f) : -1f;
                     boolean cut;
                     if (host.searching()) {
                         // while searching, the rail shows where the matches are instead
                         int hits = host.matchHits(c.id);
-                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked, indent);
+                        cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, 0, String.valueOf(hits), locked, indent, rowProg);
                     } else {
                         cut = rowRail(g, ry, hgt, m.chapters.indexOf(c), c.displayIcon(), c.iconTexture, c.title, w, hover, badges.getOrDefault(c.id, 0),
-                                !c.skills && content && progressCountShown(m, c) && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked, indent);
+                                !c.skills && content && progressCountShown(m, c) && cnt[1] > 0 && cnt[0] == cnt[1] && cnt[2] == 0 ? "" : right, locked, indent, rowProg);
                     }
                     if (hover && cut && !locked) {
                         // the name is cut in its row: the whole of it beside the rail, level with the row
@@ -1001,7 +1052,7 @@ final class ChapterRail {
      * grey box together with a blue bar on the left read cheap and said the same thing twice); hover is a faint pill.
      */
     private boolean rowRail(GuiGraphics g, int y, int hgt, int index, ItemStack icon, ResourceLocation iconTexture, Component label, int w, boolean hover, int badge,
-                            String right, boolean locked, int indent) {
+                            String right, boolean locked, int indent, float progressFraction) {
         boolean cut = false;
         boolean on = index == host.chapterIndex();
         if ((on || hover) && !locked) {
@@ -1062,6 +1113,20 @@ final class ChapterRail {
             int labelW = w - textX - Ui.S1 - rightW;
             cut = Ui.textWidth(host.font(), label.getString()) > labelW;
             Ui.text(g, host.font(), host.trim(label.getString(), labelW), textX, ty, (color & 0xFFFFFF) | alpha);
+            // Pillar 6B: ultra-thin 2px bottom progress bar along each quest chapter row while expanded
+            if (progressFraction >= 0f && !locked) {
+                int barX = 4 + Ui.S1 + 2;
+                int barW = Math.max(8, w - 2 * Ui.S1 - 4);
+                int barY = y + hgt - 2;
+                int barAlpha = Math.round(Mth.clamp((railT - 0.6f) / 0.4f, 0f, 1f) * 0xB8);
+                int trackColor = ((barAlpha / 3) << 24) | (Ui.HAIRLINE & 0xFFFFFF);
+                g.fill(barX, barY, barX + barW, barY + 2, trackColor);
+                int fillW = progressFraction <= 0f ? 0 : Math.max(2, Math.round(barW * progressFraction));
+                if (fillW > 0) {
+                    int fillBase = progressFraction >= 0.999f ? Tiles.GREEN_TEXT : Ui.ACCENT;
+                    g.fill(barX, barY, barX + Math.min(barW, fillW), barY + 2, (barAlpha << 24) | (fillBase & 0xFFFFFF));
+                }
+            }
         }
         g.pose().popPose();
         return cut;

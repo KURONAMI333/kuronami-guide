@@ -21,8 +21,8 @@ final class BookTreeLayout {
     static final double UNIT = 24;
     /** Design pixels of a size-1 node, the quest map's own tile. */
     static final double NODE = 20;
-    /** A chapter is never blown up past this: a handful of nodes would otherwise fill the page as giants. */
-    static final double MAX_FIT_ZOOM = 1.10;
+    /** A chapter is never blown up past this: keeps 4+ col branching trees crisp and legible without giant tiles. */
+    static final double MAX_FIT_ZOOM = 1.65;
     /** A wide chapter is never shrunk past this, so its tiles stay recognisable. */
     static final double MIN_FIT_ZOOM = 0.35;
     /** How much of a panned tree must stay on the canvas, in canvas pixels. */

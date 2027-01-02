@@ -143,7 +143,7 @@ final class OverviewCardRenderer {
                 for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
                     String ln = lines.get(i);
                     if (i == maxLines - 1 && lines.size() > maxLines) {
-                        ln = Ui.trimStyled(font, ln, summaryW, false, 1f);
+                        ln = withGuaranteedEllipsis(font, ln, summaryW);
                     }
                     Ui.text(g, font, ln, tx, sy + i * 11, Ui.MUTED);
                 }
@@ -158,7 +158,7 @@ final class OverviewCardRenderer {
                 for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
                     String ln = lines.get(i);
                     if (i == maxLines - 1 && lines.size() > maxLines) {
-                        ln = Ui.trimStyled(font, ln, summaryW, false, 1f);
+                        ln = withGuaranteedEllipsis(font, ln, summaryW);
                     }
                     Ui.text(g, font, ln, tx, titleY + 12 + i * 10, Ui.MUTED);
                 }
@@ -167,6 +167,26 @@ final class OverviewCardRenderer {
             }
         }
         drawCornerMark(g, node, x, y, w, h, light, softProgress, isCurrent, isReached, unknown);
+    }
+
+    /** Ensures the final truncated line of a multi-line card summary always ends with an ellipsis within {@code maxW}. */
+    private static String withGuaranteedEllipsis(Font font, String line, int maxW) {
+        if (line == null || line.isEmpty()) {
+            return "\u2026";
+        }
+        String trimmed = line.stripTrailing();
+        if (trimmed.endsWith("\u2026")) {
+            return Ui.trimStyled(font, trimmed, maxW, false, 1f);
+        }
+        int ellW = Ui.textWidth(font, "\u2026");
+        if (Ui.textWidth(font, trimmed) + ellW <= maxW) {
+            return trimmed + "\u2026";
+        }
+        String cut = trimmed;
+        while (cut.length() > 1 && Ui.textWidth(font, cut) + ellW > maxW) {
+            cut = cut.substring(0, cut.length() - 1).stripTrailing();
+        }
+        return cut + "\u2026";
     }
 
     /** Computes a clean summary string with live item-name expansion (empty when unknown). */
