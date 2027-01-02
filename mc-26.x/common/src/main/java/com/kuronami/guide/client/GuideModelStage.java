@@ -15,7 +15,6 @@ import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -139,7 +138,13 @@ final class GuideModelStage {
         Display.ItemDisplay display = ITEM_DISPLAYS.get(key);
         if (display == null) {
             try {
-                display = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, mc.level);
+                @SuppressWarnings("unchecked")
+                EntityType<Display.ItemDisplay> itemDisplayType = (EntityType<Display.ItemDisplay>)
+                        BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("item_display"));
+                if (itemDisplayType == null) {
+                    return false;
+                }
+                display = new Display.ItemDisplay(itemDisplayType, mc.level);
                 ensureId(display);
                 CompoundTag tag = new CompoundTag();
                 tag.putString("item_display", "fixed");
@@ -258,7 +263,13 @@ final class GuideModelStage {
         Display.BlockDisplay display = BLOCK_DISPLAYS.get(key);
         if (display == null) {
             try {
-                display = new Display.BlockDisplay(EntityTypes.BLOCK_DISPLAY, mc.level);
+                @SuppressWarnings("unchecked")
+                EntityType<Display.BlockDisplay> blockDisplayType = (EntityType<Display.BlockDisplay>)
+                        BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("block_display"));
+                if (blockDisplayType == null) {
+                    return false;
+                }
+                display = new Display.BlockDisplay(blockDisplayType, mc.level);
                 ensureId(display);
                 CompoundTag tag = new CompoundTag();
                 tag.putFloat("width", 1.0f);
