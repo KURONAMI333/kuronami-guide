@@ -1067,7 +1067,7 @@ public final class GuidePageView {
             ItemStack stack = GuidePageScreen.stackOf(tok);
             if (!stack.isEmpty()) {
                 int ix = cx + (cw - 16) / 2;
-                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 3;
+                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 2;
                 g.renderItem(stack, ix, iy);
                 if (entry.count() > 1) {
                     g.renderItemDecorations(font, stack, ix, iy, String.valueOf(entry.count()));

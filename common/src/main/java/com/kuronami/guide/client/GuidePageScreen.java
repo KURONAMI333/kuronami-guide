@@ -3163,7 +3163,7 @@ public final class GuidePageScreen extends Screen implements com.kuronami.guide.
             ItemStack stack = target.startsWith("#") ? resolveTag(target) : itemStack(target);
             if (!stack.isEmpty()) {
                 int ix = cx + (cw - 16) / 2;
-                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 3;
+                int iy = entry.chance().isEmpty() ? cy + (ch - 16) / 2 : cy + 2;
                 drawItem(g, stack, ix, iy, 16);
                 if (entry.count() > 1) {
                     g.renderItemDecorations(font, stack, ix, iy, String.valueOf(entry.count()));

@@ -1904,7 +1904,7 @@ final class GuidePageLayout {
                                      Measurer measurer, float scale) {
         boolean hasChance = drops.entries().stream().anyMatch(e -> !e.chance().isEmpty());
         int chipW = hasChance ? 42 : 24;
-        int chipH = hasChance ? 32 : 22;
+        int chipH = hasChance ? 35 : 22;
         int gap = 4;
         int cols = Math.max(1, Math.min(drops.entries().size(), (Math.max(chipW, availW) + gap) / (chipW + gap)));
         int rows = (drops.entries().size() + cols - 1) / cols;

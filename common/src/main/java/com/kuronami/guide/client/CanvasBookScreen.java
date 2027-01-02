@@ -690,9 +690,7 @@ final class CanvasBookScreen extends Screen implements com.kuronami.guide.api.cl
         boolean sil = propBool(spec, "silhouette", false);
         String effectiveStyle = (style != null && !style.isBlank()) || sil
                 ? PageTargets.normalizeEntityStyle(style, sil) : "normal";
-        if ((style != null && !style.isBlank()) || sil) {
-            widget.setStyle(effectiveStyle);
-        }
+        widget.setStyle(effectiveStyle);
         Integer tint = PageTargets.parseColor(p.get("tint"));
         if (tint != null) {
             widget.setTint(tint);

@@ -117,7 +117,7 @@ public final class GuideLayoutAudit {
 
         @Override
         public List<String> wrap(String text, int firstWidth, int width, float scale) {
-            return FtbText.wrap(text == null ? "" : text, firstWidth, width, s -> width(s, scale));
+            return GuidePageLayout.wrapLines(text == null ? "" : text, firstWidth, width, s -> width(s, scale));
         }
 
         @Override
